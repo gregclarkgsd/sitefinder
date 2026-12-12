@@ -1,4 +1,44 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Workspace app — 23:18 UTC
+
+Local branch codex/project-register at 4b80062; not on the reviewed PR or
+Render. [Workspace app instructions](../mini-crm/README.md). Build passed.
+The compiled sign-in page loaded on loopback using the staging URL and
+publishable key only. Read-only staging totals: two test workspaces, four
+memberships, five synthetic accounts, two project 42 records, two notes
+and no sessions. No account changes. The new app sign-in still needs an
+approved three-human-fixture password rotation, a walkthrough for both
+admins and the shared viewer, logout and idle verification. The 23:01
+browser run used the earlier register, not the new app.
+
+Fictional preview: Alder company drawer to three projects; role filter to
+three surveyors; contact gaps to three jobs. Switched to Birch and saw
+its own contacts. Opened candidate evidence in both; Alder's candidate
+was absent after switching. The UI does not claim a research candidate
+is assigned to a site. MCP synthetic exercise: first-seen order, contact
+filter, role, missing contact and unknown history; five focused Node tests passed.
+Neither exercise is a provider or live tenant test. No approval to push,
+deploy, backfill, run external integrations or onboard customers.
+
+## Approved rerun — 23:01 UTC
+
+[#24 at f6a7a25](https://github.com/gregclarkgsd/sitefinder/actions/runs/49037312492)
+passed all four checks (142 Node, 141 worker, Deno and 83 pgTAP).
+Staging only: applied synthetic_session_token_expiry at 20261212225824,
+verified function source, fixed search path and restricted execute grants.
+No warning/error security advisor results. Ran the hosted operator check
+per its README. Both contractor logins passed RLS, API, MCP, files, worker
+review and reconnect. Two refresh events per contractor, zero foreign.
+Viewer lost Alder only, then restored after logout. Chromium passed search,
+drawer, offline/online and viewer switching on the loopback register.
+Using the active viewer in a transaction, valid simulated expiry showed
+two projects; missing, null, string, current-second and past expiry denied
+projects, notes and memberships. Not a timed hosted JWT expiry.
+Interrupting the browser harness left a viewer session; rotating only that
+synthetic viewer password closed it. Final readback: four memberships, two
+private files, 16 synthetic candidates (14 before), no sessions, active
+workers, open jobs or storage policies. No production or provider changes.
+The [release hold](PHASE-0-RELEASE.md) still applies.
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 

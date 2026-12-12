@@ -91,15 +91,14 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Repeat on the existing staging project only
 
-**Pending approval:** `token-expiry.sql` is a separate additive staging
-change after the original three migrations. Check the recorded versions
-and function definition before any rerun. Apply only once, in an approved
-idle synthetic staging window, before enabling workers. Verify the expiry
-predicate and restricted execute grants afterwards. Do not change the
+**Already applied:** `token-expiry.sql` was added at 20261212225824
+after the original three staging migrations. Check the recorded versions
+and function definition before any rerun. Do not reapply it. Verify the expiry
+predicate and restricted execute grants. Do not change the
 hosted JWT lifetime. The normal verifier's logout is not a timed expiry test.
 
 The only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). Verify the
-three migrations in the [checkpoint](../../../docs/PHASE-0-STAGING.md),
+three original migrations and the [expiry checkpoint](../../../docs/PHASE-0-SECURITY.md),
 signup disabled, auto-confirm off, five synthetic identities, no open jobs
 or Auth sessions, four human memberships and no storage policies. Do not run
 concurrent checks. Operator requires an authorised Supabase CLI session on

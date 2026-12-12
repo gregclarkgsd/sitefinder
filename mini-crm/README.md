@@ -22,6 +22,21 @@ before starting Vite or building. Never commit the template, generated vendor mo
 A fresh checkout without these files uses the standard UI. Provide the licensed source privately
 on an authorised build host before deploying the NexaCRM version.
 
+## Walkthrough
+
+Choose Alder Finishes → Companies → Greenbank Build → Show in project table.
+In People, choose Quantity surveyor and open a person to inspect their project.
+Find contact gaps returns to projects without a published name; that does not mean
+a named site manager is the buyer. Research lists company-level candidates separately.
+Switch workspace → Birch Roofing to see a different directory and project 42.
+
+On a private Mac, after the build, `node scripts/security/hosted/workspace-app.mjs`
+accepts only the staging publishable key on standard input (one line) and serves the
+signed-in app at http://127.0.0.1:5201/workspace/ on loopback. No passwords are
+provisioned or saved. Never enter a production password or supply privileged keys.
+The MCP workspace search accepts seen_from, seen_to, site_role, missing_site_contact
+and contact (new_uncontacted, queued, contacted or review). No history means review.
+
 ## Signed-in entry
 
 Run `npm run build:workspace`. On a dedicated workspace host only, configure
