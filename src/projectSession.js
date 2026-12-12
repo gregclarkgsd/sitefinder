@@ -26,11 +26,15 @@ export function projectSession(cloudEnabled, getStorage=()=>window.localStorage)
   return {restore,save};
 }
 
-export async function loadProjectList(response) {
+export async function loadProjectFeed(response) {
   if (!response.ok) throw new Error('Unable to load projects. Check your access and retry.');
   const data=await response.json();
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
-  return data.projects;
+  return {projects:data.projects,stale:data.stale===true};
+}
+
+export async function loadProjectList(response) {
+  return (await loadProjectFeed(response)).projects;
 }
 
 // A superseded request must not populate a different drawer, even if its

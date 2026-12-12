@@ -1,4 +1,6 @@
 import express from 'express';
+import { readPages } from './supabase/functions/_shared/read-pages.js';
+import { assertSafeCcsFeedSnapshot } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -173,6 +175,10 @@ export function isTargetProject(project) {
   return targetAuthority.test(String(project.LaId || ''));
 }
 
+function markersStale() {
+  return Boolean(markerCache.lastError || Date.now() - markerCache.at >= CACHE_TTL_MS);
+}
+
 async function markers() {
   if (Date.now() - markerCache.at < CACHE_TTL_MS && markerCache.data.length) return markerCache.data;
   if (markerRefresh) return markerRefresh;
@@ -182,9 +188,13 @@ async function markers() {
       const response = await fetch(MARKERS, { signal: AbortSignal.timeout(20_000) });
       if (!response.ok) throw new Error(`CCS marker feed returned ${response.status}`);
       const raw = await response.json();
+      if (!Array.isArray(raw) || raw.some(row => !row?.Id || typeof row.Id !== 'string')) {
+        throw new Error('Invalid CCS feed');
+      }
+      assertSafeCcsFeedSnapshot(raw, raw.filter(isTargetProject).length, markerCache.data.filter(isTargetProject).length);
       markerCache = {
         at: Date.now(),
-        data: Array.isArray(raw) ? raw : [],
+        data: raw,
         lastAttemptAt: markerCache.lastAttemptAt,
         lastError: null,
       };
@@ -207,18 +217,10 @@ async function projectSchedules() {
   scheduleRefresh = (async () => {
     scheduleCache.lastAttemptAt = Date.now();
     try {
-      const rows = [];
-      const pageSize = 1000;
-      for (let from = 0; ; from += pageSize) {
-        const { data, error } = await authClient
-          .from('ccs_project_schedule')
-          .select('project_id,site_start_date,site_end_date,site_closed,is_active')
-          .eq('is_active', true)
-          .range(from, from + pageSize - 1);
-        if (error) throw error;
-        rows.push(...(data || []));
-        if (!data || data.length < pageSize) break;
-      }
+      const rows = await readPages(options => authClient.from('ccs_project_schedule')
+        .select('project_id,site_start_date,site_end_date,site_closed,is_active', options)
+        .eq('is_active', true), 'project_id');
+      if (!rows.length) throw new Error('No schedule available');
       scheduleCache = {
         at: Date.now(),
         data: new Map(rows.map(row => [String(row.project_id), row])),
@@ -297,8 +299,12 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       return res.status(403).json({error:'Workspace access changed'});
     }
     res.set('Cache-Control', 'private, no-store');
-    res.json({ source: MARKERS, updatedAt: req.workspace ? null : new Date(markerCache.at).toISOString(), total: filtered.length, projects: filtered });
-  } catch (error) { res.status(502).json({ error: error.message }); }
+    res.json({
+      source: MARKERS, updatedAt: req.workspace ? null : new Date(markerCache.at).toISOString(),
+      stale: !req.workspace && (markersStale() || Boolean(scheduleCache.lastError)),
+      total: filtered.length, projects: filtered,
+    });
+  } catch { res.status(502).json({ error: 'Project feed unavailable' }); }
 });
 
 app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
@@ -509,19 +515,18 @@ app.use('/api', requireSiteFinderAuth, (_req, res) => {
 
 app.get('/health', (_req, res) => {
   if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled'});
-  const markerAgeMs = markerCache.at ? Date.now() - markerCache.at : null;
   res.json({
     ok: Boolean(markerCache.data.length) || !markerCache.lastError,
     markerCacheStatus: markerCache.data.length
-      ? (markerAgeMs > CACHE_TTL_MS ? 'stale' : 'ready')
+      ? (markersStale() ? 'stale' : 'ready')
       : (markerCache.lastError ? 'error' : 'warming'),
     markerCacheAt: markerCache.at || null,
     markerCacheProjects: markerCache.data.length,
     markerCacheLastAttemptAt: markerCache.lastAttemptAt || null,
-    markerCacheLastError: markerCache.lastError,
+    markerCacheLastError: markerCache.lastError ? 'Refresh failed' : null,
     scheduleCacheAt: scheduleCache.at || null,
     scheduleCacheProjects: scheduleCache.data.size,
-    scheduleCacheLastError: scheduleCache.lastError,
+    scheduleCacheLastError: scheduleCache.lastError ? 'Refresh failed' : null,
   });
 });
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -532,7 +537,7 @@ if (useWorkspaces) {
 }
 app.use(express.static(path.join(root, 'dist')));
 app.use((req, res, next) => req.method === 'GET' ? res.sendFile(path.join(root, 'dist', 'index.html')) : next());
-if (!useWorkspaces) setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 30 * 60_000).unref();
+if (!useWorkspaces) setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 5 * 60_000).unref();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`GSD SiteFinder listening on port ${PORT}`);
   if (!useWorkspaces) Promise.all([markers(), projectSchedules()])

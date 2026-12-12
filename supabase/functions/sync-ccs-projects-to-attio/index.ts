@@ -1,3 +1,4 @@
+import { programmeEstimate } from '../_shared/programme.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -423,33 +424,6 @@ function dataCompleteness(project: ProjectRow, enrichment: Enrichment) {
 
 function deriveEnrichment(project: ProjectRow): Enrichment {
   const existing = firstRelation(project.ccs_project_enrichment) || {};
-  const start = project.site_start_date ? new Date(`${project.site_start_date}T00:00:00Z`) : null;
-  const end = project.site_end_date ? new Date(`${project.site_end_date}T00:00:00Z`) : null;
-  const now = new Date();
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const monthsRemaining = end
-    ? Math.round((end.getTime() - today.getTime()) / (30.4375 * 86_400_000))
-    : null;
-
-  let programmeStage = 'unknown';
-  if (project.site_closed || (end && end < today)) programmeStage = 'closed';
-  else if (start && end && end > start) {
-    if (today <= start) programmeStage = 'early';
-    else {
-      const progress = (today.getTime() - start.getTime()) / (end.getTime() - start.getTime());
-      programmeStage = progress < 0.33 ? 'early' : progress < 0.67 ? 'mid' : 'late';
-    }
-  }
-
-  let gsdTiming = 'unknown';
-  if (end) {
-    if (end < today) gsdTiming = 'overdue';
-    else if (monthsRemaining !== null && monthsRemaining <= 3) gsdTiming = 'completing_0_3m';
-    else if (monthsRemaining !== null && monthsRemaining <= 9) gsdTiming = 'decorating_3_9m';
-    else if (monthsRemaining !== null && monthsRemaining <= 18) gsdTiming = 'monitor_9_18m';
-    else gsdTiming = 'early_over_18m';
-  }
-
   const details = project.detail_data || {};
   const registrationValue = details.AllRegistrations;
   const mapUrl = project.latitude === null || project.longitude === null
@@ -469,9 +443,7 @@ function deriveEnrichment(project: ProjectRow): Enrichment {
   return {
     ...existing,
     ...classification,
-    programme_stage: programmeStage,
-    gsd_timing: gsdTiming,
-    months_remaining: monthsRemaining,
+    ...programmeEstimate(project),
     map_url: mapUrl,
     ccs_rating: String(details.PerformanceLevel || existing.ccs_rating || '').trim() || null,
     complaints_count: safeNumber(details.NumberOfComplaints) ?? existing.complaints_count ?? null,

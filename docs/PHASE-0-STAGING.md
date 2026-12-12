@@ -145,7 +145,9 @@ approval for upgrades, paid extras, a production restore or a customer rollout.
   public base tables, no anonymous table writes, anonymous reads limited to
   ccs_project_schedule. No browser-executable security definers found in public.
   Two active cron jobs (nightly import and Gmail watch renewal); last successful
-  sync at 02:00 UTC preceded the fix. Post-change import and signed-in UI still pending.
+  sync at 02:00 UTC preceded the fix. Signed-in production list and drawer
+  passed later on 12 December. Post-change scheduled import still pending.
+  See [walkthrough and local retest](PHASE-0-SECURITY.md#signed-in-walkthrough-and-local-retest--2200-utc).
 - 34 domain-based policies on 17 tables; no public tenant_id columns.
   Ten tables previously granted authenticated TRUNCATE, REFERENCES, TRIGGER and MAINTAIN.
   These are database privileges, not evidence of an API action or past compromise.

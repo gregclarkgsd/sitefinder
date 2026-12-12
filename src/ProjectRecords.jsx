@@ -2,8 +2,8 @@ import React from 'react';
 import {Search, MapPin, ExternalLink, Star, StickyNote, X, Phone, Mail, CalendarDays} from 'lucide-react';
 import {postcodeFromAddress} from '../supabase/functions/_shared/project-enrichment.js';
 
-export const NEW_DAYS = 7;
-export const fmtDate = d => d ? new Intl.DateTimeFormat('en-GB').format(new Date(d)) : 'Not published';
+import {recentActivity} from './projectStatus';
+export const fmtDate = d => d && Number.isFinite(Date.parse(d)) ? new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London'}).format(new Date(d)) : 'Not published';
 export const value = (v, fallbackText='Not published') => String(v || '').trim() || fallbackText;
 export const timingLabel = timing => ({
   completing_0_3m:'Completing 0–3 months',
@@ -35,12 +35,12 @@ export function ProjectTable({readOnly=false,loading,projects,selected,saved,not
   return <div className="table-wrap"><table className="projects-table"><thead><tr><th>Project</th><th>Contractor</th><th>Opportunity</th><th>Location</th><th>Finish</th><th>Contact</th>{!readOnly&&<><th>Attio</th><th>Saved</th><th>Notes</th></>}</tr></thead><tbody>{loading?<tr><td colSpan={readOnly?6:9} className="empty">{readOnly?'Loading workspace projects…':'Loading the live CCS feed…'}</td></tr>:projects.length===0?<tr><td colSpan={readOnly?6:9} className="empty"><Search size={24}/><b>No projects found</b><span>Try changing your search or filters.</span></td></tr>:projects.map(p=>{
     const meta=history[p.Id]||{}, intelligence=enrichment[p.Id]||{}, attioLink=attioLinks[p.Id];
     const endDate=meta.site_end_date||p.SiteEndDate;
-    const isNew=meta.discovered_after_baseline&&Date.now()-new Date(meta.first_seen_at).getTime()<=NEW_DAYS*86400000;
-    const isUpdated=meta.last_changed_at&&Date.now()-new Date(meta.last_changed_at).getTime()<=NEW_DAYS*86400000&&new Date(meta.last_changed_at).getTime()>new Date(meta.first_seen_at).getTime()+1000&&!isNew;
+    const activity=recentActivity(meta);
+    const isNew=activity==='new', isUpdated=activity==='updated';
     const contactChannels=[meta.marker_email&&'email',meta.site_manager_phone&&'phone'].filter(Boolean).join(' + ');
     const classification=[intelligence.sector,intelligence.work_type].filter(Boolean).join(' · ');
     return <tr key={p.Id} data-completion-date={endDate||''} className={selected?.Id===p.Id?'selected':''}>
-      <td><div className="project-line"><button className="project" onClick={()=>open(p)}>{p.Name}</button>{isNew&&<span className="badge new">New</span>}{isUpdated&&<span className="badge updated">Updated</span>}{tracking[p.Id]?.stage&&tracking[p.Id].stage!=='new'&&<span className={`badge stage-${tracking[p.Id].stage}`}>{tracking[p.Id].stage}</span>}</div><small>CCS {p.Id.replace('site','')} · {projectCompleteness(p,meta,intelligence)}% data coverage</small></td>
+      <td><div className="project-line"><button className="project" onClick={()=>open(p)}>{p.Name}</button>{isNew&&<span className="badge new">New</span>}{isUpdated&&<span className="badge updated">Updated</span>}{tracking[p.Id]?.stage&&tracking[p.Id].stage!=='new'&&<span className={`badge stage-${tracking[p.Id].stage}`}>{tracking[p.Id].stage}</span>}</div><small>CCS {p.Id.replace('site','')} · {!readOnly&&`First seen ${meta.first_seen_at?fmtDate(meta.first_seen_at):'unknown'} · `}{projectCompleteness(p,meta,intelligence)}% data coverage</small></td>
       <td>{value(p.MainContractor)}</td>
       <td className="opportunity-cell"><span className={`timing-pill timing-${intelligence.gsd_timing||'unknown'}`}>{timingLabel(intelligence.gsd_timing)}</span><small>{classification||programmeLabel(intelligence.programme_stage)}</small></td>
       <td><MapPin size={14}/><span>{postcodeFromAddress(meta.address)||value(p.LaId)}</span></td>
@@ -83,8 +83,8 @@ export function ProjectDrawer({detailError,className='',selected,detail,close,me
       <section><h3>CCS site contact</h3><h4>{contactName}</h4><p>{contactRole}</p>{!readOnly&&contactPhone&&<a href={`tel:${contactPhone}`}><Phone size={15}/>{contactPhone}</a>}{!readOnly&&contactEmail&&<a href={`mailto:${contactEmail}`}><Mail size={15}/>{contactEmail}</a>}{!readOnly&&<small className="native-source">Published by CCS and held in SiteFinder</small>}</section>
       {!readOnly&&<section className="facts"><h3>Project intelligence</h3><dl>
         <dt>GSD Timing</dt><dd>{label(enrichment.gsd_timing)}</dd>
-        <dt>Programme</dt><dd>{label(enrichment.programme_stage)}</dd>
-        <dt>Months Remaining</dt><dd>{enrichment.months_remaining??'Unknown'}</dd>
+        <dt>Estimated programme</dt><dd>{label(enrichment.programme_stage)}</dd>
+        <dt>Months to planned finish</dt><dd>{enrichment.gsd_timing==='overdue'?'Past planned finish':enrichment.months_remaining??'Unknown'}</dd>
         <dt>Fit Out</dt><dd>{label(enrichment.fit_out_state)}</dd>
         <dt>New Build Housing</dt><dd>{label(enrichment.new_build_housing_state)}</dd>
         <dt>Sector</dt><dd>{enrichment.sector||'Unknown'}</dd>

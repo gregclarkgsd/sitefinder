@@ -302,7 +302,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
 }
 
 export function CommunicationTimeline({ communications }) {
-  if (!communications.length) return <p className="communication-empty">No communication recorded for this project yet.</p>;
+  if (!communications.length) return <p className="communication-empty">No communication logged in SiteFinder. Check other channels before contacting.</p>;
   return <div className="communication-timeline">{communications
     .toSorted((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at))
     .map(item => <article key={item.id}>

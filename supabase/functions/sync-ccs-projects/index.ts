@@ -1,3 +1,4 @@
+import { readPages } from '../_shared/read-pages.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -71,17 +72,9 @@ async function concurrentMap<T, R>(items: T[], limit: number, worker: (item: T) 
 }
 
 async function fetchExistingProjects(db: any) {
-  const rows: any[] = [];
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await db
-      .from('ccs_projects')
-      .select('project_id,payload_hash,detail_hash,first_seen_at,discovered_after_baseline,last_changed_at,detail_last_checked_at,detail_data,is_active')
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < pageSize) return rows;
-  }
+  return readPages((options: object) => db.from('ccs_projects')
+    .select('project_id,payload_hash,detail_hash,first_seen_at,discovered_after_baseline,last_changed_at,detail_last_checked_at,detail_data,is_active', options),
+    'project_id');
 }
 
 Deno.serve(async request => {

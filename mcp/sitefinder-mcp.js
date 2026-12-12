@@ -129,6 +129,7 @@ export function createSiteFinderMcpServer(options = {}) {
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
+        feed_stale: feed.stale ?? null,
         total_matches: matches.length,
         offset,
         returned: Math.min(limit, Math.max(0, matches.length - offset)),
@@ -263,6 +264,7 @@ export function createSiteFinderMcpServer(options = {}) {
         sitefinder_url: client.origin,
         active_projects: Number(feed.total || 0),
         feed_updated_at: feed.updatedAt || null,
+        feed_stale: feed.stale ?? null,
         marker_cache_at: health.markerCacheAt || null,
         source: feed.source,
       });

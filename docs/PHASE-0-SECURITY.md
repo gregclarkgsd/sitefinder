@@ -2,6 +2,31 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Signed-in walkthrough and local retest — 22:00 UTC
+
+Production, read-only: the register, default filters and one project drawer
+loaded after sign-in. Contact, source, programme and the Attio link were
+visible; the external record was not opened. No saves, CRM activity or sends.
+The live list showed 1,445 active projects. The completed 02:00 import
+recorded 1,444, three new, five changed and zero detail errors. These are
+different snapshots. A count difference alone does not identify a missing
+project. Render reported a stale marker cache despite a healthy listener.
+
+Local only: preserve a good snapshot on bad feeds, signal staleness, order
+and count paged reads, show newest known discovery first, recompute calendar
+estimates independently of CRM sync, and disable outreach on incomplete
+history or suppression reads. Check prior email activity at approval and
+send claim. Discovery is not a source publication date; programme estimates
+are not site progress. The changes do not reconcile other contact channels.
+
+129 Node tests, app build, 141 worker tests, Edge type checks, three Deno
+tests and both offline database rehearsals passed. Draft #24 at 69c375c
+passed all four existing checks, **before** the local walkthrough fixes.
+New review push and expanded workflow permission are separate decisions.
+No deployment. Check the 13 December 02:00 UTC scheduled run read-only,
+then compare the cache and schedule timestamps with the completed run.
+Do not manually trigger a sync to prove success.
+
 ## Clean install fix — 12 December 2026
 
 **Review only; no production replay.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
@@ -54,8 +79,8 @@ warning during CLI replay remains; do not assume that timeout was enforced.
 Keep the original CI job as a release gate.
 
 Production cron and the last completed sync were checked read-only; that run
-predates the fix. Check the 13 December 02:00 UTC run separately. Live UI
-required sign-in. [Sandbox steps](PHASE-0-SANDBOX.md) await separate approval.
+predates the fix. Check the 13 December 02:00 UTC run separately.
+[Sandbox steps](PHASE-0-SANDBOX.md) await separate approval.
 
 ## Readiness decision — 20:03 UTC
 
@@ -87,13 +112,12 @@ application or an approved migration target.
 
 Both local worker fixtures rejected foreign approvals, unlabelled manifests,
 same-ID domain substitutions and an approval change during the claim. No
-live providers tested. The production checks, sandbox permissions and
-GitHub draft PR are awaiting authorisation.
+live providers tested. Sandbox permissions are outstanding.
 
 ### Remaining release gates
 
-1. Check the next scheduled import and authenticated production project list
-   and detail reads. Do not run an import manually or trigger any outreach.
+1. Check the next scheduled import and cache freshness. Repeat signed-in
+   reads after any approved release. Do not run an import manually or trigger outreach.
 2. Test real Attio and email callbacks only in separate approved sandbox
    accounts. The SQL simulations are not a live provider connection.
 3. Confirm historical ownership, rights per workspace, a masked recovery
@@ -112,7 +136,7 @@ GitHub draft PR are awaiting authorisation.
 - The four legacy batch tables had anonymous and authenticated grants. Twelve older tables had anonymous read policies. Five reporting views used owner permissions. The current app does not reference these names. The 24-hour edge-log sample found no corresponding legacy REST paths, scratch names, or GraphQL requests; this cannot rule out earlier activity, direct connections, indirect access, or other clients. Preserve logs and have the data owner assess historic access separately. No customer data needed in this repo.
 - Production readback: zero public tables with RLS disabled (was four), zero anonymous writes, public schedule read retained. No browser grants on 21 quarantined objects; service reads retained on all 21. Five views use invoker rights and four trigger functions have pinned paths. No error-level security advisor findings. No business rows changed by this migration.
 - Follow up: review GraphQL visibility (schedule and signed-in surfaces), extension placement and intentional policy-free tables. Review historic access separately.
-- Both scheduled jobs unchanged. Last confirmed successful import preceded the fix (02:00 UTC). Verify the next scheduled import, stale Render marker cache and signed-in project reads without triggering outbound actions. A passing health endpoint is not an end-to-end test.
+- Both scheduled jobs unchanged. Last confirmed successful import preceded the fix (02:00 UTC). Signed-in reads passed. Verify the next scheduled import and stale Render marker cache without triggering outbound actions. A passing health endpoint is not an end-to-end test.
 - If an authorised consumer fails: stop that consumer and inspect its access requirements. Roll forward with a narrowly scoped server role or private wrapper, never reinstate broad anonymous grants. No business rows are modified. Keep the capture of original grants and policy definitions in restricted operational records, not client assets.
 
 ## Reproduction and release gates

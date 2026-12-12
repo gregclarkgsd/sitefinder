@@ -1,3 +1,4 @@
+import { hasPriorContact, requireNoPriorContact } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -178,9 +179,7 @@ async function claimSend(
       .eq('follow_up_step', Number(lead.follow_up_step || 0))
       .eq('next_follow_up_at', lead.next_follow_up_at);
   } else {
-    query = query
-      .eq('status', 'approved')
-      .is('gmail_message_id', null);
+    query = requireNoPriorContact(query.eq('status', 'approved'));
   }
   if (lead.updated_at) {
     query = query.eq('updated_at', lead.updated_at);
@@ -343,8 +342,8 @@ Deno.serve(async req => {
   if (!isFollowUp && lead.status !== 'approved') {
     return json({ error: 'The first email must be approved before sending' }, 409);
   }
-  if (!isFollowUp && lead.gmail_message_id) {
-    return json({ error: 'This approved email has already been sent' }, 409);
+  if (!isFollowUp && hasPriorContact(lead)) {
+    return json({ error: 'Prior email activity exists. Review the thread before contacting again.' }, 409);
   }
   if (isFollowUp) {
     if (!lead.follow_up_enabled || !['sent', 'followup_due'].includes(lead.status)) {
