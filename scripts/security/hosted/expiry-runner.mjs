@@ -5,6 +5,7 @@ import {networkInterfaces} from 'node:os';
 import {createClient} from '@supabase/supabase-js';
 import {startExpiryApi} from './local-api.mjs';
 import {verifyExpiry} from './verify-expiry.mjs';
+import {verifyRecovery} from './verify-recovery.mjs';
 
 if(Object.values(networkInterfaces()).flat().some(n=>!n.internal)) throw Error('Requires isolated loopback');
 const gateway=createServer((req,res)=>{
@@ -26,13 +27,19 @@ try {
   for await(const chunk of process.stdin)input+=chunk;
   const accounts=JSON.parse(input);
   const key='local-test-only';
-  api=await startExpiryApi(key);
-  const client=accessToken=>createClient('http://127.0.0.1:57981',key,{
-    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken
+  const client=(accessToken,realtime)=>createClient('http://127.0.0.1:57981',key,{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
-  await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
+  if(process.argv[2]==='--realtime'){
+    const removedIndex=Number(process.argv[3]);
+    if(![0,1].includes(removedIndex))throw Error('Expected a contractor index');
+    await verifyRecovery({gateway,accounts,client,removedIndex});
+  }else{
+    api=await startExpiryApi(key);
+    await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
+  }
 } catch(error) {
-  const location=error.stack?.match(/(?:surfaces|verify-expiry|expiry-runner)\.mjs:\d+/)?.[0];
+  const location=error.stack?.match(/(?:surfaces|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
   console.error('Stopped at',location||'local runner');
   process.exitCode=1;
 } finally {

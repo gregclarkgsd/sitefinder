@@ -4,6 +4,28 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Automatic subscription recovery — local only, 22:29 UTC
+
+The [network-disabled rehearsal](../scripts/security/hosted/README.md#offline-first)
+exercises real Auth, PostgREST, PostgreSQL logical replication and Realtime.
+An initial run joined channels but missed markers. Both local and hosted
+test helpers now await the database subscription as well as channel join.
+The updated hosted helper has **not** been run on staging.
+
+Two runs dropped the TCP sockets for both admins and the shared viewer.
+While disconnected, an admin removed the viewer from Alder in the first
+run, Birch in the second. All six connections recovered without manually
+resubscribing. For each run, each admin received two own markers before
+and two after, the viewer four before and two for the remaining workspace
+after. Exact IDs and order matched. Each re-read returned just the expected
+tenant for project 42. The separate admin subscription and foreign insert
+checks also passed. Restored four memberships, zero remaining sessions
+and enabled workers. No ports or external providers.
+
+This is SDK and database evidence, not hosted browser recovery. It does
+not guarantee delivery during outages. The read-only register separately
+refetches on browser reconnect; it is not driven by these subscriptions.
+
 ## Real token expiry — local only, 22:21 UTC
 
 The [offline expiry rehearsal](../scripts/security/hosted/README.md#offline-first)

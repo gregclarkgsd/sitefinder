@@ -18,22 +18,54 @@ export async function denyDirectFiles(db,teams) {
 async function observe(db,seen) {
   await db.realtime.setAuth((await db.auth.getSession()).data.session.access_token);
   return new Promise((resolve,reject)=>{
-    const channel=db.channel('refresh-'+randomUUID()).on('postgres_changes',
-      {event:'INSERT',schema:'public',table:'workspace_refresh'},p=>seen.push(p.new));
-    channel.subscribe(status=>{
-      if(status==='SUBSCRIBED') resolve();
-      if(['TIMED_OUT','CHANNEL_ERROR','CLOSED'].includes(status)) reject(Error('Subscription failed'));
-    },10000);
+    const timeout=setTimeout(()=>finish(false),15000);
+    function finish(ok){
+      clearTimeout(timeout);
+      if(ok)resolve();
+      else reject(Error('Subscription failed'));
+    }
+    watchMarkers(db,seen,status=>{
+      if(status==='READY')finish(true);
+      if(['TIMED_OUT','CHANNEL_ERROR','CLOSED'].includes(status))finish(false);
+    });
   });
 }
 
-async function marker(db,tenant_id) {
+// Joining a channel alone does not mean the database changefeed is listening.
+export function watchMarkers(db,seen,report){
+  let joined=false,replicating=false,ready=false;
+  function check(){
+    if(joined&&replicating&&!ready){
+      ready=true;
+      report('READY');
+    }
+  }
+  return db.channel('refresh-'+randomUUID()).on('system',{},message=>{
+    if(message.extension!=='postgres_changes')return;
+    if(message.status==='ok'){
+      replicating=true;
+      check();
+    }else{
+      replicating=ready=false;
+      report('CHANNEL_ERROR');
+    }
+  }).on('postgres_changes',
+    {event:'INSERT',schema:'public',table:'workspace_refresh'},p=>seen.push(p.new)
+  ).subscribe(status=>{
+    if(status==='SUBSCRIBED')joined=true;
+    else joined=replicating=ready=false;
+    report(status);
+    check();
+  },10000);
+}
+
+export async function marker(db,tenant_id) {
   const {data,error}=await db.from('workspace_refresh').insert({tenant_id}).select('id,tenant_id').single();
   assert.equal(error,null);
   return data;
 }
 
-async function expectMarkers(seen,expected) {
+export async function expectMarkers(seen,expected) {
   for(let tries=0;tries<100 && seen.length<expected.length;tries++)
     await new Promise(resolve=>setTimeout(resolve,100));
   assert.deepEqual(seen.map(r=>[r.id,r.tenant_id]),expected.map(r=>[r.id,r.tenant_id]));

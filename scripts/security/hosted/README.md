@@ -19,6 +19,19 @@ Never run the hosted steps in CI or against a project with real users.
   termination inspect only the printed random stack prefix for cleanup.
   This is not the hosted gateway, browser, Storage or Realtime.
 
+- `node scripts/security/hosted/local-expiry.mjs --realtime` runs a separate
+  outage test. Also cache public.ecr.aws/supabase/postgres:17.6.1.167
+  (for wal2json) and public.ecr.aws/supabase/realtime:v2.130.0. An empty
+  cluster runs the platform's own Realtime bootstrap. The three users have
+  300-second tokens. The local gateway drops all three sockets, holds them
+  disconnected through a viewer membership removal, then allows the SDK
+  to reconnect on its existing channels. Expect a channel error for each
+  interrupted socket, then both channel and database acknowledgement,
+  scoped INSERT markers and rechecked project visibility. It signs out,
+  restores the viewer and repeats with the other membership removed.
+  This exercises the Node SDK and local database, not a hosted outage or
+  replay of missed changes. No commands affect the host network.
+
 - For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
   from the repository root. Use the printed loopback URL in one tab, with
   one simulated session. It runs the same React entry point with fixed test
