@@ -1,0 +1,139 @@
+import { useEffect, useState } from "react";
+import { RecordDrawer } from "sitefinder-ui";
+import { Button } from "@/components/ui/button";
+import {
+  displayDate,
+  programme,
+  title,
+  type Project,
+  type Detail,
+  type Read,
+} from "./projects";
+
+export function ProjectDrawer({
+  project: p,
+  team,
+  read,
+  today,
+  close,
+  company,
+}: {
+  project: Project;
+  team: string;
+  read: Read;
+  today: string;
+  close: () => void;
+  company: (s: string) => void;
+}) {
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    const timeout = setTimeout(() => {
+      request.abort();
+      setFailed(true);
+    }, 15000);
+    async function load() {
+      try {
+        const response = await read(
+          team,
+          "projects/" + encodeURIComponent(p.Id),
+          request.signal,
+        );
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!request.signal.aborted) setDetail(data);
+      } catch {
+        if (!request.signal.aborted) setFailed(true);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    void load();
+    return () => {
+      clearTimeout(timeout);
+      request.abort();
+    };
+  }, [team, p.Id, read]);
+  const manager = [detail?.SiteManagerFirstName, detail?.SiteManagerLastName]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <RecordDrawer
+      title={title(p)}
+      subtitle={
+        "CCS " + p.Id.replace(/^site/, "") + " · " + programme(p, today)
+      }
+      open
+      onOpenChange={(value) => {
+        if (!value) close();
+      }}
+    >
+      <div className="break-words">
+        <h3>Project</h3>
+        <dl>
+          <div>
+            <dt>Main contractor</dt>
+            <dd>{p.MainContractor || "—"}</dd>
+          </div>
+          <div>
+            <dt>Client</dt>
+            <dd>{p.Client || "—"}</dd>
+          </div>
+          <div>
+            <dt>Location</dt>
+            <dd>
+              {detail?.Address || detail?.LocalAuthority || p.LaId || "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>First seen</dt>
+            <dd>{displayDate(p.FirstSeenAt)}</dd>
+          </div>
+          <div>
+            <dt>Site start</dt>
+            <dd>{displayDate(p.SiteStartDate)}</dd>
+          </div>
+          <div>
+            <dt>Site finish</dt>
+            <dd>{displayDate(p.SiteEndDate)}</dd>
+          </div>
+        </dl>
+        {failed ? (
+          <p role="alert">Additional site details unavailable.</p>
+        ) : !detail ? (
+          <p role="status">Loading site details…</p>
+        ) : (
+          <>
+            <p>{detail.Summary || detail.ContractorText}</p>
+            <h3>Site contact</h3>
+            <div>
+              {manager || "Name not published"}
+              <small>{detail.SiteManagerJobTitle}</small>
+            </div>
+            <p>{detail.SiteManagerPhone || "Phone not published"}</p>
+          </>
+        )}
+        <h3>Outreach</h3>
+        <p>{p.Contact?.label || "Contact history unavailable"}</p>
+        <p className="muted">
+          {p.Contact?.group === "queued"
+            ? "In the queue, not confirmed sent."
+            : p.Contact?.group === "contacted"
+              ? "Activity recorded for this project."
+              : p.Contact?.group === "review"
+                ? "Hold outreach. Review the project history."
+                : "Check the CRM before making contact."}
+        </p>
+        {p.MainContractor && (
+          <Button
+            className="mt-6 w-full"
+            onClick={() => company(p.MainContractor!)}
+          >
+            View all projects for this contractor
+          </Button>
+        )}
+      </div>
+    </RecordDrawer>
+  );
+}

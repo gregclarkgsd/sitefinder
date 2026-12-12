@@ -66,7 +66,8 @@ export async function workspaceProjects(workspace) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
       if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
-      rows.push({...row.source_data,Id:row.project_id,SiteStartDate:row.site_start_date,
+      rows.push({...row.source_data,Id:row.project_id,FirstSeenAt:undefined,
+        DiscoveredAfterBaseline:undefined,Contact:undefined,SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
     }
     if (rows.length === total) return rows;

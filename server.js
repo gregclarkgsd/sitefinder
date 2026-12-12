@@ -295,6 +295,15 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
     const all = req.workspace ? await workspaceProjects(req.workspace) : await enrichedMarkers();
+    if (req.workspace && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled') {
+      try {
+        const {attachProjectHistory}=await import('./workspace-history.js');
+        await attachProjectHistory(req.workspace,all);
+      } catch {
+        // An unavailable history source must never imply permission to contact.
+        for (const project of all) delete project.Contact;
+      }
+    }
     const filtered = all.filter(x => {
       const haystack = [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
@@ -539,6 +548,24 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 // The legacy SPA reads directly from Supabase and has shared browser storage.
 // Do not expose that bundle on the workspace API, even for deep links.
 if (useWorkspaces) {
+  if (process.env.SITEFINDER_WORKSPACE_UI==='enabled') {
+    const url=new URL(supabaseUrl);
+    if (url.origin!==supabaseUrl || url.protocol!=='https:' || !url.hostname.endsWith('.supabase.co')
+        || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(supabaseKey||'')) {
+      throw new Error('Workspace UI requires a hosted Supabase origin and publishable key');
+    }
+    const workspace=express.Router();
+    workspace.use((_req,res,next)=>{
+      res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+        'X-Content-Type-Options':'nosniff',
+        'Content-Security-Policy':"default-src 'self'; connect-src 'self' "+url.origin+
+          "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"});
+      next();
+    });
+    workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey}));
+    workspace.use(express.static(path.join(root,'mini-crm','dist'),{cacheControl:false}));
+    app.use('/workspace',workspace);
+  }
   app.use((_req,res) => res.set('Cache-Control','no-store').status(404).json({error:'Workspace API only'}));
 }
 app.use(express.static(path.join(root, 'dist')));

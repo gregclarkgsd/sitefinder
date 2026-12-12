@@ -1,0 +1,224 @@
+import { useMemo } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronRight,
+  ChevronLeft,
+  Building2,
+  CalendarDays,
+  HardHat,
+  MapPin,
+  CalendarClock,
+  Activity,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  useReactTable,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  type ColumnDef,
+  type HeaderContext,
+} from "@tanstack/react-table";
+import { DataTable } from "sitefinder-ui";
+import { Button } from "@/components/ui/button";
+import { day, displayDate, programme, title, type Project } from "./projects";
+
+function heading(label: string, Icon: LucideIcon) {
+  return ({ column }: HeaderContext<Project, unknown>) => {
+    const sort = column.getIsSorted();
+    const Indicator =
+      sort === "asc" ? ArrowUp : sort === "desc" ? ArrowDown : ArrowUpDown;
+    return (
+      <button
+        className="flex items-center"
+        onClick={column.getToggleSortingHandler()}
+      >
+        <Icon size={15} />
+        {label}
+        <Indicator className={sort ? "blue" : "muted"} size={13} />
+      </button>
+    );
+  };
+}
+const tones: Record<string, string> = {
+  Upcoming: "tone0",
+  "In programme": "tone2",
+  "Check dates": "tone4",
+  "Past finish": "tone1",
+};
+export function ProjectGrid({
+  data,
+  today,
+  open,
+  company,
+}: {
+  data: Project[];
+  today: string;
+  open: (p: Project) => void;
+  company: (name: string) => void;
+}) {
+  const columns = useMemo<ColumnDef<Project>[]>(
+    () => [
+      {
+        id: "mark",
+        size: 46,
+        header: "",
+        cell: ({ row }) => (
+          <span className={"avatar square tone" + (row.index % 6)}>
+            {title(row.original)[0]}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "Name",
+        size: 240,
+        header: heading("Project", HardHat),
+        cell: ({ row }) => (
+          <button
+            className="name"
+            title={title(row.original)}
+            onClick={() => open(row.original)}
+          >
+            <span>{title(row.original)}</span>
+          </button>
+        ),
+      },
+      {
+        id: "seen",
+        accessorFn: (p) => day(p.FirstSeenAt),
+        sortUndefined: "last",
+        sortingFn: "basic",
+        header: heading("First seen", CalendarClock),
+        cell: ({ row }) => displayDate(row.original.FirstSeenAt),
+      },
+      {
+        accessorKey: "MainContractor",
+        size: 195,
+        header: heading("Main contractor", Building2),
+        cell: ({ row }) => {
+          const name = row.original.MainContractor;
+          return name ? (
+            <button
+              className="name"
+              title={"Show projects for " + name}
+              onClick={() => company(name)}
+            >
+              <span>{name}</span>
+            </button>
+          ) : (
+            "—"
+          );
+        },
+      },
+      {
+        accessorKey: "LaId",
+        header: heading("Location", MapPin),
+        cell: ({ row }) => row.original.LaId || "—",
+      },
+      {
+        id: "contact",
+        header: heading("Contact", Activity),
+        accessorFn: (p) => p.Contact?.label,
+        cell: ({ row }) => {
+          const contact = row.original.Contact;
+          const color = contact
+            ? {
+                queued: "tone0",
+                none: "neutral",
+                review: "tone4",
+                contacted: "tone2",
+              }[contact.group]
+            : "neutral";
+          return (
+            <span className={"status " + color}>
+              {contact?.label || "Unknown"}
+            </span>
+          );
+        },
+      },
+      {
+        id: "schedule",
+        header: heading("Programme", Activity),
+        accessorFn: (p) => programme(p, today),
+        cell: ({ getValue }) => {
+          const label = String(getValue());
+          return (
+            <span className={"status " + (tones[label] || "neutral")}>
+              {label}
+            </span>
+          );
+        },
+      },
+      {
+        id: "finish",
+        header: heading("Site finish", CalendarDays),
+        accessorFn: (p) => day(p.SiteEndDate),
+        sortUndefined: "last",
+        sortingFn: "basic",
+        cell: ({ row }) => displayDate(row.original.SiteEndDate),
+      },
+      {
+        id: "open",
+        size: 46,
+        header: "",
+        cell: () => <ChevronRight className="mx-auto muted" size={15} />,
+      },
+    ],
+    [today, open, company],
+  );
+  const table = useReactTable({
+    columns,
+    data,
+    getRowId: (p) => p.Id,
+    enableColumnResizing: false,
+    initialState: {
+      sorting: [{ id: "seen", desc: true }],
+      pagination: { pageIndex: 0, pageSize: 25 },
+    },
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+  return (
+    <>
+      <div className="register overflow-x-auto">
+        <DataTable
+          table={table}
+          label="Projects"
+          onRowClick={open}
+          emptyState={
+            <p className="p-8 text-center">
+              No matching projects. Try changing the filters.
+            </p>
+          }
+        />
+      </div>
+      {table.getPageCount() > 1 && (
+        <div className="flex items-center justify-end gap-3 mt-3 text-xs">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!table.getCanPreviousPage()}
+            onClick={() => table.previousPage()}
+          >
+            <ChevronLeft />
+            Previous
+          </Button>
+          Page {table.getState().pagination.pageIndex + 1} of{" "}
+          {table.getPageCount()}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!table.getCanNextPage()}
+            onClick={() => table.nextPage()}
+          >
+            Next
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}

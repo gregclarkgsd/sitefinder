@@ -1,0 +1,577 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  MailCheck,
+  MailQuestion,
+  Inbox,
+  Ban,
+  HardHat,
+  Building2,
+  CalendarCheck,
+  CalendarClock,
+  CalendarPlus,
+  CalendarX,
+  RefreshCw,
+  Search,
+  LogOut,
+  ArrowLeftRight,
+  Moon,
+  Sun,
+  Table2,
+  SlidersHorizontal,
+} from "lucide-react";
+import {
+  SidebarProvider,
+  Sidebar,
+  SidebarHeader,
+  SidebarTrigger,
+  SidebarMenuButton,
+  SidebarContent,
+  SidebarFooter,
+  SidebarMenuItem,
+  NavigationGroup,
+  useSidebar,
+  Stats,
+} from "sitefinder-ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { watchRegister } from "../../src/workspaceRegister.js";
+import { inboxRange } from "../../src/projectInbox.js";
+import { ProjectGrid } from "./project-grid";
+import { ProjectDrawer } from "./project-drawer";
+import {
+  day,
+  distinct,
+  programme,
+  type Team,
+  type Read,
+  type Project,
+} from "./projects";
+export type { Team } from "./projects";
+
+type Props = {
+  teams: Team[];
+  read: Read;
+  logout: () => void;
+  preview?: boolean;
+};
+export function Register({ teams, read, logout, preview }: Props) {
+  const [id, select] = useState("");
+  const team = teams.find((t) => t.id === id);
+  if (!team)
+    return (
+      <main className="grid min-h-dvh place-items-center p-4">
+        <section className="w-full max-w-md rounded-xl border p-6 space-y-3">
+          <HardHat className="blue" />
+          <h1 className="text-lg">Choose a workspace</h1>
+          <p className="muted">
+            {preview
+              ? "SiteFinder preview · Fictional projects only"
+              : "SiteFinder · Project register"}
+          </p>
+          {teams.map((t) => (
+            <Button
+              key={t.id}
+              variant="outline"
+              className="justify-start w-full"
+              onClick={() => select(t.id)}
+            >
+              <Building2 />
+              {t.name}
+            </Button>
+          ))}
+          {!preview && (
+            <Button variant="ghost" onClick={logout}>
+              Sign out
+            </Button>
+          )}
+        </section>
+      </main>
+    );
+  return (
+    <SidebarProvider className="app">
+      <Selected
+        key={team.id}
+        team={team}
+        read={read}
+        preview={preview}
+        change={() => select("")}
+        logout={logout}
+      />
+    </SidebarProvider>
+  );
+}
+
+// Search state belongs to one explicit workspace selection. A tab switch
+// hides all records, but does not discard the user's place in the list.
+function useFilters() {
+  const [query, search] = useState("");
+  const [view, select] = useState<View>("All projects");
+  const [range, showRange] = useState(false);
+  const [since, from] = useState("");
+  const [untilSeen, to] = useState("");
+  const [firm, setFirm] = useState("");
+  const [location, setLocation] = useState("");
+  const clear = useCallback(() => {
+    search("");
+    from("");
+    to("");
+    showRange(false);
+    setFirm("");
+    setLocation("");
+    select("All projects");
+  }, []);
+  return {
+    query,
+    search,
+    view,
+    select,
+    range,
+    showRange,
+    since,
+    from,
+    untilSeen,
+    to,
+    firm,
+    setFirm,
+    location,
+    setLocation,
+    clear,
+  };
+}
+
+function Selected({
+  team,
+  read,
+  change,
+  logout,
+  preview,
+}: Omit<Props, "teams"> & { team: Team; change: () => void }) {
+  const filters = useFilters();
+  const clearFilters = filters.clear;
+  const [revision, refresh] = useState(0);
+  const [projects, show] = useState<Project[] | null>(null);
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    return watchRegister({
+      id: team.id,
+      read,
+      show,
+      reset: (error: boolean) => {
+        show(null);
+        if (error) clearFilters();
+        fail(error);
+      },
+    });
+  }, [team.id, read, revision, clearFilters]);
+  if (!projects)
+    return (
+      <main className="p-6 space-y-4">
+        <p role="status">
+          {failed
+            ? "Workspace unavailable. Check your connection and retry."
+            : "Loading projects…"}
+        </p>
+        {failed && <Button onClick={() => refresh((n) => n + 1)}>Retry</Button>}
+        <Button variant="ghost" onClick={change}>
+          Switch workspace
+        </Button>
+        {!preview && (
+          <Button variant="ghost" onClick={logout}>
+            Sign out
+          </Button>
+        )}
+      </main>
+    );
+  return (
+    <Board
+      {...{ projects, team, read, change, logout, preview, filters }}
+      reload={() => refresh((n) => n + 1)}
+    />
+  );
+}
+
+const views = [
+  ["All projects", HardHat, "Projects"],
+  ["New yesterday", CalendarPlus, "Companies"],
+  ["New in last 30 days", CalendarClock, "Tasks"],
+  ["Finishing in 90 days", CalendarCheck, "People"],
+  ["Missing dates", CalendarX, "Opportunities"],
+  ["New, no contact", MailQuestion, "People"],
+  ["Contacted", MailCheck, "Tasks"],
+  ["In queue", Inbox, "Companies"],
+  ["Needs review", Ban, "Opportunities"],
+] as const;
+type View = (typeof views)[number][0];
+function Board({
+  filters,
+  projects,
+  team,
+  read,
+  change,
+  logout,
+  preview,
+  reload,
+}: Omit<Props, "teams"> & {
+  team: Team;
+  projects: Project[];
+  filters: ReturnType<typeof useFilters>;
+  change: () => void;
+  reload: () => void;
+}) {
+  const { setOpenMobile } = useSidebar();
+  const {
+    query,
+    search,
+    view,
+    select,
+    range,
+    showRange,
+    since,
+    from,
+    untilSeen,
+    to,
+    firm,
+    setFirm,
+    location,
+    setLocation,
+    clear,
+  } = filters;
+  const [chosen, open] = useState<Project | null>(null);
+  const [dark, theme] = useState(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+  const today = day(new Date().toISOString())!;
+  const [yesterday] = inboxRange(
+    { period: "yesterday", since: "", until: "" },
+    today,
+  );
+  const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
+  const until = new Date(Date.parse(today) + 89 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const company = useCallback(
+    (name: string) => {
+      clear();
+      open(null);
+      setFirm(name);
+    },
+    [clear],
+  );
+  const fresh = useCallback(
+    (p: Project) => {
+      const seen = day(p.FirstSeenAt);
+      return (
+        p.DiscoveredAfterBaseline === true &&
+        seen !== undefined &&
+        seen <= today
+      );
+    },
+    [today],
+  );
+  const groups = useMemo(
+    () => ({
+      "New, no contact": projects.filter(
+        (p) => fresh(p) && p.Contact?.group === "none",
+      ),
+      Contacted: projects.filter(
+        (p) => p.Contact?.group === "contacted" || p.Contact?.contacted,
+      ),
+      "In queue": projects.filter((p) => p.Contact?.group === "queued"),
+      "Needs review": projects.filter(
+        (p) => !p.Contact || p.Contact.group === "review",
+      ),
+      "All projects": projects,
+      "New yesterday": projects.filter(
+        (p) => fresh(p) && day(p.FirstSeenAt) === yesterday,
+      ),
+      "New in last 30 days": projects.filter((p) => {
+        const date = day(p.FirstSeenAt);
+        return fresh(p) && date && date >= month && date <= today;
+      }),
+      "Finishing in 90 days": projects.filter(
+        (p) =>
+          !p.SiteClosed &&
+          p.SiteEndDate &&
+          p.SiteEndDate >= today &&
+          p.SiteEndDate <= until,
+      ),
+      "Missing dates": projects.filter(
+        (p) => programme(p, today) === "Dates missing",
+      ),
+    }),
+    [projects, today, yesterday, month, until, fresh],
+  );
+  const companies = useMemo(
+    () => distinct(projects.map((p) => p.MainContractor)),
+    [projects],
+  );
+  const locations = useMemo(
+    () => distinct(projects.map((p) => p.LaId)),
+    [projects],
+  );
+  const filtered = useMemo(
+    () =>
+      groups[view].filter(
+        (p) =>
+          (!since || (day(p.FirstSeenAt) ?? "") >= since) &&
+          (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
+          (!firm || firm === p.MainContractor) &&
+          (!location || location === p.LaId) &&
+          [p.Name, p.Client, p.MainContractor, p.LaId, p.Id]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      ),
+    [groups, view, firm, location, query, since, untilSeen],
+  );
+  const hasDates = projects.some(
+    (p) => day(p.FirstSeenAt) && p.DiscoveredAfterBaseline != null,
+  );
+  const hasContacts = projects.some((p) => p.Contact);
+  return (
+    <>
+      <Sidebar>
+        <aside className="side">
+          <SidebarHeader className="logo flex-row items-center">
+            <span>
+              <HardHat />
+            </span>
+            <div>
+              SiteFinder
+              <small>
+                {preview ? "Fictional preview" : "Project register"}
+              </small>
+            </div>
+          </SidebarHeader>
+          <SidebarContent className="nav-scroll flex-1 min-h-0">
+            <nav>
+              <NavigationGroup groupLabel={team.name}>
+                {views.map(([label, Icon, page]) => (
+                  <SidebarMenuItem key={label}>
+                    <SidebarMenuButton
+                      className="w-full"
+                      aria-current={view === label ? "page" : undefined}
+                      onClick={() => {
+                        clear();
+                        select(label);
+                        setOpenMobile(false);
+                      }}
+                    >
+                      <Icon data-page={page} />
+                      {label}
+                      <span className="count">
+                        {(!hasDates && label.startsWith("New")) ||
+                        (!hasContacts &&
+                          ["Contacted", "In queue", "New, no contact"].includes(
+                            label,
+                          ))
+                          ? "—"
+                          : groups[label].length}
+                      </span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </NavigationGroup>
+            </nav>
+          </SidebarContent>
+          <SidebarFooter className="grid">
+            <Button variant="outline" onClick={change}>
+              <ArrowLeftRight />
+              Switch workspace
+            </Button>
+            {!preview && (
+              <Button variant="ghost" onClick={logout}>
+                <LogOut />
+                Sign out
+              </Button>
+            )}
+          </SidebarFooter>
+        </aside>
+      </Sidebar>
+      <main>
+        <header>
+          <SidebarTrigger aria-label="Toggle navigation" />
+          <div className="page">
+            <HardHat data-page="Projects" size={17} />
+            Projects
+          </div>
+          <div className="relative search">
+            <Search size={16} />
+            <Input
+              className="pl-9 h-8"
+              type="search"
+              aria-label="Search projects"
+              placeholder="Search projects…"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={dark ? "Light theme" : "Dark theme"}
+            onClick={() =>
+              theme(document.documentElement.classList.toggle("dark"))
+            }
+          >
+            {dark ? <Sun /> : <Moon />}
+          </Button>
+        </header>
+        <section className="body">
+          <div className="toolbar">
+            <h1>
+              <Table2 size={15} />
+              {view}
+              <span>· {filtered.length}</span>
+            </h1>
+            <div className="actions">
+              <select
+                className="field max-w-48"
+                aria-label="Main contractor"
+                value={firm}
+                onChange={(e) => setFirm(e.target.value)}
+              >
+                <option value="">All contractors</option>
+                {companies.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+              <select
+                className="field max-w-40"
+                aria-label="Location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              >
+                <option value="">All locations</option>
+                {locations.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+              <Button
+                variant="ghost"
+                aria-expanded={range}
+                onClick={() => showRange(!range)}
+              >
+                <CalendarPlus />
+                {since || untilSeen ? "Date filtered" : "First seen"}
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={
+                  !since &&
+                  !untilSeen &&
+                  !firm &&
+                  !location &&
+                  !query &&
+                  view === "All projects"
+                }
+                onClick={clear}
+              >
+                <SlidersHorizontal />
+                Reset
+              </Button>
+              <Button onClick={reload}>
+                <RefreshCw />
+                Refresh
+              </Button>
+            </div>
+          </div>
+          {range && (
+            <div className="tools filters pb-3 text-xs">
+              <b>First seen</b>
+              <label>
+                From{" "}
+                <input
+                  className="field"
+                  type="date"
+                  max={untilSeen || today}
+                  value={since}
+                  onChange={(e) => from(e.target.value)}
+                />
+              </label>
+              <label>
+                To{" "}
+                <input
+                  className="field"
+                  type="date"
+                  min={since}
+                  max={today}
+                  value={untilSeen}
+                  onChange={(e) => to(e.target.value)}
+                />
+              </label>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  from("");
+                  to("");
+                }}
+              >
+                Clear dates
+              </Button>
+              {since && untilSeen && since > untilSeen && (
+                <span role="alert">
+                  Choose a start date before the end date.
+                </span>
+              )}
+            </div>
+          )}
+          <Stats
+            hasHydrated
+            stats={[
+              {
+                label: "Total projects",
+                value: String(projects.length),
+                icon: HardHat,
+              },
+              {
+                label: "New yesterday",
+                value: hasDates ? String(groups["New yesterday"].length) : "—",
+                icon: CalendarPlus,
+              },
+              {
+                label: "Main contractors",
+                value: String(companies.length),
+                icon: Building2,
+              },
+              {
+                label: "Finishing in 90 days",
+                value: String(groups["Finishing in 90 days"].length),
+                icon: CalendarCheck,
+              },
+            ]}
+          />
+          {!hasDates && projects.length > 0 && (
+            <p className="mb-3 muted">
+              First-seen dates unavailable for this workspace. New-project
+              counts are unknown.
+            </p>
+          )}
+          {!hasContacts && projects.length > 0 && (
+            <p className="mb-3 muted">
+              No verified contact history. These projects need review.
+            </p>
+          )}
+          <ProjectGrid
+            data={filtered}
+            today={today}
+            open={open}
+            company={company}
+          />
+          {chosen && (
+            <ProjectDrawer
+              key={chosen.Id}
+              project={chosen}
+              team={team.id}
+              read={read}
+              today={today}
+              close={() => open(null)}
+              company={company}
+            />
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

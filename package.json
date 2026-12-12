@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently \"node server.js\" \"vite --host 127.0.0.1\"",
     "build": "vite build",
+    "build:workspace": "npm --prefix mini-crm run build",
     "test": "node --test *.test.js src/*.test.js supabase/functions/_shared/*.test.js",
     "start": "node server.js",
     "mcp": "node mcp/stdio.js",

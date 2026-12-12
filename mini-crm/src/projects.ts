@@ -1,0 +1,61 @@
+import { londonDay } from "../../src/projectInbox.js";
+
+export type Team = { id: string; name: string };
+export type Read = (
+  id: string,
+  path: string,
+  signal: AbortSignal,
+) => Promise<Response>;
+export type Project = {
+  DiscoveredAfterBaseline?: boolean;
+  Contact?: {
+    group: "review" | "none" | "queued" | "contacted";
+    label: string;
+    contacted?: boolean;
+  };
+  Id: string;
+  Name: string;
+  MainContractor?: string;
+  Client?: string;
+  LaId?: string;
+  FirstSeenAt?: string;
+  SiteStartDate?: string;
+  SiteEndDate?: string;
+  SiteClosed?: boolean;
+};
+export type Detail = {
+  Summary?: string;
+  ContractorText?: string;
+  Address?: string;
+  LocalAuthority?: string;
+  SiteManagerFirstName?: string;
+  SiteManagerLastName?: string;
+  SiteManagerJobTitle?: string;
+  SiteManagerPhone?: string;
+  LastVisitDate?: string;
+};
+export const day = (date?: string) => londonDay(date) || undefined;
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+export function displayDate(value?: string) {
+  const d = day(value);
+  return d ? dateFormat.format(Date.parse(d)) : "—";
+}
+export const title = (p: Project) => p.Name || "CCS " + p.Id;
+export function programme(p: Project, today: string) {
+  const start = day(p.SiteStartDate),
+    end = day(p.SiteEndDate);
+  if (p.SiteClosed) return "Closed";
+  if (end && start && end < start) return "Check dates";
+  if (end && end < today) return "Past finish";
+  if (start && start > today) return "Upcoming";
+  return start && end ? "In programme" : "Dates missing";
+}
+export const distinct = (items: (string | undefined)[]) =>
+  Array.from(new Set(items.filter((s): s is string => Boolean(s)))).sort(
+    (a, b) => a.localeCompare(b, "en"),
+  );

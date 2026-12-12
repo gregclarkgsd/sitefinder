@@ -1,0 +1,40 @@
+# SiteFinder workspace register
+
+This is a separate UI entry for the workspace API. It does not replace the default Render service.
+Use Node 22.13+ and run these commands from the repository root:
+
+```sh
+npm ci
+npm --prefix mini-crm ci
+npm --prefix mini-crm run dev -- --port 5199 --strictPort
+```
+
+Open http://127.0.0.1:5199/workspace/preview.html for the **fictional** two-workspace demo.
+This entry has no live sign-in or provider calls. It isn't included in the production bundle.
+
+## UI
+
+The standard components are the fallback. To build with the licensed NexaCRM 1.0.0
+sidebar, table, cards and sheet, extract your authorised template into
+`mini-crm/.local/shadcn-nextjs-nexacrm-app-template-1.0.0` or set `SF_NEXA_SOURCE`
+to the absolute path of its extracted root. Run `npm --prefix mini-crm run connect:nexa`
+before starting Vite or building. Never commit the template, generated vendor modules or output.
+A fresh checkout without these files uses the standard UI. Provide the licensed source privately
+on an authorised build host before deploying the NexaCRM version.
+
+## Signed-in entry
+
+Run `npm run build:workspace`. On a dedicated workspace host only, configure
+`SITEFINDER_ACCESS_MODE=workspace`, `SITEFINDER_WORKSPACE_UI=enabled`,
+`VITE_SUPABASE_URL` (hosted project origin), `VITE_SUPABASE_PUBLISHABLE_KEY`
+(modern publishable key only) and the correct `SITEFINDER_URL` at runtime.
+Use `npm start` and open `/workspace/`. No service key, provider credentials or legacy
+client required. Do not point this at the single-company database. No persistent browser
+login: reload requires signing in again. Access is rechecked on tab return.
+
+The minimal hosted fixtures lack first-seen timestamps and outreach history. Leave
+`SITEFINDER_WORKSPACE_HISTORY` unset there. Only enable it with value `enabled` on
+a reviewed **full tenant schema** with complete, tenant-scoped history, tracking, communications,
+leads and suppression tables. Project timestamps use first import, not site start. New views
+exclude baseline imports. Contact evidence describes logged activity, not permission to send.
+Queued work remains separate. Unknown history goes to review. No write or delivery action.

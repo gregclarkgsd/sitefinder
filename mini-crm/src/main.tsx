@@ -1,0 +1,256 @@
+import { useCallback, useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  createClient,
+  type SupabaseClient,
+  type Session,
+} from "@supabase/supabase-js";
+import { HardHat } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Register, type Team } from "./register";
+import "./index.css";
+
+function SignIn({
+  db,
+  notice,
+  begin,
+}: {
+  db: SupabaseClient;
+  notice: string;
+  begin: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  return (
+    <main className="grid min-h-dvh place-items-center p-5">
+      <form
+        className="grid gap-4 w-full max-w-sm p-7 rounded-xl border"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const fields = new FormData(form);
+          begin();
+          setBusy(true);
+          try {
+            const { error } = await db.auth.signInWithPassword({
+              email: String(fields.get("email")).trim(),
+              password: String(fields.get("password")),
+            });
+            if (error)
+              setMessage("Sign-in failed. Check your email and password.");
+          } catch {
+            setMessage("Sign-in unavailable. Try again.");
+          } finally {
+            form.reset();
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="flex gap-2 items-center font-semibold text-lg">
+          <HardHat className="blue" />
+          SiteFinder
+        </div>
+        <p className="muted">Sign in with your contractor account.</p>
+        <label>
+          Email
+          <Input name="email" type="email" autoComplete="username" required />
+        </label>
+        <label>
+          Password
+          <Input
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        <Button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        {(message || notice) && <p role="alert">{message || notice}</p>}
+      </form>
+    </main>
+  );
+}
+
+function App({ db }: { db: SupabaseClient }) {
+  const signedOut = useRef(true);
+  const [session, setSession] = useState<Session | null>(null);
+  const [notice, setNotice] = useState("");
+  const [closing, setClosing] = useState(false);
+  const end = useCallback(
+    async (message: string) => {
+      if (signedOut.current) return;
+      signedOut.current = true;
+      setSession(null);
+      setNotice(message);
+      setClosing(true);
+      try {
+        const { error } = await db.auth.signOut({ scope: "local" });
+        if (error) throw error;
+      } catch {
+        setNotice(
+          "This tab has closed the register. Server sign-out could not be confirmed.",
+        );
+      } finally {
+        setClosing(false);
+      }
+    },
+    [db],
+  );
+  useEffect(() => {
+    const { data } = db.auth.onAuthStateChange((event, next) => {
+      if (event === "SIGNED_OUT") {
+        signedOut.current = true;
+        setSession(null);
+      } else if (
+        !signedOut.current &&
+        next?.expires_at &&
+        next.expires_at * 1000 > Date.now()
+      )
+        setSession(next);
+    });
+    const hide = () => void end("Session closed. Sign in again.");
+    window.addEventListener("pagehide", hide);
+    return () => {
+      data.subscription.unsubscribe();
+      window.removeEventListener("pagehide", hide);
+    };
+  }, [db, end]);
+  useEffect(() => {
+    if (!session) return;
+    const until = (session.expires_at ?? 0) * 1000;
+    const expire = () => {
+      if (Date.now() >= until) void end("Session expired. Sign in again.");
+    };
+    const timer = setTimeout(expire, Math.max(0, until - Date.now()) + 10);
+    document.addEventListener("visibilitychange", expire);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", expire);
+    };
+  }, [session, end]);
+  if (closing) return <p role="status">Signing out…</p>;
+  return session ? (
+    <Workspace key={session.user.id} session={session} db={db} end={end} />
+  ) : (
+    <SignIn
+      db={db}
+      notice={notice}
+      begin={() => {
+        signedOut.current = false;
+        setNotice("");
+      }}
+    />
+  );
+}
+
+function Workspace({
+  db,
+  session,
+  end,
+}: {
+  db: SupabaseClient;
+  session: Session;
+  end: (s: string) => Promise<void>;
+}) {
+  const [teams, setTeams] = useState<Team[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, retry] = useState(0);
+  const token = session.access_token;
+  useEffect(() => {
+    const request = new AbortController();
+    setTeams(null);
+    setFailed(false);
+    async function load() {
+      const { data, error } = await db
+        .from("tenants")
+        .select("id,name")
+        .order("name")
+        .abortSignal(request.signal);
+      if (request.signal.aborted) return;
+      if (error || !data) setFailed(true);
+      else setTeams(data);
+    }
+    load().catch(() => {
+      if (!request.signal.aborted) setFailed(true);
+    });
+    return () => request.abort();
+  }, [db, token, revision]);
+  const read = useCallback(
+    async (team: string, path: string, signal: AbortSignal) => {
+      if (
+        !teams?.some((t) => t.id === team) ||
+        !/^(?:access|projects(?:\/(?:site)?\d+)?)$/.test(path)
+      )
+        throw Error("Invalid selection");
+      const route = path === "access" ? "workspace/access" : path;
+      const result = await fetch("/api/" + route, {
+        cache: "no-store",
+        redirect: "error",
+        signal,
+        headers: {
+          Authorization: "Bearer " + token,
+          "X-SiteFinder-Workspace": team,
+        },
+      });
+      if (!signal.aborted) {
+        if (result.status === 401) void end("Session ended. Sign in again.");
+        else if (result.status === 403) {
+          setTeams(null);
+          retry((n) => n + 1);
+        }
+      }
+      return result;
+    },
+    [token, teams, end],
+  );
+  const logout = () => void end("Signed out.");
+  if (!teams?.length)
+    return (
+      <main className="p-8 space-y-4">
+        <p role="status">
+          {failed
+            ? "Workspace access unavailable."
+            : teams
+              ? "No workspace assigned. Contact your administrator."
+              : "Loading workspaces…"}
+        </p>
+        {(failed || teams) && (
+          <Button onClick={() => retry((n) => n + 1)}>Retry</Button>
+        )}
+        <Button variant="outline" onClick={logout}>
+          Sign out
+        </Button>
+      </main>
+    );
+  return <Register teams={teams} read={read} logout={logout} />;
+}
+
+const root = createRoot(document.getElementById("root")!);
+async function start() {
+  const config = await fetch("/workspace/config", {
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!config.ok) throw Error();
+  const { url, key } = await config.json();
+  if (
+    !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
+    !/^sb_publishable_[\w-]+$/.test(key)
+  )
+    throw Error();
+  const db = createClient(url, key, {
+    auth: {
+      persistSession: false,
+      detectSessionInUrl: false,
+      autoRefreshToken: true,
+    },
+    global: { fetch: (u, init) => fetch(u, { ...init, redirect: "error" }) },
+  });
+  root.render(<App db={db} />);
+}
+start().catch(() =>
+  root.render(
+    <p role="alert">Workspace unavailable. Check the connection and reload.</p>,
+  ),
+);

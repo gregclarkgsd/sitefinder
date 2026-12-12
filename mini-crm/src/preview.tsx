@@ -1,0 +1,78 @@
+import { createRoot } from "react-dom/client";
+import { Register } from "./register";
+import { day, type Read, type Project } from "./projects";
+import "./index.css";
+
+const teams = [
+  { id: "alder", name: "Alder Finishes" },
+  { id: "birch", name: "Birch Roofing" },
+];
+const london = [
+  ["Alder Mill", "Greenbank Build", "Southwark"],
+  ["Riverside Exchange", "Hartwell & Co", "Greenwich"],
+  ["Foundry Court", "Greenbank Build", "Croydon"],
+  ["Willow Lane School", "Cedar Construction", "Bromley"],
+  ["New Wharf Studios", "Phoenix Projects", "Greenwich"],
+  ["The Loom Works", "Hartwell & Co", "Lambeth"],
+  ["Rosewood House", "Northgate Works", "Lewisham"],
+  ["Station Quarter", "Cedar Construction", "Bromley"],
+  ["Harbour Point", "Greenbank Build", "Southwark"],
+  ["Market Yard", "Hartwell & Co", "Croydon"],
+  ["Old Library", "Phoenix Projects", "Lewisham"],
+  ["Park Road Clinic", "Northgate Works", "Greenwich"],
+];
+const yorkshire = [
+  ["Birch Hall", "Northern Structures", "Leeds"],
+  ["Canal Wharf", "Dales Build", "Bradford"],
+  ["Victoria Mills", "Northern Structures", "Leeds"],
+  ["Eastgate College", "Hillside Works", "Wakefield"],
+];
+const date = (n: number) =>
+  day(new Date(Date.now() + n * 86400000).toISOString());
+const contacts: Project["Contact"][] = [
+  { group: "none", label: "No contact logged" },
+  { group: "queued", label: "In queue" },
+  { group: "contacted", label: "Call logged" },
+  { group: "review", label: "Do not contact" },
+  { group: "contacted", label: "Reply received" },
+  { group: "contacted", label: "Email sent" },
+];
+const read: Read = async (id, path, signal) => {
+  signal.throwIfAborted();
+  if (!teams.some((t) => t.id === id))
+    return new Response(null, { status: 403 });
+  if (path === "access") return Response.json({ workspace: id });
+  const projects: Project[] = (id === "alder" ? london : yorkshire).map(
+    ([Name, MainContractor, LaId], i) => ({
+      Id: String(42 + i),
+      Name,
+      MainContractor,
+      LaId,
+      Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
+        i % 3
+      ],
+      Contact: contacts[i % contacts.length],
+      DiscoveredAfterBaseline: i < 10,
+      FirstSeenAt: date(i < 2 ? -1 : -i * 3),
+      SiteStartDate: date(i % 4 === 1 ? 15 : -60 - i * 14),
+      SiteEndDate:
+        i === 3
+          ? undefined
+          : date([83, 274, 175, 0, 42, 166, 76, 36, -10, 315, 121, 55][i]),
+    }),
+  );
+  if (path === "projects") return Response.json({ projects });
+  const project = projects.find((p) => path === "projects/" + p.Id);
+  if (!project) return new Response(null, { status: 404 });
+  return Response.json({
+    Address: "24 Example Street, " + project.LaId,
+    Summary:
+      project.Name + " is a phased refurbishment for " + project.Client + ".",
+    SiteManagerFirstName: "Sam",
+    SiteManagerLastName: id === "alder" ? "Green" : "Wood",
+    SiteManagerJobTitle: "Site manager",
+  });
+};
+createRoot(document.getElementById("root")!).render(
+  <Register teams={teams} read={read} preview logout={() => {}} />,
+);
