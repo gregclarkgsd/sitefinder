@@ -277,6 +277,23 @@ test('rejects an unknown local migration older than the reconciled history', () 
   );
 });
 
+test('reports only the exact import prerequisite separately from the immutable baseline', () => {
+  const stem = '20261212192645_bootstrap_ccs_import_access';
+  const version = stem.split('_')[0];
+  const files = [...expectedLocalFiles, stem + '.sql'];
+  const before = cliTable(expectedOldRemote, [...expectedLocalVersions, version]);
+  const report = verifyMigrationSnapshot(before, files);
+  assert.equal(report.localCount, 30);
+  assert.deepEqual(report.pendingMigrations, [stem]);
+  assert.throws(() => verifyMigrationSnapshot(before, expectedLocalFiles), /no matching local file/);
+  assert.throws(() => verifyMigrationSnapshot(before, [...expectedLocalFiles, version + '_other.sql']),
+    /Invalid local migration value/);
+  for (const state of ['before', 'intermediate', 'after']) {
+    assert.deepEqual(verifyMigrationSnapshot(stateTable(state), files, state).pendingMigrations, [stem]);
+    assert.deepEqual(verifyMigrationSnapshot(stateTable(state) + '\n' + pairedRow(version), files, state).pendingMigrations, []);
+  }
+});
+
 test('rejects conflicting filenames with the same pending version', () => {
   assert.throws(() => verifyMigrationSnapshot(exactSnapshot, [
     ...expectedLocalFiles, '20270102000000_lock_down_anon_access.sql',

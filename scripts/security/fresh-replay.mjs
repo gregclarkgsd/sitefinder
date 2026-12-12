@@ -25,13 +25,12 @@ cpSync(join(root, 'supabase/migrations'), migrations, {recursive:true});
 writeFileSync(join(cwd, 'supabase/config.toml'), config
   .replace('project_id = "sitefinder"', 'project_id = "' + id + '"\n[api]\nauto_expose_new_tables = false')
   .replace('[db]', '[db]\nport = 57983\nshadow_port = 57984'));
-const boundary = join(migrations, '20261212192646_restrict_client_table_privileges.sql');
-// Strictly local prerequisite for historical SQL; do not change the checked-in ledger.
-writeFileSync(boundary, sql('fresh-grants.sql') + '\n' + readFileSync(boundary, 'utf8'));
 cpSync(join(root, 'supabase/tests/database'), join(cwd, 'supabase/tests/database'), {recursive:true});
 try {
   local('db', 'start');
   local('db', 'reset', '--local', '--no-seed');
+  local('migration', 'list', '--local');
+  local('db', 'advisors', '--local', '--type', 'security', '--level', 'error', '--fail-on', 'error');
   local('test', 'db', '--local', 'supabase/tests/database');
   run('docker', ['exec', '-i', 'supabase_db_' + id, 'psql', '-X', '-v', 'ON_ERROR_STOP=1',
     '-U', 'postgres', '-d', 'postgres'], sql('fresh-import.sql'));

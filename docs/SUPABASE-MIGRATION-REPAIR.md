@@ -2,6 +2,16 @@
 
 ## Purpose and boundary
 
+**Stop: this runbook is for the frozen 30-file baseline only.** Do not run
+the repair directly from the Phase 0 branch. It also contains the pending
+`20261212192645_bootstrap_ccs_import_access` prerequisite (ordered before the
+existing assertion) and `20261212192838_add_tenants_and_memberships`. Neither
+belongs in the history-only batches below. The guard recognises that exact
+prerequisite separately and still rejects other unexpected older versions.
+Review the remote effective grants, including schedule writes, and reconcile
+the prerequisite separately after the baseline repair. Do not use
+`--include-all` or assume a dry run of the full branch should be empty.
+
 This runbook repairs **only** the Supabase migration-history ledger. It does not
 run schema SQL, alter application data, change RLS, deploy Edge Functions, or
 run `supabase db push`.

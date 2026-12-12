@@ -49,6 +49,9 @@ export const ALREADY_PAIRED_MIGRATIONS = Object.freeze([
 // Local migrations newer than this are not yet applied anywhere the guard
 // knows about. They are reported as pending and excluded from the fingerprint.
 export const LAST_RECONCILED_VERSION = '20261212192646';
+// The only prerequisite inserted before an already-applied assertion. Never
+// include it in the production repair batches or accept another name here.
+const INSTALL_PREREQUISITE = '20261212192645_bootstrap_ccs_import_access';
 const PENDING_STEM = /^(\d{14})_[a-z0-9_]+$/;
 const PENDING_VERSION = /^\d{14}$/;
 
@@ -68,6 +71,7 @@ const EXPECTED_LOCAL_VERSIONS = Object.freeze([...LOCAL_VERSION_TO_STEM.keys()])
 
 function isPendingMigration(value) {
   const text = String(value ?? '');
+  if (text === INSTALL_PREREQUISITE || text === INSTALL_PREREQUISITE.split('_')[0]) return true;
   const version = PENDING_VERSION.test(text) ? text : text.match(PENDING_STEM)?.[1];
   return Boolean(version) && version > LAST_RECONCILED_VERSION && !LOCAL_VERSION_TO_STEM.has(version);
 }

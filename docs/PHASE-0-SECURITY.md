@@ -2,7 +2,40 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
-## Draft review — 12 December 2026, 21:29 UTC
+## Clean install fix — 12 December 2026
+
+**Review only; no production replay.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
+retains the existing CI workflow. Expanded tests also run locally.
+The [bootstrap](../supabase/migrations/20261212192645_bootstrap_ccs_import_access.sql)
+is deliberately ordered one second before the existing privilege assertion.
+It grants the service role the required reads, writes to the three feed
+tables and inserts for the invoker queue trigger. No client grants, RLS
+changes, default privileges, jobs or edits to applied SQL. Already provisioned
+upgrades return unchanged. Missing access with existing users, feed or
+checked business rows, tenants or cron jobs aborts for manual review.
+This is an importer baseline, not an audit of every worker or provider.
+
+Run `node scripts/security/fresh-replay.mjs` with locked dependencies and
+Docker. The disposable copy uses the checked-in SQL without injection,
+disables automatic exposure, runs start/reset, lists migrations, checks
+error-level security advisors and pgTAP, and rolls back a synthetic import.
+Use `bash scripts/security/hosted/offline.sh` with native PostgreSQL 17 to
+check upgrade grants, restore, isolation and concurrent claims, and
+`bash scripts/security/hosted/ci.sh` for offline staging policies.
+
+Local retest: CLI 2.110.0 started and reset with 32 paired versions,
+zero error-level security advisor findings and 83 passing pgTAP checks.
+The synthetic import and same-ID update produced one lead, zero
+communications, and no remaining fixture rows or cron jobs after rollback.
+Both offline suites passed, including the existing-install no-op and failure
+on missing UPDATE, four concurrent claimants, and both synthetic contractors.
+122 Node tests and the app build passed. This is not hosted release proof.
+
+Keep the 30-version [history repair](SUPABASE-MIGRATION-REPAIR.md)
+separate from both pending versions. An out-of-order local file is not
+permission to push schema or mark it applied on production.
+
+### Prior failure — 21:29 UTC
 
 **Hold.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
 uses the existing workflow. The expanded CI definition is on the local
@@ -16,16 +49,9 @@ on ccs_projects. The earlier 2.117.0 / 17.6.1.167 local path inherited broad
 grants, explaining the different result. Pin the runner; do not enable
 automatic table exposure as a workaround. See [Supabase grant guidance](https://supabase.com/docs/guides/api/securing-your-api).
 
-Run `node scripts/security/fresh-replay.mjs` after installing locked dependencies
-with Node 22 and Docker. This separate, disposable local rehearsal copies the
-migrations, supplies [limited grants](../scripts/security/fresh-grants.sql)
-before the historical assertion in that copy, and disables implicit exposure.
-It passed start, local reset, 80 pgTAP tests, and a rolled-back synthetic import,
-including a schedule entry, one queued lead and zero communications. No HTTP
-request or real import. The CLI also warned that SET LOCAL outside a transaction
-was ineffective. This is not a pristine replay or a complete service-role audit.
-Agree a reviewed new-install baseline and upgrade strategy before changing any
-applied SQL or production permissions. Keep the original CI job as a release gate.
+The former temporary SQL injection was removed. The historical SET LOCAL
+warning during CLI replay remains; do not assume that timeout was enforced.
+Keep the original CI job as a release gate.
 
 Production cron and the last completed sync were checked read-only; that run
 predates the fix. Check the 13 December 02:00 UTC run separately. Live UI

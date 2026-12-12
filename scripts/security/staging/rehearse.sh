@@ -41,6 +41,7 @@ files=(
   20261004214803_phase3_presend_check.sql
   20261007145812_sitefinder_multi_contact_per_project.sql
   20261212190930_harden_legacy_access.sql
+  20261212192645_bootstrap_ccs_import_access.sql
   20261212192646_restrict_client_table_privileges.sql
   20261212192838_add_tenants_and_memberships.sql
 )
@@ -52,6 +53,18 @@ all=(supabase/migrations/*.sql)
 [[ ${#all[@]} -eq $(("${#files[@]}" + 1)) && -f supabase/migrations/20260716155451_enable_nightly_ccs_sync.sql ]] ||
   { echo 'Review new migrations before expanding offline staging.' >&2; exit 1; }
 "${base[@]}" -1 "${args[@]}"
+# Existing installations must keep their grants exactly, even on a second
+# run. Removing just UPDATE must stop the upgrade, not repair it silently.
+bootstrap=supabase/migrations/20261212192645_bootstrap_ccs_import_access.sql
+"${base[@]}" -c 'begin; create temp table prior_acl as select oid, relacl from pg_class where relnamespace = $$public$$::regnamespace;' \
+  -f "$bootstrap" \
+  -c 'select 1 / (not exists (select from prior_acl p join pg_class c using (oid) where p.relacl is distinct from c.relacl))::int; rollback;'
+if failure=$("${base[@]}" -c 'begin; revoke update on public.ccs_projects from service_role;' -f "$bootstrap" 2>&1); then
+  echo 'Bootstrap unexpectedly succeeded with a missing grant after tenant setup' >&2
+  exit 1
+fi
+[[ "$failure" == *'Incomplete service access on existing database'* ]] || { echo "$failure" >&2; exit 1; }
+echo 'Upgrade ACLs unchanged; incomplete access rejected'
 pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
 createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
