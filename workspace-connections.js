@@ -10,12 +10,18 @@ const lifetime = 5 * 60_000;
 // Two fixed synthetic contractors, one short-lived enrolment each. A
 // redirect only records the code; a fresh authorised request must finish it.
 // Keep neither the incoming SiteFinder bearer nor a code in a browser store.
-function googlePairing(accounts, busy, send) {
+function temporaryPairing(accounts, busy, send, provider) {
+  const mail = provider === "gmail";
+  const field = mail ? "refreshToken" : "token";
+  const path = mail ? "google" : "attio";
+  const client = mail ? accounts.google : accounts.attioApp;
+  const used = (value) =>
+    teams.some((id) => accounts[id][provider]?.[field] === value);
   const pending = new Map();
   const paired = new Map();
   const eligible = new Set(
     teams.filter(
-      (id) => accounts[id].gmail && !accounts[id].gmail.refreshToken,
+      (id) => accounts[id][provider] && !accounts[id][provider][field],
     ),
   );
   const active = (id, attempt) =>
@@ -36,7 +42,7 @@ function googlePairing(accounts, busy, send) {
     if (!paired.has(id)) return false;
     clearTimeout(paired.get(id));
     paired.delete(id);
-    delete accounts[id].gmail.refreshToken;
+    delete accounts[id][provider][field];
     return true;
   }
   return {
@@ -49,7 +55,7 @@ function googlePairing(accounts, busy, send) {
       return item.code ? "returned" : "waiting";
     },
     start(id, token, origin) {
-      if (!eligible.has(id) || paired.has(id) || busy.has(id + ":gmail"))
+      if (!eligible.has(id) || paired.has(id) || busy.has(id + ":" + provider))
         return;
       const existing = pending.get(id);
       if (existing && active(id, existing) && !owned(id, token)) return;
@@ -57,7 +63,7 @@ function googlePairing(accounts, busy, send) {
       const cookie = nonce();
       const verifier = nonce();
       const state = nonce();
-      const redirect = origin + "/workspace/google/callback";
+      const redirect = origin + "/workspace/" + path + "/callback";
       const item = {
         actor: digest(token),
         binding: digest(cookie),
@@ -70,26 +76,35 @@ function googlePairing(accounts, busy, send) {
       pending.set(id, item);
       const params = new URLSearchParams({
         response_type: "code",
-        client_id: accounts.google.clientId,
+        client_id: client.clientId,
         redirect_uri: redirect,
-        scope: "openid email " + metadata,
-        access_type: "offline",
-        include_granted_scopes: "false",
-        prompt: "select_account consent",
+        ...(mail
+          ? {
+              scope: "openid email " + metadata,
+              access_type: "offline",
+              include_granted_scopes: "false",
+              prompt: "select_account consent",
+            }
+          : { token_level: "workspace" }),
         state,
         code_challenge: digest(verifier),
         code_challenge_method: "S256",
       });
       return {
         cookie,
-        url: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+        url:
+          (mail
+            ? "https://accounts.google.com/o/oauth2/v2/auth?"
+            : "https://app.attio.com/authorize?") + params,
       };
     },
     receive(query, cookie) {
       if (
         typeof cookie !== "string" ||
         typeof query.state !== "string" ||
-        (query.iss !== undefined && query.iss !== "https://accounts.google.com")
+        (query.iss !== undefined &&
+          query.iss !==
+            (mail ? "https://accounts.google.com" : "https://app.attio.com"))
       )
         return false;
       for (const [id, item] of pending) {
@@ -121,15 +136,16 @@ function googlePairing(accounts, busy, send) {
     disconnect,
     async finish(id, token, authorised) {
       const item = owned(id, token);
-      const key = id + ":gmail";
+      const key = id + ":" + provider;
       if (!item?.code || busy.has(key) || paired.has(id)) return false;
       busy.add(key);
       try {
-        const client = accounts.google;
-        const account = accounts[id].gmail;
+        const account = accounts[id][provider];
         const grant = await request(
           send,
-          "https://oauth2.googleapis.com/token",
+          mail
+            ? "https://oauth2.googleapis.com/token"
+            : "https://app.attio.com/oauth/token",
           {
             method: "POST",
             body: new URLSearchParams({
@@ -142,19 +158,23 @@ function googlePairing(accounts, busy, send) {
             }),
           },
         );
-        const refreshToken = secret.parse(grant.refresh_token);
-        ensure(
-          !teams.some((t) => accounts[t].gmail?.refreshToken === refreshToken),
+        const credential = secret.parse(
+          mail ? grant.refresh_token : grant.access_token,
         );
-        await matchMailbox(send, account, grant);
-        await identifyGoogle(send, { ...account, refreshToken }, client);
-        if (
-          !(await authorised()) ||
-          !active(id, item) ||
-          teams.some((t) => accounts[t].gmail?.refreshToken === refreshToken)
-        )
+        ensure(!used(credential));
+        if (mail) {
+          await matchMailbox(send, account, grant);
+          await identifyGoogle(
+            send,
+            { ...account, refreshToken: credential },
+            client,
+          );
+        } else {
+          await identifyAttio(send, { ...account, token: credential });
+        }
+        if (!(await authorised()) || !active(id, item) || used(credential))
           return false;
-        account.refreshToken = refreshToken;
+        account[field] = credential;
         paired.set(id, setTimeout(() => disconnect(id), 30 * 60_000).unref());
         return true;
       } catch {
@@ -170,13 +190,16 @@ export function sandboxConnections(url, config, send = fetch) {
   ensure(url === "https://ezkqrrufvstfvbtrdjao.supabase.co");
   const accounts = validate(config);
   const busy = new Set();
-  const pairing = googlePairing(accounts, busy, send);
+  const pairing = temporaryPairing(accounts, busy, send, "gmail");
   return {
     pairing,
+    attioPairing: temporaryPairing(accounts, busy, send, "attio"),
     available(id) {
       if (!teams.includes(id)) return [];
-      return Object.keys(accounts[id]).filter(
-        (provider) => provider !== "gmail" || accounts[id].gmail.refreshToken,
+      return Object.keys(accounts[id]).filter((provider) =>
+        provider === "attio"
+          ? accounts[id].attio.token
+          : accounts[id].gmail.refreshToken,
       );
     },
     async verify(id, provider) {
@@ -187,13 +210,16 @@ export function sandboxConnections(url, config, send = fetch) {
       if (
         !account ||
         busy.has(key) ||
-        (provider === "gmail" && !account.refreshToken)
+        (provider === "gmail" ? !account.refreshToken : !account.token)
       )
         return null;
       busy.add(key);
       try {
-        if (provider === "attio") await identifyAttio(send, account);
-        else {
+        if (provider === "attio") {
+          const original = account.token;
+          await identifyAttio(send, account);
+          ensure(account.token === original);
+        } else {
           const original = account.refreshToken;
           await identifyGoogle(send, account, accounts.google);
           ensure(account.refreshToken === original);
@@ -226,8 +252,8 @@ const teams = [
 const secret = z.string().min(16).max(4096).regex(/^\S+$/);
 const attio = z.strictObject({
   workspace: z.guid(),
-  tokenId: z.guid(),
-  token: secret,
+  tokenId: z.guid().optional(),
+  token: secret.optional(),
 });
 const gmail = z.strictObject({
   subject: z.string().regex(/^\d{6,64}$/),
@@ -249,6 +275,9 @@ const settings = z.strictObject({
   [teams[0]]: binding,
   [teams[1]]: binding,
   google: google.optional(),
+  attioApp: z
+    .strictObject({ clientId: z.guid(), clientSecret: secret })
+    .optional(),
 });
 
 const metadata = "https://www.googleapis.com/auth/gmail.metadata";
@@ -263,11 +292,20 @@ function validate(config) {
   ensure(parsed.success);
   const data = parsed.data;
   const [a, b] = teams.map((id) => data[id]);
+  for (const row of [a, b]) {
+    if (!row.attio) continue;
+    if (row.attio.token) ensure(row.attio.tokenId && !data.attioApp);
+    else {
+      ensure(!row.attio.tokenId && data.attioApp);
+      row.attio.tokenId = data.attioApp.clientId;
+    }
+  }
   if (a.attio && b.attio) {
     ensure(
       a.attio.workspace.toLowerCase() !== b.attio.workspace.toLowerCase() &&
-        a.attio.tokenId.toLowerCase() !== b.attio.tokenId.toLowerCase() &&
-        a.attio.token !== b.attio.token,
+        (!a.attio.token ||
+          (a.attio.tokenId.toLowerCase() !== b.attio.tokenId.toLowerCase() &&
+            a.attio.token !== b.attio.token)),
     );
   }
   if (a.gmail || b.gmail) ensure(data.google);
@@ -310,6 +348,7 @@ async function identifyAttio(send, account) {
       self.token_type === "Bearer" &&
       self.iss === "attio.com" &&
       self.workspace_id === account.workspace &&
+      self.token_level === "workspace" &&
       self.client_id === account.tokenId &&
       self.aud === account.tokenId &&
       (self.exp === null ||

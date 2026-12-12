@@ -71,3 +71,27 @@ missing cookie and repeated return failed. The browser interception did
 not follow the 303 automatically; the walkthrough asserted the server's
 Location and simulated navigation to it. Actual HTTPS redirect behaviour,
 consent, provider revocation and callback hosting are outstanding.
+
+## Temporary Attio pairing · 12 December, 23:51 UTC
+
+Same isolated consent process, separate switch and callback. For the
+[test app](https://docs.attio.com/rest-api/tutorials/connect-an-app-through-oauth)
+allow only record_permission:read, optionally object_configuration:read.
+Register `<SITEFINDER_URL>/workspace/attio/callback`. Configure
+SITEFINDER_SANDBOX_ATTIO=enabled and a server-only top-level attioApp
+{clientId, clientSecret} with each team's attio {workspace}. Use different
+approved workspace UUIDs and no preloaded token or tokenId in this mode.
+This is an alternative to the two manually provisioned tokens above.
+
+As each admin select Connect test workspace, Continue to Attio, then
+Finish connection back in the original tab. Check the consent screen and
+reject any additional permissions. Verify test workspace uses only
+[self](https://docs.attio.com/rest-api/endpoint-reference/meta/identify).
+Disconnect locally, revoke provider access separately, and confirm denial.
+Do not configure an Attio webhook, import a record or use the live GSD app.
+
+Compiled UI and Express simulation with both workspace IDs: connect,
+identify and remove passed. Swapped workspace, replay, wrong team, viewer,
+missing browser binding and write permissions rejected. Same redirect
+simulation limitation as Google. No real credentials used; provider tests
+and any deployment still require separate sign-off.

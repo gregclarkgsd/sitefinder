@@ -25,9 +25,11 @@ type State = {
   admin: boolean;
   available: Provider[];
   gmailPairing?: PairState;
+  attioPairing?: PairState;
 };
 
-function MailboxPairing({
+function AccountPairing({
+  provider,
   team,
   read,
   state,
@@ -35,9 +37,13 @@ function MailboxPairing({
 }: {
   team: Team;
   read: Read;
+  provider: Provider;
   state: PairState;
   refresh: () => void;
 }) {
+  const mail = provider === "gmail";
+  const brand = mail ? "Google" : "Attio";
+  const target = providers[provider].target;
   const [link, setLink] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -49,15 +55,17 @@ function MailboxPairing({
     try {
       const res = await read(
         team.id,
-        "connections/gmail/pair/" + action,
+        "connections/" + provider + "/pair/" + action,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(55000)]),
       );
       if (!res.ok) throw Error();
       if (action === "start") {
         const url = new URL((await res.json()).url);
         if (
-          url.origin !== "https://accounts.google.com" ||
-          url.pathname !== "/o/oauth2/v2/auth"
+          url.origin + url.pathname !==
+          (mail
+            ? "https://accounts.google.com/o/oauth2/v2/auth"
+            : "https://app.attio.com/authorize")
         )
           throw Error();
         setLink(url.href);
@@ -65,7 +73,7 @@ function MailboxPairing({
     } catch {
       setError(
         action === "finish"
-          ? "Could not confirm this mailbox. Check the account and permissions, then reload its status."
+          ? "Could not confirm this account. Check the account and permissions, then reload its status."
           : "Could not confirm the change. Reload the status before trying again.",
       );
     } finally {
@@ -78,7 +86,7 @@ function MailboxPairing({
         <>
           <p className="muted">
             Temporary connection, up to 30 minutes. Disconnect removes access
-            from this server. Revoke the grant separately in Google.
+            from this server. Revoke the grant separately in {brand}.
           </p>
           <Button
             disabled={pending}
@@ -90,7 +98,9 @@ function MailboxPairing({
         </>
       ) : state === "returned" ? (
         <>
-          <p>Confirm the Google test mailbox for {team.name}.</p>
+          <p>
+            Confirm the {brand} {target} for {team.name}.
+          </p>
           <Button disabled={pending} onClick={() => act("finish")}>
             {pending ? "Please wait…" : "Finish connection"}
           </Button>
@@ -98,7 +108,7 @@ function MailboxPairing({
       ) : link ? (
         <>
           <p>
-            Use only the approved empty mailbox for {team.name}. Return here
+            Use only the approved empty {target} for {team.name}. Return here
             within five minutes. If the page hasn’t updated, choose Reload
             status.
           </p>
@@ -108,23 +118,24 @@ function MailboxPairing({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Continue to Google in a new tab
+            Continue to {brand} in a new tab
           </a>
         </>
       ) : state === "waiting" ? (
         <p>
-          Waiting for Google. Return to the tab you opened or cancel to start
+          Waiting for {brand}. Return to the tab you opened or cancel to start
           again.
         </p>
       ) : (
         <>
           {state === "denied" && <p>Consent was not granted.</p>}
           <p className="muted">
-            Use an approved empty Google account. Requests identity and Gmail
-            metadata access, not permission to send.
+            {mail
+              ? "Use an approved empty Google account. Requests identity and Gmail metadata access, not permission to send."
+              : "Choose only the approved empty Attio workspace. Cancel if asked for write access."}
           </p>
           <Button disabled={pending} onClick={() => act("start")}>
-            Connect test mailbox
+            Connect {target}
           </Button>
         </>
       )}
@@ -223,7 +234,8 @@ function Connection({
         </p>
       )}
       {pairing && (
-        <MailboxPairing
+        <AccountPairing
+          provider={provider}
           team={team}
           read={read}
           state={pairing}
@@ -356,9 +368,11 @@ export function Connections({
                 read={read}
                 enabled={!preview && state.available.includes(provider)}
                 pairing={
-                  !preview && provider === "gmail"
-                    ? state.gmailPairing
-                    : undefined
+                  preview
+                    ? undefined
+                    : provider === "gmail"
+                      ? state.gmailPairing
+                      : state.attioPairing
                 }
                 refresh={() => retry((n) => n + 1)}
               />

@@ -280,12 +280,16 @@ async function enrichedMarkers() {
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
   const connections=loadConnections(supabaseUrl);
-  const pairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
+  const pairingForGoogle=serveRegister && siteFinderOrigin.startsWith('https://') &&
     process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
-  if(pairing){
-    const name = state => '__Host-sf-google-' + state.slice(0,16);
+  const attioPairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
+    process.env.SITEFINDER_SANDBOX_ATTIO==='enabled' ? connections?.attioPairing : undefined;
+  for(const [provider,path,pairing] of [['gmail','google',pairingForGoogle],['attio','attio',attioPairing]]){
+    if(!pairing)continue;
+    const base='/workspace/'+path;
+    const name = state => '__Host-sf-'+path+'-' + state.slice(0,16);
     const cookie = {path:'/',secure:true,httpOnly:true,sameSite:'lax'};
-    app.get('/workspace/google/callback',(req,res)=>{
+    app.get(base+'/callback',(req,res)=>{
       res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
         'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
       const query=req.query;
@@ -296,16 +300,16 @@ if (useWorkspaces) {
         ok=pairing.receive(query,binding);
         res.clearCookie(key,cookie);
       }
-      return res.redirect(303,ok?'/workspace/google/returned':'/workspace/google/incomplete');
+      return res.redirect(303,ok?base+'/returned':base+'/incomplete');
     });
-    app.get(['/workspace/google/returned','/workspace/google/incomplete'],(req,res)=>{
+    app.get([base+'/returned',base+'/incomplete'],(req,res)=>{
       res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
         'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
       res.type('text').send(req.path.endsWith('/returned')
-        ? 'Return to the original SiteFinder tab and choose Finish connection. The mailbox is not connected yet.'
-        : 'Mailbox not connected. Close this tab and try again from SiteFinder.');
+        ? 'Return to the original SiteFinder tab and choose Finish connection. The account is not connected yet.'
+        : 'Account not connected. Close this tab and try again from SiteFinder.');
     });
-    app.post('/api/workspace/connections/gmail/pair/:action',requireSiteFinderAuth,async(req,res)=>{
+    app.post('/api/workspace/connections/'+provider+'/pair/:action',requireSiteFinderAuth,async(req,res)=>{
       const {id,role}=req.workspace;
       if(role!=='admin'||req.get('origin')!==siteFinderOrigin||req.get('X-SiteFinder-Workspace')!==id)return res.sendStatus(403);
       const token=req.siteFinderToken;
@@ -327,7 +331,8 @@ if (useWorkspaces) {
   app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
     const {id,role}=req.workspace;
     res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id)??[] : [],
-      gmailPairing:role==='admin' ? pairing?.status(id,req.siteFinderToken) : undefined});
+      attioPairing:role==='admin' ? attioPairing?.status(id,req.siteFinderToken) : undefined,
+      gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.siteFinderToken) : undefined});
   });
   app.post('/api/workspace/connections/:provider/verify',requireSiteFinderAuth,async(req,res)=>{
     if(req.get('origin')!==siteFinderOrigin || req.workspace.role!=='admin' ||
