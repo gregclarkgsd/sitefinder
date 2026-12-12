@@ -82,7 +82,8 @@ const roles = [
   "Commercial manager",
   "Project manager",
 ];
-const read: Read = async (id, path, signal) => {
+const notes = new Map<string, string>();
+const read: Read = async (id, path, signal, edit) => {
   signal.throwIfAborted();
   if (!teams.some((t) => t.id === id))
     return new Response(null, { status: 403 });
@@ -168,7 +169,14 @@ const read: Read = async (id, path, signal) => {
           ? "Ask the commercial team who is buying the finishes package. Confirm the site quarter before chasing."
           : "Check the roof access programme with the site manager before booking a survey."
         : null;
-    return Response.json({ note });
+    const key = id + ":" + path;
+    const current = notes.get(key) ?? note;
+    if (edit) {
+      if (edit.previous !== current) return new Response(null, { status: 409 });
+      notes.set(key, edit.note);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ note: current, canEdit: true });
   }
   const project = projects.find((p) => path === "projects/" + p.Id);
   if (!project) return new Response(null, { status: 404 });

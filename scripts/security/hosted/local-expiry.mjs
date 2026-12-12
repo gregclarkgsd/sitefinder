@@ -148,7 +148,7 @@ try {
   }
   phase='worker bindings';
   sql(fixture('token-expiry.sql'));
-  if(workspaceApp)sql(fixture('register-history.sql'));
+  if(workspaceApp)sql(fixture('register-history.sql')+'\n'+fixture('workspace-note.sql'));
   sql(fixture('bind.sql'));
   phase='PostgREST';
   start(id+'-rest',registry+'postgrest:v14.15',{

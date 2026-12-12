@@ -21,8 +21,19 @@ function TeamNote({
   read: Read;
 }) {
   const [note, setNote] = useState<string | null>();
+  const [draft, edit] = useState<string | null>(null);
+  const [canEdit, allow] = useState(false);
+  const [saving, busy] = useState(false);
+  const [message, notify] = useState("");
+  const [revision, reload] = useState(0);
+  const [lifetime] = useState(() => new AbortController());
+  useEffect(() => () => lifetime.abort(), [lifetime]);
+  const path = "notes/" + encodeURIComponent(project);
   const [failed, fail] = useState(false);
   useEffect(() => {
+    allow(false);
+    fail(false);
+    setNote(undefined);
     const request = new AbortController();
     const timeout = setTimeout(() => {
       request.abort();
@@ -36,9 +47,12 @@ function TeamNote({
           request.signal,
         );
         if (!response.ok) throw Error();
-        const { note } = await response.json();
+        const { note, canEdit } = await response.json();
         if (note !== null && typeof note !== "string") throw Error();
-        if (!request.signal.aborted) setNote(note);
+        if (!request.signal.aborted) {
+          setNote(note);
+          allow(canEdit === true);
+        }
       } catch {
         if (!request.signal.aborted) fail(true);
       } finally {
@@ -50,18 +64,114 @@ function TeamNote({
       clearTimeout(timeout);
       request.abort();
     };
-  }, [team, project, read]);
+  }, [team, project, read, revision]);
+  async function save() {
+    if (saving || !canEdit || note === undefined || !draft?.trim()) return;
+    busy(true);
+    notify("");
+    try {
+      const result = await read(
+        team,
+        path,
+        AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]),
+        { previous: note, note: draft },
+      );
+      if (result.status === 409) {
+        notify(
+          "The note changed. Compare the latest note with your draft before saving.",
+        );
+        reload((n) => n + 1);
+      } else if (result.status === 204) {
+        setNote(draft);
+        edit(null);
+        notify("Note saved.");
+      } else throw Error();
+    } catch {
+      notify("Save not confirmed. Check the latest note before retrying.");
+      reload((n) => n + 1);
+    } finally {
+      busy(false);
+    }
+  }
   return (
     <>
       <h3>Team note</h3>
       {failed ? (
-        <p role="alert">Team note unavailable.</p>
+        <p role="alert">
+          Team note unavailable.{" "}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => reload((n) => n + 1)}
+          >
+            Reload note
+          </Button>
+        </p>
       ) : note === undefined ? (
         <p role="status">Loading note…</p>
       ) : (
         <p className="whitespace-pre-wrap rounded-md bg-muted p-3">
           {note || "No note recorded."}
         </p>
+      )}
+      {message && (
+        <p className="my-2" role="status">
+          {message}
+        </p>
+      )}
+      {draft !== null ? (
+        <div className="grid gap-2 mt-3">
+          <label>
+            Your draft
+            <textarea
+              autoFocus
+              className="block w-full mt-1 p-3 border rounded-md bg-background"
+              rows={4}
+              maxLength={5000}
+              disabled={saving}
+              value={draft}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+          <small>
+            Shared with this team only. Save before leaving this page.
+          </small>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={!canEdit || saving || !draft.trim() || draft === note}
+              onClick={save}
+            >
+              {saving ? "Saving…" : "Save note"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={saving}
+              variant="ghost"
+              onClick={() => {
+                edit(null);
+                notify("");
+              }}
+            >
+              Discard draft
+            </Button>
+          </div>
+        </div>
+      ) : (
+        canEdit &&
+        note !== undefined && (
+          <Button
+            className="mt-2"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              notify("");
+              edit(note ?? "");
+            }}
+          >
+            {note ? "Edit note" : "Add note"}
+          </Button>
+        )
       )}
     </>
   );

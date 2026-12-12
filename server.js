@@ -36,6 +36,7 @@ import { stillAdmin } from './workspace-access.js';
 import { loadConnections } from './workspace-connections.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
+const editNotes = useWorkspaces && process.env.SITEFINDER_WORKSPACE_NOTES === 'enabled';
 const app = express();
 const PORT = process.env.PORT || 8787;
 const serveRegister = process.env.SITEFINDER_WORKSPACE_UI === 'enabled';
@@ -311,9 +312,29 @@ if (useWorkspaces) {
         .eq('tenant_id',id).eq('project_id',project).eq('ccs_projects.is_active',true).maybeSingle();
       if(error || (data && (data.tenant_id!==id || data.project_id!==project)))throw Error();
       if(!await stillSelected(req.workspace))return res.status(403).json({error:'Workspace access changed'});
-      return res.json({note:data?.note??null});
+      return res.json({note:data?.note??null,canEdit:editNotes && ['admin','member'].includes(req.workspace.role)});
     } catch {
       return res.status(502).json({error:'Project note unavailable'});
+    }
+  });
+  if (editNotes) app.put('/api/workspace/notes/:id', requireSiteFinderAuth, async (req,res) => {
+    const {db,id,role}=req.workspace;
+    if (req.get('origin') !== siteFinderOrigin || req.get('X-SiteFinder-Workspace') !== id ||
+        !['admin','member'].includes(role)) return res.sendStatus(403);
+    const {previous,note}=req.body ?? {};
+    const valid=text=>typeof text==='string' && text.length<=5000 && !text.includes('\0');
+    if (!/^(?:site)?\d+$/.test(req.params.id) || !valid(note) || !note.trim() ||
+        (previous!==null && !valid(previous))) return res.sendStatus(400);
+    try {
+      const {data,error}=await db.rpc('save_workspace_note',{
+        workspace_id:id,site_id:req.params.id,previous_note:previous,new_note:note
+      });
+      if (error?.code==='42501') return res.sendStatus(403);
+      if (error) throw Error();
+      if (data!==true) return res.sendStatus(409);
+      return res.status(204).end();
+    } catch {
+      return res.status(502).json({error:'Could not confirm note save'});
     }
   });
   app.get('/api/workspace/research', requireSiteFinderAuth, async (req,res) => {

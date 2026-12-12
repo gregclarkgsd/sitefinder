@@ -259,9 +259,10 @@ function Workspace({
     });
     return () => request.abort();
   }, [db, token, revision, end]);
-  const read = useCallback(
-    async (team: string, path: string, signal: AbortSignal) => {
+  const read = useCallback<import("./projects").Read>(
+    async (team, path, signal, edit) => {
       if (
+        (edit && !path.startsWith("notes/")) ||
         !teams?.some((t) => t.id === team) ||
         !/^(?:access|file|research|connections(?:\/(?:attio|gmail)\/verify)?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
@@ -270,11 +271,13 @@ function Workspace({
         throw Error("Invalid selection");
       const route = path.startsWith("projects") ? path : "workspace/" + path;
       const result = await fetch("/api/" + route, {
-        method: path.endsWith("/verify") ? "POST" : "GET",
+        method: edit ? "PUT" : path.endsWith("/verify") ? "POST" : "GET",
+        body: edit ? JSON.stringify(edit) : undefined,
         cache: "no-store",
         redirect: "error",
         signal,
         headers: {
+          ...(edit ? { "Content-Type": "application/json" } : {}),
           Authorization: "Bearer " + token,
           "X-SiteFinder-Workspace": team,
         },

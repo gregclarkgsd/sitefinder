@@ -16,6 +16,7 @@ export type Read = (
   id: string,
   path: string,
   signal: AbortSignal,
+  edit?: { previous: string | null; note: string },
 ) => Promise<Response>;
 export type Project = {
   DiscoveredAfterBaseline?: boolean;

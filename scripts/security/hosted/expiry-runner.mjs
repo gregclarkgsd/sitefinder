@@ -34,7 +34,8 @@ try {
   if(process.argv[2]==='--workspace'){
     api=await startExpiryApi(key,true);
     for await(const line of lines){
-      const {id,path,token,team,login}=JSON.parse(line);
+      const {id,path,token,team,login,edit}=JSON.parse(line);
+      if(edit&&path!=='/api/workspace/notes/42')throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
       const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
       const app=/^\/api\/(?:projects(?:\/42)?|workspace\/(?:notes\/42|research|access))$/.test(path);
@@ -42,9 +43,10 @@ try {
       const headers={'Content-Type':'application/json'};
       if(token)headers.Authorization=token;
       if(team&&app)headers['X-SiteFinder-Workspace']=team;
+      if(edit)headers.Origin=api.base;
       if(login&&!accounts.some(a=>a.email===login.email&&a.password===login.password))throw Error();
       const res=await fetch((app?api.base:'http://127.0.0.1:57981')+path,{
-        method:auth?'POST':'GET',headers,body:login?JSON.stringify(login):undefined,redirect:'error'
+        method:edit?'PUT':auth?'POST':'GET',headers,body:JSON.stringify(login??edit),redirect:'error'
       });
       console.log(JSON.stringify({id,status:res.status,body:await res.text()}));
     }

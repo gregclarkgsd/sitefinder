@@ -1,4 +1,17 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Project register handoff — 23:44 UTC
+
+Local on codex/project-register; not part of PR #24. Dedicated workspace
+entry redirects to sign-in. Due work is oldest first, with name and role
+search. For note edits the app uses a separate, default-off command and
+[synthetic extension](../scripts/security/hosted/workspace-note.sql).
+After npm run build:workspace, the existing local-expiry.mjs --workspace
+walkthrough saved, reopened and restored each admin's team note on site
+42. Both viewer selections had no editor. Recovery passed; zero sessions
+or workers left enabled. Hosted tests stay read-only for notes. No hosted
+note extension applied. Standard build job on codex/workspace-build-ci
+is separate and unpushed. Release remains on hold.
+
 ## Research decisions — 23:37 UTC
 
 Members and admins can now confirm a research decision via the existing

@@ -74,6 +74,7 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false) {
       SITEFINDER_WORKSPACE_UI:'enabled',SITEFINDER_LOOPBACK:'enabled',SITEFINDER_URL:'http://127.0.0.1:'+port
     });
     if(history)process.env.SITEFINDER_WORKSPACE_HISTORY='enabled';
+    if(history&&!files)process.env.SITEFINDER_WORKSPACE_NOTES='enabled';
     await import('../../../server.js');
     const base='http://127.0.0.1:'+port;
     const wrapper=express();

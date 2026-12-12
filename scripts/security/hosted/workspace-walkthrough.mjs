@@ -38,7 +38,8 @@ export async function walkWorkspace(node,accounts){
         'access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
       try{
         const login=path==='/auth/v1/token'?req.postDataJSON():undefined;
-        const result=await pipe.send({path:path+url.search,login,
+        const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
+        const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
         if(result.status>=400)console.log('Workspace fixture HTTP',path,result.status);
         return route.fulfill({...result,headers});
@@ -78,6 +79,18 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();
         assert.equal(await p.getByText(notes[1-t]).count(),0);
+        if(origin===app && i<2){
+          mark('edit and restore note '+t);
+          for(const value of ['Team '+t+' edited',notes[t]]){
+            await button('Edit note').click();
+            await p.getByLabel('Your draft').fill(value);
+            await button('Save note').click();
+            await p.getByText('Note saved.').waitFor();
+            await p.keyboard.press('Escape');
+            await button(names[t]).click();
+            await p.getByText(value,{exact:true}).waitFor();
+          }
+        } else assert.equal(await button('Edit note').count(),0);
         await p.keyboard.press('Escape');
         mark('outage '+i+':'+t);
         await p.getByRole('searchbox').fill(names[t]);

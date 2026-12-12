@@ -71,3 +71,11 @@ contact or write to a CRM. If the result is unclear, reload research to
 read the current decision before doing anything else. The preview stores
 fictional decisions only in this tab until reload. Try approving Ella
 Frost, then switch to Birch: Sid Brown is still awaiting review.
+
+In Due or overdue, the earliest work is first. Search a site contact or
+role (try “commercial manager”) and open a project to edit the team note.
+The preview keeps edits in memory until reload. The signed-in app requires
+the optional synthetic workspace-note.sql extension and explicit
+SITEFINDER_WORKSPACE_NOTES=enabled on the server. Off on hosted staging.
+Only members and admins can edit; the server compares the original text
+on save. Save before switching tabs or workspaces; drafts aren't persisted.
