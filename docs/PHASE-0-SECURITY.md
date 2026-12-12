@@ -1,0 +1,75 @@
+# SiteFinder | Phase 0 handover — 12 December 2026
+
+**Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
+
+## Readiness decision — 20:03 UTC
+
+**No second tenant or deployment yet.** The repeat production check saw
+10/10 tables with RLS and required reads, zero structural grants to browser
+roles and no signed-in writes to the three import-controlled tables. The last
+successful import (02:00:32 UTC) predates the change. The migration guard
+matched the expected before-state: 29 remote and 30 baseline local versions,
+plus the pending membership migration. No history repair performed.
+
+At 20:02 UTC, [Site Finder → Authentication → Email](https://supabase.com/dashboard/project/oihmehqrwdvajzyxvuhz/auth/providers?provider=Email)
+showed “Prevent use of leaked passwords” enabled after saving and reopening
+the panel. The security advisor no longer returned auth_leaked_password_protection.
+No plan change or other authentication setting change. No production signup
+or password reset was performed.
+
+### Hosted test — 21:03 UTC
+
+[Two synthetic contractors passed](PHASE-0-STAGING.md#project-ui-and-reconnect-checkpoint--2103-utc)
+using real staging Auth, PostgREST, Realtime and private test files with
+loopback API, MCP, shared read-only project components and two scoped research
+workers. Subscription revocation and explicit reconnect passed.
+Direct file downloads were removed after a same-user logout failure.
+No production deployment, CRM writes or outreach. Staging signup closed,
+test sessions and worker bindings closed. The hosted setup is not the full
+application or an approved migration target.
+
+### Worker isolation — 21:10 UTC
+
+Both local worker fixtures rejected foreign approvals, unlabelled manifests,
+same-ID domain substitutions and an approval change during the claim. No
+live providers tested. The production checks, sandbox permissions and
+GitHub draft PR are awaiting authorisation.
+
+### Remaining release gates
+
+1. Check the next scheduled import and authenticated production project list
+   and detail reads. Do not run an import manually or trigger any outreach.
+2. Test real Attio and email callbacks only in separate approved sandbox
+   accounts. The SQL simulations are not a live provider connection.
+3. Confirm historical ownership, rights per workspace, a masked recovery
+   rehearsal with explicit approval, quarantine and reconciliation. No
+   production data in this synthetic project.
+4. Resolve the migration ledger, Edge source and environment differences,
+   service credentials and provider scopes in a reviewed release plan.
+   No repair or database push authorised.
+5. Verify actual tenant-aware web client, in-flight revocation and expiry,
+   private file delivery, automatic outage recovery and clean/upgrade paths
+   together before onboarding. Require remote CI and release approval.
+
+## Immediate containment
+
+- Supabase recorded [harden_legacy_access](../supabase/migrations/20261212190930_harden_legacy_access.sql) at version 20261212190930. Stored SQL matched the local script after normalisation. Never replay to align timestamps, install #23 alongside this fix or run a blanket database push.
+- The four legacy batch tables had anonymous and authenticated grants. Twelve older tables had anonymous read policies. Five reporting views used owner permissions. The current app does not reference these names. The 24-hour edge-log sample found no corresponding legacy REST paths, scratch names, or GraphQL requests; this cannot rule out earlier activity, direct connections, indirect access, or other clients. Preserve logs and have the data owner assess historic access separately. No customer data needed in this repo.
+- Production readback: zero public tables with RLS disabled (was four), zero anonymous writes, public schedule read retained. No browser grants on 21 quarantined objects; service reads retained on all 21. Five views use invoker rights and four trigger functions have pinned paths. No error-level security advisor findings. No business rows changed by this migration.
+- Follow up: review GraphQL visibility (schedule and signed-in surfaces), extension placement and intentional policy-free tables. Review historic access separately.
+- Both scheduled jobs unchanged. Last confirmed successful import preceded the fix (02:00 UTC). Verify the next scheduled import, stale Render marker cache and signed-in project reads without triggering outbound actions. A passing health endpoint is not an end-to-end test.
+- If an authorised consumer fails: stop that consumer and inspect its access requirements. Roll forward with a narrowly scoped server role or private wrapper, never reinstate broad anonymous grants. No business rows are modified. Keep the capture of original grants and policy definitions in restricted operational records, not client assets.
+
+## Reproduction and release gates
+
+The offline fixture under scripts/security (excluding hosted/) is for a **disposable, blank PostgreSQL 17 cluster only**. It bootstraps client roles, checks the clean and legacy layouts, repeats the migration, asserts grants/view behaviour, tests schedule visibility and a service write, and rolls back. See CI for the container command. The local native PostgreSQL fixture passed. See [staging results](PHASE-0-STAGING.md) for the subsequent offline restore, pgTAP and Deno runs. The isolated Docker database reset applied all 31 migrations, installed no jobs and passed 80 pgTAP checks.
+
+Local checkpoint: 121 app tests and 141 worker tests passed. Both builds passed. Full npm audits passed at the earlier clean-install checkpoint with lifecycle scripts disabled; no dependencies changed in the [worker isolation follow-up](PHASE-0-STAGING.md#research-worker-file-isolation--local-synthetic). CI runs Node 22; verify there too. The worker pins css-what 8.1.0 for both selector paths; retain the HTML/XML crawler tests when updating that override.
+
+## Rebuild baseline
+
+- Branch codex/phase-zero-security from cf6d8a0. Includes only the history and drift-guard commits from PR #11; the PR's Edge Function changes remain separate. New local guard changes are not deployed; see the Edge environment release blocker in the staging notes. Five non-cron SQL files match the stored statements after trimming surrounding whitespace and trailing semicolons. Two cron versions intentionally contain only comments and SELECT 1. Never enable outbound mail as a side effect of replay.
+- The read-only before-state check recognised 29 remote entries, 30 baseline files and the security migration already paired. Twenty old version mappings and one local-only schedule entry remain; see [migration history](SUPABASE-MIGRATION-REPAIR.md). The guard now rejects duplicate future versions. This is not a repaired ledger or full schema equivalence test.
+- Preserve local cab5aa3 (NexaCRM), the separate iCloud edits and human-copy worktree. Keep vendor archives/keys out of Git. Do not combine the #8 scheduled send path or replace the inactive scheduled-job files. No merges or branch deletions.
+- [Workspace membership](TENANCY.md) adapted from #12 is pending; the separate revoke-only change is live at 20261212192646. Local PostgreSQL tests passed. No legacy business data was assigned or migrated.
+- Next gate: keep hosted testing synthetic and outbound jobs disabled. The [offline rehearsals](PHASE-0-STAGING.md) include a limited synthetic legacy transfer. A masked restore requires separate approval. Test #12/#13 tenant model against both upgrade and clean builds, explicit ownership assignment, dual memberships, revoked access and tenant-bound web/API/MCP/workers. No customer two until all pass. GSD is workspace one; geography, trade and targeting belong to workspace profiles.

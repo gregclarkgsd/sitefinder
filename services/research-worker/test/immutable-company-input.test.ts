@@ -69,3 +69,16 @@ test("universe compilation parses each source's captured bytes", async (t) => {
   });
   assert.equal(inputs.attio?.[0]?.sourceId, "attio-first");
 });
+
+test("queue claims bind domains even when the company ID is identical", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "claimed-companies-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "companies.json");
+  const body = (domain: string) => JSON.stringify([{ id: "42", name: "Synthetic", domain }]);
+  for (const [own, other] of [["alder.test", "birch.test"], ["birch.test", "alder.test"]] as const) {
+    await writeFile(path, body(own));
+    const captured = await captureImmutableInput(path);
+    assert.equal(parseCapturedCompanySeeds(captured, body(own))[0]?.domain, own);
+    assert.throws(() => parseCapturedCompanySeeds(captured, body(other)), /changed after claim/u);
+  }
+});

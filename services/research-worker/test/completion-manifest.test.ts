@@ -10,6 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { captureImmutableInput } from "../src/io/immutable-input.js";
+import { verifyPeopleSnapshotInput } from "../src/io/verified-snapshot-input.js";
 import { writeCompletionManifest } from "../src/io/completion-manifest.js";
 import {
   preparePrivateOutputDirectory,
@@ -68,4 +70,28 @@ test("a failed artifact check never leaves a completion marker", async (t) => {
   await assert.rejects(
     access(join(output.path, "completion-manifest.json")),
   );
+});
+
+test("round trips both CRM exports for each contractor and rejects the same bytes from the other", async (t) => {
+  const alder = "20000000-0000-4000-8000-000000000001";
+  const birch = "20000000-0000-4000-8000-000000000002";
+  for (const [workspaceId, other] of [[alder, birch], [birch, alder]] as const) {
+    for (const source of ["attio", "pipedrive"] as const) {
+      const output = await fixture(t);
+      await writePrivateJson(output, "people.json", []);
+      await writeCompletionManifest(output, ["people.json"], {
+        kind: "operational_read_only_snapshot",
+        workspaceId,
+        source,
+        notice: "Synthetic fixture",
+        deletionSafety: "Not a backup",
+        counts: { people: 0 },
+      });
+      const people = await captureImmutableInput(join(output.path, "people.json"));
+      const proof = await captureImmutableInput(join(output.path, "completion-manifest.json"));
+      assert.equal(verifyPeopleSnapshotInput(people, proof, source, workspaceId).expectedPeopleCount, 0);
+      assert.throws(() => verifyPeopleSnapshotInput(people, proof, source, other), /workspace mismatch/u);
+      assert.throws(() => verifyPeopleSnapshotInput(people, proof, source), /workspace mismatch/u);
+    }
+  }
 });

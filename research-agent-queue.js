@@ -93,7 +93,7 @@ const queuedRun = z.object({
   status: z.literal('queued'),
   company_limit: z.number().int().min(1).max(25),
   configuration: z.unknown(),
-  created_at: z.iso.datetime(),
+  created_at: z.iso.datetime({offset:true}),
 }).strict();
 
 const queuedTask = z.object({
@@ -103,7 +103,7 @@ const queuedTask = z.object({
   company_name: z.string().trim().min(1).max(240),
   domain,
   status: z.literal('waiting'),
-  created_at: z.iso.datetime(),
+  created_at: z.iso.datetime({offset:true}),
 }).strict();
 
 const claimRequest = z.object({

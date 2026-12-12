@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Run at repository root inside a network-disabled PostgreSQL 17 container.
+set -euo pipefail
+export LC_ALL=C
+socket=${1:?supply a fresh private socket directory}
+[[ "$socket" = /* && -S "$socket/.s.PGSQL.5432" ]] || exit 1
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
+export PGPORT=5432 PGHOST="$socket"
+stage=scripts/security/staging
+createdb sf_ci
+base=(psql -X -q -v ON_ERROR_STOP=1 -d sf_ci)
+"${base[@]}" -1 -f "$stage/bootstrap.sql"
+
+# Pin reviewed input and stop on drift. Hosted cron/HTTP setup is never replayed.
+files=(
+  202607160001_initial_team_workspace.sql
+  202607160002_harden_team_workspace.sql
+  20260716155113_add_ccs_history_and_pipeline.sql
+  20260717050119_add_project_tasks.sql
+  20260727091353_expand_ccs_project_details.sql
+  20260727100331_add_outreach_queue_and_history.sql
+  20260727104500_queue_new_ccs_projects_for_outreach.sql
+  20260727105800_harden_outreach_policies_and_indexes.sql
+  20260727110105_add_public_ccs_schedule.sql
+  20260727111332_add_attio_sync_tracking.sql
+  20260727111827_optimise_sitefinder_rls_and_foreign_keys.sql
+  20260727203557_add_attio_project_links_and_enrichment.sql
+  20260728185448_add_research_agent_control_room.sql
+  20260729122000_attio_contacts_and_gmail_outreach.sql
+  20260729123000_multi_gsd_mailboxes.sql
+  20260729185344_preserve_outreach_compliance_history.sql
+  20260729185749_add_outreach_send_claim_state.sql
+  20260729191614_scope_gmail_message_ids_to_mailboxes.sql
+  20260729203556_enforce_research_candidate_approval.sql
+  20260730103000_add_licensed_research_email_status.sql
+  20260816111759_schedule_outreach_watch_and_followups.sql
+  20260816114627_add_sitefinder_outreach_reply_outcomes.sql
+  20260816123552_add_outreach_programme_snapshot.sql
+  20260816152759_humanise_sitefinder_outreach_copy.sql
+  20260816175256_schedule_initial_outreach.sql
+  20261004214803_phase3_presend_check.sql
+  20261007145812_sitefinder_multi_contact_per_project.sql
+  20261212190930_harden_legacy_access.sql
+  20261212192646_restrict_client_table_privileges.sql
+  20261212192838_add_tenants_and_memberships.sql
+)
+args=()
+for file in "${files[@]}"; do
+  args+=(-f "supabase/migrations/$file")
+done
+all=(supabase/migrations/*.sql)
+[[ ${#all[@]} -eq $(("${#files[@]}" + 1)) && -f supabase/migrations/20260716155451_enable_nightly_ccs_sync.sql ]] ||
+  { echo 'Review new migrations before expanding offline staging.' >&2; exit 1; }
+"${base[@]}" -1 "${args[@]}"
+pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
+createdb sf_restore
+pg_restore -e -d sf_restore "$socket/synthetic.dump"
+psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/transfer-test.sql"
+echo 'Legacy transfer: 4 reconciled, 10 held, rollback verified'
+for db in sf_ci sf_restore; do
+  psql -X -q -v ON_ERROR_STOP=1 -d "$db" -1 -f "$stage/workspace.sql"
+  psql -X -q -v ON_ERROR_STOP=1 -d "$db" -f "$stage/isolation.sql"
+  echo "Isolation passed on $db"
+done
+
+# Require real overlap, not just parallel process launches. psql's shell
+# command runs after the coordinator locks the start gate.
+"${base[@]}" -1 -f "$stage/race.sql"
+for suite in research handoff; do
+  export SF_CLAIM_SUITE="$suite"
+  "${base[@]}" -c 'select pg_advisory_lock(82307)' \
+    -c '\! bash scripts/security/staging/contend.sh' \
+    -c "do \$\$
+      begin
+        for i in 1..100 loop
+          if (select count(*) from pg_locks where locktype='advisory' and objid=82307
+              and not granted)=4 then return; end if;
+          perform pg_sleep(0.02);
+        end loop;
+        raise exception 'Failed to synchronise all four claimants';
+      end \$\$;" -c 'select pg_advisory_unlock(82307)'
+  for i in 1 2 3 4; do
+    for round in {1..100}; do
+      [[ -f "$socket/$suite-claim-$i.ok" ]] && break
+      sleep 0.05
+    done
+    [[ -f "$socket/$suite-claim-$i.ok" ]] || { echo "Claimant $i failed" >&2; exit 1; }
+  done
+done
+"${base[@]}" -c "do \$\$
+begin
+  if (select count(*) from sitefinder_authz.handoffs where state='claimed')<>1 or
+     (select count(*) from sitefinder_authz.handoffs where state='blocked')<>1
+    then raise exception 'Expected exactly one handoff per buyer'; end if;
+  if (select count(*) from sitefinder_authz.claim_receipts)<>12 or
+    (select count(*) from public.research_runs r join sitefinder_authz.claim_receipts c
+      on r.id=c.job where r.status='running' and r.worker_binding is not null)<>12
+    then raise exception 'Claim conflict or missing claim'; end if;
+end \$\$;"
+echo 'Four sessions, 12 shared jobs, exactly one successful claim per job'
+echo 'Four sessions, two projects, one claim for a shared recipient'

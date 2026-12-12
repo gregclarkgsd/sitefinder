@@ -1,3 +1,4 @@
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -1045,6 +1046,8 @@ async function loadProjects(
 }
 
 Deno.serve(async (req: Request) => {
+  const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
+  if (blocked) return blocked;
   if (req.method === 'OPTIONS') return json({ ok: true });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 

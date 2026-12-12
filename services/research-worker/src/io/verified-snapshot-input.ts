@@ -16,6 +16,7 @@ const artifactSchema = z
 
 const snapshotManifestSchema = z
   .object({
+    workspaceId: z.uuid().optional(),
     schemaVersion: z.literal(1),
     status: z.literal("complete"),
     kind: z.literal("operational_read_only_snapshot"),
@@ -39,10 +40,14 @@ export function verifyPeopleSnapshotInput(
   dataInput: ImmutableInput,
   manifestInput: ImmutableInput,
   source: "attio" | "pipedrive",
+  workspaceId?: string,
 ): VerifiedPeopleSnapshotInput {
   const manifest = snapshotManifestSchema.parse(
     parseCapturedJson(manifestInput),
   );
+  if (manifest.workspaceId !== workspaceId) {
+    throw new Error("Snapshot workspace mismatch");
+  }
   if (manifest.source !== source) {
     throw new Error(
       `Snapshot manifest source ${manifest.source} does not match ${source}`,

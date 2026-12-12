@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import type { ImmutableInput } from "../src/io/immutable-input.js";
 import { selectReviewedPilotCompanies } from "../src/policy/reviewed-pilot-manifest.js";
+import { parseIdentityResolutionManifest } from "../src/universe/identity-resolution.js";
 import type { CompanySeed } from "../src/types.js";
 
 function input(path: string, value: unknown): ImmutableInput {
@@ -106,4 +107,47 @@ test("rejects stale, duplicate, or missing reviewed pilot identities", () => {
       ),
     /is missing from the input/u,
   );
+});
+
+test("identical companies cannot share reviewed pilots or identity mappings across workspaces", () => {
+  const alder = "20000000-0000-4000-8000-000000000001";
+  const birch = "20000000-0000-4000-8000-000000000002";
+  const companyInput = input("companies.json", companies);
+  for (const [id, other] of [[alder, birch], [birch, alder]] as const) {
+    for (const workspaceId of [id, other, undefined]) {
+      const review = {
+        schemaVersion: 1, workspaceId,
+        reviewedBy: "reviewer@example.test",
+        reviewedAt: "2026-07-29T12:00:00.000Z",
+      };
+      const pilot = () => selectReviewedPilotCompanies(companies, companyInput, input("pilot.json", {
+        ...review,
+        kind: "reviewed_company_pilot",
+        companyInputSha256: companyInput.sha256,
+        attioPeopleSha256: "1".repeat(64),
+        pipedrivePeopleSha256: "2".repeat(64),
+        companyIds: ["company-a"],
+        purpose: "Synthetic pilot",
+      }), id);
+      const mapping = () => parseIdentityResolutionManifest(input("mapping.json", {
+        ...review,
+        kind: "sitefinder_crm_identity_resolutions",
+        status: "approved",
+        reason: "Synthetic match",
+        resolutions: [{
+          resolutionKey: "same-key",
+          sitefinder: { source: "sitefinder_contractor", sourceId: "company-a" },
+          crm: { source: "attio", sourceId: "attio-a" },
+          reason: "Reviewed synthetic identities",
+        }],
+      }), id);
+      if (workspaceId === id) {
+        assert.equal(pilot().companies[0]?.id, "company-a");
+        assert.equal(mapping().resolutions[0]?.resolutionKey, "same-key");
+      } else {
+        assert.throws(pilot, /Reviewed pilot workspace mismatch/u);
+        assert.throws(mapping, /Identity resolution workspace mismatch/u);
+      }
+    }
+  }
 });

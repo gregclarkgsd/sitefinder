@@ -273,6 +273,7 @@ export async function applyResearchIngestMessage(client, rawMessage) {
     })
       .eq('id', run.id)
       .in('status', allowedWorkerStatusSources[run.status]);
+    if (client.workspaceWorker) operation = operation.select('id').single();
   }
 
   const {error} = await operation;

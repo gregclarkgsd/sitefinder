@@ -1,0 +1,65 @@
+# Hosted isolation test (synthetic only)
+
+From the repository root, Node 22. No project link, production snapshot,
+provider connection, invitations, scheduled work or website deployment.
+Never run the hosted steps in CI or against a project with real users.
+
+## Offline first
+
+- `bash scripts/security/hosted/ci.sh` renders the two SQL sections and
+  rehearses them in a network-disabled PostgreSQL 17 container. Requires Docker.
+  Alternatively run `bash scripts/security/hosted/rehearse.sh` natively with
+  PostgreSQL 17 tools on PATH. Local doubles model Auth session ownership and
+  expiry; they are not a hosted session test.
+- `bash scripts/security/hosted/offline.sh` runs the separate legacy and
+  membership scenarios, fresh and restored staging, provider simulations,
+  shared-queue concurrency and worker contract on a private local socket.
+  Optionally set SF_PGTAP_SQL to a reviewed pgTAP SQL installation script.
+  Native clusters stop on exit and leave temporary directories for inspection.
+
+## Repeat on the existing staging project only
+
+The only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). Verify the
+three migrations in the [checkpoint](../../../docs/PHASE-0-STAGING.md),
+signup disabled, auto-confirm off, five synthetic identities, no open jobs
+or Auth sessions, four human memberships and no storage policies. Do not run
+concurrent checks. Operator requires an authorised Supabase CLI session on
+a private machine. Never print credentials or put them in files or arguments.
+
+1. For a manual browser check, run `node scripts/security/hosted/operator.mjs browser`.
+   Open the temporary loopback URL in one private tab only. Append `register`
+   after the trailing slash for the actual React table and drawer, or use the
+   base address for the direct access/file checks. The harness shares
+   one server-side test session and rotates only the three human fixture
+   passwords. Try each admin against both companies, the viewer against both,
+   rapid switching, then sign out. With the viewer, open Alder Mill and
+   change to Birch while the drawer loads: only Birch Hall should remain.
+   Check that the search, project details and selection reset when changing
+   accounts. Sign out before switching pages. Stop the harness, confirm no sessions.
+2. For automated verification, execute bind.sql against the confirmed staging
+   project using the restricted operator. This enables only the two known
+   synthetic workers for 30 minutes. Run
+   `node scripts/security/hosted/operator.mjs check`. It rotates the five
+   fixture passwords in memory. The child receives a publishable key and
+   synthetic logins by pipe, not the operator key. Its private-file test uses
+   a fixed two-object reader in the parent. No arbitrary object paths.
+3. The verifier edits then restores two notes, creates refresh hints,
+   completed research runs and approved **synthetic** candidates, removes
+   the viewer from Alder during a subscription, reconnects and signs out. Confirm both authors and notes,
+   zero sessions and open runs, three memberships, viewer still in Birch.
+   With only that viewer's verified UUID substituted for {viewer}, run
+   restore-viewer.sql. Run close.sql to expire the two bindings. Verify
+   four memberships, zero live bindings, sessions and open jobs. On failure
+   inspect actual state before retrying; do not force a reset.
+4. Retain fixture audit rows. No provider actions or real research.
+   Do not run prepare, migrations, seed, or a full database push to repeat.
+
+## Rebuild review only
+
+The historical sequence was prepare.mjs output, three confirmed test users
+(alpha, beta, viewer), seed.sql with reviewed UUIDs, expand.mjs output,
+operator prepare for the private fixtures and two bot accounts, and
+file-gate.sql. The expansion included a direct Storage read policy that was
+subsequently removed. Never leave it in place or allow access before applying
+the file gate. No hosted rebuild is authorised here. bootstrap.sql, assert.sql,
+platform-test.sql and session-test.sql are local-only.

@@ -12,6 +12,7 @@ import {
 } from "./io/private-data-boundary.js";
 import {
   loadCrmCompanySnapshots,
+  privateJsonText,
   readJson,
   withOutputLock,
   writePrivateJson,
@@ -74,6 +75,8 @@ interface Arguments {
 interface QueueEnrichInvocation {
   runId: string;
   companyIds: string[];
+  companyText: string;
+  proofs: Awaited<ReturnType<typeof preflightQueueInputs>>;
   progress: SiteFinderProgressPublisher;
 }
 
@@ -239,6 +242,7 @@ async function snapshotAttio(args: Arguments): Promise<void> {
       ["companies.json", "people.json", "summary.json"],
       {
         kind: "operational_read_only_snapshot",
+        ...(config.workspaceId ? {workspaceId: config.workspaceId} : {}),
         source: "attio",
         deletionSafety: "not_a_complete_deletion_safe_attio_backup",
         notice:
@@ -302,6 +306,7 @@ async function snapshotPipedrive(args: Arguments): Promise<void> {
       ["companies.json", "people.json", "summary.json"],
       {
         kind: "operational_read_only_snapshot",
+        ...(config.workspaceId ? {workspaceId: config.workspaceId} : {}),
         source: "pipedrive",
         deletionSafety: "not_a_complete_deletion_safe_crm_backup",
         notice:
@@ -478,7 +483,7 @@ async function buildUniverse(args: Arguments): Promise<void> {
   const [capturedInputs, cleanupApproval, identityResolutionInput] =
     await Promise.all([
       captureCompanyUniverseInputs(paths),
-      loadVerifiedCleanupApproval(cleanupPath, cleanupManifestPath),
+      loadVerifiedCleanupApproval(cleanupPath, cleanupManifestPath, config.workspaceId),
       identityResolutionsPath
         ? captureImmutableInput(identityResolutionsPath)
         : Promise.resolve(undefined),
@@ -486,7 +491,7 @@ async function buildUniverse(args: Arguments): Promise<void> {
   const inputs = parseCapturedCompanyUniverseInputs(capturedInputs);
   const decisions = cleanupApproval.decisions;
   const identityResolutionManifest = identityResolutionInput
-    ? parseIdentityResolutionManifest(identityResolutionInput)
+    ? parseIdentityResolutionManifest(identityResolutionInput, config.workspaceId)
     : undefined;
   const universe = compileCompanyUniverse(inputs, identityResolutionManifest);
   const plan = createCompanyResearchPlan(universe);
@@ -525,6 +530,7 @@ async function buildUniverse(args: Arguments): Promise<void> {
       writePrivateJson(output, "review.json", universe.reviewQueue),
       writePrivateJsonLines(output, "held-companies.jsonl", heldCompanies),
       writePrivateJson(output, "input-manifest.json", {
+        ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}),
         schemaVersion: 1,
         capturedAt: new Date().toISOString(),
         inputs: manifestEntries,
@@ -567,6 +573,7 @@ async function buildUniverse(args: Arguments): Promise<void> {
       ],
       {
         kind: "company_universe",
+        ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}),
         counts: {
           inputRows: universe.summary.inputRows,
           canonicalCompanies: universe.summary.companies,
@@ -670,7 +677,7 @@ async function enrich(
     pilotManifestInput,
   ] = await Promise.all([
     captureImmutableInput(input),
-    loadVerifiedCleanupApproval(cleanupPath, cleanupManifestPath),
+    loadVerifiedCleanupApproval(cleanupPath, cleanupManifestPath, config.workspaceId),
     captureImmutableInput(attioPeoplePath),
     captureImmutableInput(attioSnapshotManifestPath),
     captureImmutableInput(pipedrivePeoplePath),
@@ -683,11 +690,13 @@ async function enrich(
     attioPeopleInput,
     attioSnapshotManifestInput,
     "attio",
+    config.workspaceId,
   );
   const verifiedPipedrive = verifyPeopleSnapshotInput(
     pipedrivePeopleInput,
     pipedriveSnapshotManifestInput,
     "pipedrive",
+    config.workspaceId,
   );
   const attioPeople = parseCapturedAttioPeople(verifiedAttio.dataInput);
   const pipedrivePeople = parseCapturedPipedrivePeople(
@@ -711,7 +720,17 @@ async function enrich(
       "Attio people snapshot must be captured after cleanup approval",
     );
   }
-  const allCompanies = parseCapturedCompanySeeds(companyInput);
+  if (invocation) {
+    const { proofs } = invocation;
+    if (
+      proofs.cleanup !== cleanupApproval.manifestInput.sha256 ||
+      proofs.attio !== attioSnapshotManifestInput.sha256 ||
+      proofs.pipedrive !== pipedriveSnapshotManifestInput.sha256
+    ) {
+      throw new Error("Queue approval or snapshot changed after preflight");
+    }
+  }
+  const allCompanies = parseCapturedCompanySeeds(companyInput, invocation?.companyText);
   const cleanupDecisions = cleanupApproval.decisions;
   const companyInputHash = companyInput.sha256;
   const cleanupInputHash = cleanupApproval.ledgerInput.sha256;
@@ -721,6 +740,7 @@ async function enrich(
         allCompanies,
         companyInput,
         pilotManifestInput,
+        config.workspaceId,
       )
     : undefined;
   if (
@@ -816,6 +836,9 @@ async function enrich(
   if (!runName || runName.length > 120) {
     throw new Error("--run-name must be between 1 and 120 characters");
   }
+  if (config.workspaceId && publishProgress && !invocation) {
+    throw new Error("Workspace publishing requires a claimed queue run");
+  }
   const progress =
     publishProgress && selected.length > 0
       ? invocation?.progress ??
@@ -890,6 +913,7 @@ async function enrich(
       run.heldCompanyCount = policyPartition.held.length;
       await writeEnrichmentRun(output, run);
       await writePrivateJson(output, "input-manifest.json", {
+        ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}),
         schemaVersion: 1,
         capturedAt: new Date().toISOString(),
         companies: {
@@ -959,6 +983,7 @@ async function enrich(
         ],
         {
           kind: "enrichment_run",
+          ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}),
           counts: {
             companies: run.companyCount,
             contacts: run.contactCount,
@@ -1057,7 +1082,8 @@ function queueArguments(
 
 async function preflightQueueInputs(
   inputs: Awaited<ReturnType<typeof loadQueueInputManifest>>,
-): Promise<void> {
+  workspaceId?: string,
+) {
   const [
     cleanupApproval,
     attioPeopleInput,
@@ -1068,6 +1094,7 @@ async function preflightQueueInputs(
     loadVerifiedCleanupApproval(
       inputs.cleanupDecisions,
       inputs.cleanupManifest,
+      workspaceId,
     ),
     captureImmutableInput(inputs.attioPeople),
     captureImmutableInput(inputs.attioSnapshotManifest),
@@ -1078,11 +1105,13 @@ async function preflightQueueInputs(
     attioPeopleInput,
     attioManifestInput,
     "attio",
+    workspaceId,
   );
   const pipedrive = verifyPeopleSnapshotInput(
     pipedrivePeopleInput,
     pipedriveManifestInput,
     "pipedrive",
+    workspaceId,
   );
   const attioPeople = parseCapturedAttioPeople(attio.dataInput);
   const pipedrivePeople = parseCapturedPipedrivePeople(pipedrive.dataInput);
@@ -1102,6 +1131,12 @@ async function preflightQueueInputs(
       "Queue Attio snapshot must be captured after cleanup approval",
     );
   }
+  // Each verified manifest binds the data file by SHA-256.
+  return {
+    cleanup: cleanupApproval.manifestInput.sha256,
+    attio: attioManifestInput.sha256,
+    pipedrive: pipedriveManifestInput.sha256,
+  };
 }
 
 async function runQueue(): Promise<void> {
@@ -1125,15 +1160,16 @@ async function runQueue(): Promise<void> {
   const inputs = await loadQueueInputManifest(
     preflightOutput.rootDirectory,
     manifest,
+    config.workspaceId,
   );
-  await preflightQueueInputs(inputs);
+  const proofs = await preflightQueueInputs(inputs, config.workspaceId);
 
   const availableSources: ResearchSource[] = ["website", "procurement"];
   if (config.apolloApiKey) availableSources.push("apollo");
   if (config.companiesHouseApiKey) {
     availableSources.push("companiesHouse");
   }
-  const queue = new SiteFinderQueueClient({ endpoint, token });
+  const queue = new SiteFinderQueueClient({ endpoint, token, workspaceId: config.workspaceId });
   const run = await queue.claim(
     config.researchWorkerId,
     availableSources,
@@ -1144,6 +1180,7 @@ async function runQueue(): Promise<void> {
   }
 
   const progress = new SiteFinderProgressPublisher({
+    workspaceId: config.workspaceId,
     endpoint,
     token,
     runId: run.id,
@@ -1164,20 +1201,17 @@ async function runQueue(): Promise<void> {
       requestedDirectory: `queue-inputs/${run.id}`,
     });
     await assertOutputDirectoryIsEmpty(inputOutput);
-    await writePrivateJson(
-      inputOutput,
-      "companies.json",
-      run.companies.map((company) => ({
-        id: company.companyId,
-        name: company.companyName,
-        domain: company.domain,
-        websiteUrl: `https://${company.domain}`,
-        ...(company.apolloSearchDomain
-          ? { apolloSearchDomain: company.apolloSearchDomain }
-          : {}),
-        source: "file",
-      })),
-    );
+    const companies = run.companies.map((company) => ({
+      id: company.companyId,
+      name: company.companyName,
+      domain: company.domain,
+      websiteUrl: `https://${company.domain}`,
+      ...(company.apolloSearchDomain
+        ? { apolloSearchDomain: company.apolloSearchDomain }
+        : {}),
+      source: "file",
+    }));
+    await writePrivateJson(inputOutput, "companies.json", companies);
     await enrich(
       queueArguments(
         run,
@@ -1186,7 +1220,9 @@ async function runQueue(): Promise<void> {
       ),
       {
         runId: run.id,
-        companyIds: run.companies.map((company) => company.companyId),
+        proofs,
+        companyText: privateJsonText(companies),
+        companyIds: companies.map((company) => company.id),
         progress,
       },
     );

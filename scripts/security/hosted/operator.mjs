@@ -1,0 +1,92 @@
+// Explicit operator command, never part of CI. Secrets stay in this process.
+import {execFileSync,fork} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {createClient} from '@supabase/supabase-js';
+import {stageURL} from './prepare.mjs';
+const ref='ezkqrrufvstfvbtrdjao';
+const url=stageURL(ref);
+const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
+const roles=['alpha','beta','viewer','botone','bottwo'];
+const bucket='sitefinder-phase-zero';
+const cli=(...args)=>JSON.parse(execFileSync('supabase',['projects',...args,'-o','json'],{stdio:['ignore','pipe','ignore']}));
+const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
+let step='preflight';
+async function launch(mode){
+  insist(['prepare','check','browser'].includes(mode));
+  const stage=cli('list').find(p=>p.id===ref);
+  insist(stage?.name==='Site Finder Staging' && stage.organization_id==='yujdjcqfwobbhtnuvxlo' && stage.status==='ACTIVE_HEALTHY');
+  const keys=cli('api-keys','--project-ref',ref,'--reveal');
+  const secret=keys.find(k=>k.type==='secret'&&k.name==='default')?.api_key;
+  const key=keys.find(k=>k.type==='publishable'&&k.name==='default')?.api_key;
+  insist(/^sb_secret_[A-Za-z0-9_-]+$/.test(secret)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(key));
+  const db=createClient(url,secret,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false},
+    global:{fetch:(u,i)=>{insist(new URL(u).origin===url);return fetch(u,{...i,redirect:'error',signal:AbortSignal.timeout(15000)})}}});
+  const {admin}=db.auth;
+  const {data,error}=await admin.listUsers({perPage:10});
+  insist(!error && data.users.length>=3 && data.users.length<=5);
+  const users=new Map();
+  for(const u of data.users){
+    const role=/^sf-(alpha|beta|viewer|botone|bottwo)-[a-f0-9]+@example\.test$/.exec(u.email)?.[1];
+    insist(role && !users.has(role) && u.email_confirmed_at && !u.is_anonymous);
+    users.set(role,u);
+  }
+  insist(roles.slice(0,3).every(r=>users.has(r)));
+  const password=()=>randomBytes(28).toString('base64url')+'!a6A';
+  if(mode==='prepare'){
+    step='private bucket';
+    const buckets=await db.storage.listBuckets();
+    insist(!buckets.error && buckets.data.every(b=>b.name===bucket&&!b.public));
+    if(!buckets.data.length) insist(!(await db.storage.createBucket(bucket,{public:false,fileSizeLimit:1024,allowedMimeTypes:['text/plain']})).error);
+    for(const [i,team] of teams.entries()){
+      step='file '+i;
+      const files=db.storage.from(bucket);
+      const existing=await files.list(team);
+      insist(!existing.error && existing.data.every(f=>f.name==='fixture.txt'));
+      const path=team+'/fixture.txt';
+      const body=Buffer.from('Synthetic '+roles[i]);
+      if(existing.data.length){
+        const previous=await files.download(path,{cacheNonce:randomBytes(16).toString('hex')});
+        insist(!previous.error && await previous.data.text()===body.toString());
+      }
+      insist(!(await files.upload(path,body,{contentType:'text/plain',cacheControl:'0',upsert:!!existing.data.length})).error);
+      step='worker '+i;
+      const role=roles[i+3];
+      if(!users.has(role)){
+        const email='sf-'+role+'-'+randomBytes(8).toString('hex')+'@example.test';
+        const result=await admin.createUser({email,password:password(),email_confirm:true});
+        insist(!result.error && result.data.user.email_confirmed_at);
+        users.set(role,result.data.user);
+      }
+      console.log(role,users.get(role).id);
+    }
+    return;
+  }
+  insist(users.size===5);
+  const accounts=[];
+  for(const role of roles){
+    if(mode==='browser' && role.startsWith('bot')) continue;
+    step='rotate '+role;
+    const user=users.get(role);
+    const pass=password();
+    const result=await admin.updateUserById(user.id,{password:pass});
+    insist(!result.error && result.data.user.id===user.id);
+    accounts.push({email:user.email,password:pass});
+  }
+  step='isolated verifier';
+  const file=mode==='check'?'verify.mjs':'browser.mjs';
+  const child=fork('scripts/security/hosted/'+file,[],{env:{PATH:process.env.PATH},stdio:['pipe','inherit','inherit','ipc']});
+  // Bounded server-only reader. Child receives neither object URLs nor operator key.
+  child.on('message',async ({id,tenant})=>{
+    if(!teams.includes(tenant) || !Number.isSafeInteger(id)) return;
+    let text=null;
+    try {
+      const {data,error}=await db.storage.from(bucket).download(tenant+'/fixture.txt',
+        {cacheNonce:randomBytes(16).toString('hex')},{cache:'no-store'});
+      if(!error && data.size<=1024) text=await data.text();
+    }catch{}
+    if(child.connected) child.send({id,text});
+  });
+  child.stdin.end(JSON.stringify({ref,key,accounts})+'\n');
+  child.on('exit',code=>{process.exitCode=code??1});
+}
+launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

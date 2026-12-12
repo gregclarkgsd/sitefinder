@@ -1,3 +1,4 @@
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -84,6 +85,8 @@ async function fetchExistingProjects(db: any) {
 }
 
 Deno.serve(async request => {
+  const blocked = legacyBoundary(request, Deno.env.get('SITEFINDER_ACCESS_MODE'));
+  if (blocked) return blocked;
   const syncToken = Deno.env.get('CCS_SYNC_TOKEN');
   if (!syncToken || request.headers.get('x-sync-token') !== syncToken) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });

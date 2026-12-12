@@ -1,3 +1,4 @@
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -18,6 +19,8 @@ function json(body: unknown, status = 200) {
 }
 
 Deno.serve(async req => {
+  const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
+  if (blocked) return blocked;
   const startedAt = Date.now();
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const cronSecret = Deno.env.get('OUTREACH_CRON_SECRET');
@@ -77,8 +80,8 @@ Deno.serve(async req => {
         .from('outreach_leads')
         .select('status,gmail_message_id,send_error,follow_up_step,next_follow_up_at')
         .eq('id', lead.id)
-        .maybeSingle()
-        .abortSignal(AbortSignal.timeout(10_000));
+        .abortSignal(AbortSignal.timeout(10_000))
+        .maybeSingle();
       results.push({
         lead_id: lead.id,
         ...classifyFollowupStateAfterInvocation(lead, currentLead),

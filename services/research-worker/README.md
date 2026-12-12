@@ -285,6 +285,22 @@ to approve or reject them.
 
 ### Run one reviewed SiteFinder queue request
 
+**Workspace mode:** set `RESEARCH_WORKSPACE_ID` to the assigned UUID and
+`CRAWLER_CONTACT_URL` to that contractor's approved public HTTPS page (no
+credentials, query or fragment). The page appears in outgoing crawler headers.
+Use an isolated process, private volume and credentials for each workspace.
+All relative paths below resolve inside
+`<RESEARCH_PRIVATE_DATA_DIRECTORY>/<RESEARCH_WORKSPACE_ID>/`.
+
+The examples without a workspace ID are for legacy mode. In workspace mode
+the queue manifest, cleanup approval, reviewed pilot and identity-resolution
+manifest each need a top-level `workspaceId` equal to the configured UUID.
+Generate fresh scoped Attio and Pipedrive snapshots; do not relabel old exports.
+A matching label does not verify the reviewer or provider account. Confirm
+ownership and rights separately before provisioning. If an approval or
+snapshot changes during a claim, stop and review the failed run; do not reuse
+a previous run directory.
+
 Set `RESEARCH_AGENT_INGEST_URL`, `RESEARCH_AGENT_INGEST_TOKEN`, and
 `RESEARCH_QUEUE_INPUT_MANIFEST` in the local worker environment. The queue
 manifest itself must be private and may use relative paths beneath

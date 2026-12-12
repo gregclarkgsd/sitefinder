@@ -8,6 +8,7 @@ import {
 const reviewedPilotManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
+    workspaceId: z.uuid().optional(),
     kind: z.literal("reviewed_company_pilot"),
     companyInputSha256: z.string().regex(/^[0-9a-f]{64}$/u),
     attioPeopleSha256: z.string().regex(/^[0-9a-f]{64}$/u),
@@ -41,10 +42,14 @@ export function selectReviewedPilotCompanies(
   companies: CompanySeed[],
   companyInput: ImmutableInput,
   manifestInput: ImmutableInput,
+  workspaceId?: string,
 ): ReviewedPilotSelection {
   const manifest = reviewedPilotManifestSchema.parse(
     parseCapturedJson(manifestInput),
   );
+  if (manifest.workspaceId !== workspaceId) {
+    throw new Error("Reviewed pilot workspace mismatch");
+  }
   if (manifest.companyInputSha256 !== companyInput.sha256) {
     throw new Error(
       "Reviewed pilot manifest does not match the captured company input",
