@@ -139,7 +139,7 @@ export function ProjectGrid({
               <small className="truncate">{person.role}</small>
             </div>
           ) : (
-            <span className="muted">Find contact</span>
+            <span className="muted">Not listed</span>
           );
         },
       },
@@ -233,6 +233,8 @@ export function ProjectGrid({
     getRowId: (p) => p.Id,
     enableColumnResizing: false,
     initialState: {
+      columnVisibility:
+        mode === "due" ? { seen: false, schedule: false, finish: false } : {},
       columnOrder:
         mode === "due"
           ? [

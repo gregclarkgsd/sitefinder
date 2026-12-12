@@ -653,33 +653,78 @@ function Board({
                   )}
                 </div>
               )}
-              <Stats
-                hasHydrated
-                stats={[
-                  {
-                    label: "Total projects",
-                    value: String(projects.length),
-                    icon: HardHat,
-                  },
-                  {
-                    label: "New yesterday",
-                    value: hasDates
-                      ? String(groups["New yesterday"].length)
-                      : "—",
-                    icon: CalendarPlus,
-                  },
-                  {
-                    label: "Main contractors",
-                    value: String(companies.length),
-                    icon: Building2,
-                  },
-                  {
-                    label: "Finishing in 90 days",
-                    value: String(groups["Finishing in 90 days"].length),
-                    icon: CalendarCheck,
-                  },
-                ]}
-              />
+              {view === "Due or overdue" ? (
+                <Stats
+                  hasHydrated
+                  stats={[
+                    {
+                      label: "Overdue",
+                      icon: CalendarClock,
+                      value: hasContacts
+                        ? String(
+                            filtered.filter(
+                              (p) =>
+                                (day(p.Contact?.next?.at) ?? today) < today,
+                            ).length,
+                          )
+                        : "—",
+                    },
+                    {
+                      label: "Due today",
+                      icon: CalendarCheck,
+                      value: hasContacts
+                        ? String(
+                            filtered.filter(
+                              (p) => day(p.Contact?.next?.at) === today,
+                            ).length,
+                          )
+                        : "—",
+                    },
+                    {
+                      label: "Main contractors",
+                      icon: Building2,
+                      value: String(
+                        distinct(filtered.map((p) => p.MainContractor)).length,
+                      ),
+                    },
+                    {
+                      label: "Missing site contact",
+                      icon: Users,
+                      value: String(
+                        filtered.filter((p) => !p.SiteContact?.name).length,
+                      ),
+                    },
+                  ]}
+                />
+              ) : (
+                <Stats
+                  hasHydrated
+                  stats={[
+                    {
+                      label: "Total projects",
+                      value: String(projects.length),
+                      icon: HardHat,
+                    },
+                    {
+                      label: "New yesterday",
+                      value: hasDates
+                        ? String(groups["New yesterday"].length)
+                        : "—",
+                      icon: CalendarPlus,
+                    },
+                    {
+                      label: "Main contractors",
+                      value: String(companies.length),
+                      icon: Building2,
+                    },
+                    {
+                      label: "Finishing in 90 days",
+                      value: String(groups["Finishing in 90 days"].length),
+                      icon: CalendarCheck,
+                    },
+                  ]}
+                />
+              )}
               {!hasDates && projects.length > 0 && (
                 <p className="mb-3 muted">
                   First-seen dates unavailable for this workspace. New-project
