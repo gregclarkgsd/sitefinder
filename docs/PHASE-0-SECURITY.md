@@ -1,4 +1,16 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Workspace file delivery — 23:52 UTC
+
+The app, API and browser walkthrough now use the same private file route.
+Hosted metadata only: two known objects, one private limited bucket, zero
+Storage policies, four memberships, no open sessions, workers or jobs.
+Run the [workspace operator](../scripts/security/hosted/README.md) with
+separate approval for a hosted proof. With synthetic auth and storage
+responses, the real route returned only the explicitly selected file,
+denied the opposite contractor and in-flight revocation, and discarded
+swapped file bodies. Seven existing session and API tests passed. No
+hosted login, file download, storage policy change or deployment.
+
 ## Project register handoff — 23:44 UTC
 
 Local on codex/project-register; not part of PR #24. Dedicated workspace

@@ -51,7 +51,7 @@ for(const [index,name] of ['alder','birch'].entries()){
     assert.equal(signedOut,1);
     const current=after.body.revision;
     assert.equal((await session.read(current,id,'projects/42')).status,200);
-    assert.deepEqual(requests,[{path:'/fixture/file',team:id},{path:'/api/projects/42',team:id}]);
+    assert.deepEqual(requests,[{path:'/api/workspace/file',team:id},{path:'/api/projects/42',team:id}]);
     assert.equal((await session.login('logout',current)).status,200);
     assert.equal(signedOut,2);
     assert.deepEqual(await session.read(current,id,'file'),{status:401});

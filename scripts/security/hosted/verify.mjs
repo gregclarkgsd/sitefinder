@@ -124,11 +124,11 @@ async function verify({ref,key,accounts}) {
   for(const i of [0,1]){
     await denyDirectFiles(clients[i],teams);
     for(const actor of [i,2]){
-      const file=await request(actor,teams[i],'/fixture/file',200);
+      const file=await request(actor,teams[i],'/api/workspace/file',200);
       assert.equal(file.text,'Synthetic '+['alpha','beta'][i]);
     }
-    await request(1-i,teams[i],'/fixture/file',403);
-    await request(3+i,teams[i],'/fixture/file',403);
+    await request(1-i,teams[i],'/api/workspace/file',403);
+    await request(3+i,teams[i],'/api/workspace/file',403);
   }
   await denyDirectFiles(clients[3],teams);
   await denyDirectFiles(clients[4],teams);
@@ -157,8 +157,8 @@ async function verify({ref,key,accounts}) {
   await request(2,teams[0],'/api/projects',403);
   await request(2,teams[0],'/mcp',403,search);
   assert.equal((await request(2,teams[1],'/api/projects/42',200)).Name,names[1]);
-  await request(2,teams[0],'/fixture/file',403);
-  assert.equal((await request(2,teams[1],'/fixture/file',200)).text,'Synthetic beta');
+  await request(2,teams[0],'/api/workspace/file',403);
+  assert.equal((await request(2,teams[1],'/api/workspace/file',200)).text,'Synthetic beta');
   await denyDirectFiles(observer,teams);
   console.log('PASS viewer restrictions and immediate revocation, second membership intact');
   step='logout';
@@ -177,7 +177,7 @@ async function verify({ref,key,accounts}) {
     assert.ok([401,403].includes(access.status));
     const response=await redirectSafe(base+'/api/projects',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
     assert.ok([401,403].includes(response.status));
-    const gate=await redirectSafe(base+'/fixture/file',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
+    const gate=await redirectSafe(base+'/api/workspace/file',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
     assert.ok([401,403].includes(gate.status));
     const bucket=stale.storage.from('sitefinder-phase-zero');
     const entries=await bucket.list(teams[i]);

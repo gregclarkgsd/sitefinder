@@ -87,15 +87,15 @@ async function launch(mode){
   if(mode==='workspace') for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
-  child.on('message',async ({id,tenant})=>{
-    if(!teams.includes(tenant) || !Number.isSafeInteger(id)) return;
+  child.on('message',async ({type,id,tenant})=>{
+    if(type!=='workspace-file'||!teams.includes(tenant)||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)) return;
     let text=null;
     try {
       const {data,error}=await db.storage.from(bucket).download(tenant+'/fixture.txt',
         {cacheNonce:randomBytes(16).toString('hex')},{cache:'no-store'});
       if(!error && data.size<=1024) text=await data.text();
     }catch{}
-    if(child.connected) child.send({id,text});
+    if(child.connected) child.send({type,id,tenant,text},()=>{});
   });
   child.stdin.end(JSON.stringify({ref,key,accounts,history})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});

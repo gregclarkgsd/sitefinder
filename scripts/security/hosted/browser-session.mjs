@@ -41,7 +41,7 @@ export function browserSession({client,accounts,origin,files=false}){
     const active=current;
     if(!active||locked||active.revision!==revision)return {status:401};
     const path=new Map([['projects','/api/projects'],['projects/42','/api/projects/42'],
-      ['access','/api/workspace/access'],['file',files?'/fixture/file':null]]).get(kind);
+      ['access','/api/workspace/access'],['file',files?'/api/workspace/file':null]]).get(kind);
     if(!teams.includes(team)||!path)return {status:400};
     const response=await fetch(origin+path,{headers:{Authorization:'Bearer '+active.token,
       'X-SiteFinder-Workspace':team},redirect:'error',signal:AbortSignal.timeout(10000)});

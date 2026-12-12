@@ -34,6 +34,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 
 import { stillAdmin } from './workspace-access.js';
 import { loadConnections } from './workspace-connections.js';
+import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
 const editNotes = useWorkspaces && process.env.SITEFINDER_WORKSPACE_NOTES === 'enabled';
@@ -50,6 +51,7 @@ let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
 let scheduleRefresh = null;
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
+const fileReader = useWorkspaces && workspaceFiles(supabaseUrl);
 const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const researchIngestToken = process.env.RESEARCH_AGENT_INGEST_TOKEN;
@@ -280,6 +282,7 @@ async function enrichedMarkers() {
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
   const connections=loadConnections(supabaseUrl);
+  if (fileReader) app.get('/api/workspace/file',requireSiteFinderAuth,fileReader);
   const pairingForGoogle=serveRegister && siteFinderOrigin.startsWith('https://') &&
     process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
   const attioPairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
@@ -722,7 +725,7 @@ if (useWorkspaces) {
           "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"});
       next();
     });
-    workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey}));
+    workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,syntheticFile:Boolean(fileReader)}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));
     app.use('/workspace',workspace);

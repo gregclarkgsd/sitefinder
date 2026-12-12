@@ -130,7 +130,11 @@ must see the correct note, approved synthetic buyer and private file,
 recover from a project outage, and sign out. The staging browser only
 reads research records. Confirm zero hosted sessions and jobs afterwards, even on
 failure. The browser permits staging sockets; an open socket does not prove
-delivery or renewal. The normal app has no synthetic file endpoint.
+delivery or renewal. The app's own /api/workspace/file endpoint is enabled
+only for the loopback synthetic operator (SITEFINDER_WORKSPACE_FILES=synthetic).
+It uses normal workspace auth and rechecks membership after the Storage read.
+The test wrapper no longer supplies a substitute route or app configuration.
+Only the parent has the Storage key. Normal launches have no file reader.
 This flow is prepared, not yet run on hosted staging.
 
 **Optional synthetic history:** register-history.sql is a read-only client
