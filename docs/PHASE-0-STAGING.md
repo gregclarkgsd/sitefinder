@@ -4,6 +4,30 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Real token expiry — local only, 22:21 UTC
+
+The [offline expiry rehearsal](../scripts/security/hosted/README.md#offline-first)
+uses GoTrue, PostgREST and PostgreSQL with the staged schema and real app
+routes. No hosted migrations, project links, browser sessions or external
+services. Storage tables are stubs. This does not certify hosted behaviour.
+
+Before the fix, API and MCP refused expired tokens but the first direct
+PostgREST project query still returned Alder's **own** row about 3.5 seconds
+after the last token expired. That assertion halted the run. This is not
+evidence of a cross-tenant read or a measured grace-period duration.
+
+The separate [staging proposal](../scripts/security/hosted/token-expiry.sql)
+checks numeric JWT expiry against each statement's start in addition to
+session ownership and lifetime. It has not been applied to a hosted project.
+Local SQL tests rejected missing, invalid and past timestamps. With five
+real 30-second tokens, both admins, shared viewer and two workers passed
+the relevant direct reads before expiry, denial afterwards, renewal and
+denial after logout while renewed tokens were still in date. A second
+pass verified the original tokens could not read again after renewal.
+Both project
+lists, detail, access, MCP searches and research workflows passed. Cleanup
+verified zero sessions and enabled workers. No production change.
+
 ## Local browser rehearsal — 22:10 UTC
 
 The [loopback rehearsal](../scripts/security/hosted/README.md#offline-first)

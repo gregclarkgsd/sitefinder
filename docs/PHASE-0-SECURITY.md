@@ -2,6 +2,15 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Token lifetime — 22:21 UTC
+
+**Hold.** Local real-token tests reproduced a brief post-expiry direct
+read of an own-workspace row, not a foreign row. The [staging-only fix
+and test evidence](PHASE-0-STAGING.md#real-token-expiry--local-only-2221-utc)
+are local pending review. No staging or production update. The green PR
+below does not cover this or the register follow-ups. The hosted rerun
+requires approval and a verified idle synthetic project.
+
 ## Review push and local follow-up — 22:06 UTC
 
 [Draft #24](https://github.com/gregclarkgsd/sitefinder/pull/24) now has the

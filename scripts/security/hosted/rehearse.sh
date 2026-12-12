@@ -34,11 +34,12 @@ sed 's/{viewer}/10000000-0000-4000-8000-000000000003/g' "$stage/restore-viewer.s
 sed 's/{viewer}/10000000-0000-4000-8000-000000000003/g' "$stage/restore-viewer.sql" | "${pg[@]}"
 "${pg[@]}" -f "$stage/platform-test.sql"
 render expand | "${pg[@]}"
-"${pg[@]}" -f "$stage/session-test.sql"
 "${pg[@]}" -f "$stage/file-gate.sql"
 "${pg[@]}" -c "insert into auth.users(id,email,email_confirmed_at)
   select gen_random_uuid(),'sf-'||bot||'-abc123@example.test',now()
   from unnest(array['botone','bottwo']) bot"
+"${pg[@]}" -f "$stage/token-expiry.sql"
+"${pg[@]}" -f "$stage/session-test.sql"
 "${pg[@]}" -f "$stage/bind.sql"
 "${pg[@]}" -f "$stage/close.sql"
 "${pg[@]}" -c 'select 1/(count(*)=0)::int from public.research_workers where expires_at>now()'

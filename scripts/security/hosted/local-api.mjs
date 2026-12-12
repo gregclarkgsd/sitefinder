@@ -44,7 +44,15 @@ function mountFiles(app,url,key){
 }
 
 export async function startApi(ref,key,setup) {
-  const url=stageURL(ref);
+  return listen(stageURL(ref),key,setup,true);
+}
+
+// No hosted project selector, privileged credentials or file bridge.
+export function startExpiryApi(key) {
+  return listen('http://127.0.0.1:57981',key,undefined,false);
+}
+
+async function listen(url,key,setup,files) {
   let server;
   // Use the same route stack as production, bound to loopback only.
   const original=express.application.listen;
@@ -62,7 +70,7 @@ export async function startApi(ref,key,setup) {
     const base='http://127.0.0.1:'+port;
     const wrapper=express();
     wrapper.disable('x-powered-by');
-    mountFiles(wrapper,url,key);
+    if(files) mountFiles(wrapper,url,key);
     if(setup) setup(wrapper,base);
     wrapper.use(app);
     server.on('request',wrapper);

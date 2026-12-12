@@ -6,6 +6,19 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Offline first
 
+- `node scripts/security/hosted/local-expiry.mjs` runs a disposable real-token
+  test (about a minute). Requires local Docker via Unix socket, installed
+  Node dependencies and cached images: postgres:17 and public.ecr.aws/supabase/
+  gotrue:v2.196.0, postgrest:v14.15 and postgres-meta:v0.99.0 (Node only).
+  No pulls. Four containers share a network-disabled loopback namespace;
+  no ports are published. The runner mounts selected source and dependencies
+  read-only. It creates fresh users, credentials and two projects numbered
+  42, runs both research workflows, holds five original tokens through their
+  30-second lifetime, checks denial, refreshes, checks the original tokens
+  again and signs out. Expect zero sessions and enabled workers. On abnormal
+  termination inspect only the printed random stack prefix for cleanup.
+  This is not the hosted gateway, browser, Storage or Realtime.
+
 - For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
   from the repository root. Use the printed loopback URL in one tab, with
   one simulated session. It runs the same React entry point with fixed test
@@ -38,6 +51,13 @@ Never run the hosted steps in CI or against a project with real users.
   Native clusters stop on exit and leave temporary directories for inspection.
 
 ## Repeat on the existing staging project only
+
+**Pending approval:** `token-expiry.sql` is a separate additive staging
+change after the original three migrations. Check the recorded versions
+and function definition before any rerun. Apply only once, in an approved
+idle synthetic staging window, before enabling workers. Verify the expiry
+predicate and restricted execute grants afterwards. Do not change the
+hosted JWT lifetime. The normal verifier's logout is not a timed expiry test.
 
 The only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). Verify the
 three migrations in the [checkpoint](../../../docs/PHASE-0-STAGING.md),
