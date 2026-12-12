@@ -2,6 +2,35 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Draft review — 12 December 2026, 21:29 UTC
+
+**Hold.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
+uses the existing workflow. The expanded CI definition is on the local
+security branch only, pending workflow authorisation. At 6705bda the app,
+worker and Deno jobs passed; the unmodified database replay failed.
+Do not merge, deploy or mark the ledger repaired.
+
+The pinned CLI 2.110.0 (Postgres image 17.6.1.143) created tables without
+inherited service access. The migration at 20261212192646 correctly stopped
+on ccs_projects. The earlier 2.117.0 / 17.6.1.167 local path inherited broad
+grants, explaining the different result. Pin the runner; do not enable
+automatic table exposure as a workaround. See [Supabase grant guidance](https://supabase.com/docs/guides/api/securing-your-api).
+
+Run `node scripts/security/fresh-replay.mjs` after installing locked dependencies
+with Node 22 and Docker. This separate, disposable local rehearsal copies the
+migrations, supplies [limited grants](../scripts/security/fresh-grants.sql)
+before the historical assertion in that copy, and disables implicit exposure.
+It passed start, local reset, 80 pgTAP tests, and a rolled-back synthetic import,
+including a schedule entry, one queued lead and zero communications. No HTTP
+request or real import. The CLI also warned that SET LOCAL outside a transaction
+was ineffective. This is not a pristine replay or a complete service-role audit.
+Agree a reviewed new-install baseline and upgrade strategy before changing any
+applied SQL or production permissions. Keep the original CI job as a release gate.
+
+Production cron and the last completed sync were checked read-only; that run
+predates the fix. Check the 13 December 02:00 UTC run separately. Live UI
+required sign-in. [Sandbox steps](PHASE-0-SANDBOX.md) await separate approval.
+
 ## Readiness decision — 20:03 UTC
 
 **No second tenant or deployment yet.** The repeat production check saw
