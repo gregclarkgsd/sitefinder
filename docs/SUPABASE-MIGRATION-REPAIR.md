@@ -16,10 +16,12 @@ This runbook repairs **only** the Supabase migration-history ledger. It does not
 run schema SQL, alter application data, change RLS, deploy Edge Functions, or
 run `supabase db push`.
 
-The live schema objects were semantically checked against these local
-migrations. The problem is solely that the remote ledger recorded the first 20
-migrations using the timestamps shown in the first column below, while the
-repository uses the local filename timestamps in the second column.
+The mapping below records a previous semantic review, not current schema
+proof. Reconfirm effective objects, policies, grants and schedule state
+against the approved environment before considering any ledger change.
+Two schedule files are deliberate no-ops, not copies of hosted job SQL.
+The ledger recorded the first 20 migrations using the timestamps shown in
+the first column below; repository timestamps are in the second column.
 
 **Do not run `supabase db push`, `supabase db reset`, `supabase migration up`,
 or any schema-changing command before this repair is reviewed and complete.**
@@ -95,14 +97,20 @@ those 9.
    `supabase/migrations` contains the 21 repaired SQL filenames above plus the
    9 migrations production already records under their repository version
    (`20260816111759` … `20261212192646`, listed in
-   `ALREADY_PAIRED_MIGRATIONS` in the guard). The guard reports any newer
-   local migration as pending and leaves it out of the fingerprint.
+   `ALREADY_PAIRED_MIGRATIONS` in the guard). Use a separately reviewed frozen checkout, never remove
+   files from an active branch to make a check pass. The CLI guard hashes the
+   exact local SQL bytes (LF) against [the manifest](../scripts/security/migration-baseline.json)
+   from 03f0057. Do not regenerate hashes to bypass drift. Changes require
+   independent review. This does not compare remote SQL, prove the target's
+   identity, or authorise a repair. Without `--frozen` this is diagnostic only;
+   additional pairs and unpaired files are reported outside baseline counts.
+   With `--frozen` either condition stops the check.
 5. Run the repository guard against the saved snapshot. It is read-only and
    must pass before any human enters a repair command:
 
    ```sh
    node scripts/verify-supabase-migration-drift.mjs \
-     --state before /secure/path/migration-list-before.json
+     --frozen --state before /secure/path/migration-list-before.json
    ```
 
    A JSON snapshot may use the explicit, audit-friendly shape:
@@ -158,7 +166,7 @@ versions:
 npx --no-install supabase migration list --linked --output-format json \
   > /secure/path/migration-list-intermediate.json
 node scripts/verify-supabase-migration-drift.mjs \
-  --state intermediate /secure/path/migration-list-intermediate.json
+  --frozen --state intermediate /secure/path/migration-list-intermediate.json
 ```
 
 If phase 1 or this guard fails, do not assume the CLI exit status proves whether
@@ -211,7 +219,7 @@ not exist.
    npx --no-install supabase migration list --linked --output-format json \
      > /secure/path/migration-list-after.json
    node scripts/verify-supabase-migration-drift.mjs \
-     --state after /secure/path/migration-list-after.json
+     --frozen --state after /secure/path/migration-list-after.json
    ```
 2. Compare the schema/app health checks captured before repair with the same
    checks afterwards. The repair must not change table counts, policies,

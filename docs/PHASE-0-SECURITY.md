@@ -2,6 +2,17 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Release comparison — 22:47 UTC
+
+**Hold.** [Release plan and exact source comparison](PHASE-0-RELEASE.md):
+ten active functions, two missing from #24, no exact sender rollback in
+either reviewed branch. Read-only version/name check still matches the
+29-record before state. No ledger or configuration changes. The local
+preflight now checks SQL bytes and rejects non-baseline files in frozen
+mode; gateway tests require an explicit flag in each local section.
+142 Node tests, app build and isolated hosted-policy rehearsal passed.
+These follow-ups are not in remote CI at 03f0057.
+
 ## Concurrent startup — 22:43 UTC
 
 **Hold.** [Two fresh local stacks passed](PHASE-0-STAGING.md#concurrent-realtime-startup--local-only-2243-utc)

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   ALREADY_PAIRED_MIGRATIONS,
   EXPECTED_REMOTE_TO_LOCAL,
@@ -58,6 +62,52 @@ test('accepts the exact verified semantic before-state mapping', () => {
   assert.equal(report.state, 'before');
   assert.equal(report.remoteCount, 29);
   assert.equal(report.localCount, 30);
+});
+
+test('frozen CLI checks SQL bytes and excludes extra migrations in every repair state', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sitefinder-history-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const snapshot = join(root, 'ledger.txt');
+  for (const file of expectedLocalFiles) {
+    copyFileSync(join('supabase/migrations', file), join(root, file));
+  }
+  function run(state, extra = '', frozen = true) {
+    writeFileSync(snapshot, stateTable(state) + extra);
+    return spawnSync(process.execPath, [
+      'scripts/verify-supabase-migration-drift.mjs', ...(frozen ? ['--frozen'] : []),
+      '--state', state, snapshot, root,
+    ], { encoding: 'utf8' });
+  }
+  const states = ['before', 'intermediate', 'after'];
+  for (const state of states) {
+    const result = run(state);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /30 local \(SHA-256 checked\)/);
+  }
+  const changed = expectedLocalFiles[0];
+  writeFileSync(join(root, changed), 'SELECT 1;');
+  const drift = run('before');
+  assert.notEqual(drift.status, 0);
+  assert.match(drift.stderr, /changed SQL: 202607160001_initial_team_workspace/);
+  copyFileSync(join('supabase/migrations', changed), join(root, changed));
+
+  for (const stem of ['20261212192645_bootstrap_ccs_import_access', '20261212192838_add_tenants_and_memberships']) {
+    const path = join(root, stem + '.sql');
+    writeFileSync(path, 'SELECT 1;');
+    const paired = '\n' + pairedRow(stem.split('_')[0]);
+    for (const state of states) {
+      for (const extra of ['', paired]) {
+        const rejected = run(state, extra);
+        assert.notEqual(rejected.status, 0);
+        assert.match(rejected.stderr, /Frozen repair requires only the 30 baseline files/);
+      }
+    }
+    const diagnostic = run('before', paired, false);
+    assert.equal(diagnostic.status, 0, diagnostic.stderr);
+    assert.match(diagnostic.stdout, /Diagnostic only/);
+    assert.ok(diagnostic.stdout.includes('Additional pairs outside baseline: ' + stem));
+    rmSync(path);
+  }
 });
 
 test('accepts the exact 50-row ANSI/backtick CLI before-state fingerprint', () => {

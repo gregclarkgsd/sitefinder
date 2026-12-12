@@ -2,6 +2,9 @@
 
 /** Read-only guard for the known SiteFinder Supabase migration-history drift. */
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import process from 'node:process';
 
 const MIGRATION_SUFFIX = /\.sql$/i;
@@ -68,6 +71,20 @@ const LOCAL_VERSION_TO_STEM = new Map(EXPECTED_LOCAL_STEMS.map((stem) => [stem.s
 const EXPECTED_OLD_REMOTE = Object.freeze(Object.keys(EXPECTED_REMOTE_TO_LOCAL));
 const ALREADY_PAIRED_VERSIONS = Object.freeze(ALREADY_PAIRED_MIGRATIONS.map((stem) => stem.split('_')[0]));
 const EXPECTED_LOCAL_VERSIONS = Object.freeze([...LOCAL_VERSION_TO_STEM.keys()]);
+
+// Pin only the reviewed 30-file history, never pending work or hosted SQL.
+export function verifyBaselineBytes(directory) {
+  const manifest = JSON.parse(fs.readFileSync(new URL('./security/migration-baseline.json', import.meta.url), 'utf8'));
+  const errors = [];
+  compareSets(Object.keys(manifest), EXPECTED_LOCAL_STEMS, 'baseline manifest', errors);
+  for (const stem of EXPECTED_LOCAL_STEMS) {
+    const file = join(directory, stem + '.sql');
+    if (!fs.lstatSync(file).isFile()) throw new Error('Not a regular migration: ' + stem);
+    const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    if (manifest[stem] !== digest) errors.push('changed SQL: ' + stem);
+  }
+  if (errors.length) throw new Error('Local baseline mismatch: ' + errors.join('; '));
+}
 
 function isPendingMigration(value) {
   const text = String(value ?? '');
@@ -356,21 +373,25 @@ export function verifyMigrationSnapshot(snapshot, localFilenames, state = 'befor
     localCount: localFiles.length,
     localOnlyMigration: REQUIRED_LOCAL_ONLY_MIGRATION,
     pendingMigrations: pendingLocalFiles,
+    pairedOutsideBaseline: newerFiles.filter((stem) => applied.has(versionOf(stem))),
   };
 }
 
 function cli() {
   const args = process.argv.slice(2);
+  const frozen = args.indexOf('--frozen');
+  if (frozen >= 0) args.splice(frozen, 1);
   const stateFlag = args.indexOf('--state');
   let state = 'before';
   if (stateFlag >= 0) {
     state = args[stateFlag + 1];
+    if (!REPAIR_STATES.has(state)) throw new Error('Expected --state before|intermediate|after');
     args.splice(stateFlag, 2);
   }
   const [snapshotPath, migrationsDirectory = 'supabase/migrations'] = args;
-  if (!snapshotPath) {
+  if (!snapshotPath || args.length > 2 || args.some(arg => arg.startsWith('--'))) {
     process.stderr.write(
-      'Usage: node scripts/verify-supabase-migration-drift.mjs [--state before|intermediate|after] '
+      'Usage: node scripts/verify-supabase-migration-drift.mjs [--frozen] [--state before|intermediate|after] '
       + '<snapshot.json|snapshot.txt> [migrations-directory]\n',
     );
     process.exitCode = 2;
@@ -383,13 +404,19 @@ function cli() {
   if (nonFiles.length) throw new Error(`Migration directory contains non-file SQL entries: ${nonFiles.join(', ')}`);
   const localFilenames = migrationEntries.map((entry) => entry.name);
   const report = verifyMigrationSnapshot(snapshot, localFilenames, state);
+  verifyBaselineBytes(migrationsDirectory);
+  if (frozen >= 0 && (report.pendingMigrations.length || report.pairedOutsideBaseline.length)) {
+    throw new Error('Frozen repair requires only the 30 baseline files. Stop; do not repair from this checkout.');
+  }
   process.stdout.write(
-    `Verified ${report.state} migration-history state: ${report.remoteCount} remote, `
-    + `${report.localCount} local; local-only ${report.localOnlyMigration}.\n`
+    `Verified ${report.state} baseline: ${report.remoteCount} remote, ${report.localCount} local (SHA-256 checked).\n`
+    + (frozen < 0 ? 'Diagnostic only; use --frozen for the repair preflight.\n' : '')
+    + (report.pairedOutsideBaseline.length
+      ? `Additional pairs outside baseline: ${report.pairedOutsideBaseline.join(', ')}.\n` : '')
     + (report.pendingMigrations.length
-      ? `Pending local migrations not yet applied: ${report.pendingMigrations.join(', ')}.\n`
+      ? `Local migrations not paired in snapshot: ${report.pendingMigrations.join(', ')}.\n`
       : ''),
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) cli();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) cli();
