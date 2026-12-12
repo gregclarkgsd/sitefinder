@@ -32,6 +32,17 @@ Never run the hosted steps in CI or against a project with real users.
   This exercises the Node SDK and local database, not a hosted outage or
   replay of missed changes. No commands affect the host network.
 
+- `node scripts/security/hosted/local-expiry.mjs --concurrent` starts the
+  same three subscriptions together instead of warming replication with
+  the first admin. Only the first direction per invocation is a cold start.
+  Both modes require the pinned Realtime image to finish seeding and the
+  final server's /healthcheck to return HTTP 200 with body ok. A listener
+  on the port during bootstrap is not enough. Before inducing the outage
+  require three joins, database readiness, correct marker IDs and no
+  channel errors. After the deliberate interruption, expect three errors
+  and automatic recovery, not manual resubscription. An upstream connection
+  refusal before the interruption is a startup failure, not a pass.
+
 - `node scripts/security/hosted/local-expiry.mjs --browser` runs the React
   register in an ephemeral Chromium context with two tabs. Requires the
   first test's images and an existing local Playwright installation

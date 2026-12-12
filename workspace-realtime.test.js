@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {watchMarkers} from './scripts/security/hosted/surfaces.mjs';
 
+test('Realtime diagnostics distinguish database failures without leaking raw SDK errors',()=>{
+  const handlers={},reports=[];
+  const channel={
+    on(name,_,callback){handlers[name]=callback;return this},
+    subscribe(callback){handlers.status=callback;return this}
+  };
+  watchMarkers({channel:()=>channel},[],(...args)=>reports.push(args));
+  handlers.status('CHANNEL_ERROR',new Error('InitializingProjectConnection: private diagnostic'));
+  handlers.status('CHANNEL_ERROR',new Error('private request details'));
+  handlers.system({extension:'postgres_changes',status:'error',message:'private replication details'});
+  assert.deepEqual(reports,[
+    ['CHANNEL_ERROR','InitializingProjectConnection'],
+    ['CHANNEL_ERROR','channel or transport'],
+    ['CHANNEL_ERROR','database subscription']
+  ]);
+});
+
 for(const first of ['database','channel']){
   test('Realtime waits for both acknowledgements on every join: '+first+' first',()=>{
     const handlers={},events=[],seen=[];

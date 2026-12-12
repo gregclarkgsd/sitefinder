@@ -16,7 +16,7 @@ async function until(check){
   throw Error('Timed out');
 }
 
-export async function verifyRecovery({gateway,accounts,client,removedIndex}){
+export async function verifyRecovery({gateway,accounts,client,removedIndex,concurrent}){
   const paths=new Map();
   gateway.on('upgrade',(req,socket,head)=>{
     const url=new URL(req.url,'http://127.0.0.1');
@@ -25,7 +25,10 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex}){
     const upstream=connect(4000,'127.0.0.1');
     path.socket=socket;
     socket.on('error',()=>upstream.destroy()).on('close',()=>upstream.destroy());
-    upstream.on('error',()=>socket.destroy()).on('close',()=>socket.destroy());
+    upstream.on('error',error=>{
+      console.log('CHECK upstream error',error.code);
+      socket.destroy();
+    }).on('close',()=>socket.destroy());
     upstream.once('connect',()=>{
       // Direct single-tenant Realtime has no gateway; use a real Auth session.
       upstream.write([
@@ -49,23 +52,28 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex}){
       connections.push(state);
       paths.set(id,state);
       await db.realtime.setAuth(state.token);
-      console.log('CHECK initial subscription',connections.length-1);
-      watchMarkers(db,state.seen,status=>{
+    }
+    console.log('CHECK initial subscriptions',concurrent?'simultaneous':'serial');
+    for(const state of connections){
+      const {db}=state;
+      watchMarkers(db,state.seen,(status,reason)=>{
         if(status==='READY')state.ready++;
         if(status==='SUBSCRIBED')state.joins++;
         if(status==='CHANNEL_ERROR')state.errors++;
-        console.log('CHECK socket',connections.indexOf(state),status);
+        console.log('CHECK socket',connections.indexOf(state),status,reason||'');
       });
+      if(concurrent)continue;
       // Initialise the cold replication connection before adding more clients.
       // Do not move to the outage stage on a channel acknowledgement alone.
       await until(()=>state.joins===1&&state.ready===1&&db.realtime.isConnected());
-      if(connections.length===1){
+      if(state===connections[0]){
         state.expected.push(await marker(db,teams[0]));
         await expectMarkers(state.seen,state.expected);
         console.log('CHECK startup delivery');
         state.seen.length=state.expected.length=0;
       }
     }
+    if(concurrent)await until(()=>connections.every(c=>c.joins===1&&c.ready===1&&c.db.realtime.isConnected()));
     const viewer=connections[2],remaining=1-removedIndex;
     const record=async i=>{
       const row=await marker(connections[i].db,teams[i]);

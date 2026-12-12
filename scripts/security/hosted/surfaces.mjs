@@ -47,14 +47,18 @@ export function watchMarkers(db,seen,report){
       check();
     }else{
       replicating=ready=false;
-      report('CHANNEL_ERROR');
+      report('CHANNEL_ERROR','database subscription');
     }
   }).on('postgres_changes',
     {event:'INSERT',schema:'public',table:'workspace_refresh'},p=>seen.push(p.new)
-  ).subscribe(status=>{
+  ).subscribe((status,error)=>{
     if(status==='SUBSCRIBED')joined=true;
     else joined=replicating=ready=false;
-    report(status);
+    if(status==='CHANNEL_ERROR'){
+      // Never expose raw SDK errors: a handshake may contain secrets.
+      const category=error?.message?.match(/\b(InitializingProjectConnection|IncreaseConnectionPool|DatabaseLackOfConnections|UnableToConnectToProject|RealtimeRestarting|InvalidJWTExpiration|Unauthorized|MalformedJWT|JwtSignatureError|ConnectionRateLimitReached|ClientJoinRateLimitReached|ChannelRateLimitReached|TenantNotFound)\b/)?.[1];
+      report(status,category||'channel or transport');
+    }else report(status);
     check();
   },10000);
 }

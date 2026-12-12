@@ -44,7 +44,7 @@ try {
   }else if(process.argv[2]==='--realtime'){
     const removedIndex=Number(process.argv[3]);
     if(![0,1].includes(removedIndex))throw Error('Expected a contractor index');
-    await verifyRecovery({gateway,accounts,client,removedIndex});
+    await verifyRecovery({gateway,accounts,client,removedIndex,concurrent:process.argv[4]==='concurrent'});
   }else{
     api=await startExpiryApi(key);
     await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});

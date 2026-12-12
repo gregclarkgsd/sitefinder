@@ -4,6 +4,26 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Concurrent Realtime startup — local only, 22:43 UTC
+
+The new [concurrent test](../scripts/security/hosted/README.md#offline-first)
+started all three subscriptions together. Before the fix one stack passed,
+then all three upstream sockets in another returned ECONNREFUSED before
+the first marker. No induced outage yet. The Realtime v2.130.0 entrypoint
+seeds before launching the final server; the earlier HTTP probe allowed
+any status below 500 during bootstrap. The reproduced failure was a local
+listener availability issue, not proof of a hosted fault. The earlier
+unclassified run cannot be diagnosed retrospectively with certainty.
+
+Now require the final server startup marker and a successful /healthcheck
+with body ok, then verify per-client database readiness and actual inserts.
+Two consecutive fresh, network-disabled stacks passed after this change.
+Both revocation directions per stack: four outages, 12 automatic reconnects.
+Exact marker IDs and tenant order matched, including no viewer events for
+the removed contractor after reconnect. Four memberships restored, zero
+sessions or live bindings on each run. No leftover fixture containers.
+140 Node tests passed. This is not a reliability guarantee or hosted test.
+
 ## Realtime retest — local only, 22:38 UTC
 
 One cold start returned CHANNEL_ERROR on all three sockets before the

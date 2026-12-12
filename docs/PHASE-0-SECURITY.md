@@ -2,6 +2,12 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Concurrent startup — 22:43 UTC
+
+**Hold.** [Two fresh local stacks passed](PHASE-0-STAGING.md#concurrent-realtime-startup--local-only-2243-utc)
+after reproducing and addressing an early connection refusal. Hosted
+evidence still pending. The last remote checks apply only to 03f0057.
+
 ## Browser and subscription checks — 22:38 UTC
 
 **Hold.** [Local browser and Realtime checks](PHASE-0-STAGING.md)

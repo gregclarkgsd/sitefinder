@@ -12,9 +12,10 @@ const secret=()=>randomBytes(32).toString('hex');
 const id='sfexpiry'+secret().slice(0,16);
 const db=id+'-db',node=id+'-node';
 const containers=[];
-const realtime=process.argv[2]==='--realtime';
+const concurrent=process.argv[2]==='--concurrent';
+const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
-if(process.argv.length>(realtime||browser?3:2))throw Error('Expected no arguments, --browser or --realtime');
+if(process.argv.length>(realtime||browser?3:2))throw Error('Expected no arguments, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -43,9 +44,11 @@ function start(name,image,env,flags=[],args=[]){
   if(binding!==mode+' 0'){console.error('Unexpected network',binding);throw Error();}
 }
 const sql=text=>run(['exec','-i',db,'psql',...(realtime?['-h','/tmp']:[]),'-XqAt','-1','-v','ON_ERROR_STOP=1','-U',realtime?'supabase_admin':'postgres','-d','postgres'],text);
-async function ready(name,args){
+async function ready(name,args,started=()=>true){
   for(let i=0;i<35&&!cancelled;i++){
-    try{run(['exec',...args]);return}catch{}
+    if(started()){
+      try{run(['exec',...args]);return}catch{}
+    }
     if(run(['inspect','--format','{{.State.Running}}',name])!=='true')break;
     await delay(300);
   }
@@ -53,7 +56,12 @@ async function ready(name,args){
   console.error(logs.match(/ERROR: [a-zA-Z_ \\".]{1,90}|password authentication failed|permission denied|missing required value \w+|connection refused|relation "\w+" does not exist|no schema has been selected|database migration failed|must be owner of function \w+/i)?.[0]||'Not ready');
   throw Error();
 }
-const health=url=>[node,'node','-e',"fetch('http://127.0.0.1:"+url+"').then(r=>process.exit(r.status<500?0:1))"];
+const health=(url,expected='')=>[node,'node','--input-type=module','-e',`
+  const res=await fetch('http://127.0.0.1:'+process.argv[1],{
+    redirect:'error',signal:AbortSignal.timeout(1500)
+  });
+  if(!res.ok||(process.argv[2]&&await res.text()!==process.argv[2]))process.exit(1);
+`,url,expected];
 
 try {
   if(!run(['context','inspect','--format','{{.Endpoints.docker.Host}}']).startsWith('unix:///'))throw Error();
@@ -156,7 +164,12 @@ try {
       SECRET_KEY_BASE:secret(),ERL_AFLAGS:'-proto_dist inet_tcp',APP_NAME:'realtime',
       SEED_SELF_HOST:'true',CLUSTER_STRATEGIES:'',RUN_JANITOR:'false'
     });
-    await ready(id+'-realtime',health('4000/'));
+    // The v2.130.0 entrypoint runs migrations and a temporary seed VM before
+    // exec'ing the server. An HTTP response during bootstrap is not readiness.
+    const realtimeName=id+'-realtime';
+    await ready(realtimeName,health('4000/healthcheck','ok'),()=>
+      /^Starting Realtime\r?$/m.test(run(['logs',realtimeName])));
+    console.log('CHECK final Realtime server healthy after seed');
     if(sql("select to_regclass('realtime.subscription') is not null;")!=='t'){
       const logs=run(['logs',id+'-realtime']);
       console.error(logs.match(/message: "(?:role|permission|schema|type|function|extension|relation) [^\n]{1,110}/)?.[0]||'Platform schema not ready');
@@ -168,7 +181,7 @@ try {
     for(const removedIndex of [0,1]){
       console.log('CHECK revoke contractor',removedIndex);
       console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
-        '--realtime',String(removedIndex)],JSON.stringify(accounts)));
+        '--realtime',String(removedIndex),concurrent?'concurrent':'serial'],JSON.stringify(accounts)));
       // Local-only reset: mirror the same strict guard for the second direction.
       const restore=fixture('restore-viewer.sql').replace('{viewer}',identities.viewer);
       sql(removedIndex===0?restore:restore.replace('tenant_id=b and user_id','tenant_id=a and user_id')
