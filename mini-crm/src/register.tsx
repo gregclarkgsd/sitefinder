@@ -379,7 +379,15 @@ function Board({
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
-          [p.Name, p.Client, p.MainContractor, p.LaId, p.Id]
+          [
+            p.Name,
+            p.Client,
+            p.MainContractor,
+            p.LaId,
+            p.Id,
+            p.SiteContact?.name,
+            p.SiteContact?.role,
+          ]
             .join(" ")
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
@@ -684,6 +692,14 @@ function Board({
                 </p>
               )}
               <ProjectGrid
+                key={view}
+                mode={
+                  view === "Due or overdue"
+                    ? "due"
+                    : view === "New, no contact"
+                      ? "prospects"
+                      : "register"
+                }
                 data={filtered}
                 today={today}
                 open={open}

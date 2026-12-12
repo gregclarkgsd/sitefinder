@@ -11,6 +11,7 @@ import {
   MapPin,
   CalendarClock,
   Activity,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -53,7 +54,9 @@ export function ProjectGrid({
   today,
   open,
   company,
+  mode,
 }: {
+  mode: "register" | "due" | "prospects";
   data: Project[];
   today: string;
   open: (p: Project) => void;
@@ -121,6 +124,26 @@ export function ProjectGrid({
         cell: ({ row }) => row.original.LaId || "—",
       },
       {
+        id: "person",
+        header: heading("Site contact", UserRound),
+        accessorFn: (p) => p.SiteContact?.name,
+        sortUndefined: "last",
+        cell: ({ row }) => {
+          const person = row.original.SiteContact;
+          return person?.name ? (
+            <div
+              className="max-w-48 truncate"
+              title={person.name + " · " + person.role}
+            >
+              {person.name}
+              <small className="truncate">{person.role}</small>
+            </div>
+          ) : (
+            <span className="muted">Find contact</span>
+          );
+        },
+      },
+      {
         id: "contact",
         header: heading("Contact", Activity),
         accessorFn: (p) => p.Contact?.label,
@@ -153,6 +176,20 @@ export function ProjectGrid({
         sortingFn: "basic",
         cell: ({ row }) => {
           const event = row.original.Contact?.[key];
+          if (key === "next" && event) {
+            const date = day(event.at);
+            const overdue = date && date < today;
+            const due = date === today;
+            return (
+              <div>
+                {event.label}
+                <small className={overdue ? "bad" : due ? "amber" : ""}>
+                  {overdue ? "Overdue · " : due ? "Today · " : ""}
+                  {displayDate(event.at)}
+                </small>
+              </div>
+            );
+          }
           return event ? (
             <span title={event.label}>{displayDate(event.at)}</span>
           ) : (
@@ -196,7 +233,55 @@ export function ProjectGrid({
     getRowId: (p) => p.Id,
     enableColumnResizing: false,
     initialState: {
-      sorting: [{ id: "seen", desc: true }],
+      columnOrder:
+        mode === "due"
+          ? [
+              "mark",
+              "Name",
+              "next",
+              "MainContractor",
+              "person",
+              "last",
+              "contact",
+              "LaId",
+              "seen",
+              "schedule",
+              "finish",
+              "open",
+            ]
+          : mode === "prospects"
+            ? [
+                "mark",
+                "Name",
+                "seen",
+                "MainContractor",
+                "person",
+                "LaId",
+                "contact",
+                "next",
+                "last",
+                "schedule",
+                "finish",
+                "open",
+              ]
+            : [
+                "mark",
+                "Name",
+                "seen",
+                "MainContractor",
+                "LaId",
+                "contact",
+                "next",
+                "last",
+                "person",
+                "schedule",
+                "finish",
+                "open",
+              ],
+      sorting:
+        mode === "due"
+          ? [{ id: "next", desc: false }]
+          : [{ id: "seen", desc: true }],
       pagination: { pageIndex: 0, pageSize: 25 },
     },
     getCoreRowModel: getCoreRowModel(),
@@ -212,7 +297,9 @@ export function ProjectGrid({
           onRowClick={open}
           emptyState={
             <p className="p-8 text-center">
-              No matching projects. Try changing the filters.
+              {mode === "due"
+                ? "No dated actions due in this selection."
+                : "No matching projects. Try changing the filters."}
             </p>
           }
         />
