@@ -2,6 +2,15 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Browser and subscription checks — 22:38 UTC
+
+**Hold.** [Local browser and Realtime checks](PHASE-0-STAGING.md)
+passed for both contractors after session isolation and test-runner
+changes. One earlier Realtime cold-start failure remains unexplained.
+139 app tests and build passed. Hosted repeat and further PR update await
+approval; no production or provider actions. The release gates below
+remain open.
+
 ## Token lifetime — 22:21 UTC
 
 **Hold.** Local real-token tests reproduced a brief post-expiry direct

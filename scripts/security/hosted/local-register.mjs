@@ -3,6 +3,7 @@
 import express from 'express';
 import {build} from 'vite';
 import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const {output}=await build({
@@ -49,11 +50,13 @@ app.post('/fault/:mode',(req,res)=>{
 app.post('/session/:user',(req,res)=>{
   const user=req.params.user;
   const workspaces=teams.filter(t=>t.id===user||user==='viewer').map(({id,name})=>({id,name}));
-  session=workspaces.length?{user,workspaces}:null;
+  if(user==='logout'&&session&&req.get('X-Fixture-Session')!==session.revision)return res.sendStatus(409);
+  session=workspaces.length?{user,workspaces,revision:randomUUID(),expiresAt:Math.floor(Date.now()/1000)+600}:null;
   res.json(session??{user:null});
 });
 app.get(['/workspace/:id/projects','/workspace/:id/projects/42','/workspace/:id/access'],async(req,res)=>{
   const active=session;
+  if(!active||req.get('X-Fixture-Session')!==active.revision)return res.sendStatus(401);
   const team=teams.find(t=>t.id===req.params.id);
   if(!active||!team||!active.workspaces.some(t=>t.id===team.id))return res.sendStatus(403);
   if(fault==='expire')return res.sendStatus(401);

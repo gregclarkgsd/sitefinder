@@ -13,7 +13,8 @@ const id='sfexpiry'+secret().slice(0,16);
 const db=id+'-db',node=id+'-node';
 const containers=[];
 const realtime=process.argv[2]==='--realtime';
-if(process.argv.length>(realtime?3:2))throw Error('Expected no arguments or --realtime');
+const browser=process.argv[2]==='--browser';
+if(process.argv.length>(realtime||browser?3:2))throw Error('Expected no arguments, --browser or --realtime');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -98,7 +99,7 @@ try {
   phase='GoTrue';
   const origin='http://127.0.0.1:57981';
   start(id+'-auth',registry+'gotrue:v2.196.0',{
-    GOTRUE_API_HOST:'127.0.0.1',GOTRUE_API_PORT:'9999',API_EXTERNAL_URL:origin,GOTRUE_SITE_URL:origin,
+    GOTRUE_API_HOST:'127.0.0.1',GOTRUE_API_PORT:'9999',API_EXTERNAL_URL:origin+'/auth/v1',GOTRUE_SITE_URL:origin,
     GOTRUE_DB_DRIVER:'postgres',GOTRUE_DB_NAMESPACE:'auth',
     GOTRUE_DB_DATABASE_URL:'postgres://sf_auth:'+authPassword+'@127.0.0.1:5432/postgres?sslmode=disable',
     GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_AUD:'authenticated',GOTRUE_JWT_DEFAULT_GROUP_NAME:'authenticated',
@@ -174,6 +175,10 @@ try {
         .replace("values(a,observer,'viewer')","values(b,observer,'viewer')"));
       if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
     }
+  }else if(browser){
+    phase='browser expiry';
+    const {verifyBrowser}=await import('./verify-browser.mjs');
+    await verifyBrowser(node,accounts.slice(0,3));
   }else{
     phase='expiry';
     console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs'],JSON.stringify(accounts)));
@@ -185,6 +190,13 @@ try {
   console.log('PASS no remaining sessions or enabled workers');
 } catch {
   console.error('Stopped at',phase);
+  if(phase==='subscription recovery'){
+    try{
+      const logs=run(['logs','--tail','120',id+'-realtime']);
+      const codes=[...logs.matchAll(/error_code=([A-Za-z_]{2,64})\s+\[error\]/g)].map(m=>m[1]);
+      console.error('Realtime error categories:',[...new Set(codes)].join(', ')||'none recorded');
+    }catch{console.error('Realtime diagnostics unavailable')}
+  }
   process.exitCode=1;
 } finally {
   for(const name of containers.reverse()){

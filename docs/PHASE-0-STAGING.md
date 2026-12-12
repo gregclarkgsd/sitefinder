@@ -4,6 +4,38 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Realtime retest — local only, 22:38 UTC
+
+One cold start returned CHANNEL_ERROR on all three sockets before the
+first marker. No outage had been induced. Cause not established. A fresh
+run passed. The harness now verifies the first subscriber receives a real
+INSERT before opening the other channels and reports redacted service error
+categories on failure. Both removal directions passed after that change,
+including all three simultaneous automatic reconnects in each direction.
+This serialises startup only; it does not prove concurrent cold-start
+reliability, and a future initial connection failure still fails the run.
+
+## Browser expiry and account replacement — local only, 22:35 UTC
+
+The [two-tab Chromium test](../scripts/security/hosted/README.md#offline-first)
+uses the read-only React staging register and an isolated local GoTrue,
+PostgREST and Node workspace API. A previous tab could address the harness's
+single replacement session. Fixture reads and logout now require the
+original login revision, and the session is rechecked after reading the
+response body. Passwords and Supabase tokens stay out of the browser.
+The final test made no external page requests after removing a Google Fonts
+import from the shared stylesheet. Local Inter/system fonts remain.
+
+For both teams, the old viewer tab was denied after an admin signed in.
+Real 30-second token expiry cleared the open drawer, table, populated
+search and workspace selector. Observed clearance within 479 ms for Alder
+and 192 ms for Birch, measured by browser assertions, not a timing guarantee.
+Detail rereads were rejected and sign-out succeeded. Zero sessions and live
+worker bindings remained. Local file-response tests covered stale revisions
+and late bodies with an HTTP double. 139 Node tests, build and five-user
+token lifecycle passed. This is not evidence for deployed browser Auth,
+background timer precision, hosted Storage, or the pending staging rerun.
+
 ## Automatic subscription recovery — local only, 22:29 UTC
 
 The [network-disabled rehearsal](../scripts/security/hosted/README.md#offline-first)

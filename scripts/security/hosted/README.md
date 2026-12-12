@@ -32,6 +32,21 @@ Never run the hosted steps in CI or against a project with real users.
   This exercises the Node SDK and local database, not a hosted outage or
   replay of missed changes. No commands affect the host network.
 
+- `node scripts/security/hosted/local-expiry.mjs --browser` runs the React
+  register in an ephemeral Chromium context with two tabs. Requires the
+  first test's images and an existing local Playwright installation
+  (tested with 1.63.0). If outside the checkout, set NODE_PATH to its
+  node_modules directory and SF_TEST_CHROMIUM to a local headless Chromium
+  executable. No package download or project link. All page requests are
+  intercepted. Static assets come from an in-memory Vite build; the fixture
+  passes reads and login choices by pipe to real local Auth, REST and
+  workspace API handlers. No Docker ports are published. Allow two minutes.
+  For each admin expect a stale viewer tab denied, a drawer opened before
+  expiry, the register and selector cleared at expiry, a denied detail read
+  and explicit logout. The test does not refresh the short-lived JWT.
+  Also run `node --test browser-session.test.js` for stale and pending file
+  responses using a loopback HTTP double, not actual Storage.
+
 - For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
   from the repository root. Use the printed loopback URL in one tab, with
   one simulated session. It runs the same React entry point with fixed test
@@ -49,8 +64,8 @@ Never run the hosted steps in CI or against a project with real users.
      above, restore the connection and verify a fresh list with no search or
      drawer. Do not change the host network or use a production tab.
   4. With a drawer open, select Expire access and leave the tab visible.
-     The next 30-second check should clear the register. Return to Normal,
-     sign out and stop the local server. Simulated 401s are not Auth expiry.
+     The next 30-second check should clear the register and selector. Return
+     to Normal, sign out and stop the server. Simulated 401s are not Auth expiry.
 
 - `bash scripts/security/hosted/ci.sh` renders the two SQL sections and
   rehearses them in a network-disabled PostgreSQL 17 container. Requires Docker.
@@ -84,7 +99,9 @@ a private machine. Never print credentials or put them in files or arguments.
    after the trailing slash for the actual React table and drawer, or use the
    base address for the direct access/file checks. The harness shares
    one server-side test session and rotates only the three human fixture
-   passwords. Try each admin against both companies, the viewer against both,
+   passwords. Reads require the current login revision, not merely the
+   loopback address. Replacing a login invalidates previous revisions.
+   Try each admin against both companies, the viewer against both,
    rapid switching, then sign out. With the viewer, open Alder Mill and
    change to Birch while the drawer loads: only Birch Hall should remain.
    Check that the search, project details and selection reset when changing

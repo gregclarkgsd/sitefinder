@@ -49,12 +49,22 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex}){
       connections.push(state);
       paths.set(id,state);
       await db.realtime.setAuth(state.token);
+      console.log('CHECK initial subscription',connections.length-1);
       watchMarkers(db,state.seen,status=>{
         if(status==='READY')state.ready++;
         if(status==='SUBSCRIBED')state.joins++;
         if(status==='CHANNEL_ERROR')state.errors++;
         console.log('CHECK socket',connections.indexOf(state),status);
       });
+      // Initialise the cold replication connection before adding more clients.
+      // Do not move to the outage stage on a channel acknowledgement alone.
+      await until(()=>state.joins===1&&state.ready===1&&db.realtime.isConnected());
+      if(connections.length===1){
+        state.expected.push(await marker(db,teams[0]));
+        await expectMarkers(state.seen,state.expected);
+        console.log('CHECK startup delivery');
+        state.seen.length=state.expected.length=0;
+      }
     }
     const viewer=connections[2],remaining=1-removedIndex;
     const record=async i=>{
@@ -71,14 +81,14 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex}){
         finally{console.log('CHECK markers',connections.indexOf(c),c.seen.length,c.expected.length)}
       }
     }
-    await until(()=>connections.every(c=>c.joins===1&&c.ready>=1));
+    assert.ok(connections.every(c=>c.joins===1&&c.ready===1&&c.errors===0));
     await check();
     console.log('CHECK initial markers');
     for(const c of connections){
       c.blocked=true;
       c.socket.destroy();
     }
-    await until(()=>connections.every(c=>c.errors>0&&!c.db.realtime.isConnected()));
+    await until(()=>connections.every(c=>c.errors>0&&c.socket.destroyed&&!c.db.realtime.isConnected()));
     const removed=await connections[removedIndex].db.from('tenant_members').delete()
       .eq('tenant_id',teams[removedIndex]).eq('user_id',viewer.user).select('tenant_id');
     assert.deepEqual(removed.data,[{tenant_id:teams[removedIndex]}]);
