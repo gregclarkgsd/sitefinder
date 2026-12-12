@@ -79,15 +79,7 @@ function source(c: Candidate) {
   } catch {}
   return <span className="break-all">{c.source}</span>;
 }
-export function Research({
-  team,
-  read,
-  query,
-}: {
-  team: string;
-  read: Read;
-  query: string;
-}) {
+function useResearch(team: string, read: Read) {
   const [rows, setRows] = useState<Candidate[] | null>(null);
   const [error, fail] = useState(false);
   const [revision, refresh] = useState(0);
@@ -118,11 +110,23 @@ export function Research({
       clearTimeout(timeout);
     };
   }, [team, read, revision]);
+  return { rows, error, refresh: () => refresh((r) => r + 1) };
+}
+
+export function Research({
+  team,
+  read,
+  query,
+}: {
+  team: string;
+  read: Read;
+  query: string;
+}) {
+  const { rows, error, refresh } = useResearch(team, read);
   if (error)
     return (
       <p role="alert" className="p-5">
-        Research unavailable.{" "}
-        <Button onClick={() => refresh((r) => r + 1)}>Try again</Button>
+        Research unavailable. <Button onClick={refresh}>Try again</Button>
       </p>
     );
   if (!rows)
@@ -131,8 +135,79 @@ export function Research({
         Loading workspace research…
       </p>
     );
+  return <Results rows={rows} query={query} refresh={refresh} />;
+}
+
+type CompanyProps = { team: string; read: Read; company: string };
+export function CompanyResearch(props: CompanyProps) {
+  const [expanded, toggle] = useState(false);
   return (
-    <Results rows={rows} query={query} refresh={() => refresh((r) => r + 1)} />
+    <div className="mt-5">
+      <Button
+        variant="outline"
+        aria-expanded={expanded}
+        onClick={() => toggle((v) => !v)}
+      >
+        <Search size={15} />
+        {expanded ? "Hide company research" : "Review potential buyers"}
+      </Button>
+      {expanded && <BuyerList {...props} />}
+    </div>
+  );
+}
+
+const buyingRole =
+  /\b(surveyors?|commercial|buyers?|buying|procurement|qs|sqs|purchasing)\b/i;
+function BuyerList({ team, read, company }: CompanyProps) {
+  const { rows, error, refresh } = useResearch(team, read);
+  if (error)
+    return (
+      <p role="alert">
+        Research unavailable.{" "}
+        <Button variant="link" onClick={refresh}>
+          Try again
+        </Button>
+      </p>
+    );
+  if (!rows) return <p role="status">Loading company research…</p>;
+  const normal = (s: string) => s.trim().toLowerCase();
+  const people = rows
+    .filter(
+      (c) => c.decision !== "rejected" && normal(c.company) === normal(company),
+    )
+    .sort(
+      (a, b) =>
+        Number(buyingRole.test(b.title)) - Number(buyingRole.test(a.title)) ||
+        a.name.localeCompare(b.name),
+    );
+  return (
+    <div className="pt-3">
+      <b>
+        {company} · {people.length}{" "}
+        {people.length === 1 ? "candidate" : "candidates"}
+      </b>
+      <p className="text-sm muted mt-1">
+        {people.length
+          ? "Company name matches only. Confirm who buys the package on this job before calling."
+          : "No candidates to review for this name. Ask the site team who buys the package."}
+      </p>
+      {people.map((c) => (
+        <details className="py-3 border-b" key={c.id}>
+          <summary className="cursor-pointer">
+            {c.name} · {c.title || "Role unknown"}
+          </summary>
+          <div className="mt-2 space-y-2 text-sm">
+            {decision(c)}
+            <p>{c.excerpt || "No excerpt recorded."}</p>
+            <p>{source(c)}</p>
+            <p className="muted">
+              Found {displayDate(c.foundAt)} · CRM:{" "}
+              {c.comparison.replaceAll("_", " ")}
+            </p>
+          </div>
+        </details>
+      ))}
+    </div>
   );
 }
 

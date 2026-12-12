@@ -517,6 +517,8 @@ function Board({
           ) : section !== "Projects" ? (
             <Directory
               key={section}
+              team={team.id}
+              read={read}
               section={section}
               projects={projects}
               query={query}

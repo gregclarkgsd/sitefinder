@@ -21,6 +21,8 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
+import { CompanyResearch } from "./research";
+import type { Read } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
 
 type Entry = {
@@ -83,6 +85,8 @@ function contactCount(entry: Entry) {
   return entry.projects.every((p) => p.Contact) ? tracked(entry) : undefined;
 }
 export function Directory({
+  team,
+  read,
   section,
   projects,
   query,
@@ -90,6 +94,8 @@ export function Directory({
   showProjects,
 }: {
   section: Section;
+  team: string;
+  read: Read;
   projects: Project[];
   query: string;
   open: (p: Project) => void;
@@ -346,6 +352,12 @@ export function Directory({
           }
         >
           <div>
+            <CompanyResearch
+              key={selection.key}
+              team={team}
+              read={read}
+              company={selection.name}
+            />
             <h3>Projects and contacts</h3>
             {selection.projects.map((p) => (
               <button

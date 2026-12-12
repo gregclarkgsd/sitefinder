@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
+import { CompanyResearch } from "./research";
 import {
   displayDate,
   programme,
@@ -171,6 +172,9 @@ export function ProjectDrawer({
           </>
         )}
         <TeamNote team={team} project={p.Id} read={read} />
+        {p.MainContractor && (
+          <CompanyResearch team={team} read={read} company={p.MainContractor} />
+        )}
         <h3>Outreach</h3>
         <p>{p.Contact?.label || "Contact history unavailable"}</p>
         <p className="muted">
