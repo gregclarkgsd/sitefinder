@@ -44,45 +44,7 @@ export async function walkWorkspace(node,accounts){
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
-    const p=await context.newPage();
-    p.on('pageerror',()=>console.error('Browser error during',phase));
-    await p.goto(app+'/workspace/');
-    const button=name=>p.getByRole('button',{name,exact:true});
-    for(const [i,account] of accounts.entries()){
-      phase='login '+i;
-      await p.getByLabel('Email').fill(account.email);
-      await p.getByLabel('Password').fill(account.password);
-      await button('Sign in').click();
-      await p.getByText('Choose a workspace').waitFor();
-      if(i<2)assert.equal(await button(teams[1-i]).count(),0);
-      for(const t of i===2?[0,1]:[i]){
-        phase='load '+i+':'+t;
-        await button(teams[t]).click();
-        await button(names[t]).click();
-        await p.getByText(notes[t]).waitFor();
-        assert.equal(await p.getByText(notes[1-t]).count(),0);
-        await p.keyboard.press('Escape');
-        phase='outage '+i+':'+t;
-        await p.getByRole('searchbox').fill(names[t]);
-        outage=true;
-        await button('Refresh').click();
-        await p.getByText(/Reconnecting to this workspace/).waitFor();
-        assert.equal(await p.locator('table,[role=dialog]').count(),0);
-        outage=false;
-        await button(names[t]).waitFor();
-        assert.equal(await p.getByRole('searchbox').inputValue(),names[t]);
-        assert.equal(await button(names[1-t]).count(),0);
-        phase='research '+i+':'+t;
-        await button('Research').click();
-        await p.getByText('No research results recorded in this workspace.').waitFor();
-        await button('Switch workspace').click();
-        console.log('PASS workspace, note, recovery, research:',i,t);
-      }
-      phase='logout '+i;
-      await button('Sign out').click();
-      await p.getByText('Signed out.').waitFor();
-      assert.equal(await p.locator('table,[role=dialog]').count(),0);
-    }
+    await visit(context,accounts,{interrupt:v=>{outage=v},mark:v=>{phase=v}});
   }catch{
     console.error('Stopped in workspace',phase);
     throw Error('Workspace walkthrough failed');
@@ -90,4 +52,59 @@ export async function walkWorkspace(node,accounts){
     await browser.close();
     await pipe.close();
   }
+}
+
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false}){
+    const p=await context.newPage();
+    let failed=false;
+    p.on('pageerror',()=>{failed=true;});
+    await p.goto(origin+'/workspace/');
+    const button=name=>p.getByRole('button',{name,exact:true});
+    for(const [i,account] of accounts.entries()){
+      mark('login '+i);
+      await p.getByLabel('Email').fill(account.email);
+      await p.getByLabel('Password').fill(account.password);
+      await button('Sign in').click();
+      await p.getByText('Choose a workspace').waitFor();
+      if(i<2)assert.equal(await button(teams[1-i]).count(),0);
+      for(const t of i===2?[0,1]:[i]){
+        mark('load '+i+':'+t);
+        await button(teams[t]).click();
+        await button(names[t]).click();
+        await p.getByText(notes[t]).waitFor();
+        assert.equal(await p.getByText(notes[1-t]).count(),0);
+        await p.keyboard.press('Escape');
+        mark('outage '+i+':'+t);
+        await p.getByRole('searchbox').fill(names[t]);
+        interrupt(true);
+        await button('Refresh').click();
+        await p.getByText(/Reconnecting to this workspace/).waitFor();
+        assert.equal(await p.locator('table,[role=dialog]').count(),0);
+        interrupt(false);
+        await button(names[t]).waitFor();
+        assert.equal(await p.getByRole('searchbox').inputValue(),names[t]);
+        assert.equal(await button(names[1-t]).count(),0);
+        mark('research '+i+':'+t);
+        await button('Research').click();
+        await p.getByText('No research results recorded in this workspace.').waitFor();
+        if(files){
+          mark('private file '+i+':'+t);
+          await button('Connections').click();
+          await button('Open test file').click();
+          const labels=['Synthetic alpha','Synthetic beta'];
+          await p.getByText(labels[t],{exact:true}).waitFor();
+          assert.equal(await p.getByText(labels[1-t],{exact:true}).count(),0);
+          await button('Close file').click();
+          assert.equal(await p.getByText(labels[t],{exact:true}).count(),0);
+          console.log('PASS private file:',i,t);
+        }
+        await button('Switch workspace').click();
+        console.log('PASS workspace, note, recovery, research:',i,t);
+      }
+      mark('logout '+i);
+      await button('Sign out').click();
+      await p.getByText('Signed out.').waitFor();
+      assert.equal(await p.locator('table,[role=dialog]').count(),0);
+      assert.equal(failed,false);
+    }
 }

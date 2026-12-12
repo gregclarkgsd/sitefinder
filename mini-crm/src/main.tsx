@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Register, type Team, type Subscribe } from "./register";
 import "./index.css";
+let syntheticFile = false;
 
 function SignIn({
   db,
@@ -214,7 +215,7 @@ function Workspace({
         .abortSignal(request.signal);
       if (request.signal.aborted) return;
       if (error || !data) setFailed(true);
-      else setTeams(data);
+      else setTeams(data.map(({ id, name }) => ({ id, name, syntheticFile })));
     }
     load().catch(() => {
       if (!request.signal.aborted) setFailed(true);
@@ -225,7 +226,7 @@ function Workspace({
     async (team: string, path: string, signal: AbortSignal) => {
       if (
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|research|connections(?:\/(?:attio|gmail)\/verify)?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+        !/^(?:access|file|research|connections(?:\/(?:attio|gmail)\/verify)?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
         )
       )
@@ -283,7 +284,11 @@ async function start() {
     redirect: "error",
   });
   if (!config.ok) throw Error();
-  const { url, key } = await config.json();
+  const { url, key, syntheticFile: allowFile } = await config.json();
+  syntheticFile =
+    allowFile === true &&
+    location.hostname === "127.0.0.1" &&
+    url === "https://ezkqrrufvstfvbtrdjao.supabase.co";
   if (
     !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
     !/^sb_publishable_[\w-]+$/.test(key)

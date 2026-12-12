@@ -101,6 +101,53 @@ function Connection({
   );
 }
 
+function WorkspaceFile({ team, read }: { team: Team; read: Read }) {
+  const [open, toggle] = useState(false);
+  const [text, show] = useState<string | null>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await read(
+          team.id,
+          "file",
+          AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]),
+        );
+        if (!response.ok) throw Error();
+        const file = await response.json();
+        if (typeof file.text !== "string" || file.text.length > 1024)
+          throw Error();
+        if (!controller.signal.aborted) show(file.text);
+      } catch {
+        if (!controller.signal.aborted) show(null);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [open, team.id, read]);
+  return (
+    <article className="rounded-xl border p-5 space-y-3">
+      <h2 className="font-semibold">Private workspace file</h2>
+      <Button
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => {
+          show(undefined);
+          toggle(!open);
+        }}
+      >
+        {open ? "Close file" : "Open test file"}
+      </Button>
+      {open && (
+        <p role="status">
+          {text === undefined ? "Opening…" : (text ?? "File unavailable.")}
+        </p>
+      )}
+    </article>
+  );
+}
+
 export function Connections({
   team,
   read,
@@ -173,6 +220,9 @@ export function Connections({
               />
             ))}
           </div>
+        )}
+        {state && team.syntheticFile && (
+          <WorkspaceFile team={team} read={read} />
         )}
       </div>
     </>

@@ -1,0 +1,66 @@
+// Authorised synthetic staging walkthrough only. Browser never sees a service key.
+import {createRequire} from 'node:module';
+import {createInterface} from 'node:readline';
+import {stageURL} from './prepare.mjs';
+import {startApi} from './local-api.mjs';
+import {visit} from './workspace-walkthrough.mjs';
+
+let phase='initialisation';
+async function run({ref,key,accounts}){
+  const url=stageURL(ref);
+  if(!process.connected || accounts.length!==3 || !/^sb_publishable_[\w-]+$/.test(key))throw Error();
+  const {chromium}=createRequire(import.meta.url)('playwright');
+  const {server,base}=await startApi(ref,key,undefined,true);
+  let browser,outage=false;
+  try{
+    browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
+      env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+    const context=await browser.newContext({serviceWorkers:'block'});
+    context.setDefaultTimeout(24000);
+    await context.routeWebSocket('**/*',socket=>{
+      const target=new URL(socket.url());
+      if(target.origin===url.replace('https:','wss:') && target.pathname==='/realtime/v1/websocket')
+        socket.connectToServer();
+      else socket.close();
+    });
+    await context.route('**/*',route=>{
+      const req=route.request();
+      const {origin,pathname}=new URL(req.url());
+      if(origin===base && req.method()==='GET'){
+        if(outage && pathname==='/api/projects')return route.fulfill({status:503,json:{}});
+        if(pathname.startsWith('/workspace/') || /^\/api\/(?:projects(?:\/42)?|workspace\/(?:access|notes\/42|research|connections|file))$/.test(pathname))
+          return route.continue();
+      }
+      if(origin===url && (
+        (req.method()==='GET' && pathname==='/rest/v1/tenants') ||
+        (req.method()==='POST' && ['/auth/v1/token','/auth/v1/logout'].includes(pathname))
+      ))return route.continue();
+      return route.abort();
+    });
+    await visit(context,accounts,{origin:base,files:true,interrupt:v=>{outage=v},mark:v=>{phase=v}});
+  }finally{
+    try{
+      const page=browser?.contexts()[0]?.pages()[0];
+      if(page){
+        outage=false;
+        const logout=page.getByRole('button',{name:'Sign out',exact:true});
+        if(await logout.isVisible()){
+          await logout.click({timeout:2500});
+          await page.getByText('Signed out.').waitFor({timeout:8000});
+        }
+      }
+    }finally{
+      await browser?.close();
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+}
+
+try{
+  const input=createInterface({input:process.stdin});
+  await run(JSON.parse((await input[Symbol.asyncIterator]().next()).value));
+}catch{
+  console.error('Stopped during',phase,'— verify staging sessions before retrying.');
+  process.exitCode=1;
+}finally{if(process.connected)process.disconnect()}

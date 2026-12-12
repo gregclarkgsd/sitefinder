@@ -12,7 +12,14 @@ const cli=(...args)=>JSON.parse(execFileSync('supabase',['projects',...args,'-o'
 const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
-  insist(['prepare','check','browser'].includes(mode));
+  insist(['prepare','check','browser','workspace'].includes(mode));
+  if(mode==='workspace'){
+    const {accessSync}=await import('node:fs');
+    accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
+    accessSync(process.env.SF_TEST_CHROMIUM);
+    const {createRequire}=await import('node:module');
+    createRequire(import.meta.url).resolve('playwright');
+  }
   const stage=cli('list').find(p=>p.id===ref);
   insist(stage?.name==='Site Finder Staging' && stage.organization_id==='yujdjcqfwobbhtnuvxlo' && stage.status==='ACTIVE_HEALTHY');
   const keys=cli('api-keys','--project-ref',ref,'--reveal');
@@ -64,7 +71,7 @@ async function launch(mode){
   insist(users.size===5);
   const accounts=[];
   for(const role of roles){
-    if(mode==='browser' && role.startsWith('bot')) continue;
+    if(mode!=='check' && role.startsWith('bot')) continue;
     step='rotate '+role;
     const user=users.get(role);
     const pass=password();
@@ -73,8 +80,10 @@ async function launch(mode){
     accounts.push({email:user.email,password:pass});
   }
   step='isolated verifier';
-  const file=mode==='check'?'verify.mjs':'browser.mjs';
-  const child=fork('scripts/security/hosted/'+file,[],{env:{PATH:process.env.PATH},stdio:['pipe','inherit','inherit','ipc']});
+  const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs'}[mode];
+  const env={PATH:process.env.PATH};
+  if(mode==='workspace') for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
+  const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
   child.on('message',async ({id,tenant})=>{
     if(!teams.includes(tenant) || !Number.isSafeInteger(id)) return;

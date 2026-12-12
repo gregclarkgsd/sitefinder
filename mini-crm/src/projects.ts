@@ -1,6 +1,6 @@
 import { londonDay } from "../../src/projectInbox.js";
 
-export type Team = { id: string; name: string };
+export type Team = { id: string; name: string; syntheticFile?: boolean };
 export type Read = (
   id: string,
   path: string,

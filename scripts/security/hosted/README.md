@@ -119,6 +119,19 @@ or Auth sessions, four human memberships and no storage policies. Do not run
 concurrent checks. Operator requires an authorised Supabase CLI session on
 a private machine. Never print credentials or put them in files or arguments.
 
+**New compiled UI, separate approval required:** build with `npm run build:workspace`
+and use trusted Playwright and Chromium paths as above. After the preflight
+and explicit permission to rotate just the three human test passwords, run
+`node scripts/security/hosted/operator.mjs workspace`. Do not use this for
+normal sign-in. The loopback child gets ephemeral synthetic logins, uses
+the staging publishable key, and can request only the two operator-held
+file fixtures. No provider settings. Both admins and the shared viewer
+must see the correct note and private file, recover from a project outage,
+and sign out. Confirm zero hosted sessions and jobs afterwards, even on
+failure. The browser permits staging sockets; an open socket does not prove
+delivery or renewal. The normal app has no synthetic file endpoint.
+This flow is prepared, not yet run on hosted staging.
+
 1. For a manual browser check, run `node scripts/security/hosted/operator.mjs browser`.
    Open the temporary loopback URL in one private tab only. Append `register`
    after the trailing slash for the actual React table and drawer, or use the

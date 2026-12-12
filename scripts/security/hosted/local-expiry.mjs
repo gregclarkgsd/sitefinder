@@ -81,7 +81,7 @@ try {
   phase='isolated Node runner';
   const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','supabase/functions/_shared/read-pages.js',
     'supabase/functions/_shared/sync-safety.js','server.js','mcp/sitefinder-mcp.js','credential-utils.js',
-    'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js'];
+    'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js'];
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
     ...files.flatMap(f=>['--mount','type=bind,source='+root+f+',target=/fixture/'+f+',readonly'])],
     ['-e','setInterval(()=>{},60000)']);
