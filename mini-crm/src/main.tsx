@@ -264,14 +264,18 @@ function Workspace({
       if (
         (edit && !path.startsWith("notes/")) ||
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|file|research|connections(?:\/(?:attio|gmail)\/verify)?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+        !/^(?:access|file|research|connections(?:\/(?:attio|gmail)\/verify|\/gmail\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
         )
       )
         throw Error("Invalid selection");
       const route = path.startsWith("projects") ? path : "workspace/" + path;
       const result = await fetch("/api/" + route, {
-        method: edit ? "PUT" : path.endsWith("/verify") ? "POST" : "GET",
+        method: edit
+          ? "PUT"
+          : path.endsWith("/verify") || path.includes("/pair/")
+            ? "POST"
+            : "GET",
         body: edit ? JSON.stringify(edit) : undefined,
         cache: "no-store",
         redirect: "error",

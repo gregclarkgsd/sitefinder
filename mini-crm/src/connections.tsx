@@ -20,18 +20,148 @@ const providers = {
   },
 };
 type Provider = keyof typeof providers;
-type State = { admin: boolean; available: Provider[] };
+type PairState = "ready" | "waiting" | "denied" | "returned" | "paired";
+type State = {
+  admin: boolean;
+  available: Provider[];
+  gmailPairing?: PairState;
+};
+
+function MailboxPairing({
+  team,
+  read,
+  state,
+  refresh,
+}: {
+  team: Team;
+  read: Read;
+  state: PairState;
+  refresh: () => void;
+}) {
+  const [link, setLink] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [lifetime] = useState(() => new AbortController());
+  useEffect(() => () => lifetime.abort(), [lifetime]);
+  async function act(action: "start" | "cancel" | "finish" | "disconnect") {
+    setPending(true);
+    setError("");
+    try {
+      const res = await read(
+        team.id,
+        "connections/gmail/pair/" + action,
+        AbortSignal.any([lifetime.signal, AbortSignal.timeout(55000)]),
+      );
+      if (!res.ok) throw Error();
+      if (action === "start") {
+        const url = new URL((await res.json()).url);
+        if (
+          url.origin !== "https://accounts.google.com" ||
+          url.pathname !== "/o/oauth2/v2/auth"
+        )
+          throw Error();
+        setLink(url.href);
+      } else refresh();
+    } catch {
+      setError(
+        action === "finish"
+          ? "Could not confirm this mailbox. Check the account and permissions, then reload its status."
+          : "Could not confirm the change. Reload the status before trying again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="space-y-3 border-t pt-3">
+      {state === "paired" ? (
+        <>
+          <p className="muted">
+            Temporary connection, up to 30 minutes. Disconnect removes access
+            from this server. Revoke the grant separately in Google.
+          </p>
+          <Button
+            disabled={pending}
+            variant="outline"
+            onClick={() => act("disconnect")}
+          >
+            Disconnect from SiteFinder
+          </Button>
+        </>
+      ) : state === "returned" ? (
+        <>
+          <p>Confirm the Google test mailbox for {team.name}.</p>
+          <Button disabled={pending} onClick={() => act("finish")}>
+            {pending ? "Please wait…" : "Finish connection"}
+          </Button>
+        </>
+      ) : link ? (
+        <>
+          <p>
+            Use only the approved empty mailbox for {team.name}. Return here
+            within five minutes. If the page hasn’t updated, choose Reload
+            status.
+          </p>
+          <a
+            className="blue underline block"
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Continue to Google in a new tab
+          </a>
+        </>
+      ) : state === "waiting" ? (
+        <p>
+          Waiting for Google. Return to the tab you opened or cancel to start
+          again.
+        </p>
+      ) : (
+        <>
+          {state === "denied" && <p>Consent was not granted.</p>}
+          <p className="muted">
+            Use an approved empty Google account. Requests identity and Gmail
+            metadata access, not permission to send.
+          </p>
+          <Button disabled={pending} onClick={() => act("start")}>
+            Connect test mailbox
+          </Button>
+        </>
+      )}
+      {(link ||
+        state === "returned" ||
+        state === "waiting" ||
+        state === "denied") && (
+        <Button
+          disabled={pending}
+          variant="ghost"
+          onClick={() => act("cancel")}
+        >
+          Cancel
+        </Button>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <Button disabled={pending} variant="outline" onClick={refresh}>
+        Reload status
+      </Button>
+    </div>
+  );
+}
 
 function Connection({
   provider,
   team,
   read,
   enabled,
+  pairing,
+  refresh,
 }: {
   provider: Provider;
   team: Team;
   read: Read;
   enabled: boolean;
+  pairing?: PairState;
+  refresh: () => void;
 }) {
   const { label, target, detail, Icon } = providers[provider];
   const [pending, check] = useState(false);
@@ -87,10 +217,18 @@ function Connection({
         >
           {pending ? "Verifying…" : "Verify " + target}
         </Button>
-      ) : (
+      ) : pairing ? null : (
         <p className="muted text-sm mt-auto">
           An administrator needs to pair a separate {target} for {team.name}.
         </p>
+      )}
+      {pairing && (
+        <MailboxPairing
+          team={team}
+          read={read}
+          state={pairing}
+          refresh={refresh}
+        />
       )}
       {message && (
         <p role="status" className="text-sm">
@@ -217,6 +355,12 @@ export function Connections({
                 team={team}
                 read={read}
                 enabled={!preview && state.available.includes(provider)}
+                pairing={
+                  !preview && provider === "gmail"
+                    ? state.gmailPairing
+                    : undefined
+                }
+                refresh={() => retry((n) => n + 1)}
               />
             ))}
           </div>

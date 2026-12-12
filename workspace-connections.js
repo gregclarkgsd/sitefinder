@@ -1,25 +1,203 @@
 // Server only. No legacy credentials, user-supplied account selection or dispatch.
 import { z } from "zod";
+import { createHash, randomBytes } from "node:crypto";
 
+const nonce = () => randomBytes(32).toString("base64url");
+const digest = (value) =>
+  createHash("sha256").update(value).digest("base64url");
+const lifetime = 5 * 60_000;
+
+// Two fixed synthetic contractors, one short-lived enrolment each. A
+// redirect only records the code; a fresh authorised request must finish it.
+// Keep neither the incoming SiteFinder bearer nor a code in a browser store.
+function googlePairing(accounts, busy, send) {
+  const pending = new Map();
+  const paired = new Map();
+  const eligible = new Set(
+    teams.filter(
+      (id) => accounts[id].gmail && !accounts[id].gmail.refreshToken,
+    ),
+  );
+  const active = (id, attempt) =>
+    pending.get(id) === attempt && attempt.expires > Date.now();
+  const owned = (id, token) => {
+    const item = pending.get(id);
+    return item && active(id, item) && item.actor === digest(token)
+      ? item
+      : undefined;
+  };
+  function clear(id, item) {
+    if (item && pending.get(id) === item) {
+      clearTimeout(item.timer);
+      pending.delete(id);
+    }
+  }
+  function disconnect(id) {
+    if (!paired.has(id)) return false;
+    clearTimeout(paired.get(id));
+    paired.delete(id);
+    delete accounts[id].gmail.refreshToken;
+    return true;
+  }
+  return {
+    status(id, token) {
+      if (!eligible.has(id)) return;
+      if (paired.has(id)) return "paired";
+      const item = owned(id, token);
+      if (!item) return "ready";
+      if (item.denied) return "denied";
+      return item.code ? "returned" : "waiting";
+    },
+    start(id, token, origin) {
+      if (!eligible.has(id) || paired.has(id) || busy.has(id + ":gmail"))
+        return;
+      const existing = pending.get(id);
+      if (existing && active(id, existing) && !owned(id, token)) return;
+      clear(id, existing);
+      const cookie = nonce();
+      const verifier = nonce();
+      const state = nonce();
+      const redirect = origin + "/workspace/google/callback";
+      const item = {
+        actor: digest(token),
+        binding: digest(cookie),
+        state,
+        verifier,
+        redirect,
+        expires: Date.now() + lifetime,
+      };
+      item.timer = setTimeout(() => clear(id, item), lifetime).unref();
+      pending.set(id, item);
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: accounts.google.clientId,
+        redirect_uri: redirect,
+        scope: "openid email " + metadata,
+        access_type: "offline",
+        include_granted_scopes: "false",
+        prompt: "select_account consent",
+        state,
+        code_challenge: digest(verifier),
+        code_challenge_method: "S256",
+      });
+      return {
+        cookie,
+        url: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+      };
+    },
+    receive(query, cookie) {
+      if (
+        typeof cookie !== "string" ||
+        typeof query.state !== "string" ||
+        (query.iss !== undefined && query.iss !== "https://accounts.google.com")
+      )
+        return false;
+      for (const [id, item] of pending) {
+        if (
+          item.state !== query.state ||
+          item.binding !== digest(cookie) ||
+          !active(id, item) ||
+          item.code ||
+          item.denied
+        )
+          continue;
+        if (query.error !== undefined) {
+          item.denied = true;
+          return false;
+        }
+        if (typeof query.code !== "string" || !/^\S{1,4096}$/.test(query.code))
+          return false;
+        item.code = query.code;
+        return true;
+      }
+      return false;
+    },
+    cancel(id, token) {
+      const item = owned(id, token);
+      if (!item) return false;
+      clear(id, item);
+      return true;
+    },
+    disconnect,
+    async finish(id, token, authorised) {
+      const item = owned(id, token);
+      const key = id + ":gmail";
+      if (!item?.code || busy.has(key) || paired.has(id)) return false;
+      busy.add(key);
+      try {
+        const client = accounts.google;
+        const account = accounts[id].gmail;
+        const grant = await request(
+          send,
+          "https://oauth2.googleapis.com/token",
+          {
+            method: "POST",
+            body: new URLSearchParams({
+              client_id: client.clientId,
+              client_secret: client.clientSecret,
+              code: item.code,
+              code_verifier: item.verifier,
+              redirect_uri: item.redirect,
+              grant_type: "authorization_code",
+            }),
+          },
+        );
+        const refreshToken = secret.parse(grant.refresh_token);
+        ensure(
+          !teams.some((t) => accounts[t].gmail?.refreshToken === refreshToken),
+        );
+        await matchMailbox(send, account, grant);
+        await identifyGoogle(send, { ...account, refreshToken }, client);
+        if (
+          !(await authorised()) ||
+          !active(id, item) ||
+          teams.some((t) => accounts[t].gmail?.refreshToken === refreshToken)
+        )
+          return false;
+        account.refreshToken = refreshToken;
+        paired.set(id, setTimeout(() => disconnect(id), 30 * 60_000).unref());
+        return true;
+      } catch {
+        return false;
+      } finally {
+        clear(id, item);
+        busy.delete(key);
+      }
+    },
+  };
+}
 export function sandboxConnections(url, config, send = fetch) {
   ensure(url === "https://ezkqrrufvstfvbtrdjao.supabase.co");
   const accounts = validate(config);
   const busy = new Set();
+  const pairing = googlePairing(accounts, busy, send);
   return {
+    pairing,
     available(id) {
       if (!teams.includes(id)) return [];
-      return Object.keys(accounts[id]);
+      return Object.keys(accounts[id]).filter(
+        (provider) => provider !== "gmail" || accounts[id].gmail.refreshToken,
+      );
     },
     async verify(id, provider) {
       if (!teams.includes(id) || !["attio", "gmail"].includes(provider))
         return null;
       const key = id + ":" + provider;
       const account = accounts[id][provider];
-      if (!account || busy.has(key)) return null;
+      if (
+        !account ||
+        busy.has(key) ||
+        (provider === "gmail" && !account.refreshToken)
+      )
+        return null;
       busy.add(key);
       try {
         if (provider === "attio") await identifyAttio(send, account);
-        else await identifyGoogle(send, account, accounts.google);
+        else {
+          const original = account.refreshToken;
+          await identifyGoogle(send, account, accounts.google);
+          ensure(account.refreshToken === original);
+        }
         return { provider, verified: true, at: new Date().toISOString() };
       } catch {
         // Never propagate upstream errors, bodies, identifiers or credentials.
@@ -57,10 +235,10 @@ const gmail = z.strictObject({
     .email()
     .lowercase()
     .refine((s) => !s.endsWith("@gsdecorating.com")),
-  refreshToken: secret,
+  refreshToken: secret.optional(),
 });
 const google = z.strictObject({
-  clientId: z.string().endsWith(".apps.googleusercontent.com"),
+  clientId: z.string().regex(/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/),
   clientSecret: secret,
 });
 const binding = z.strictObject({
@@ -97,7 +275,8 @@ function validate(config) {
     ensure(
       a.gmail.subject !== b.gmail.subject &&
         a.gmail.address !== b.gmail.address &&
-        a.gmail.refreshToken !== b.gmail.refreshToken,
+        (!a.gmail.refreshToken ||
+          a.gmail.refreshToken !== b.gmail.refreshToken),
     );
   }
   return data;
@@ -155,6 +334,10 @@ async function identifyGoogle(send, account, client) {
       grant_type: "refresh_token",
     }),
   });
+  await matchMailbox(send, account, grant);
+}
+
+async function matchMailbox(send, account, grant) {
   ensure(
     grant.token_type === "Bearer" &&
       Number.isSafeInteger(grant.expires_in) &&

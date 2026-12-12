@@ -280,9 +280,54 @@ async function enrichedMarkers() {
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
   const connections=loadConnections(supabaseUrl);
+  const pairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
+    process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
+  if(pairing){
+    const name = state => '__Host-sf-google-' + state.slice(0,16);
+    const cookie = {path:'/',secure:true,httpOnly:true,sameSite:'lax'};
+    app.get('/workspace/google/callback',(req,res)=>{
+      res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
+      const query=req.query;
+      let ok=false;
+      if(typeof query.state==='string' && /^[A-Za-z0-9_-]{43}$/.test(query.state)){
+        const key=name(query.state);
+        const binding=req.get('cookie')?.split(/;\s*/).find(v=>v.startsWith(key+'='))?.slice(key.length+1);
+        ok=pairing.receive(query,binding);
+        res.clearCookie(key,cookie);
+      }
+      return res.redirect(303,ok?'/workspace/google/returned':'/workspace/google/incomplete');
+    });
+    app.get(['/workspace/google/returned','/workspace/google/incomplete'],(req,res)=>{
+      res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
+      res.type('text').send(req.path.endsWith('/returned')
+        ? 'Return to the original SiteFinder tab and choose Finish connection. The mailbox is not connected yet.'
+        : 'Mailbox not connected. Close this tab and try again from SiteFinder.');
+    });
+    app.post('/api/workspace/connections/gmail/pair/:action',requireSiteFinderAuth,async(req,res)=>{
+      const {id,role}=req.workspace;
+      if(role!=='admin'||req.get('origin')!==siteFinderOrigin||req.get('X-SiteFinder-Workspace')!==id)return res.sendStatus(403);
+      const token=req.siteFinderToken;
+      switch(req.params.action){
+        case 'start': {
+          const result=pairing.start(id,token,siteFinderOrigin);
+          if(!result)return res.sendStatus(409);
+          const state=new URL(result.url).searchParams.get('state');
+          res.cookie(name(state),result.cookie,{...cookie,maxAge:300000});
+          return res.json({url:result.url});
+        }
+        case 'cancel':return res.status(pairing.cancel(id,token)?204:409).end();
+        case 'finish':return res.status(await pairing.finish(id,token,()=>stillAdmin(req.workspace))?204:409).end();
+        case 'disconnect':return res.status(pairing.disconnect(id)?204:409).end();
+        default:return res.sendStatus(404);
+      }
+    });
+  }
   app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
     const {id,role}=req.workspace;
-    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id)??[] : []});
+    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id)??[] : [],
+      gmailPairing:role==='admin' ? pairing?.status(id,req.siteFinderToken) : undefined});
   });
   app.post('/api/workspace/connections/:provider/verify',requireSiteFinderAuth,async(req,res)=>{
     if(req.get('origin')!==siteFinderOrigin || req.workspace.role!=='admin' ||
@@ -673,7 +718,7 @@ if (useWorkspaces) {
       next();
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey}));
-    workspace.get(['/', '/index.html'], (_req, res) => res.sendFile(index, {cacheControl:false}));
+    workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));
     app.use('/workspace',workspace);
   }

@@ -39,3 +39,35 @@ Build passed. In the fictional preview switch from Alder to Birch: each shows
 its own name and two unconfigured accounts. With injected provider responses
 both matched their own identities and rejected swapped, revoked and over-scoped
 credentials. Real credentials, consent, callbacks and hosted verification pending.
+
+## Temporary Gmail pairing · 12 December, 23:48 UTC
+
+An alternative to importing a refresh token. Code only, disabled by default.
+No account, consent, hostname or deployment has been approved by this change.
+Use a single isolated HTTPS workspace instance. Suppress query strings on the
+callback in proxy, hosting and access logs **before** registration. Register
+exactly `<SITEFINDER_URL>/workspace/google/callback` on the approved test
+web client. Set SITEFINDER_SANDBOX_GOOGLE=enabled and use the server-only
+configuration above with subject and address for each mailbox, **without**
+refreshToken. Independently confirm both Google IDs before setup.
+
+1. As the correct contractor admin, choose Connections → Connect test mailbox
+   → Continue to Google. Use the matching test identity. Return to SiteFinder
+   within five minutes and reload status if needed. Finish connection in the
+   same signed-in session. Access renewal or restart can require starting over.
+2. The [Google code exchange](https://developers.google.com/identity/protocols/oauth2/web-server)
+   uses a one-use return, browser cookie and S256 verifier. The server verifies
+   scopes, subject, verified address and Gmail profile at exchange and refresh.
+   Verify test mailbox repeats the refresh. No message list, watch or send.
+3. Disconnect removes the temporary token from that process only. It expires
+   locally after 30 minutes or on restart. **Also revoke the grant at Google**,
+   including after a failed or abandoned consent. A local disconnect isn't
+   provider revocation. Repeat for the other contractor; disable pairing after.
+
+Evidence: compiled register and Express routes with intercepted synthetic
+responses, no real Google requests. Both admins paired, verified and removed
+the connection. Swapped identity, wrong workspace, viewer, extra permissions,
+missing cookie and repeated return failed. The browser interception did
+not follow the 303 automatically; the walkthrough asserted the server's
+Location and simulated navigation to it. Actual HTTPS redirect behaviour,
+consent, provider revocation and callback hosting are outstanding.
