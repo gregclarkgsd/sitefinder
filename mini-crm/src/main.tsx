@@ -8,7 +8,7 @@ import {
 import { HardHat } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Register, type Team } from "./register";
+import { Register, type Team, type Subscribe } from "./register";
 import "./index.css";
 
 function SignIn({
@@ -157,6 +157,51 @@ function Workspace({
   const [failed, setFailed] = useState(false);
   const [revision, retry] = useState(0);
   const token = session.access_token;
+  // Hints only: neither project nor membership data is trusted over a socket.
+  // Re-read under the active user after each delivery or restored subscription.
+  const subscribe = useCallback<Subscribe>(
+    (team, invalidate) => {
+      let closed = false,
+        joined = false,
+        ready = false,
+        synced = false;
+      function connected() {
+        if (closed || !joined || !ready || synced) return;
+        synced = true;
+        invalidate();
+      }
+      const channel = db
+        .channel("workspace-refresh-" + crypto.randomUUID())
+        .on("system", {}, (message) => {
+          if (message.extension !== "postgres_changes") return;
+          ready = message.status === "ok";
+          if (!ready) synced = false;
+          connected();
+        })
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "workspace_refresh",
+            filter: "tenant_id=eq." + team,
+          },
+          (event) => {
+            if (!closed && event.new.tenant_id === team) invalidate();
+          },
+        )
+        .subscribe((status) => {
+          joined = status === "SUBSCRIBED";
+          if (!joined) ready = synced = false;
+          connected();
+        });
+      return () => {
+        closed = true;
+        void db.removeChannel(channel);
+      };
+    },
+    [db],
+  );
   useEffect(() => {
     const request = new AbortController();
     setTeams(null);
@@ -180,11 +225,12 @@ function Workspace({
     async (team: string, path: string, signal: AbortSignal) => {
       if (
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|research|projects(?:\/(?:site)?\d+)?)$/.test(path)
+        !/^(?:access|research|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+          path,
+        )
       )
         throw Error("Invalid selection");
-      const route =
-        path === "access" || path === "research" ? "workspace/" + path : path;
+      const route = path.startsWith("projects") ? path : "workspace/" + path;
       const result = await fetch("/api/" + route, {
         cache: "no-store",
         redirect: "error",
@@ -224,7 +270,9 @@ function Workspace({
         </Button>
       </main>
     );
-  return <Register teams={teams} read={read} logout={logout} />;
+  return (
+    <Register teams={teams} read={read} logout={logout} subscribe={subscribe} />
+  );
 }
 
 const root = createRoot(document.getElementById("root")!);

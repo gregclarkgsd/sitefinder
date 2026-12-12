@@ -31,7 +31,24 @@ try {
   const client=(accessToken,realtime)=>createClient('http://127.0.0.1:57981',key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
-  if(process.argv[2]==='--browser'){
+  if(process.argv[2]==='--workspace'){
+    api=await startExpiryApi(key);
+    for await(const line of lines){
+      const {id,path,token,team,login}=JSON.parse(line);
+      const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
+      const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
+      const app=/^\/api\/(?:projects(?:\/42)?|workspace\/(?:notes\/42|research|access))$/.test(path);
+      if(!app&&!auth&&!rest)throw Error();
+      const headers={'Content-Type':'application/json'};
+      if(token)headers.Authorization=token;
+      if(team&&app)headers['X-SiteFinder-Workspace']=team;
+      if(login&&!accounts.some(a=>a.email===login.email&&a.password===login.password))throw Error();
+      const res=await fetch((app?api.base:'http://127.0.0.1:57981')+path,{
+        method:auth?'POST':'GET',headers,body:login?JSON.stringify(login):undefined,redirect:'error'
+      });
+      console.log(JSON.stringify({id,status:res.status,body:await res.text()}));
+    }
+  }else if(process.argv[2]==='--browser'){
     api=await startExpiryApi(key);
     const session=browserSession({origin:api.base,client,accounts});
     try{

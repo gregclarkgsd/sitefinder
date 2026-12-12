@@ -137,6 +137,10 @@ async function requireSiteFinderAuth(req, res, next) {
   try {
     const { data, error } = await authClient.auth.getUser(token);
     const email = String(data.user?.email || '').toLowerCase();
+    if (useWorkspaces && error && (error.name==='AuthRetryableFetchError' ||
+        error.status===429 || error.status>=500)) {
+      return res.status(503).json({error:'Authentication service unavailable'});
+    }
     if (error || !data.user || (!useWorkspaces && !email.endsWith('@gsdecorating.com'))) {
       setAuthChallenge(res);
       return res.status(401).json({ error: 'Invalid or unauthorised session' });
@@ -264,6 +268,22 @@ async function enrichedMarkers() {
 if (useWorkspaces) {
   app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
     res.json({workspace:req.workspace.id});
+  });
+  // Team notes are private. Never append them to public CCS detail or MCP output.
+  app.get('/api/workspace/notes/:id',requireSiteFinderAuth,async(req,res)=>{
+    const {id,db}=req.workspace;
+    const project=req.params.id;
+    if(!/^(?:site)?\d+$/.test(project))return res.sendStatus(400);
+    try {
+      const {data,error}=await db.from('project_notes')
+        .select('tenant_id,project_id,note,ccs_projects!inner(is_active)')
+        .eq('tenant_id',id).eq('project_id',project).eq('ccs_projects.is_active',true).maybeSingle();
+      if(error || (data && (data.tenant_id!==id || data.project_id!==project)))throw Error();
+      if(!await stillSelected(req.workspace))return res.status(403).json({error:'Workspace access changed'});
+      return res.json({note:data?.note??null});
+    } catch {
+      return res.status(502).json({error:'Project note unavailable'});
+    }
   });
   app.get('/api/workspace/research', requireSiteFinderAuth, async (req,res) => {
     const {db,id} = req.workspace;
@@ -585,7 +605,7 @@ if (useWorkspaces) {
     workspace.use((_req,res,next)=>{
       res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
         'X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':"default-src 'self'; connect-src 'self' "+url.origin+
+        'Content-Security-Policy':"default-src 'self'; connect-src 'self' "+url.origin+" wss://"+url.hostname+
           "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"});
       next();
     });

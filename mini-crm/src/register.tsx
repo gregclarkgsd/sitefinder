@@ -50,14 +50,19 @@ import {
   type Project,
 } from "./projects";
 export type { Team } from "./projects";
+export type Subscribe = (
+  workspace: string,
+  invalidate: () => void,
+) => () => void;
 
 type Props = {
   teams: Team[];
   read: Read;
+  subscribe?: Subscribe;
   logout: () => void;
   preview?: boolean;
 };
-export function Register({ teams, read, logout, preview }: Props) {
+export function Register({ teams, read, logout, preview, subscribe }: Props) {
   const [id, select] = useState("");
   const team = teams.find((t) => t.id === id);
   if (!team)
@@ -94,6 +99,7 @@ export function Register({ teams, read, logout, preview }: Props) {
     <SidebarProvider className="app">
       <Selected
         key={team.id}
+        subscribe={subscribe}
         team={team}
         read={read}
         preview={preview}
@@ -163,6 +169,7 @@ function useFilters() {
 function Selected({
   team,
   read,
+  subscribe,
   change,
   logout,
   preview,
@@ -172,14 +179,32 @@ function Selected({
   const [revision, refresh] = useState(0);
   const [projects, show] = useState<Project[] | null>(null);
   const [failed, fail] = useState(false);
+  const [retrying, reconnect] = useState(false);
+  useEffect(() => {
+    if (!subscribe) return;
+    let timer: number | undefined;
+    const stop = subscribe(team.id, () => {
+      if (document.hidden || !navigator.onLine || timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (!document.hidden && navigator.onLine) refresh((r) => r + 1);
+      }, 250);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      stop();
+    };
+  }, [team.id, subscribe]);
   useEffect(() => {
     return watchRegister({
       id: team.id,
       read,
       show,
-      reset: (error: boolean) => {
+      recover: true,
+      reset: (error: boolean, retry: boolean) => {
         show(null);
-        if (error) clearFilters();
+        if (error && !retry) clearFilters();
+        reconnect(retry);
         fail(error);
       },
     });
@@ -188,9 +213,11 @@ function Selected({
     return (
       <main className="p-6 space-y-4">
         <p role="status">
-          {failed
-            ? "Workspace unavailable. Check your connection and retry."
-            : "Loading projects…"}
+          {retrying
+            ? "Connection interrupted. Reconnecting to this workspace…"
+            : failed
+              ? "Workspace unavailable. Check your connection and retry."
+              : "Loading projects…"}
         </p>
         {failed && <Button onClick={() => refresh((n) => n + 1)}>Retry</Button>}
         <Button variant="ghost" onClick={change}>

@@ -116,6 +116,15 @@ const read: Read = async (id, path, signal) => {
     }),
   );
   if (path === "projects") return Response.json({ projects });
+  if (path.startsWith("notes/")) {
+    const note =
+      path === "notes/42"
+        ? id === "alder"
+          ? "Ask the commercial team who is buying the finishes package. Confirm the site quarter before chasing."
+          : "Check the roof access programme with the site manager before booking a survey."
+        : null;
+    return Response.json({ note });
+  }
   const project = projects.find((p) => path === "projects/" + p.Id);
   if (!project) return new Response(null, { status: 404 });
   return Response.json({

@@ -15,7 +15,8 @@ const containers=[];
 const concurrent=process.argv[2]==='--concurrent';
 const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
-if(process.argv.length>(realtime||browser?3:2))throw Error('Expected no arguments, --browser, --realtime or --concurrent');
+const workspaceApp=process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -111,7 +112,7 @@ try {
     GOTRUE_DB_DRIVER:'postgres',GOTRUE_DB_NAMESPACE:'auth',
     GOTRUE_DB_DATABASE_URL:'postgres://sf_auth:'+authPassword+'@127.0.0.1:5432/postgres?sslmode=disable',
     GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_AUD:'authenticated',GOTRUE_JWT_DEFAULT_GROUP_NAME:'authenticated',
-    GOTRUE_JWT_EXP:realtime?'300':'30',GOTRUE_MAILER_AUTOCONFIRM:'true',GOTRUE_EXTERNAL_EMAIL_ENABLED:'true',
+    GOTRUE_JWT_EXP:realtime||workspaceApp?'300':'30',GOTRUE_MAILER_AUTOCONFIRM:'true',GOTRUE_EXTERNAL_EMAIL_ENABLED:'true',
     GOTRUE_RATE_LIMIT_EMAIL_SENT:'100',GOTRUE_RATE_LIMIT_SIGN_UP_SIGN_INS:'100',GOTRUE_SMTP_HOST:'127.0.0.1'
   });
   await ready(id+'-auth',health('9999/health'));
@@ -188,6 +189,10 @@ try {
         .replace("values(a,observer,'viewer')","values(b,observer,'viewer')"));
       if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
     }
+  }else if(workspaceApp){
+    phase='signed-in workspace';
+    const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
+    await walkWorkspace(node,accounts.slice(0,3));
   }else if(browser){
     phase='browser expiry';
     const {verifyBrowser}=await import('./verify-browser.mjs');

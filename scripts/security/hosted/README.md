@@ -6,6 +6,21 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Offline first
 
+- The compiled workspace app uses the real password form, session listener,
+  workspace picker, project API, note drawer and research view. After
+  `npm --prefix mini-crm ci` and `npm run build:workspace`, run
+  `node scripts/security/hosted/local-expiry.mjs --workspace` with Playwright
+  available to Node and SF_TEST_CHROMIUM set to its installed browser.
+  This uses the disposable Docker stack below, not hosted credentials.
+  Only ephemeral synthetic passwords and tokens enter the temporary browser.
+  The page uses a request bridge to the isolated Auth, REST and API processes;
+  static files are intercepted too. No external traffic or socket delivery.
+  Expected: two admin and two viewer workspaces, each with the correct
+  project 42 and team note, an interrupted list request, hidden records,
+  automatic recovery preserving search, and a real empty research list.
+  Sign-out leaves no active sessions or worker bindings. This is not a
+  hosted walkthrough, a Realtime test or a browser token-expiry test.
+
 - `node scripts/security/hosted/local-expiry.mjs` runs a disposable real-token
   test (about a minute). Requires local Docker via Unix socket, installed
   Node dependencies and cached images: postgres:17 and public.ecr.aws/supabase/

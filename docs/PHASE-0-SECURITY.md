@@ -1,4 +1,19 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Signed-in register recovery — 23:22 UTC
+
+The new app now loads team notes separately from project data, clears
+records during outages and retries transient project/access failures.
+It subscribes only to workspace refresh hints and reloads under user
+authority. Expired and rejected requests are not retried as outages.
+The [isolated walkthrough](../scripts/security/hosted/README.md#offline-first)
+passed all four routes through the compiled UI: both contractor admins
+and the shared viewer in each workspace. Each opened its own note on
+project 42, recovered from an injected 503 without losing the project
+search, loaded the empty research view and signed out. Zero remaining
+sessions or active workers. WebSockets blocked in this walkthrough;
+the new UI's live resubscription and hosted sign-in remain unverified.
+No hosted edits, providers, deployments or release.
+
 ## Workspace app — 23:18 UTC
 
 Local branch codex/project-register at 4b80062; not on the reviewed PR or

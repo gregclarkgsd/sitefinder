@@ -10,6 +10,62 @@ import {
   type Read,
 } from "./projects";
 
+function TeamNote({
+  team,
+  project,
+  read,
+}: {
+  team: string;
+  project: string;
+  read: Read;
+}) {
+  const [note, setNote] = useState<string | null>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    const timeout = setTimeout(() => {
+      request.abort();
+      fail(true);
+    }, 15000);
+    async function load() {
+      try {
+        const response = await read(
+          team,
+          "notes/" + encodeURIComponent(project),
+          request.signal,
+        );
+        if (!response.ok) throw Error();
+        const { note } = await response.json();
+        if (note !== null && typeof note !== "string") throw Error();
+        if (!request.signal.aborted) setNote(note);
+      } catch {
+        if (!request.signal.aborted) fail(true);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    void load();
+    return () => {
+      clearTimeout(timeout);
+      request.abort();
+    };
+  }, [team, project, read]);
+  return (
+    <>
+      <h3>Team note</h3>
+      {failed ? (
+        <p role="alert">Team note unavailable.</p>
+      ) : note === undefined ? (
+        <p role="status">Loading note…</p>
+      ) : (
+        <p className="whitespace-pre-wrap rounded-md bg-muted p-3">
+          {note || "No note recorded."}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function ProjectDrawer({
   project: p,
   team,
@@ -114,6 +170,7 @@ export function ProjectDrawer({
             <p>{detail.SiteManagerPhone || "Phone not published"}</p>
           </>
         )}
+        <TeamNote team={team} project={p.Id} read={read} />
         <h3>Outreach</h3>
         <p>{p.Contact?.label || "Contact history unavailable"}</p>
         <p className="muted">
