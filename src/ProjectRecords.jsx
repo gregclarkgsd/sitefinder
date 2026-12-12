@@ -31,7 +31,7 @@ const projectCompleteness = (project,meta={},intelligence={}) => {
   return Math.round(fields.filter(Boolean).length/fields.length*100);
 };
 
-export function ProjectTable({readOnly=false,loading,projects,selected,saved,notes,history,tracking,enrichment,attioLinks,open,toggleSave,addNote}){
+export function ProjectTable({readOnly=false,loading,projects,selected,saved,notes,history,tracking,enrichment,attioLinks,contacts,open,toggleSave,addNote}){
   return <div className="table-wrap"><table className="projects-table"><thead><tr><th>Project</th><th>Contractor</th><th>Opportunity</th><th>Location</th><th>Finish</th><th>Contact</th>{!readOnly&&<><th>Attio</th><th>Saved</th><th>Notes</th></>}</tr></thead><tbody>{loading?<tr><td colSpan={readOnly?6:9} className="empty">{readOnly?'Loading workspace projects…':'Loading the live CCS feed…'}</td></tr>:projects.length===0?<tr><td colSpan={readOnly?6:9} className="empty"><Search size={24}/><b>No projects found</b><span>Try changing your search or filters.</span></td></tr>:projects.map(p=>{
     const meta=history[p.Id]||{}, intelligence=enrichment[p.Id]||{}, attioLink=attioLinks[p.Id];
     const endDate=meta.site_end_date||p.SiteEndDate;
@@ -45,7 +45,9 @@ export function ProjectTable({readOnly=false,loading,projects,selected,saved,not
       <td className="opportunity-cell"><span className={`timing-pill timing-${intelligence.gsd_timing||'unknown'}`}>{timingLabel(intelligence.gsd_timing)}</span><small>{classification||programmeLabel(intelligence.programme_stage)}</small></td>
       <td><MapPin size={14}/><span>{postcodeFromAddress(meta.address)||value(p.LaId)}</span></td>
       <td className={`date-cell ${endDate?'':'missing'}`}>{fmtDate(endDate)}<small>{programmeLabel(intelligence.programme_stage)}</small></td>
-      <td><button className="contact-summary" onClick={()=>open(p)}><b>{meta.site_manager_name||'Not published'}</b><small>{contactChannels||'Open project details'}</small></button></td>
+      <td><button className="contact-summary" onClick={()=>open(p)}><b>{meta.site_manager_name||'Not published'}</b><small>{contactChannels||'Open project details'}</small>
+        {contacts?.has(p.Id)&&<span className={`inbox-tag ${contacts.get(p.Id).group}`}>{contacts.get(p.Id).label}</span>}
+      </button></td>
       {!readOnly&&<><td>{attioLink?.attio_web_url?<span className="attio-link-status"><a className="attio-row-link" href={attioLink.attio_web_url} target="_blank" rel="noreferrer">Open <ExternalLink size={13}/></a>{attioLink.sync_status==='error'&&<small className="attio-refresh-error">Refresh failed</small>}</span>:<span className="pending-link">Pending</span>}</td>
       <td><button className={'row-icon '+(saved.has(p.Id)?'saved':'')} onClick={()=>toggleSave(p)} aria-label={`${saved.has(p.Id)?'Remove':'Save'} ${p.Name}`}><Star size={18} fill={saved.has(p.Id)?'currentColor':'none'}/></button></td>
       <td><button className="row-icon" onClick={()=>addNote(p)} aria-label={`Note for ${p.Name}`}><StickyNote size={18}/>{notes[p.Id]&&<em/>}</button></td>
