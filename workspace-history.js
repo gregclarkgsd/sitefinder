@@ -22,7 +22,7 @@ export async function attachProjectHistory({ db, id }, projects) {
   const history = index(
     await rows(
       "ccs_projects",
-      "project_id,first_seen_at,discovered_after_baseline,marker_email",
+      "project_id,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition,site_closed",
       "project_id",
     ),
   );
@@ -33,12 +33,15 @@ export async function attachProjectHistory({ db, id }, projects) {
     project.DiscoveredAfterBaseline = meta.discovered_after_baseline === true;
   }
   const [tracking, leads, communications, suppressions] = await Promise.all([
-    rows("lead_tracking", "project_id,stage", "project_id"),
+    rows("lead_tracking", "project_id,stage,next_action_at", "project_id"),
     rows(
       "outreach_leads",
-      "id,project_id,status,recipient_email,sent_at,last_reply_at,gmail_message_id,gmail_thread_id",
+      "id,project_id,status,recipient_email,sent_at,last_reply_at,gmail_message_id,gmail_thread_id,last_bounce_at,last_unsubscribe_at,next_follow_up_at,follow_up_enabled,follow_up_step",
     ),
-    rows("outreach_communications", "id,project_id,channel,direction,status"),
+    rows(
+      "outreach_communications",
+      "id,project_id,channel,direction,status,occurred_at,sender_email,recipient_email,outreach_lead_id",
+    ),
     rows("outreach_suppressions", "id,email"),
   ]);
   const contacts = contactIndex({
@@ -50,5 +53,70 @@ export async function attachProjectHistory({ db, id }, projects) {
     suppressions,
     ready: true,
   });
-  for (const project of projects) project.Contact = contacts.get(project.Id);
+  const activity = projectActivity({ tracking, leads, communications });
+  for (const project of projects) {
+    const status = contacts.get(project.Id);
+    const record = activity.get(project.Id);
+    project.Contact = {
+      ...status,
+      last: record?.last,
+      next: status.group === "review" ? undefined : record?.next,
+    };
+  }
+}
+
+// Only return timestamps and fixed labels. Never put subjects, addresses,
+// internal action text, provider keys or thread identifiers in the feed.
+export function projectActivity({ tracking, leads, communications }) {
+  const records = new Map();
+  const replied = new Set();
+  const record = (id) => {
+    if (!records.has(id)) records.set(id, {});
+    return records.get(id);
+  };
+  function event(id, at, label) {
+    const time = Date.parse(at);
+    if (!Number.isFinite(time) || time > Date.now()) return;
+    const r = record(id);
+    if (!r.last || time > Date.parse(r.last.at)) r.last = { at, label };
+  }
+  function due(id, at, label) {
+    if (!Number.isFinite(Date.parse(at))) return;
+    const r = record(id);
+    if (!r.next || Date.parse(at) < Date.parse(r.next.at))
+      r.next = { at, label };
+  }
+  for (const c of communications) {
+    if (c.channel === "phone" && c.status === "logged")
+      event(c.project_id, c.occurred_at, "Call logged");
+    if (c.channel !== "email") continue;
+    if (c.direction === "outbound" && ["sent", "delivered"].includes(c.status))
+      event(c.project_id, c.occurred_at, "Email sent");
+    if (c.direction === "inbound" && ["received", "replied"].includes(c.status)) {
+      replied.add(c.outreach_lead_id || c.project_id);
+      event(c.project_id, c.occurred_at, "Reply received");
+    }
+  }
+  for (const lead of leads) {
+    event(lead.project_id, lead.sent_at, "Email sent");
+    event(lead.project_id, lead.last_reply_at, "Reply received");
+  }
+  for (const row of tracking)
+    due(row.project_id, row.next_action_at, "Team action");
+  for (const lead of leads) {
+    if (
+      lead.follow_up_enabled === true &&
+      [0,1].includes(lead.follow_up_step) &&
+      ["sent", "followup_due"].includes(lead.status) &&
+      !replied.has(lead.id) && !replied.has(lead.project_id) &&
+      !lead.last_reply_at &&
+      !lead.last_bounce_at &&
+      !lead.last_unsubscribe_at &&
+      Date.parse(lead.sent_at)<=Date.now() &&
+      Date.parse(lead.next_follow_up_at) > Date.parse(lead.sent_at)
+    ) {
+      due(lead.project_id, lead.next_follow_up_at, "Email follow-up");
+    }
+  }
+  return records;
 }

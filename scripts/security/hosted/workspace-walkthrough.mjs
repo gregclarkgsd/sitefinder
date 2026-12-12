@@ -54,7 +54,7 @@ export async function walkWorkspace(node,accounts){
   }
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -70,6 +70,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
       for(const t of i===2?[0,1]:[i]){
         mark('load '+i+':'+t);
         await button(teams[t]).click();
+        if(history){
+          const labels=['No contact logged','Call logged'];
+          await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();
+          assert.equal(await p.locator('tbody').getByText(labels[1-t],{exact:true}).count(),0);
+        }
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();
         assert.equal(await p.getByText(notes[1-t]).count(),0);

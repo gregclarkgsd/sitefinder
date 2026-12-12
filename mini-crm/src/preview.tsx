@@ -32,10 +32,24 @@ const date = (n: number) =>
 const contacts: Project["Contact"][] = [
   { group: "none", label: "No contact logged" },
   { group: "queued", label: "In queue" },
-  { group: "contacted", label: "Call logged" },
+  {
+    group: "contacted",
+    label: "Call logged",
+    last: { at: date(-4)!, label: "Call logged" },
+    next: { at: date(-1)!, label: "Team action" },
+  },
   { group: "review", label: "Do not contact" },
-  { group: "contacted", label: "Reply received" },
-  { group: "contacted", label: "Email sent" },
+  {
+    group: "contacted",
+    label: "Reply received",
+    last: { at: date(-2)!, label: "Reply received" },
+  },
+  {
+    group: "contacted",
+    label: "Email sent",
+    last: { at: date(-5)!, label: "Email sent" },
+    next: { at: date(0)!, label: "Email follow-up" },
+  },
 ];
 const roles = [
   "Site manager",

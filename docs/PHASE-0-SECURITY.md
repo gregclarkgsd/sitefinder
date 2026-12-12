@@ -1,4 +1,23 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Workspace follow-ups and isolation — 23:35 UTC
+
+The app now sorts first seen by timestamp within the day. Project history
+summarises last contact and the earliest recorded team or email action.
+Closed, held and suppressed projects stay out of the fresh call list.
+No new sends, subscriptions, CRM writes or production edits. MCP adds
+action_due_by, last_contact and next_action. Preview: four due actions in
+Alder and one in Birch. Build passed. The isolated signed-in walkthrough
+used real GoTrue, PostgREST and PostgreSQL: project 42 showed no contact
+for Alder and a logged call for Birch for both admins and the shared
+viewer in each. Correct notes, outage recovery, empty research and logout
+passed; zero active sessions or workers at finish. Not hosted proof.
+
+Read-only hosted staging: two workspaces, four memberships, two projects,
+two notes, no sessions or enabled workers, no first_seen_at or outreach
+tables. [Staging history](../scripts/security/hosted/register-history.sql)
+not applied. The hosted walkthrough, account rotations, provider access
+and publishing the new branch remain separate approvals. Release HOLD.
+
 ## Signed-in register recovery — 23:22 UTC
 
 The new app now loads team notes separately from project data, clears

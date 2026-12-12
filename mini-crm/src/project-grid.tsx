@@ -87,7 +87,10 @@ export function ProjectGrid({
       },
       {
         id: "seen",
-        accessorFn: (p) => day(p.FirstSeenAt),
+        accessorFn: (p) =>
+          p.FirstSeenAt && Date.parse(p.FirstSeenAt) <= Date.now()
+            ? Date.parse(p.FirstSeenAt)
+            : undefined,
         sortUndefined: "last",
         sortingFn: "basic",
         header: heading("First seen", CalendarClock),
@@ -138,6 +141,25 @@ export function ProjectGrid({
           );
         },
       },
+      ...(["last", "next"] as const).map((key): ColumnDef<Project> => ({
+        id: key,
+        header: heading(
+          key === "last" ? "Last contact" : "Next action",
+          CalendarClock,
+        ),
+        accessorFn: (p) =>
+          p.Contact?.[key] ? Date.parse(p.Contact[key].at) : undefined,
+        sortUndefined: "last",
+        sortingFn: "basic",
+        cell: ({ row }) => {
+          const event = row.original.Contact?.[key];
+          return event ? (
+            <span title={event.label}>{displayDate(event.at)}</span>
+          ) : (
+            "—"
+          );
+        },
+      })),
       {
         id: "schedule",
         header: heading("Programme", Activity),

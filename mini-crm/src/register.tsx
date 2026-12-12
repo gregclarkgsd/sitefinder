@@ -249,6 +249,7 @@ const views = [
   ["Missing dates", CalendarX, "Opportunities"],
   ["New, no contact", MailQuestion, "People"],
   ["Contacted", MailCheck, "Tasks"],
+  ["Due or overdue", CalendarClock, "Opportunities"],
   ["In queue", Inbox, "Companies"],
   ["Needs review", Ban, "Opportunities"],
 ] as const;
@@ -318,7 +319,7 @@ function Board({
       return (
         p.DiscoveredAfterBaseline === true &&
         seen !== undefined &&
-        seen <= today
+        seen <= today && Date.parse(p.FirstSeenAt!)<=Date.now()
       );
     },
     [today],
@@ -332,6 +333,10 @@ function Board({
         (p) => p.Contact?.group === "contacted" || p.Contact?.contacted,
       ),
       "In queue": projects.filter((p) => p.Contact?.group === "queued"),
+      "Due or overdue": projects.filter((p) => {
+        const date = day(p.Contact?.next?.at);
+        return date && date <= today && p.Contact?.group !== "review";
+      }),
       "Needs review": projects.filter(
         (p) => !p.Contact || p.Contact.group === "review",
       ),
@@ -440,9 +445,12 @@ function Board({
                       <span className="count">
                         {(!hasDates && label.startsWith("New")) ||
                         (!hasContacts &&
-                          ["Contacted", "In queue", "New, no contact"].includes(
-                            label,
-                          ))
+                          [
+                            "Contacted",
+                            "In queue",
+                            "New, no contact",
+                            "Due or overdue",
+                          ].includes(label))
                           ? "—"
                           : groups[label].length}
                       </span>

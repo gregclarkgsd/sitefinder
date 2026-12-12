@@ -32,7 +32,7 @@ try {
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
   if(process.argv[2]==='--workspace'){
-    api=await startExpiryApi(key);
+    api=await startExpiryApi(key,true);
     for await(const line of lines){
       const {id,path,token,team,login}=JSON.parse(line);
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';

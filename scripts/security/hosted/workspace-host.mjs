@@ -6,11 +6,11 @@ import {startApi} from './local-api.mjs';
 import {visit} from './workspace-walkthrough.mjs';
 
 let phase='initialisation';
-async function run({ref,key,accounts}){
+async function run({ref,key,accounts,history}){
   const url=stageURL(ref);
   if(!process.connected || accounts.length!==3 || !/^sb_publishable_[\w-]+$/.test(key))throw Error();
   const {chromium}=createRequire(import.meta.url)('playwright');
-  const {server,base}=await startApi(ref,key,undefined,true);
+  const {server,base}=await startApi(ref,key,undefined,true,history===true);
   let browser,outage=false;
   try{
     browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
@@ -37,7 +37,7 @@ async function run({ref,key,accounts}){
       ))return route.continue();
       return route.abort();
     });
-    await visit(context,accounts,{origin:base,files:true,interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    await visit(context,accounts,{origin:base,files:true,history:history===true,interrupt:v=>{outage=v},mark:v=>{phase=v}});
   }finally{
     try{
       const page=browser?.contexts()[0]?.pages()[0];

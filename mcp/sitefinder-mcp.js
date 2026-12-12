@@ -43,6 +43,8 @@ function publicProject(project,workspace) {
       first_seen_at: project.FirstSeenAt || null,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       project_contact_history: project.Contact?.label || 'History unavailable',
+      last_contact: project.Contact?.last ?? null,
+      next_action: project.Contact?.next ?? null,
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
     } : {}),
@@ -103,6 +105,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
+        action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('True if no named site contact was published'),
         site_role: z.string().trim().min(1).max(120).optional().describe('Partial site contact job title'),
       } : {}),
@@ -124,7 +127,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    seen_from, seen_to, contact, missing_site_contact, site_role,
+    seen_from, seen_to, contact, action_due_by, missing_site_contact, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -142,8 +145,9 @@ export function createSiteFinderMcpServer(options = {}) {
           if (missing_site_contact!==undefined && missing_site_contact!==!project.SiteContact?.name) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
           const status=project.Contact?.group || 'review';
+          if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact==='new_uncontacted') {
-            if (!day || day>today || project.DiscoveredAfterBaseline!==true || status!=='none') return false;
+            if (!day || day>today || Date.parse(project.FirstSeenAt)>Date.now() || project.DiscoveredAfterBaseline!==true || status!=='none') return false;
           } else if (contact && status!==contact && !(contact==='contacted' && project.Contact?.contacted)) return false;
         }
         const haystack = lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));

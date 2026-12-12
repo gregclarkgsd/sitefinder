@@ -132,6 +132,17 @@ failure. The browser permits staging sockets; an open socket does not prove
 delivery or renewal. The normal app has no synthetic file endpoint.
 This flow is prepared, not yet run on hosted staging.
 
+**Optional synthetic history:** register-history.sql is a read-only client
+projection of a subset of the tenant schema, not a sender or production
+migration. The isolated --workspace walkthrough loads it after token expiry
+and before activating workers. It leaves the same two project IDs and adds
+fictional dates and a call for Birch. Alder has no contact even though its
+marker matches a Birch suppression. The hosted project does not have this
+extension yet. Only after independent approval, review and apply this SQL
+atomically while idle; verify grants, RLS and project counts. Then append
+--history to the approved workspace operator or workspace-app command.
+Never use the history flag to imply the real CRM history has been imported.
+
 1. For a manual browser check, run `node scripts/security/hosted/operator.mjs browser`.
    Open the temporary loopback URL in one private tab only. Append `register`
    after the trailing slash for the actual React table and drawer, or use the

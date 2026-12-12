@@ -21,15 +21,18 @@ export function inboxRange({period,since,until}, today) {
 export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}) {
   const email = v=>String(v||'').trim().toLowerCase();
   const blocked = new Set(suppressions.map(s=>email(s.email)).filter(Boolean));
-  const records = new Map(projects.map(({Id})=>[Id,{
+  const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
     manual:tracking[Id]?.stage==='contacted',
+    closed:SiteClosed===true || history[Id]?.site_closed===true,
+    disposition:history[Id]?.outreach_disposition,
     review:['won','lost','quoting'].includes(tracking[Id]?.stage),
   }]));
   for (const lead of leads) {
     const r=records.get(lead.project_id);
     if (!r) continue;
-    r.blocked ||= lead.status==='suppressed'||blocked.has(email(lead.recipient_email));
+    r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
+    r.review ||= Boolean(lead.last_bounce_at);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
     r.reply ||= Boolean(lead.last_reply_at)||lead.status==='replied';
     r.sent ||= Boolean(lead.sent_at)||['sent','followup_due'].includes(lead.status);
@@ -40,6 +43,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
   for (const c of communications) {
     const r=records.get(c.project_id);
     if (!r || c.channel==='note') continue;
+    r.blocked ||= blocked.has(email(c.direction==='inbound'?c.sender_email:c.recipient_email));
     if (c.channel==='phone'&&c.status==='logged') r.call=true;
     else if (c.direction==='outbound'&&['delivered','sent'].includes(c.status)) r.sent=true;
     else if (c.direction==='inbound'&&['replied','received'].includes(c.status)) r.reply=true;
@@ -50,6 +54,11 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     const evidence=r.reply?'Reply received':r.sent?'Email sent':r.call?'Call logged':r.manual?'Marked contacted':'';
     if (!ready) return [id,{group:'review',label:'History unavailable'}];
     if (r.blocked) return [id,{group:'review',label:'Do not contact',contacted:Boolean(evidence)}];
+    if (r.closed || (r.disposition && r.disposition!=='open')) {
+      const label=r.closed?'Site closed':r.disposition==='deal_created'?'Deal created':
+        r.disposition==='dead'?'Opportunity closed':'Manual review';
+      return [id,{group:'review',label,contacted:Boolean(evidence)}];
+    }
     if (r.review) return [id,{group:'review',label:evidence?evidence+' · Review':'Check history',contacted:Boolean(evidence)}];
     if (evidence) return [id,{group:'contacted',label:evidence}];
     if (r.queued) return [id,{group:'queued',label:'In queue'}];

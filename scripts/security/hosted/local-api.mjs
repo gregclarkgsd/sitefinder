@@ -47,16 +47,16 @@ function mountFiles(app,url,key){
   });
 }
 
-export async function startApi(ref,key,setup,workspaceUI=false) {
-  return listen(stageURL(ref),key,setup,true,workspaceUI);
+export async function startApi(ref,key,setup,workspaceUI=false,history=false) {
+  return listen(stageURL(ref),key,setup,true,workspaceUI,history);
 }
 
 // No hosted project selector, privileged credentials or file bridge.
-export function startExpiryApi(key) {
-  return listen('http://127.0.0.1:57981',key,undefined,false);
+export function startExpiryApi(key,history=false) {
+  return listen('http://127.0.0.1:57981',key,undefined,false,false,history);
 }
 
-async function listen(url,key,setup,files,workspaceUI=false) {
+async function listen(url,key,setup,files,workspaceUI=false,history=false) {
   let server;
   // Use the same route stack as production, bound to loopback only.
   const original=express.application.listen;
@@ -71,6 +71,7 @@ async function listen(url,key,setup,files,workspaceUI=false) {
     process.env={SITEFINDER_ACCESS_MODE:'workspace',VITE_SUPABASE_URL:url,
       VITE_SUPABASE_PUBLISHABLE_KEY:key,PORT:String(port)};
     if(workspaceUI)process.env.SITEFINDER_WORKSPACE_UI='enabled';
+    if(history)process.env.SITEFINDER_WORKSPACE_HISTORY='enabled';
     await import('../../../server.js');
     const base='http://127.0.0.1:'+port;
     const wrapper=express();

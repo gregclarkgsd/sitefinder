@@ -177,6 +177,26 @@ export function ProjectDrawer({
         )}
         <h3>Outreach</h3>
         <p>{p.Contact?.label || "Contact history unavailable"}</p>
+        {(p.Contact?.last || p.Contact?.next) && (
+          <dl>
+            {p.Contact.last && (
+              <div>
+                <dt>Last contact</dt>
+                <dd>
+                  {p.Contact.last.label} · {displayDate(p.Contact.last.at)}
+                </dd>
+              </div>
+            )}
+            {p.Contact.next && (
+              <div>
+                <dt>Next action</dt>
+                <dd>
+                  {p.Contact.next.label} · {displayDate(p.Contact.next.at)}
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
         <p className="muted">
           {p.Contact?.group === "queued"
             ? "In the queue, not confirmed sent."

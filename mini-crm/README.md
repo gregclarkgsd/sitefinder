@@ -53,3 +53,11 @@ a reviewed **full tenant schema** with complete, tenant-scoped history, tracking
 leads and suppression tables. Project timestamps use first import, not site start. New views
 exclude baseline imports. Contact evidence describes logged activity, not permission to send.
 Queued work remains separate. Unknown history goes to review. No write or delivery action.
+
+“Due or overdue” includes dated team actions and enabled email follow-ups
+through today in London. See the project drawer for the action type.
+MCP search_projects supports action_due_by (YYYY-MM-DD). Neither a follow-up
+nor a logged call establishes permission to contact someone. Open the
+fictional Alder workspace → Due or overdue → Foundry Court to review an
+example. The optional isolated [history fixture](../scripts/security/hosted/README.md)
+is separate from the default, empty-history hosted schema.

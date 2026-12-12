@@ -34,6 +34,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 import { stillAdmin } from './workspace-access.js';
 import { loadConnections } from './workspace-connections.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
+const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
 const app = express();
 const PORT = process.env.PORT || 8787;
 const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live/json/sitemarkers.json';
@@ -363,7 +364,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
     const all = req.workspace ? await workspaceProjects(req.workspace) : await enrichedMarkers();
-    if (req.workspace && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled') {
+    if (req.workspace && historyEnabled) {
       try {
         const {attachProjectHistory}=await import('./workspace-history.js');
         await attachProjectHistory(req.workspace,all);

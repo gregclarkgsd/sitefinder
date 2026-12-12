@@ -12,6 +12,8 @@ const cli=(...args)=>JSON.parse(execFileSync('supabase',['projects',...args,'-o'
 const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
+  const history=process.argv[3]==='--history';
+  insist(process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
   insist(['prepare','check','browser','workspace'].includes(mode));
   if(mode==='workspace'){
     const {accessSync}=await import('node:fs');
@@ -95,7 +97,7 @@ async function launch(mode){
     }catch{}
     if(child.connected) child.send({id,text});
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

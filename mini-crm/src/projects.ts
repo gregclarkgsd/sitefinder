@@ -12,6 +12,8 @@ export type Project = {
     group: "review" | "none" | "queued" | "contacted";
     label: string;
     contacted?: boolean;
+    last?: { at: string; label: string };
+    next?: { at: string; label: string };
   };
   Id: string;
   Name: string;
