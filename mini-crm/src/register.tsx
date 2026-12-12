@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import { inboxRange } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
+import { Research } from "./research";
 import { ProjectGrid } from "./project-grid";
 import { ProjectDrawer } from "./project-drawer";
 import {
@@ -109,6 +110,7 @@ const sections = [
   ["Projects", HardHat],
   ["Companies", Building2],
   ["People", Users],
+  ["Research", Search],
 ] as const;
 type Section = (typeof sections)[number][0];
 
@@ -438,7 +440,9 @@ function Board({
         <header>
           <SidebarTrigger aria-label="Toggle navigation" />
           <div className="page">
-            {section === "Companies" ? (
+            {section === "Research" ? (
+              <Search size={17} className="blue" />
+            ) : section === "Companies" ? (
               <Building2 data-page={section} size={17} />
             ) : section === "People" ? (
               <Users data-page={section} size={17} />
@@ -470,7 +474,9 @@ function Board({
           </Button>
         </header>
         <section className="body">
-          {section !== "Projects" ? (
+          {section === "Research" ? (
+            <Research team={team.id} read={read} query={query} />
+          ) : section !== "Projects" ? (
             <Directory
               key={section}
               section={section}

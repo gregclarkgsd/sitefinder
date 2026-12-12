@@ -48,6 +48,33 @@ const read: Read = async (id, path, signal) => {
   if (!teams.some((t) => t.id === id))
     return new Response(null, { status: 403 });
   if (path === "access") return Response.json({ workspace: id });
+  if (path === "research")
+    return Response.json({
+      results: ["pending", "investigate", "approved", "rejected"].map(
+        (decision, i) => ({
+          id: String(i),
+          decision,
+          company: (id === "alder" ? london : yorkshire)[i][1],
+          name: (id === "alder"
+            ? ["Ella Frost", "Nina Baker", "Ray Patel", "Jordan Tan"]
+            : ["Sid Brown", "Fran Cook", "Sara Fry", "Leo Chen"])[i],
+          title: [
+            "Commercial manager",
+            "Senior quantity surveyor",
+            "Buyer",
+            "Project lead",
+          ][i],
+          source: "https://" + id + ".test/team",
+          domain: id + ".test",
+          kind: "website",
+          excerpt:
+            "Fictional team page listing this role. No project assignment confirmed.",
+          comparison: i === 2 ? "missing_from_both" : "not_checked",
+          emailStatus: i === 2 ? "public_email_found" : "not_publicly_found",
+          foundAt: date(-i - 1),
+        }),
+      ),
+    });
   const projects: Project[] = (id === "alder" ? london : yorkshire).map(
     ([Name, MainContractor, LaId], i) => ({
       Id: String(42 + i),

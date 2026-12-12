@@ -180,10 +180,11 @@ function Workspace({
     async (team: string, path: string, signal: AbortSignal) => {
       if (
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|projects(?:\/(?:site)?\d+)?)$/.test(path)
+        !/^(?:access|research|projects(?:\/(?:site)?\d+)?)$/.test(path)
       )
         throw Error("Invalid selection");
-      const route = path === "access" ? "workspace/access" : path;
+      const route =
+        path === "access" || path === "research" ? "workspace/" + path : path;
       const result = await fetch("/api/" + route, {
         cache: "no-store",
         redirect: "error",

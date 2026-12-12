@@ -265,6 +265,33 @@ if (useWorkspaces) {
   app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
     res.json({workspace:req.workspace.id});
   });
+  app.get('/api/workspace/research', requireSiteFinderAuth, async (req,res) => {
+    const {db,id} = req.workspace;
+    try {
+      const rows = (table,fields) => readPages(options=>db.from(table)
+        .select('tenant_id,id,'+fields,options).eq('tenant_id',id),'id');
+      const [tasks,candidates]=await Promise.all([
+        rows('research_tasks','run_id,company_id,company_name,domain'),
+        rows('research_candidates','run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,created_at'),
+      ]);
+      const byId=new Map(tasks.map(t=>[t.id,t]));
+      const results=candidates.map(c=>{
+        const t=byId.get(c.task_id);
+        if(c.tenant_id!==id || t?.tenant_id!==id || t.run_id!==c.run_id || t.company_id!==c.company_id)
+          throw Error('Invalid research attribution');
+        return {
+          id:c.id, name:c.name, title:c.job_title, company:t.company_name, domain:t.domain,
+          source:c.source_url, kind:c.source_kind, excerpt:c.evidence_excerpt,
+          decision:c.review_status, comparison:c.crm_comparison, emailStatus:c.email_status,
+          foundAt:c.created_at,
+        };
+      });
+      if(!await stillSelected(req.workspace))return res.status(403).json({error:'Workspace access changed'});
+      return res.json({results});
+    } catch {
+      return res.status(502).json({error:'Research results unavailable'});
+    }
+  });
   app.get('/api/outreach/:leadId/preview', requireSiteFinderAuth, async (req,res) => {
     const {db,id,role} = req.workspace;
     if (!['member','admin'].includes(role)) return res.status(403).json({error:'Member access required'});

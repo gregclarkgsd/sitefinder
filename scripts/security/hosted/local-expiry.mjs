@@ -78,7 +78,7 @@ try {
   }else start(db,'postgres:17',{POSTGRES_PASSWORD:dbPassword},[],['-c','wal_level=logical']);
   await ready(db,[db,'pg_isready','-h','127.0.0.1','-d','postgres','-U',realtime?'supabase_admin':'postgres']);
   phase='isolated Node runner';
-  const files=['node_modules','package.json','scripts/security/hosted','supabase/functions/_shared/read-pages.js',
+  const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','supabase/functions/_shared/read-pages.js',
     'supabase/functions/_shared/sync-safety.js','server.js','mcp/sitefinder-mcp.js','credential-utils.js',
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js'];
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
