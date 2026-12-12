@@ -2,6 +2,16 @@
 
 **Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
 
+## Review push and local follow-up — 22:06 UTC
+
+[Draft #24](https://github.com/gregclarkgsd/sitefinder/pull/24) now has the
+walkthrough fixes at 03f0057. [All four checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49031915926)
+passed, including the clean reset and 83 database checks. Existing workflow
+only. No merge, deployment, production replay or integration changes.
+
+The [workspace continuity follow-up](PHASE-0-STAGING.md#register-continuity--2206-utc)
+is local only. Do not treat the green PR as proof of these later changes.
+
 ## Signed-in walkthrough and local retest — 22:00 UTC
 
 Production, read-only: the register, default filters and one project drawer

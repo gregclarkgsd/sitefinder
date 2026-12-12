@@ -88,6 +88,8 @@ async function verify({ref,key,accounts}) {
       assert.deepEqual(result.data,[{tenant_id:own,note}]);
     }
     step='project API and MCP isolation '+i;
+    assert.deepEqual(await request(i,own,'/api/workspace/access',200),{workspace:own});
+    await request(i,other,'/api/workspace/access',403);
     await request(i,other,'/api/projects',403);
     await request(i,other,'/api/projects/42',403);
     await request(i,other,'/mcp',403,search);
@@ -148,6 +150,8 @@ async function verify({ref,key,accounts}) {
     assert.deepEqual(removed.data,[{tenant_id:teams[0]}]);
   });
   console.log('PASS active viewer subscription revocation and reconnection');
+  await request(2,teams[0],'/api/workspace/access',403);
+  assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1]});
   assert.deepEqual((await observer.from('project_notes').select('tenant_id,note')).data,
     [{tenant_id:teams[1],note:notes[1]}]);
   await request(2,teams[0],'/api/projects',403);
@@ -169,6 +173,8 @@ async function verify({ref,key,accounts}) {
     const stale=createClient(url,key,{...options,accessToken:async()=>tokens[i]});
     const rows=await stale.from('ccs_projects').select('tenant_id');
     assert.ok(rows.data?.length===0 || rows.status===401);
+    const access=await redirectSafe(base+'/api/workspace/access',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
+    assert.ok([401,403].includes(access.status));
     const response=await redirectSafe(base+'/api/projects',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
     assert.ok([401,403].includes(response.status));
     const gate=await redirectSafe(base+'/fixture/file',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});

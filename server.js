@@ -29,7 +29,7 @@ import {
 } from './research-agent-queue.js';
 
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
-import { workspaceMode, resolveWorkspace, stillSelected, workspaceProjects, workspaceDetail } from './workspace-access.js';
+import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const app = express();
@@ -262,6 +262,9 @@ async function enrichedMarkers() {
 // Preview only. Never use a privileged client, infer a workspace from a
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
+  app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
+    res.json({workspace:req.workspace.id});
+  });
   app.get('/api/outreach/:leadId/preview', requireSiteFinderAuth, async (req,res) => {
     const {db,id,role} = req.workspace;
     if (!['member','admin'].includes(role)) return res.status(403).json({error:'Member access required'});
@@ -272,6 +275,9 @@ if (useWorkspaces) {
     try {
       const {data,error} = await db.rpc('workspace_handoff_preview',{t:id,lead});
       if (error) throw error;
+      if (!(await canReturnPreview(req.workspace))) {
+        return res.status(403).json({error:'Workspace access changed'});
+      }
       if (data === null) return res.status(404).json({error:'Preview unavailable'});
       if (!['attio','gmail'].includes(data.provider) || typeof data.digest !== 'string'
         || !/^[0-9a-f]{64}$/.test(data.digest)) throw new Error('Invalid preview');

@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {setImmediate as flush} from 'node:timers/promises';
+import {watchRegister} from './workspaceRegister.js';
+
+function browser() {
+  const page=new EventTarget();
+  const doc=new EventTarget();
+  const timers=new Map();
+  page.navigator={onLine:true};
+  page.setTimeout=(callback,ms)=>{timers.set(callback,ms);return callback};
+  page.clearTimeout=callback=>timers.delete(callback);
+  function tick(ms) {
+    const callback=[...timers.keys()].find(fn=>timers.get(fn)===ms);
+    assert.ok(callback,'expected timer '+ms);
+    timers.delete(callback);
+    return callback();
+  }
+  return {page,doc,timers,tick};
+}
+
+for(const id of ['Alder','Birch']) {
+  const projects=[{Id:'42',Name:id}];
+  test(id+': reconnect and page restore fetch new rows; late and unmounted results are ignored',async()=>{
+    const env=browser();
+    const calls=[];
+    const shown=[];
+    const stop=watchRegister({...env,id,reset:()=>shown.length=0,show:rows=>shown.push(...rows),
+      read:(team,path,signal)=>new Promise(resolve=>calls.push({team,path,signal,resolve}))});
+    env.page.dispatchEvent(new Event('offline'));
+    assert.equal(calls[0].signal.aborted,true);
+    env.page.dispatchEvent(new Event('online'));
+    calls[1].resolve(Response.json({projects}));
+    calls[0].resolve(Response.json({projects:[{Name:'old'}]}));
+    await flush();
+    assert.deepEqual(shown,projects);
+    env.doc.hidden=true;
+    env.doc.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(shown,[]);
+    assert.equal(env.timers.size,0);
+    env.doc.hidden=false;
+    env.doc.dispatchEvent(new Event('visibilitychange'));
+    env.page.dispatchEvent(new Event('pagehide'));
+    env.page.dispatchEvent(new Event('pageshow'));
+    assert.equal(calls[2].signal.aborted,true);
+    stop();
+    calls[3].resolve(Response.json({projects}));
+    env.page.dispatchEvent(new Event('online'));
+    await flush();
+    assert.deepEqual(shown,[]);
+    assert.equal(calls.length,4);
+    assert.ok(calls.every(c=>c.team===id&&c.path==='projects'&&c.signal.aborted));
+    assert.equal(env.timers.size,0);
+  });
+
+  test(id+': loss of access, wrong workspace, expired login or timeout clears the register',async()=>{
+    for(const failure of [401,403,503,'swapped','timeout']) {
+      const env=browser();
+      let visible,failed,resolvePending,checks=0;
+      const stop=watchRegister({...env,id,reset:denied=>{visible=null;failed=denied},show:rows=>visible=rows,
+        read:async(team,path)=>{
+          assert.equal(team,id);
+          if(path==='projects')return Response.json({projects});
+          assert.equal(path,'access');
+          if(++checks===1)return Response.json({workspace:id});
+          if(failure==='timeout')return new Promise(resolve=>{resolvePending=resolve});
+          if(failure==='swapped')return Response.json({workspace:'another'});
+          return new Response(null,{status:failure});
+        }});
+      await flush();
+      await env.tick(30_000);
+      assert.deepEqual(visible,projects);
+      const pending=env.tick(30_000);
+      if(failure==='timeout'){
+        env.tick(10_000);
+        resolvePending(Response.json({workspace:id}));
+      }
+      await pending;
+      assert.equal(visible,null);
+      assert.equal(failed,true);
+      assert.equal(env.timers.size,0);
+      stop();
+    }
+  });
+}

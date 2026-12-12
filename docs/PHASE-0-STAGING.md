@@ -4,6 +4,29 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Register continuity — 22:06 UTC
+
+**Local only.** Both contractor fixtures passed delayed and cancelled reads,
+tab hide/restore, reconnect, incorrect workspace, expiry, access denial,
+service failure and a hanging access check. The read-only register clears
+the drawer, list and search on interruption. It fetches anew on return and
+checks the selected workspace after 30 seconds of visibility (10-second
+response timeout). Browser timers may be delayed. This does not provide
+instant removal or erase data already received. Release still needs real
+browser and hosted expiry tests, including Realtime recovery.
+
+The API tests cover short pages, duplicates, premature end, foreign rows
+and revocation after 500 rows. Preview responses recheck membership and
+member/admin permission after reading the preview. No send route added.
+Run `node --test workspace-access.test.js src/workspaceRegister.test.js`.
+133 Node tests, app build and standalone register bundle passed.
+
+Read-only staging check: three expected migration versions, two workspaces,
+two projects, five synthetic identities, four memberships, RLS on 10/10
+public tables. Zero sessions, open jobs, live worker bindings or Storage
+policies. No accounts changed. The verifier includes the new access route;
+its hosted rerun is outstanding. Follow the [runbook](../scripts/security/hosted/README.md).
+
 ## Research worker file isolation — local, synthetic
 
 Reproduce with Node 22 in `services/research-worker`: `npm run check` and

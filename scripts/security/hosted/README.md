@@ -35,7 +35,12 @@ a private machine. Never print credentials or put them in files or arguments.
    rapid switching, then sign out. With the viewer, open Alder Mill and
    change to Birch while the drawer loads: only Birch Hall should remain.
    Check that the search, project details and selection reset when changing
-   accounts. Sign out before switching pages. Stop the harness, confirm no sessions.
+   accounts. With each admin, open project 42, go offline, then reconnect.
+   Check the list clears and reloads with only that team's record and no
+   drawer. Hide and restore the tab; confirm a new list request. Leave it
+   visible for 30 seconds and check the workspace access read. A failed
+   check must clear the register. Sign out before switching pages. Stop
+   the harness, confirm no sessions.
 2. For automated verification, execute bind.sql against the confirmed staging
    project using the restricted operator. This enables only the two known
    synthetic workers for 30 minutes. Run

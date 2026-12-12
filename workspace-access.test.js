@@ -30,13 +30,15 @@ test('distinct workspace sessions do not share results and revocation is immedia
   let allowed = [a,b];
   let detailMissing = false;
   let pendingChange;
-  let paginate = false;
+  let pageLimit = 0;
+  let pageFailure;
   let membershipError = false;
   const queryLog = [];
   let role = 'viewer';
   const commands = [];
   const previews = [];
   let preview;
+  let afterPreview;
   t.mock.method(globalThis,'fetch',async (url,init) => {
     const target = new URL(url);
     const headers = new Headers(init.headers);
@@ -54,6 +56,7 @@ test('distinct workspace sessions do not share results and revocation is immedia
     }
     if (target.pathname === '/rest/v1/rpc/workspace_handoff_preview') {
       previews.push(JSON.parse(init.body));
+      afterPreview?.();
       return Response.json(preview);
     }
     if (target.pathname === '/rest/v1/rpc/workspace_research_action') {
@@ -68,24 +71,31 @@ test('distinct workspace sessions do not share results and revocation is immedia
       const id = allowed.find(id=>filter.get('tenant_id')==='eq.'+id);
       if (id) {
         queryLog.push(id);
-        if (paginate && !filter.has('project_id')) {
-          return Response.json(Array.from({length:500},(_,i)=>({
+        if (pageLimit && !filter.has('project_id')) {
+          assert.match(headers.get('prefer'),/count=exact/);
+          return Response.json(Array.from({length:pageLimit},(_,i)=>({
             tenant_id:id,project_id:String(1000+i),source_data:{Name:id}
-          })));
+          })),{headers:{'Content-Range':`0-${pageLimit-1}/${pageLimit+1}`}});
         }
         if (pendingChange) {
           allowed = pendingChange;
           pendingChange = null;
         }
-        if (paginate) {
-          assert.equal(filter.get('project_id'),'gt.1499');
-          return Response.json([]);
+        if (pageLimit) {
+          assert.equal(filter.get('project_id'),'gt.'+(999+pageLimit));
+          if (pageFailure==='empty') return Response.json([]);
+          return Response.json([{
+            tenant_id:pageFailure==='foreign'?(id===a?b:a):id,
+            project_id:pageFailure==='duplicate'?'1000':String(1000+pageLimit),
+            source_data:{Name:id},
+          }]);
         }
         if (filter.has('project_id')) {
           if (filter.get('project_id') !== 'in.(42,site42)') unexpected.push('detail filter');
           return Response.json(detailMissing ? [] : [{tenant_id:id,project_id:'site42',detail_data:{Name:id}}]);
         }
-        return Response.json([{tenant_id:id,project_id:'site42',source_data:{Name:id,LaId:'Glasgow'}}]);
+        return Response.json([{tenant_id:id,project_id:'site42',source_data:{Name:id,LaId:'Glasgow'}}],
+          {headers:{'Content-Range':'0-0/1'}});
       }
     }
     unexpected.push(target.pathname);
@@ -113,6 +123,8 @@ test('distinct workspace sessions do not share results and revocation is immedia
   }
   assert.equal((await request(base+'/api/projects')).status,401);
   await call('/api/projects',null,403);
+  await call('/api/workspace/access',null,403);
+  for(const id of [a,b])assert.deepEqual(await call('/api/workspace/access',id,200),{workspace:id});
   await call('/api/projects','unknown',403);
   await call('/mcp',userId,403);
   await call('/api/projects/42',userId,403);
@@ -128,10 +140,18 @@ test('distinct workspace sessions do not share results and revocation is immedia
       assert.deepEqual(await call(path,id,403),{error:'Workspace access changed'});
     }
     allowed = [a,b];
+    pageLimit = 2;
+    const capped=await call('/api/projects',id,200);
+    assert.deepEqual(capped.projects.map(p=>p.Id),['1000','1001','1002']);
+    assert.ok(capped.projects.every(p=>p.Name===id));
+    for (pageFailure of ['empty','duplicate','foreign']) {
+      assert.deepEqual(await call('/api/projects',id,502),{error:'Project feed unavailable'});
+    }
+    pageFailure = undefined;
     pendingChange = allowed.filter(other=>other!==id);
-    paginate = true;
+    pageLimit = 500;
     assert.deepEqual(await call('/api/projects',id,403),{error:'Workspace access changed'});
-    paginate = false;
+    pageLimit = 0;
     allowed = [id];
     pendingChange = [a,b];
     assert.deepEqual(await call('/api/projects',null,403),{error:'Workspace access changed'});
@@ -139,6 +159,8 @@ test('distinct workspace sessions do not share results and revocation is immedia
   detailMissing = true;
   await call('/api/projects/42',b,404);
   allowed = [b];
+  await call('/api/workspace/access',a,403);
+  assert.deepEqual(await call('/api/workspace/access',b,200),{workspace:b});
   await call('/api/projects',a,403);
   assert.equal((await call('/api/projects',null,200)).projects[0].Name,b);
   const post = async (path,body,expected)=>{
@@ -168,6 +190,24 @@ test('distinct workspace sessions do not share results and revocation is immedia
     });
   }
   assert.deepEqual(previews,Array(4).fill({t:b,lead}));
+  for (const id of [a,b]) {
+    for (const change of ['removed','viewer','unavailable']) {
+      allowed=[a,b];
+      role='member';
+      afterPreview=()=>{
+        if(change==='removed') allowed=allowed.filter(other=>other!==id);
+        if(change==='viewer') role='viewer';
+        if(change==='unavailable') membershipError=true;
+      };
+      const result=await call(path,id,change==='unavailable'?503:403);
+      assert.deepEqual(result,{error:change==='unavailable'?'Preview unavailable':'Workspace access changed'});
+      assert.deepEqual(previews.at(-1),{t:id,lead});
+      afterPreview=null;
+      membershipError=false;
+    }
+  }
+  allowed=[b];
+  role='member';
   await post('runs',{...payload,tenant_id:a},400);
   await post('runs',{...payload,sources:{...payload.sources,apollo:true}},403);
   assert.deepEqual(commands,[]);

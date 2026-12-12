@@ -37,28 +37,40 @@ export async function stillSelected({db,id,userId,requested}) {
   return current?.id === id;
 }
 
-function projects({db,id}, fields) {
-  return db.from('ccs_projects').select(fields).eq('tenant_id',id).eq('is_active',true);
+// A preview requires more than membership: a viewer may still read projects
+// after losing the right to view a handoff. Check both at response time.
+export async function canReturnPreview({db,id,userId,requested}) {
+  const current = await currentMembership(db,userId,requested);
+  return current?.id === id && ['admin','member'].includes(current.role);
+}
+
+function projects({db,id}, fields, options) {
+  return db.from('ccs_projects').select(fields,options).eq('tenant_id',id).eq('is_active',true);
 }
 
 export async function workspaceProjects(workspace) {
   const rows = [];
-  let cursor;
+  const seen = new Set();
+  let cursor, total;
   for (;;) {
-    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed')
+    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed',
+      cursor ? {} : {count:'exact'})
       .order('project_id').limit(pageSize);
     if (cursor) query = query.gt('project_id',cursor);
-    const {data,error} = await query;
+    const {data,error,count} = await query;
     if (error || !Array.isArray(data)) throw new Error('Workspace query failed');
+    if (!cursor) total=count;
+    if (!Number.isSafeInteger(total) || total<0 || rows.length+data.length>total
+        || (!data.length && rows.length<total)) throw new Error('Incomplete workspace result');
     for (const row of data) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
+      if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
+      seen.add(row.project_id);
       rows.push({...row.source_data,Id:row.project_id,SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
     }
-    if (data.length < pageSize) return rows;
-    const next = data.at(-1).project_id;
-    if (!next || next === cursor) throw new Error('Invalid project cursor');
-    cursor = next;
+    if (rows.length === total) return rows;
+    cursor = data.at(-1).project_id;
   }
 }
 

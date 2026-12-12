@@ -67,11 +67,12 @@ async function launch({ref,key,accounts}){
         res.json({user:users[i],workspaces:memberships.data});
       }finally{locked=false}
     });
-    router.get(['/workspace/:id/projects','/workspace/:id/projects/:project'],async(req,res)=>{
+    router.get(['/workspace/:id/access','/workspace/:id/projects','/workspace/:id/projects/:project'],async(req,res)=>{
       const active=current;
       if(!active || locked) return res.sendStatus(401);
       if(!teams.includes(req.params.id) || (req.params.project && req.params.project!=='42')) return res.sendStatus(400);
-      const path=req.params.project?'/api/projects/42':'/api/projects';
+      const path=req.path.endsWith('/access')?'/api/workspace/access':
+        req.params.project?'/api/projects/42':'/api/projects';
       const response=await fetch(origin+path,{headers:{Authorization:'Bearer '+active.token,
         'X-SiteFinder-Workspace':req.params.id},redirect:'error'});
       if(!response.ok) return res.sendStatus(403);

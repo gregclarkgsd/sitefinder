@@ -1,7 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Search,RefreshCw} from 'lucide-react';
 import {ProjectDrawer,ProjectTable} from './ProjectRecords';
-import {latestRequest,loadProjectList} from './projectSession';
+import {latestRequest} from './projectSession';
+import {watchRegister} from './workspaceRegister';
 
 // One keyed component per session and authorised workspace. Neither a previous
 // selection nor a cached project id is a valid default for a new membership.
@@ -33,27 +34,19 @@ function Register({team,read}) {
   const [revision,refresh]=useState(0);
   const detail=useMemo(()=>latestRequest(),[]);
   useEffect(()=>{
-    const controller=new AbortController();
-    const {signal}=controller;
-    const clear=()=>{detail.cancel();setRecord(null);setProjects(null)};
-    const denied=()=>{if(!signal.aborted){clear();setFailure(true)}};
-    const reload=async()=>{
-      clear();
-      setFailure(false);
-      try {
-        const rows=await loadProjectList(await read(team.id,'projects',signal));
-        if(!signal.aborted) setProjects(rows);
-      } catch { denied(); }
-    };
-    const hide=()=>{controller.abort();clear();setFailure(true)};
-    reload();
-    window.addEventListener('pagehide',hide);
-    window.addEventListener('offline',hide);
+    const stop=watchRegister({
+      id:team.id, read, show:setProjects,
+      reset(failed){
+        detail.cancel();
+        setRecord(null);
+        setProjects(null);
+        setQuery('');
+        setFailure(failed);
+      },
+    });
     return ()=>{
-      controller.abort();
+      stop();
       detail.cancel();
-      window.removeEventListener('pagehide',hide);
-      window.removeEventListener('offline',hide);
     };
   },[team.id,read,revision,detail]);
 
