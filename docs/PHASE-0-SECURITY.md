@@ -1,4 +1,22 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Register catch-up and project identity — 23:59 UTC
+
+On codex/project-register only. Open the fictional preview, select New
+in last 30 days → No contact logged, then New, no contact → Yesterday.
+Alder returned 2 then 1, Birch 1 then 1. The selector uses recorded
+discovery, not publication or changes. Workspace list/detail responses
+now project named fields; raw recipient and provider fields stay out.
+
+Legacy importer only: replay the Deno handlers with synthetic fetch responses
+and an inactive baseline row, first seen 1 August. Alternate 42 and site42
+between storage and feed. Both preserved the stored key, date and baseline,
+and counted zero new jobs. Both forms in one feed stopped before upsert.
+Explicit null, empty, malformed or ambiguous Attio selections failed before
+provider access. The existing workspace denial test and 17 related Node
+tests passed. No deployment or scheduled job change. These legacy changes
+do not authorise workspace imports. Reconcile both functions and the shared
+helper against the live versions in the release plan before any rollout.
+
 ## Live update handling — 23:54 UTC
 
 The synthetic note command now adds a workspace-only refresh hint in

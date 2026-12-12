@@ -133,6 +133,7 @@ function useFilters() {
   const [query, search] = useState("");
   const [view, select] = useState<View>("All projects");
   const [range, showRange] = useState(false);
+  const [onlyUncontacted, setOnlyUncontacted] = useState(false);
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
@@ -144,6 +145,7 @@ function useFilters() {
     from("");
     to("");
     showRange(false);
+    setOnlyUncontacted(false);
     setFirm("");
     setLocation("");
     select("All projects");
@@ -159,6 +161,8 @@ function useFilters() {
     select,
     range,
     showRange,
+    onlyUncontacted,
+    setOnlyUncontacted,
     since,
     from,
     untilSeen,
@@ -330,6 +334,8 @@ function Board({
     select,
     range,
     showRange,
+    onlyUncontacted,
+    setOnlyUncontacted,
     since,
     from,
     untilSeen,
@@ -357,6 +363,8 @@ function Board({
     today,
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
+  const catchUp = view === "New yesterday" || view === "New in last 30 days";
+  const prospects = view === "New, no contact" || (catchUp && onlyUncontacted);
   const until = new Date(Date.parse(today) + 89 * 86400000)
     .toISOString()
     .slice(0, 10);
@@ -425,7 +433,7 @@ function Board({
     () => distinct(projects.map((p) => p.LaId)),
     [projects],
   );
-  const filtered = useMemo(
+  const selection = useMemo(
     () =>
       groups[view].filter(
         (p) =>
@@ -453,6 +461,11 @@ function Board({
     (p) => day(p.FirstSeenAt) && p.DiscoveredAfterBaseline != null,
   );
   const hasContacts = projects.some((p) => p.Contact);
+  const uncontacted = useMemo(
+    () => selection.filter((p) => p.Contact?.group === "none"),
+    [selection],
+  );
+  const filtered = catchUp && onlyUncontacted ? uncontacted : selection;
   return (
     <>
       <Sidebar>
@@ -501,6 +514,7 @@ function Board({
                       onClick={() => {
                         clear();
                         select(label);
+                        showRange(label === "New, no contact");
                         setOpenMobile(false);
                       }}
                     >
@@ -654,7 +668,9 @@ function Board({
                     onClick={() => showRange(!range)}
                   >
                     <CalendarPlus />
-                    {since || untilSeen ? "Date filtered" : "First seen"}
+                    {since || untilSeen
+                      ? [since || "Start", untilSeen || "Today"].join(" – ")
+                      : "First seen"}
                   </Button>
                   <Button
                     variant="ghost"
@@ -678,9 +694,57 @@ function Board({
                   </Button>
                 </div>
               </div>
+              {catchUp && (
+                <div className="tools filters pb-3 text-xs">
+                  <Button
+                    variant={onlyUncontacted ? "outline" : "secondary"}
+                    size="sm"
+                    aria-pressed={!onlyUncontacted}
+                    onClick={() => setOnlyUncontacted(false)}
+                  >
+                    All new · {selection.length}
+                  </Button>
+                  <Button
+                    variant={onlyUncontacted ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={onlyUncontacted}
+                    disabled={!hasContacts}
+                    onClick={() => setOnlyUncontacted(true)}
+                  >
+                    No contact logged · {hasContacts ? uncontacted.length : "—"}
+                  </Button>
+                  <span className="muted">
+                    First seen in SiteFinder, after the initial import.
+                  </span>
+                </div>
+              )}
               {range && (
                 <div className="tools filters pb-3 text-xs">
                   <b>First seen</b>
+                  {!catchUp &&
+                    (["yesterday", "7", "30", "90"] as const).map((period) => {
+                      const [start, end] = inboxRange(
+                        { period, since: "", until: "" },
+                        today,
+                      );
+                      const active = since === start && untilSeen === end;
+                      return (
+                        <Button
+                          key={period}
+                          variant={active ? "secondary" : "ghost"}
+                          size="sm"
+                          aria-pressed={active}
+                          onClick={() => {
+                            from(start);
+                            to(end);
+                          }}
+                        >
+                          {period === "yesterday"
+                            ? "Yesterday"
+                            : "Last " + period + " days"}
+                        </Button>
+                      );
+                    })}
                   <label>
                     From{" "}
                     <input
@@ -762,6 +826,38 @@ function Board({
                     },
                   ]}
                 />
+              ) : catchUp || prospects ? (
+                <Stats
+                  hasHydrated
+                  stats={[
+                    {
+                      label: "New in selection",
+                      icon: CalendarPlus,
+                      value: hasDates ? String(filtered.length) : "—",
+                    },
+                    {
+                      label: "Main contractors",
+                      icon: Building2,
+                      value: String(
+                        distinct(filtered.map((p) => p.MainContractor)).length,
+                      ),
+                    },
+                    {
+                      label: "Site contact listed",
+                      icon: Users,
+                      value: String(
+                        filtered.filter((p) => p.SiteContact?.name).length,
+                      ),
+                    },
+                    {
+                      label: "Missing site contact",
+                      icon: MailQuestion,
+                      value: String(
+                        filtered.filter((p) => !p.SiteContact?.name).length,
+                      ),
+                    },
+                  ]}
+                />
               ) : (
                 <Stats
                   hasHydrated
@@ -803,11 +899,11 @@ function Board({
                 </p>
               )}
               <ProjectGrid
-                key={view}
+                key={view + ":" + prospects}
                 mode={
                   view === "Due or overdue"
                     ? "due"
-                    : view === "New, no contact"
+                    : prospects
                       ? "prospects"
                       : "register"
                 }
