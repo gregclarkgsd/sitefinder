@@ -32,6 +32,11 @@ async function currentMembership(db,userId,requested) {
 
 // RLS checks each query, but earlier pages may already be in memory when
 // a membership changes. Recheck the original selection before returning data.
+export async function stillAdmin({db,id,userId,requested}) {
+  const current=await currentMembership(db,userId,requested);
+  return current?.id===id && current.role==='admin';
+}
+
 export async function stillSelected({db,id,userId,requested}) {
   const current = await currentMembership(db,userId,requested);
   return current?.id === id;

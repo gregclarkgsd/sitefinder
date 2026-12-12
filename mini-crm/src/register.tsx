@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Users,
+  Plug,
   MailCheck,
   MailQuestion,
   Inbox,
@@ -39,6 +40,7 @@ import { watchRegister } from "../../src/workspaceRegister.js";
 import { inboxRange } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
+import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
 import { ProjectDrawer } from "./project-drawer";
 import {
@@ -117,6 +119,7 @@ const sections = [
   ["Companies", Building2],
   ["People", Users],
   ["Research", Search],
+  ["Connections", Plug],
 ] as const;
 type Section = (typeof sections)[number][0];
 
@@ -467,7 +470,9 @@ function Board({
         <header>
           <SidebarTrigger aria-label="Toggle navigation" />
           <div className="page">
-            {section === "Research" ? (
+            {section === "Connections" ? (
+              <Plug size={17} className="blue" />
+            ) : section === "Research" ? (
               <Search size={17} className="blue" />
             ) : section === "Companies" ? (
               <Building2 data-page={section} size={17} />
@@ -478,17 +483,21 @@ function Board({
             )}
             {section}
           </div>
-          <div className="relative search">
-            <Search size={16} />
-            <Input
-              className="pl-9 h-8"
-              type="search"
-              aria-label={"Search " + section.toLowerCase()}
-              placeholder={"Search " + section.toLowerCase() + "…"}
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </div>
+          {section === "Connections" ? (
+            <div className="ml-auto" />
+          ) : (
+            <div className="relative search">
+              <Search size={16} />
+              <Input
+                className="pl-9 h-8"
+                type="search"
+                aria-label={"Search " + section.toLowerCase()}
+                placeholder={"Search " + section.toLowerCase() + "…"}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </div>
+          )}
           <Button
             variant="outline"
             size="icon"
@@ -501,7 +510,9 @@ function Board({
           </Button>
         </header>
         <section className="body">
-          {section === "Research" ? (
+          {section === "Connections" ? (
+            <Connections team={team} read={read} preview={preview} />
+          ) : section === "Research" ? (
             <Research team={team.id} read={read} query={query} />
           ) : section !== "Projects" ? (
             <Directory

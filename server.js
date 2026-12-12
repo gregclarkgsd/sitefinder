@@ -31,6 +31,8 @@ import {
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
+import { stillAdmin } from './workspace-access.js';
+import { loadConnections } from './workspace-connections.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const app = express();
 const PORT = process.env.PORT || 8787;
@@ -266,6 +268,25 @@ async function enrichedMarkers() {
 // Preview only. Never use a privileged client, infer a workspace from a
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
+  const connections=loadConnections(supabaseUrl);
+  app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
+    const {id,role}=req.workspace;
+    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id)??[] : []});
+  });
+  app.post('/api/workspace/connections/:provider/verify',requireSiteFinderAuth,async(req,res)=>{
+    if(req.get('origin')!==siteFinderOrigin || req.workspace.role!=='admin' ||
+       req.get('X-SiteFinder-Workspace')!==req.workspace.id || !connections) {
+      return res.sendStatus(403);
+    }
+    try {
+      const result=await connections.verify(req.workspace.id,req.params.provider);
+      if(!await stillAdmin(req.workspace))return res.sendStatus(403);
+      if(!result)return res.sendStatus(409);
+      res.json(result);
+    } catch {
+      res.sendStatus(503);
+    }
+  });
   app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
     res.json({workspace:req.workspace.id});
   });

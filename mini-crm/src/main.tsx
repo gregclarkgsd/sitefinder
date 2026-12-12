@@ -225,13 +225,14 @@ function Workspace({
     async (team: string, path: string, signal: AbortSignal) => {
       if (
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|research|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+        !/^(?:access|research|connections(?:\/(?:attio|gmail)\/verify)?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
         )
       )
         throw Error("Invalid selection");
       const route = path.startsWith("projects") ? path : "workspace/" + path;
       const result = await fetch("/api/" + route, {
+        method: path.endsWith("/verify") ? "POST" : "GET",
         cache: "no-store",
         redirect: "error",
         signal,

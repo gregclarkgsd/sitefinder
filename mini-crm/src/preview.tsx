@@ -48,6 +48,8 @@ const read: Read = async (id, path, signal) => {
   if (!teams.some((t) => t.id === id))
     return new Response(null, { status: 403 });
   if (path === "access") return Response.json({ workspace: id });
+  if (path === "connections")
+    return Response.json({ admin: true, available: [] });
   if (path === "research")
     return Response.json({
       results: ["pending", "investigate", "approved", "rejected"].map(
