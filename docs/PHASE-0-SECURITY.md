@@ -1,0 +1,199 @@
+# SiteFinder | Phase 0 handover — 12 December 2026
+
+**Applied and verified:** Site Finder production permissions fixes, including restrict_client_table_privileges (20261212192646). Leaked-password protection enabled and verified on the existing plan. No app release, schema history repair, second tenant, outreach activation or automatic backfill.
+
+## Release comparison — 22:47 UTC
+
+**Hold.** [Release plan and exact source comparison](PHASE-0-RELEASE.md):
+ten active functions, two missing from #24, no exact sender rollback in
+either reviewed branch. Read-only version/name check still matches the
+29-record before state. No ledger or configuration changes. The local
+preflight now checks SQL bytes and rejects non-baseline files in frozen
+mode; gateway tests require an explicit flag in each local section.
+142 Node tests, app build and isolated hosted-policy rehearsal passed.
+These follow-ups are not in remote CI at 03f0057.
+
+## Concurrent startup — 22:43 UTC
+
+**Hold.** [Two fresh local stacks passed](PHASE-0-STAGING.md#concurrent-realtime-startup--local-only-2243-utc)
+after reproducing and addressing an early connection refusal. Hosted
+evidence still pending. The last remote checks apply only to 03f0057.
+
+## Browser and subscription checks — 22:38 UTC
+
+**Hold.** [Local browser and Realtime checks](PHASE-0-STAGING.md)
+passed for both contractors after session isolation and test-runner
+changes. One earlier Realtime cold-start failure remains unexplained.
+139 app tests and build passed. Hosted repeat and further PR update await
+approval; no production or provider actions. The release gates below
+remain open.
+
+## Token lifetime — 22:21 UTC
+
+**Hold.** Local real-token tests reproduced a brief post-expiry direct
+read of an own-workspace row, not a foreign row. The [staging-only fix
+and test evidence](PHASE-0-STAGING.md#real-token-expiry--local-only-2221-utc)
+are local pending review. No staging or production update. The green PR
+below does not cover this or the register follow-ups. The hosted rerun
+requires approval and a verified idle synthetic project.
+
+## Review push and local follow-up — 22:06 UTC
+
+[Draft #24](https://github.com/gregclarkgsd/sitefinder/pull/24) now has the
+walkthrough fixes at 03f0057. [All four checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49031915926)
+passed, including the clean reset and 83 database checks. Existing workflow
+only. No merge, deployment, production replay or integration changes.
+
+The [workspace continuity follow-up](PHASE-0-STAGING.md#register-continuity--2206-utc)
+is local only. Do not treat the green PR as proof of these later changes.
+
+## Signed-in walkthrough and local retest — 22:00 UTC
+
+Production, read-only: the register, default filters and one project drawer
+loaded after sign-in. Contact, source, programme and the Attio link were
+visible; the external record was not opened. No saves, CRM activity or sends.
+The live list showed 1,445 active projects. The completed 02:00 import
+recorded 1,444, three new, five changed and zero detail errors. These are
+different snapshots. A count difference alone does not identify a missing
+project. Render reported a stale marker cache despite a healthy listener.
+
+Local only: preserve a good snapshot on bad feeds, signal staleness, order
+and count paged reads, show newest known discovery first, recompute calendar
+estimates independently of CRM sync, and disable outreach on incomplete
+history or suppression reads. Check prior email activity at approval and
+send claim. Discovery is not a source publication date; programme estimates
+are not site progress. The changes do not reconcile other contact channels.
+
+129 Node tests, app build, 141 worker tests, Edge type checks, three Deno
+tests and both offline database rehearsals passed. Draft #24 at 69c375c
+passed all four existing checks, **before** the local walkthrough fixes.
+New review push and expanded workflow permission are separate decisions.
+No deployment. Check the 13 December 02:00 UTC scheduled run read-only,
+then compare the cache and schedule timestamps with the completed run.
+Do not manually trigger a sync to prove success.
+
+## Clean install fix — 12 December 2026
+
+**Review only; no production replay.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
+retains the existing CI workflow. Expanded tests also run locally.
+The [bootstrap](../supabase/migrations/20261212192645_bootstrap_ccs_import_access.sql)
+is deliberately ordered one second before the existing privilege assertion.
+It grants the service role the required reads, writes to the three feed
+tables and inserts for the invoker queue trigger. No client grants, RLS
+changes, default privileges, jobs or edits to applied SQL. Already provisioned
+upgrades return unchanged. Missing access with existing users, feed or
+checked business rows, tenants or cron jobs aborts for manual review.
+This is an importer baseline, not an audit of every worker or provider.
+
+Run `node scripts/security/fresh-replay.mjs` with locked dependencies and
+Docker. The disposable copy uses the checked-in SQL without injection,
+disables automatic exposure, runs start/reset, lists migrations, checks
+error-level security advisors and pgTAP, and rolls back a synthetic import.
+Use `bash scripts/security/hosted/offline.sh` with native PostgreSQL 17 to
+check upgrade grants, restore, isolation and concurrent claims, and
+`bash scripts/security/hosted/ci.sh` for offline staging policies.
+
+Local retest: CLI 2.110.0 started and reset with 32 paired versions,
+zero error-level security advisor findings and 83 passing pgTAP checks.
+The synthetic import and same-ID update produced one lead, zero
+communications, and no remaining fixture rows or cron jobs after rollback.
+Both offline suites passed, including the existing-install no-op and failure
+on missing UPDATE, four concurrent claimants, and both synthetic contractors.
+122 Node tests and the app build passed. This is not hosted release proof.
+
+Keep the 30-version [history repair](SUPABASE-MIGRATION-REPAIR.md)
+separate from both pending versions. An out-of-order local file is not
+permission to push schema or mark it applied on production.
+
+### Prior failure — 21:29 UTC
+
+**Hold.** [PR #24](https://github.com/gregclarkgsd/sitefinder/pull/24)
+uses the existing workflow. The expanded CI definition is on the local
+security branch only, pending workflow authorisation. At 6705bda the app,
+worker and Deno jobs passed; the unmodified database replay failed.
+Do not merge, deploy or mark the ledger repaired.
+
+The pinned CLI 2.110.0 (Postgres image 17.6.1.143) created tables without
+inherited service access. The migration at 20261212192646 correctly stopped
+on ccs_projects. The earlier 2.117.0 / 17.6.1.167 local path inherited broad
+grants, explaining the different result. Pin the runner; do not enable
+automatic table exposure as a workaround. See [Supabase grant guidance](https://supabase.com/docs/guides/api/securing-your-api).
+
+The former temporary SQL injection was removed. The historical SET LOCAL
+warning during CLI replay remains; do not assume that timeout was enforced.
+Keep the original CI job as a release gate.
+
+Production cron and the last completed sync were checked read-only; that run
+predates the fix. Check the 13 December 02:00 UTC run separately.
+[Sandbox steps](PHASE-0-SANDBOX.md) await separate approval.
+
+## Readiness decision — 20:03 UTC
+
+**No second tenant or deployment yet.** The repeat production check saw
+10/10 tables with RLS and required reads, zero structural grants to browser
+roles and no signed-in writes to the three import-controlled tables. The last
+successful import (02:00:32 UTC) predates the change. The migration guard
+matched the expected before-state: 29 remote and 30 baseline local versions,
+plus the pending membership migration. No history repair performed.
+
+At 20:02 UTC, [Site Finder → Authentication → Email](https://supabase.com/dashboard/project/oihmehqrwdvajzyxvuhz/auth/providers?provider=Email)
+showed “Prevent use of leaked passwords” enabled after saving and reopening
+the panel. The security advisor no longer returned auth_leaked_password_protection.
+No plan change or other authentication setting change. No production signup
+or password reset was performed.
+
+### Hosted test — 21:03 UTC
+
+[Two synthetic contractors passed](PHASE-0-STAGING.md#project-ui-and-reconnect-checkpoint--2103-utc)
+using real staging Auth, PostgREST, Realtime and private test files with
+loopback API, MCP, shared read-only project components and two scoped research
+workers. Subscription revocation and explicit reconnect passed.
+Direct file downloads were removed after a same-user logout failure.
+No production deployment, CRM writes or outreach. Staging signup closed,
+test sessions and worker bindings closed. The hosted setup is not the full
+application or an approved migration target.
+
+### Worker isolation — 21:10 UTC
+
+Both local worker fixtures rejected foreign approvals, unlabelled manifests,
+same-ID domain substitutions and an approval change during the claim. No
+live providers tested. Sandbox permissions are outstanding.
+
+### Remaining release gates
+
+1. Check the next scheduled import and cache freshness. Repeat signed-in
+   reads after any approved release. Do not run an import manually or trigger outreach.
+2. Test real Attio and email callbacks only in separate approved sandbox
+   accounts. The SQL simulations are not a live provider connection.
+3. Confirm historical ownership, rights per workspace, a masked recovery
+   rehearsal with explicit approval, quarantine and reconciliation. No
+   production data in this synthetic project.
+4. Resolve the migration ledger, Edge source and environment differences,
+   service credentials and provider scopes in a reviewed release plan.
+   No repair or database push authorised.
+5. Verify actual tenant-aware web client, in-flight revocation and expiry,
+   private file delivery, automatic outage recovery and clean/upgrade paths
+   together before onboarding. Require remote CI and release approval.
+
+## Immediate containment
+
+- Supabase recorded [harden_legacy_access](../supabase/migrations/20261212190930_harden_legacy_access.sql) at version 20261212190930. Stored SQL matched the local script after normalisation. Never replay to align timestamps, install #23 alongside this fix or run a blanket database push.
+- The four legacy batch tables had anonymous and authenticated grants. Twelve older tables had anonymous read policies. Five reporting views used owner permissions. The current app does not reference these names. The 24-hour edge-log sample found no corresponding legacy REST paths, scratch names, or GraphQL requests; this cannot rule out earlier activity, direct connections, indirect access, or other clients. Preserve logs and have the data owner assess historic access separately. No customer data needed in this repo.
+- Production readback: zero public tables with RLS disabled (was four), zero anonymous writes, public schedule read retained. No browser grants on 21 quarantined objects; service reads retained on all 21. Five views use invoker rights and four trigger functions have pinned paths. No error-level security advisor findings. No business rows changed by this migration.
+- Follow up: review GraphQL visibility (schedule and signed-in surfaces), extension placement and intentional policy-free tables. Review historic access separately.
+- Both scheduled jobs unchanged. Last confirmed successful import preceded the fix (02:00 UTC). Signed-in reads passed. Verify the next scheduled import and stale Render marker cache without triggering outbound actions. A passing health endpoint is not an end-to-end test.
+- If an authorised consumer fails: stop that consumer and inspect its access requirements. Roll forward with a narrowly scoped server role or private wrapper, never reinstate broad anonymous grants. No business rows are modified. Keep the capture of original grants and policy definitions in restricted operational records, not client assets.
+
+## Reproduction and release gates
+
+The offline fixture under scripts/security (excluding hosted/) is for a **disposable, blank PostgreSQL 17 cluster only**. It bootstraps client roles, checks the clean and legacy layouts, repeats the migration, asserts grants/view behaviour, tests schedule visibility and a service write, and rolls back. See CI for the container command. The local native PostgreSQL fixture passed. See [staging results](PHASE-0-STAGING.md) for the subsequent offline restore, pgTAP and Deno runs. The isolated Docker database reset applied all 31 migrations, installed no jobs and passed 80 pgTAP checks.
+
+Local checkpoint: 121 app tests and 141 worker tests passed. Both builds passed. Full npm audits passed at the earlier clean-install checkpoint with lifecycle scripts disabled; no dependencies changed in the [worker isolation follow-up](PHASE-0-STAGING.md#research-worker-file-isolation--local-synthetic). CI runs Node 22; verify there too. The worker pins css-what 8.1.0 for both selector paths; retain the HTML/XML crawler tests when updating that override.
+
+## Rebuild baseline
+
+- Branch codex/phase-zero-security from cf6d8a0. Includes only the history and drift-guard commits from PR #11; the PR's Edge Function changes remain separate. New local guard changes are not deployed; see the Edge environment release blocker in the staging notes. Five non-cron SQL files match the stored statements after trimming surrounding whitespace and trailing semicolons. Two cron versions intentionally contain only comments and SELECT 1. Never enable outbound mail as a side effect of replay.
+- The read-only before-state check recognised 29 remote entries, 30 baseline files and the security migration already paired. Twenty old version mappings and one local-only schedule entry remain; see [migration history](SUPABASE-MIGRATION-REPAIR.md). The guard now rejects duplicate future versions. This is not a repaired ledger or full schema equivalence test.
+- Preserve local cab5aa3 (NexaCRM), the separate iCloud edits and human-copy worktree. Keep vendor archives/keys out of Git. Do not combine the #8 scheduled send path or replace the inactive scheduled-job files. No merges or branch deletions.
+- [Workspace membership](TENANCY.md) adapted from #12 is pending; the separate revoke-only change is live at 20261212192646. Local PostgreSQL tests passed. No legacy business data was assigned or migrated.
+- Next gate: keep hosted testing synthetic and outbound jobs disabled. The [offline rehearsals](PHASE-0-STAGING.md) include a limited synthetic legacy transfer. A masked restore requires separate approval. Test #12/#13 tenant model against both upgrade and clean builds, explicit ownership assignment, dual memberships, revoked access and tenant-bound web/API/MCP/workers. No customer two until all pass. GSD is workspace one; geography, trade and targeting belong to workspace profiles.

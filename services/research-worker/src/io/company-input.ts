@@ -33,7 +33,11 @@ const companySeedSchema = z.object({
 
 export function parseCapturedCompanySeeds(
   captured: ImmutableInput,
+  claimedText?: string,
 ): CompanySeed[] {
+  if (claimedText !== undefined && !captured.bytes.equals(Buffer.from(claimedText))) {
+    throw new Error("Queued company input changed after claim");
+  }
   const input = parseCapturedJson(captured);
   const rows = Array.isArray(input)
     ? input

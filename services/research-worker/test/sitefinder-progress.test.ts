@@ -532,3 +532,33 @@ test("rejects a SiteFinder hostname resolving to a private address before sendin
   );
   assert.equal(requestSent, false);
 });
+
+test("sends workspace on claim, control and progress even when retrying", async () => {
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const calls: string[] = [];
+  const options = {
+    endpoint: "https://sitefinder.example/api/research/ingest",
+    token: "worker-session",
+    workspaceId,
+    lookup: publicLookup,
+    fetchImpl: (async (url, init) => {
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("X-SiteFinder-Workspace"), workspaceId);
+      assert.equal(headers.get("Authorization"), "Bearer worker-session");
+      assert.equal(init?.redirect, "error");
+      calls.push(String(url).split("/").at(-1)!);
+      if (calls.length === 2) return new Response(null, {status:503});
+      return Response.json({claimed:false, status:"running"});
+    }) as typeof fetch,
+  };
+  await new SiteFinderQueueClient({...options, fetchImpl: async (url, init) => {
+    await options.fetchImpl(url, init);
+    return Response.json({claimed:false});
+  }}).claim("fixture", ["website"]);
+  const publisher = new SiteFinderProgressPublisher(options);
+  await publisher.start({name:"Test",source:"file",companies:[company],configuration:{}});
+  await publisher.publish({kind:"company_started",company});
+  assert.equal(calls[0], "claim");
+  assert.ok(calls.includes("control"));
+  assert.ok(calls.filter(path => path === "ingest").length >= 4);
+});

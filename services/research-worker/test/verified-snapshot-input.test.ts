@@ -68,3 +68,17 @@ test("rejects a changed or cross-source CRM people snapshot", () => {
     /does not match attio/u,
   );
 });
+
+test("does not mix workspaces or consume unlabelled legacy people in workspace mode", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const people = input("people.json", []);
+  for (const source of ["attio", "pipedrive"] as const) {
+    const legacy = manifestFor(people, source);
+    const labelled = input("manifest", {...JSON.parse(legacy.text), workspaceId: id});
+    assert.throws(() => verifyPeopleSnapshotInput(people, legacy, source, id), /workspace/);
+    assert.throws(() => verifyPeopleSnapshotInput(people, labelled, source), /workspace/);
+    assert.throws(() => verifyPeopleSnapshotInput(people, labelled, source, other), /workspace/);
+    verifyPeopleSnapshotInput(people, labelled, source, id);
+  }
+});

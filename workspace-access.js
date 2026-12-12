@@ -1,0 +1,84 @@
+import { createClient } from '@supabase/supabase-js';
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const pageSize = 500;
+
+export function workspaceMode(value) {
+  if (value === undefined || value === 'legacy') return false;
+  if (value === 'workspace') return true;
+  throw new Error('Invalid SITEFINDER_ACCESS_MODE');
+}
+
+// Always use the caller's session so database RLS rechecks membership on every
+// query. Never reuse a Supabase client or role decision between requests.
+export async function resolveWorkspace({ url, key, token, user, requested }) {
+  if (!user?.id || user.is_anonymous || !token || !uuid.test(user.id)) return null;
+  if (requested !== undefined && !uuid.test(requested)) return null;
+  const db = createClient(url, key, { accessToken: async () => token });
+  return currentMembership(db,user.id,requested);
+}
+
+async function currentMembership(db,userId,requested) {
+  let memberships = db.from('tenant_members').select('tenant_id,role').eq('user_id',userId);
+  if (requested) memberships = memberships.eq('tenant_id',requested);
+  const {data, error} = await memberships.limit(2);
+  if (error) throw error;
+  if (data?.length !== 1) return null;
+  const {tenant_id: id, role} = data[0];
+  if (!uuid.test(id) || (requested && requested.toLowerCase() !== id)) return null;
+  if (!['admin','member','viewer'].includes(role)) return null;
+  return {id,role,db,userId,requested};
+}
+
+// RLS checks each query, but earlier pages may already be in memory when
+// a membership changes. Recheck the original selection before returning data.
+export async function stillSelected({db,id,userId,requested}) {
+  const current = await currentMembership(db,userId,requested);
+  return current?.id === id;
+}
+
+// A preview requires more than membership: a viewer may still read projects
+// after losing the right to view a handoff. Check both at response time.
+export async function canReturnPreview({db,id,userId,requested}) {
+  const current = await currentMembership(db,userId,requested);
+  return current?.id === id && ['admin','member'].includes(current.role);
+}
+
+function projects({db,id}, fields, options) {
+  return db.from('ccs_projects').select(fields,options).eq('tenant_id',id).eq('is_active',true);
+}
+
+export async function workspaceProjects(workspace) {
+  const rows = [];
+  const seen = new Set();
+  let cursor, total;
+  for (;;) {
+    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed',
+      cursor ? {} : {count:'exact'})
+      .order('project_id').limit(pageSize);
+    if (cursor) query = query.gt('project_id',cursor);
+    const {data,error,count} = await query;
+    if (error || !Array.isArray(data)) throw new Error('Workspace query failed');
+    if (!cursor) total=count;
+    if (!Number.isSafeInteger(total) || total<0 || rows.length+data.length>total
+        || (!data.length && rows.length<total)) throw new Error('Incomplete workspace result');
+    for (const row of data) {
+      if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
+      if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
+      seen.add(row.project_id);
+      rows.push({...row.source_data,Id:row.project_id,SiteStartDate:row.site_start_date,
+        SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
+    }
+    if (rows.length === total) return rows;
+    cursor = data.at(-1).project_id;
+  }
+}
+
+export async function workspaceDetail(workspace, number) {
+  if (!/^\d+$/.test(number)) return null;
+  const {data,error} = await projects(workspace,'tenant_id,project_id,detail_data')
+    .in('project_id',[number,'site'+number]).limit(2);
+  if (error) throw new Error('Workspace detail unavailable');
+  if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
+  return data[0].detail_data ?? null;
+}

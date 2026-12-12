@@ -17,12 +17,16 @@ export default function AuthGate({ children }) {
 
   useEffect(() => {
     if (!supabase) return undefined;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setReady(true);
-    });
+    // INITIAL_SESSION and later events must share the same ordered stream.
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      setReady(true);
       setSession(next);
+      if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
+        setPassword('');
+        setConfirmPassword('');
+        setMessage('');
+        if (event === 'SIGNED_OUT') setEmail('');
+      }
       if (event === 'PASSWORD_RECOVERY') {
         setMode('recovery');
         setSession(null);
@@ -33,7 +37,9 @@ export default function AuthGate({ children }) {
 
   if (!ready) return <div className="auth-page">Checking your session…</div>;
   if (!cloudEnabled) return children({ session: null, cloudEnabled: false });
-  if (session && mode !== 'recovery') return children({ session, cloudEnabled: true });
+  if (session?.user?.id && mode !== 'recovery') {
+    return <React.Fragment key={session.user.id}>{children({ session, cloudEnabled: true })}</React.Fragment>;
+  }
 
   const submit = async event => {
     event.preventDefault();

@@ -8,6 +8,7 @@ export interface CompletionManifestOptions {
     | "operational_read_only_snapshot"
     | "company_universe"
     | "enrichment_run";
+  workspaceId?: string;
   counts: Record<string, number>;
   source?: "attio" | "pipedrive";
   inputs?: unknown;
@@ -39,6 +40,7 @@ export async function writeCompletionManifest(
     schemaVersion: 1,
     status: "complete",
     kind: options.kind,
+    ...(options.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
     completedAt: new Date().toISOString(),
     ...(options.source ? { source: options.source } : {}),
     ...(options.notice ? { notice: options.notice } : {}),

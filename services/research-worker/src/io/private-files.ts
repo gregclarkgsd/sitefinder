@@ -160,6 +160,10 @@ export async function loadCrmCompanySnapshots(
   });
 }
 
+export function privateJsonText(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
 export async function writePrivateJson(
   output: PrivateOutputDirectory,
   relativeFile: string,
@@ -167,7 +171,7 @@ export async function writePrivateJson(
 ): Promise<void> {
   const { handle } = await openPrivateOutputFile(output, relativeFile);
   try {
-    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8");
+    await handle.writeFile(privateJsonText(value), "utf8");
   } finally {
     await handle.close();
   }

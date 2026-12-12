@@ -17,6 +17,7 @@ import type {
 } from "../types.js";
 
 interface PublisherOptions {
+  workspaceId?: string | undefined;
   endpoint: string;
   token: string;
   fetchImpl?: typeof fetch;
@@ -25,6 +26,13 @@ interface PublisherOptions {
   controlPollMs?: number;
   runId?: string;
   initialSequence?: number;
+}
+
+function workerHeaders({token, workspaceId}: PublisherOptions) {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(workspaceId === undefined ? {} : {"X-SiteFinder-Workspace": z.uuid().parse(workspaceId)}),
+  };
 }
 
 interface StartOptions {
@@ -109,14 +117,14 @@ export type ResearchSource = ClaimedResearchRun["requestedSources"][number];
 
 export class SiteFinderQueueClient {
   private readonly endpoint: string;
-  private readonly token: string;
+  private readonly headers: Record<string,string>;
   private readonly fetchImpl: typeof fetch;
   private readonly lookup: DnsLookup | undefined;
   private readonly timeoutMs: number;
 
   constructor(options: PublisherOptions) {
     this.endpoint = assertEndpointIsSafe(options.endpoint);
-    this.token = options.token;
+    this.headers = workerHeaders(options);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.lookup = options.lookup;
     this.timeoutMs = options.timeoutMs ?? 12_000;
@@ -145,7 +153,7 @@ export class SiteFinderQueueClient {
       method: "POST",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${this.token}`,
+        ...this.headers,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ workerId, availableSources }),
@@ -236,7 +244,7 @@ function candidateEvidence(
 export class SiteFinderProgressPublisher {
   readonly runId: string;
   private readonly endpoint: string;
-  private readonly token: string;
+  private readonly headers: Record<string,string>;
   private readonly fetchImpl: typeof fetch;
   private readonly lookup: DnsLookup | undefined;
   private readonly timeoutMs: number;
@@ -259,7 +267,7 @@ export class SiteFinderProgressPublisher {
       throw new Error("Research progress sequence must be non-negative");
     }
     this.endpoint = assertEndpointIsSafe(options.endpoint);
-    this.token = options.token;
+    this.headers = workerHeaders(options);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.lookup = options.lookup;
     this.timeoutMs = options.timeoutMs ?? 12_000;
@@ -279,7 +287,7 @@ export class SiteFinderProgressPublisher {
           method: "POST",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${this.token}`,
+            ...this.headers,
             "Content-Type": "application/json",
           },
           body: JSON.stringify(message),
@@ -333,7 +341,7 @@ export class SiteFinderProgressPublisher {
           method: "GET",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${this.token}`,
+            ...this.headers,
           },
           redirect: "error",
           signal: AbortSignal.timeout(this.timeoutMs),

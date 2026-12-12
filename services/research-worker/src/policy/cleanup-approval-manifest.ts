@@ -16,6 +16,7 @@ const sha256Schema = z
 export const cleanupApprovalManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
+    workspaceId: z.uuid().optional(),
     kind: z.literal("cleanup_approval_manifest"),
     status: z.literal("approved"),
     approvedBy: z.string().trim().min(1).max(256),
@@ -44,10 +45,14 @@ export interface VerifiedCleanupApproval {
 export function verifyCleanupApproval(
   ledgerInput: ImmutableInput,
   manifestInput: ImmutableInput,
+  workspaceId?: string,
 ): VerifiedCleanupApproval {
   const manifest = cleanupApprovalManifestSchema.parse(
     parseCapturedJson(manifestInput),
   );
+  if (manifest.workspaceId !== workspaceId) {
+    throw new Error("Cleanup approval workspace mismatch");
+  }
   const decisions = parseCleanupDecisionLedgerContents(
     ledgerInput.text,
     ledgerInput.path,
@@ -71,10 +76,11 @@ export function verifyCleanupApproval(
 export async function loadVerifiedCleanupApproval(
   ledgerPath: string,
   manifestPath: string,
+  workspaceId?: string,
 ): Promise<VerifiedCleanupApproval> {
   const [ledgerInput, manifestInput] = await Promise.all([
     captureImmutableInput(ledgerPath),
     captureImmutableInput(manifestPath),
   ]);
-  return verifyCleanupApproval(ledgerInput, manifestInput);
+  return verifyCleanupApproval(ledgerInput, manifestInput, workspaceId);
 }

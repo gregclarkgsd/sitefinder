@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
+import { recentActivity } from './projectStatus';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
@@ -85,8 +86,7 @@ function ClusterLayer({ projects, selectedId, saved, history, onSelect }) {
       const position = coordinates(project);
       if (!position) continue;
       const meta = history[project.Id];
-      const isNew = Boolean(meta?.discovered_after_baseline)
-        && Date.now() - new Date(meta.first_seen_at).getTime() <= 7 * 86_400_000;
+      const isNew = recentActivity(meta) === 'new';
       const marker = L.marker(position, {
         icon: markerIcon({
           selected: selectedId === project.Id,

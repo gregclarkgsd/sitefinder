@@ -7,6 +7,7 @@ const inputPath = z.string().trim().min(1).max(500);
 const queueInputManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
+    workspaceId: z.uuid().optional(),
     cleanupDecisions: inputPath,
     cleanupManifest: inputPath,
     attioPeople: inputPath,
@@ -28,6 +29,7 @@ export interface QueueInputPaths {
 export async function loadQueueInputManifest(
   privateRoot: string,
   requestedManifest: string,
+  workspaceId?: string,
 ): Promise<QueueInputPaths> {
   const manifestPath = await resolvePrivateInputFile(
     privateRoot,
@@ -36,6 +38,9 @@ export async function loadQueueInputManifest(
   const parsed = queueInputManifestSchema.parse(
     await readJson<unknown>(manifestPath),
   );
+  if (parsed.workspaceId !== workspaceId) {
+    throw new Error("Queue workspace mismatch");
+  }
   const [
     cleanupDecisions,
     cleanupManifest,

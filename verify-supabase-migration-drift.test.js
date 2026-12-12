@@ -1,23 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  ALREADY_PAIRED_MIGRATIONS,
   EXPECTED_REMOTE_TO_LOCAL,
   REQUIRED_LOCAL_ONLY_MIGRATION,
   verifyMigrationSnapshot,
 } from './scripts/verify-supabase-migration-drift.mjs';
 
-const expectedLocalStems = [
+const repairedLocalStems = [
   ...Object.values(EXPECTED_REMOTE_TO_LOCAL),
   REQUIRED_LOCAL_ONLY_MIGRATION,
 ];
-const expectedLocalFiles = expectedLocalStems.map((value) => `${value}.sql`);
-const expectedLocalVersions = expectedLocalStems.map((value) => value.split('_')[0]);
+const expectedLocalFiles = [...repairedLocalStems, ...ALREADY_PAIRED_MIGRATIONS].map((value) => `${value}.sql`);
+const expectedLocalVersions = repairedLocalStems.map((value) => value.split('_')[0]);
+const alreadyPairedVersions = ALREADY_PAIRED_MIGRATIONS.map((value) => value.split('_')[0]);
+const allLocalVersions = [...expectedLocalVersions, ...alreadyPairedVersions];
 const expectedOldRemote = Object.keys(EXPECTED_REMOTE_TO_LOCAL);
-const exactMappingPairs = Object.entries(EXPECTED_REMOTE_TO_LOCAL);
+const exactMappingPairs = [
+  ...Object.entries(EXPECTED_REMOTE_TO_LOCAL),
+  ...ALREADY_PAIRED_MIGRATIONS.map((stem) => [stem.split('_')[0], stem]),
+];
 const exactSnapshot = JSON.stringify({ remote_to_local: exactMappingPairs });
 
 function cliTable(remote, local, { ansi = false, prose = '' } = {}) {
   return cliRows([
+    ...alreadyPairedVersions.map((version) => pairedRow(version)),
     ...remote.map((version) => `                  │ \`${version}\` │ 2026-07-30 00:00:00`),
     ...local.map((version) => `  \`${version}\` │                  │ 2026-07-30 00:00:00`),
   ], { ansi, prose });
@@ -35,7 +46,7 @@ function pairedRow(localVersion, remoteVersion = localVersion) {
 }
 
 function stateTable(state) {
-  const paired = expectedLocalVersions.map((version) => pairedRow(version));
+  const paired = allLocalVersions.map((version) => pairedRow(version));
   if (state === 'intermediate') {
     return cliRows([
       ...paired,
@@ -49,30 +60,77 @@ function stateTable(state) {
 test('accepts the exact verified semantic before-state mapping', () => {
   const report = verifyMigrationSnapshot(exactSnapshot, expectedLocalFiles);
   assert.equal(report.state, 'before');
-  assert.equal(report.remoteCount, 20);
-  assert.equal(report.localCount, 21);
+  assert.equal(report.remoteCount, 29);
+  assert.equal(report.localCount, 30);
 });
 
-test('accepts the exact 41-row ANSI/backtick CLI before-state fingerprint', () => {
+test('frozen CLI checks SQL bytes and excludes extra migrations in every repair state', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sitefinder-history-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const snapshot = join(root, 'ledger.txt');
+  for (const file of expectedLocalFiles) {
+    copyFileSync(join('supabase/migrations', file), join(root, file));
+  }
+  function run(state, extra = '', frozen = true) {
+    writeFileSync(snapshot, stateTable(state) + extra);
+    return spawnSync(process.execPath, [
+      'scripts/verify-supabase-migration-drift.mjs', ...(frozen ? ['--frozen'] : []),
+      '--state', state, snapshot, root,
+    ], { encoding: 'utf8' });
+  }
+  const states = ['before', 'intermediate', 'after'];
+  for (const state of states) {
+    const result = run(state);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /30 local \(SHA-256 checked\)/);
+  }
+  const changed = expectedLocalFiles[0];
+  writeFileSync(join(root, changed), 'SELECT 1;');
+  const drift = run('before');
+  assert.notEqual(drift.status, 0);
+  assert.match(drift.stderr, /changed SQL: 202607160001_initial_team_workspace/);
+  copyFileSync(join('supabase/migrations', changed), join(root, changed));
+
+  for (const stem of ['20261212192645_bootstrap_ccs_import_access', '20261212192838_add_tenants_and_memberships']) {
+    const path = join(root, stem + '.sql');
+    writeFileSync(path, 'SELECT 1;');
+    const paired = '\n' + pairedRow(stem.split('_')[0]);
+    for (const state of states) {
+      for (const extra of ['', paired]) {
+        const rejected = run(state, extra);
+        assert.notEqual(rejected.status, 0);
+        assert.match(rejected.stderr, /Frozen repair requires only the 30 baseline files/);
+      }
+    }
+    const diagnostic = run('before', paired, false);
+    assert.equal(diagnostic.status, 0, diagnostic.stderr);
+    assert.match(diagnostic.stdout, /Diagnostic only/);
+    assert.ok(diagnostic.stdout.includes('Additional pairs outside baseline: ' + stem));
+    rmSync(path);
+  }
+});
+
+test('accepts the exact 50-row ANSI/backtick CLI before-state fingerprint', () => {
   const snapshot = cliTable(expectedOldRemote, expectedLocalVersions, { ansi: true });
   const report = verifyMigrationSnapshot(snapshot, expectedLocalFiles, 'before');
-  assert.equal(report.remoteCount, 20);
+  assert.equal(report.remoteCount, 29);
 });
 
 test('accepts Supabase-style JSON migrations with unpaired before-state rows', () => {
   const migrations = [
     ...expectedOldRemote.map((remote) => ({ local: '', remote })),
     ...expectedLocalVersions.map((local) => ({ local, remote: '' })),
+    ...alreadyPairedVersions.map((version) => ({ local: version, remote: version })),
   ];
   const report = verifyMigrationSnapshot(JSON.stringify({ migrations }), expectedLocalFiles, 'before');
-  assert.equal(report.localCount, 21);
+  assert.equal(report.localCount, 30);
 });
 
 test('accepts and distinguishes intermediate and after repair states', () => {
   const intermediate = stateTable('intermediate');
   const after = stateTable('after');
-  assert.equal(verifyMigrationSnapshot(intermediate, expectedLocalFiles, 'intermediate').remoteCount, 41);
-  assert.equal(verifyMigrationSnapshot(after, expectedLocalFiles, 'after').remoteCount, 21);
+  assert.equal(verifyMigrationSnapshot(intermediate, expectedLocalFiles, 'intermediate').remoteCount, 50);
+  assert.equal(verifyMigrationSnapshot(after, expectedLocalFiles, 'after').remoteCount, 30);
 });
 
 test('rejects impossible paired and unpaired CLI row topology in every state', () => {
@@ -82,7 +140,7 @@ test('rejects impossible paired and unpaired CLI row topology in every state', (
   ]);
   assert.throws(
     () => verifyMigrationSnapshot(impossibleBefore, expectedLocalFiles, 'before'),
-    /row topology: expected 0 paired/,
+    /row topology: expected 9 paired/,
   );
 
   const impossibleIntermediate = cliTable(
@@ -91,7 +149,7 @@ test('rejects impossible paired and unpaired CLI row topology in every state', (
   );
   assert.throws(
     () => verifyMigrationSnapshot(impossibleIntermediate, expectedLocalFiles, 'intermediate'),
-    /row topology: expected 21 paired/,
+    /row topology: expected 30 paired/,
   );
 
   const rotated = [...expectedLocalVersions.slice(1), expectedLocalVersions[0]];
@@ -246,5 +304,70 @@ test('ignores prose mentioning local and remote before the exact table header', 
   const snapshot = cliTable(expectedOldRemote, expectedLocalVersions, {
     prose: 'Local and remote histories were captured for review.\nLOCAL │ REMOTE │ NOTES\n',
   });
-  assert.equal(verifyMigrationSnapshot(snapshot, expectedLocalFiles).remoteCount, 20);
+  assert.equal(verifyMigrationSnapshot(snapshot, expectedLocalFiles).remoteCount, 29);
+});
+
+test('reports newer local migrations as pending instead of rejecting them', () => {
+  const pending = '20270101000000_add_example_pending_change';
+  const report = verifyMigrationSnapshot(exactSnapshot, [...expectedLocalFiles, `${pending}.sql`]);
+  assert.deepEqual(report.pendingMigrations, [pending]);
+  assert.equal(report.localCount, 30);
+
+  const table = cliTable(expectedOldRemote, [...expectedLocalVersions, '20270101000000']);
+  assert.deepEqual(
+    verifyMigrationSnapshot(table, [...expectedLocalFiles, `${pending}.sql`]).pendingMigrations,
+    [pending],
+  );
+});
+
+test('rejects an unknown local migration older than the reconciled history', () => {
+  assert.throws(
+    () => verifyMigrationSnapshot(exactSnapshot, [...expectedLocalFiles, '20260801000000_sneaky_backdated.sql']),
+    /Invalid local migration value/,
+  );
+});
+
+test('reports only the exact import prerequisite separately from the immutable baseline', () => {
+  const stem = '20261212192645_bootstrap_ccs_import_access';
+  const version = stem.split('_')[0];
+  const files = [...expectedLocalFiles, stem + '.sql'];
+  const before = cliTable(expectedOldRemote, [...expectedLocalVersions, version]);
+  const report = verifyMigrationSnapshot(before, files);
+  assert.equal(report.localCount, 30);
+  assert.deepEqual(report.pendingMigrations, [stem]);
+  assert.throws(() => verifyMigrationSnapshot(before, expectedLocalFiles), /no matching local file/);
+  assert.throws(() => verifyMigrationSnapshot(before, [...expectedLocalFiles, version + '_other.sql']),
+    /Invalid local migration value/);
+  for (const state of ['before', 'intermediate', 'after']) {
+    assert.deepEqual(verifyMigrationSnapshot(stateTable(state), files, state).pendingMigrations, [stem]);
+    assert.deepEqual(verifyMigrationSnapshot(stateTable(state) + '\n' + pairedRow(version), files, state).pendingMigrations, []);
+  }
+});
+
+test('rejects conflicting filenames with the same pending version', () => {
+  assert.throws(() => verifyMigrationSnapshot(exactSnapshot, [
+    ...expectedLocalFiles, '20270102000000_lock_down_anon_access.sql',
+    '20270102000000_add_tender_notices.sql',
+  ]), /duplicate pending migration version/);
+});
+
+test('requires matching files for newer pairs and only reports unapplied work', () => {
+  const version = '20270103000000';
+  const file = version + '_harden_legacy_access.sql';
+  const snapshot = stateTable('before') + '\n' + pairedRow(version);
+  assert.throws(() => verifyMigrationSnapshot(snapshot, expectedLocalFiles), /no matching local file/);
+  const files = [...expectedLocalFiles, file];
+  assert.deepEqual(verifyMigrationSnapshot(snapshot, files).pendingMigrations, []);
+  assert.throws(() => verifyMigrationSnapshot(snapshot + '\n' + pairedRow(version), files),
+    /duplicate snapshot migration version/);
+});
+
+test('rejects a remote-only migration newer than the reconciled history', () => {
+  const table = cliRows([
+    ...alreadyPairedVersions.map((version) => pairedRow(version)),
+    ...expectedOldRemote.map((version) => `                  │ \`${version}\` │ 2026-07-30 00:00:00`),
+    ...expectedLocalVersions.map((version) => `  \`${version}\` │                  │ 2026-07-30 00:00:00`),
+    `                  │ \`20270101000000\` │ 2026-07-30 00:00:00`,
+  ]);
+  assert.throws(() => verifyMigrationSnapshot(table, expectedLocalFiles), /remote history: unexpected 20270101000000/);
 });

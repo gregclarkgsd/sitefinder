@@ -1,0 +1,151 @@
+# Hosted isolation test (synthetic only)
+
+From the repository root, Node 22. No project link, production snapshot,
+provider connection, invitations, scheduled work or website deployment.
+Never run the hosted steps in CI or against a project with real users.
+
+## Offline first
+
+- `node scripts/security/hosted/local-expiry.mjs` runs a disposable real-token
+  test (about a minute). Requires local Docker via Unix socket, installed
+  Node dependencies and cached images: postgres:17 and public.ecr.aws/supabase/
+  gotrue:v2.196.0, postgrest:v14.15 and postgres-meta:v0.99.0 (Node only).
+  No pulls. Four containers share a network-disabled loopback namespace;
+  no ports are published. The runner mounts selected source and dependencies
+  read-only. It creates fresh users, credentials and two projects numbered
+  42, runs both research workflows, holds five original tokens through their
+  30-second lifetime, checks denial, refreshes, checks the original tokens
+  again and signs out. Expect zero sessions and enabled workers. On abnormal
+  termination inspect only the printed random stack prefix for cleanup.
+  This is not the hosted gateway, browser, Storage or Realtime.
+
+- `node scripts/security/hosted/local-expiry.mjs --realtime` runs a separate
+  outage test. Also cache public.ecr.aws/supabase/postgres:17.6.1.167
+  (for wal2json) and public.ecr.aws/supabase/realtime:v2.130.0. An empty
+  cluster runs the platform's own Realtime bootstrap. The three users have
+  300-second tokens. The local gateway drops all three sockets, holds them
+  disconnected through a viewer membership removal, then allows the SDK
+  to reconnect on its existing channels. Expect a channel error for each
+  interrupted socket, then both channel and database acknowledgement,
+  scoped INSERT markers and rechecked project visibility. It signs out,
+  restores the viewer and repeats with the other membership removed.
+  This exercises the Node SDK and local database, not a hosted outage or
+  replay of missed changes. No commands affect the host network.
+
+- `node scripts/security/hosted/local-expiry.mjs --concurrent` starts the
+  same three subscriptions together instead of warming replication with
+  the first admin. Only the first direction per invocation is a cold start.
+  Both modes require the pinned Realtime image to finish seeding and the
+  final server's /healthcheck to return HTTP 200 with body ok. A listener
+  on the port during bootstrap is not enough. Before inducing the outage
+  require three joins, database readiness, correct marker IDs and no
+  channel errors. After the deliberate interruption, expect three errors
+  and automatic recovery, not manual resubscription. An upstream connection
+  refusal before the interruption is a startup failure, not a pass.
+
+- `node scripts/security/hosted/local-expiry.mjs --browser` runs the React
+  register in an ephemeral Chromium context with two tabs. Requires the
+  first test's images and an existing local Playwright installation
+  (tested with 1.63.0). If outside the checkout, set NODE_PATH to its
+  node_modules directory and SF_TEST_CHROMIUM to a local headless Chromium
+  executable. No package download or project link. All page requests are
+  intercepted. Static assets come from an in-memory Vite build; the fixture
+  passes reads and login choices by pipe to real local Auth, REST and
+  workspace API handlers. No Docker ports are published. Allow two minutes.
+  For each admin expect a stale viewer tab denied, a drawer opened before
+  expiry, the register and selector cleared at expiry, a denied detail read
+  and explicit logout. The test does not refresh the short-lived JWT.
+  Also run `node --test browser-session.test.js` for stale and pending file
+  responses using a loopback HTTP double, not actual Storage.
+
+- For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
+  from the repository root. Use the printed loopback URL in one tab, with
+  one simulated session. It runs the same React entry point with fixed test
+  responses only. The server stops after ten minutes; Ctrl-C stops it sooner.
+  It never signs in to Supabase or reads provider settings.
+  1. Choose Shared viewer, then Alder. Search London. Set Slow detail, click
+     Alder Mill and switch to Birch before two seconds have passed. Return to
+     Normal and open Birch Hall. Only the Birch detail should appear, even
+     after the delayed response. Both projects have ID 42.
+  2. For each workspace, select Deny detail, search the correct city and
+     open the record. Expect an empty disabled search box, no table or drawer
+     and an access warning instead of a zero count. Select Normal and refresh.
+  3. For each admin, select their workspace, search London or Leeds and open
+     the record. Emulate offline for this tab only. Verify the error state
+     above, restore the connection and verify a fresh list with no search or
+     drawer. Do not change the host network or use a production tab.
+  4. With a drawer open, select Expire access and leave the tab visible.
+     The next 30-second check should clear the register and selector. Return
+     to Normal, sign out and stop the server. Simulated 401s are not Auth expiry.
+
+- `bash scripts/security/hosted/ci.sh` renders the two SQL sections and
+  rehearses them in a network-disabled PostgreSQL 17 container. Requires Docker.
+  Alternatively run `bash scripts/security/hosted/rehearse.sh` natively with
+  PostgreSQL 17 tools on PATH. Local doubles model Auth session ownership and
+  expiry; they are not a hosted session test.
+- `bash scripts/security/hosted/offline.sh` runs the separate legacy and
+  membership scenarios, fresh and restored staging, provider simulations,
+  shared-queue concurrency and worker contract on a private local socket.
+  Optionally set SF_PGTAP_SQL to a reviewed pgTAP SQL installation script.
+  Native clusters stop on exit and leave temporary directories for inspection.
+
+## Repeat on the existing staging project only
+
+**Pending approval:** `token-expiry.sql` is a separate additive staging
+change after the original three migrations. Check the recorded versions
+and function definition before any rerun. Apply only once, in an approved
+idle synthetic staging window, before enabling workers. Verify the expiry
+predicate and restricted execute grants afterwards. Do not change the
+hosted JWT lifetime. The normal verifier's logout is not a timed expiry test.
+
+The only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). Verify the
+three migrations in the [checkpoint](../../../docs/PHASE-0-STAGING.md),
+signup disabled, auto-confirm off, five synthetic identities, no open jobs
+or Auth sessions, four human memberships and no storage policies. Do not run
+concurrent checks. Operator requires an authorised Supabase CLI session on
+a private machine. Never print credentials or put them in files or arguments.
+
+1. For a manual browser check, run `node scripts/security/hosted/operator.mjs browser`.
+   Open the temporary loopback URL in one private tab only. Append `register`
+   after the trailing slash for the actual React table and drawer, or use the
+   base address for the direct access/file checks. The harness shares
+   one server-side test session and rotates only the three human fixture
+   passwords. Reads require the current login revision, not merely the
+   loopback address. Replacing a login invalidates previous revisions.
+   Try each admin against both companies, the viewer against both,
+   rapid switching, then sign out. With the viewer, open Alder Mill and
+   change to Birch while the drawer loads: only Birch Hall should remain.
+   Check that the search, project details and selection reset when changing
+   accounts. With each admin, open project 42, go offline, then reconnect.
+   Check the list clears and reloads with only that team's record and no
+   drawer. Hide and restore the tab; confirm a new list request. Leave it
+   visible for 30 seconds and check the workspace access read. A failed
+   check must clear the register. Sign out before switching pages. Stop
+   the harness, confirm no sessions.
+2. For automated verification, execute bind.sql against the confirmed staging
+   project using the restricted operator. This enables only the two known
+   synthetic workers for 30 minutes. Run
+   `node scripts/security/hosted/operator.mjs check`. It rotates the five
+   fixture passwords in memory. The child receives a publishable key and
+   synthetic logins by pipe, not the operator key. Its private-file test uses
+   a fixed two-object reader in the parent. No arbitrary object paths.
+3. The verifier edits then restores two notes, creates refresh hints,
+   completed research runs and approved **synthetic** candidates, removes
+   the viewer from Alder during a subscription, reconnects and signs out. Confirm both authors and notes,
+   zero sessions and open runs, three memberships, viewer still in Birch.
+   With only that viewer's verified UUID substituted for {viewer}, run
+   restore-viewer.sql. Run close.sql to expire the two bindings. Verify
+   four memberships, zero live bindings, sessions and open jobs. On failure
+   inspect actual state before retrying; do not force a reset.
+4. Retain fixture audit rows. No provider actions or real research.
+   Do not run prepare, migrations, seed, or a full database push to repeat.
+
+## Rebuild review only
+
+The historical sequence was prepare.mjs output, three confirmed test users
+(alpha, beta, viewer), seed.sql with reviewed UUIDs, expand.mjs output,
+operator prepare for the private fixtures and two bot accounts, and
+file-gate.sql. The expansion included a direct Storage read policy that was
+subsequently removed. Never leave it in place or allow access before applying
+the file gate. No hosted rebuild is authorised here. bootstrap.sql, assert.sql,
+platform-test.sql and session-test.sql are local-only.

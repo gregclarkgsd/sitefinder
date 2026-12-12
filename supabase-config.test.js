@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile, readdir} from 'node:fs/promises';
 import test from 'node:test';
 
 const config = await readFile(new URL('./supabase/config.toml', import.meta.url), 'utf8');
@@ -18,33 +18,43 @@ const licensedEmailStatusMigration = await readFile(
   'utf8',
 );
 
-function verifyJwtFor(functionName) {
-  const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = config.match(
-    new RegExp(`\\[functions\\.${escaped}\\][\\s\\S]*?verify_jwt\\s*=\\s*(true|false)(?=\\s|$)`),
-  );
-  if (!match) return undefined;
-  return match[1] === 'true';
+const gatewayPolicy = {
+  'sync-approved-leads-to-attio': true,
+  'send-approved-outreach': true,
+  'connect-gmail-watch': true,
+  'sync-ccs-projects': false,
+  'sync-ccs-projects-to-attio': false,
+  'gmail-mailboxes': false,
+  'gmail-outreach-webhook': false,
+  'process-outreach-followups': false,
+};
+
+// Check each simple TOML section separately; never borrow a neighbouring flag.
+function readGatewayPolicy(source) {
+  const sections = source.split(/(?=^[ \t]*\[)/m);
+  const flags = new Map();
+  for (const section of sections) {
+    const header = section.match(/^\s*\[functions\.([\w-]+)\]\s*(?:#.*)?$/m);
+    if (!header) continue;
+    const name = header[1];
+    const settings = [...section.matchAll(/^[ \t]*verify_jwt[ \t]*=[ \t]*(true|false)[ \t]*(?:#.*)?$/gm)];
+    assert.equal(settings.length, 1, 'Expected one verify_jwt for ' + name);
+    assert.ok(!flags.has(name), 'Duplicate function: ' + name);
+    flags.set(name, settings[0][1] === 'true');
+  }
+  return Object.fromEntries(flags);
 }
 
-test('declares the gateway JWT boundary for every deployed Edge Function', () => {
-  for (const functionName of [
-    'sync-approved-leads-to-attio',
-    'send-approved-outreach',
-    'connect-gmail-watch',
-  ]) {
-    assert.equal(verifyJwtFor(functionName), true, functionName);
-  }
+test('every local Edge Function has an explicit reviewed gateway policy', async () => {
+  const dirs = await readdir(new URL('./supabase/functions/', import.meta.url), {withFileTypes:true});
+  const names = dirs.filter(d => d.isDirectory() && d.name !== '_shared').map(d => d.name);
+  assert.deepEqual(names.sort(), Object.keys(gatewayPolicy).sort());
+  assert.deepEqual(readGatewayPolicy(config), gatewayPolicy);
+});
 
-  for (const functionName of [
-    'sync-ccs-projects',
-    'sync-ccs-projects-to-attio',
-    'gmail-mailboxes',
-    'gmail-outreach-webhook',
-    'process-outreach-followups',
-  ]) {
-    assert.equal(verifyJwtFor(functionName), false, functionName);
-  }
+test('a missing flag cannot inherit the next function’s JWT setting', () => {
+  assert.throws(() => readGatewayPolicy('[functions.one]\n[functions.two]\nverify_jwt = true'),
+    /Expected one verify_jwt for one/);
 });
 
 test('pins local Postgres to the production major version', () => {

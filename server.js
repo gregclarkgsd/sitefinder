@@ -1,4 +1,6 @@
 import express from 'express';
+import { readPages } from './supabase/functions/_shared/read-pages.js';
+import { assertSafeCcsFeedSnapshot } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -26,6 +28,10 @@ import {
   parseResearchQueueClaimRequest,
 } from './research-agent-queue.js';
 
+import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
+import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
+
+const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const app = express();
 const PORT = process.env.PORT || 8787;
 const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live/json/sitemarkers.json';
@@ -43,14 +49,13 @@ const researchIngestToken = process.env.RESEARCH_AGENT_INGEST_TOKEN;
 const researchIngestTokenHash = process.env.RESEARCH_AGENT_INGEST_TOKEN_SHA256;
 const siteFinderOrigin = String(process.env.SITEFINDER_URL || 'https://gsd-sitefinder.onrender.com').replace(/\/+$/, '');
 const oauthIssuer = supabaseUrl ? `${supabaseUrl.replace(/\/+$/, '')}/auth/v1` : null;
-const mcpTokenHash = process.env.SITEFINDER_MCP_TOKEN_SHA256
-  || 'a536da901c6ba6c3cf18a33b049a1c274013d5574dd0349a70fe47a0cdc36954';
+const mcpTokenHash = process.env.SITEFINDER_MCP_TOKEN_SHA256;
 const authClient = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
   : null;
-const researchAdminClient = supabaseUrl && supabaseSecretKey
+const researchAdminClient = !useWorkspaces && supabaseUrl && supabaseSecretKey
   ? createClient(supabaseUrl, supabaseSecretKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
@@ -66,7 +71,26 @@ function bearerToken(req) {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
 
-function requireResearchIngestAuth(req, res, next) {
+async function requireResearchIngestAuth(req, res, next) {
+  const requested = req.get('X-SiteFinder-Workspace');
+  if (useWorkspaces) {
+    res.set('Cache-Control','private, no-store');
+    const token = bearerToken(req);
+    if (!authClient || !token) return res.status(401).json({error: 'Worker session required'});
+    try {
+      const {data,error} = await authClient.auth.getUser(token);
+      if (error || !data.user) return res.status(401).json({error: 'Invalid worker session'});
+      req.researchClient = await resolveResearchWorker({
+        url: supabaseUrl, key: supabaseKey, token, user: data.user, requested,
+      });
+      if (!req.researchClient) return res.status(403).json({error: 'Worker workspace not authorised'});
+      return next();
+    } catch {
+      return res.status(503).json({error: 'Worker authorisation unavailable'});
+    }
+  }
+  if (requested !== undefined) return res.status(403).json({error: 'Workspace worker requires workspace mode'});
+  req.researchClient = researchAdminClient;
   if (!researchAdminClient || (!researchIngestToken && !researchIngestTokenHash)) {
     return res.status(503).json({ error: 'Research ingestion is not configured' });
   }
@@ -93,13 +117,13 @@ function setAuthChallenge(res) {
 }
 
 async function requireSiteFinderAuth(req, res, next) {
-  if (isLocalPreview(req)) {
+  if (!useWorkspaces && isLocalPreview(req)) {
     req.siteFinderAuth = { type: 'local', email: 'local-preview' };
     return next();
   }
 
   const token = bearerToken(req);
-  if (tokenHashMatches(token, mcpTokenHash)) {
+  if (!useWorkspaces && tokenHashMatches(token, mcpTokenHash)) {
     req.siteFinderAuth = { type: 'mcp', email: 'sitefinder-mcp' };
     req.siteFinderToken = token;
     return next();
@@ -113,9 +137,17 @@ async function requireSiteFinderAuth(req, res, next) {
   try {
     const { data, error } = await authClient.auth.getUser(token);
     const email = String(data.user?.email || '').toLowerCase();
-    if (error || !email.endsWith('@gsdecorating.com')) {
+    if (error || !data.user || (!useWorkspaces && !email.endsWith('@gsdecorating.com'))) {
       setAuthChallenge(res);
       return res.status(401).json({ error: 'Invalid or unauthorised session' });
+    }
+    if (useWorkspaces) {
+      res.set('Cache-Control','private, no-store');
+      req.workspace = await resolveWorkspace({
+        url: supabaseUrl, key: supabaseKey, token, user: data.user,
+        requested: req.get('X-SiteFinder-Workspace'),
+      });
+      if (!req.workspace) return res.status(403).json({error: 'A single authorised workspace is required'});
     }
     req.siteFinderAuth = { type: 'user', email, userId: data.user.id };
     req.siteFinderToken = token;
@@ -143,6 +175,10 @@ export function isTargetProject(project) {
   return targetAuthority.test(String(project.LaId || ''));
 }
 
+function markersStale() {
+  return Boolean(markerCache.lastError || Date.now() - markerCache.at >= CACHE_TTL_MS);
+}
+
 async function markers() {
   if (Date.now() - markerCache.at < CACHE_TTL_MS && markerCache.data.length) return markerCache.data;
   if (markerRefresh) return markerRefresh;
@@ -152,9 +188,13 @@ async function markers() {
       const response = await fetch(MARKERS, { signal: AbortSignal.timeout(20_000) });
       if (!response.ok) throw new Error(`CCS marker feed returned ${response.status}`);
       const raw = await response.json();
+      if (!Array.isArray(raw) || raw.some(row => !row?.Id || typeof row.Id !== 'string')) {
+        throw new Error('Invalid CCS feed');
+      }
+      assertSafeCcsFeedSnapshot(raw, raw.filter(isTargetProject).length, markerCache.data.filter(isTargetProject).length);
       markerCache = {
         at: Date.now(),
-        data: Array.isArray(raw) ? raw : [],
+        data: raw,
         lastAttemptAt: markerCache.lastAttemptAt,
         lastError: null,
       };
@@ -177,18 +217,10 @@ async function projectSchedules() {
   scheduleRefresh = (async () => {
     scheduleCache.lastAttemptAt = Date.now();
     try {
-      const rows = [];
-      const pageSize = 1000;
-      for (let from = 0; ; from += pageSize) {
-        const { data, error } = await authClient
-          .from('ccs_project_schedule')
-          .select('project_id,site_start_date,site_end_date,site_closed,is_active')
-          .eq('is_active', true)
-          .range(from, from + pageSize - 1);
-        if (error) throw error;
-        rows.push(...(data || []));
-        if (!data || data.length < pageSize) break;
-      }
+      const rows = await readPages(options => authClient.from('ccs_project_schedule')
+        .select('project_id,site_start_date,site_end_date,site_closed,is_active', options)
+        .eq('is_active', true), 'project_id');
+      if (!rows.length) throw new Error('No schedule available');
       scheduleCache = {
         at: Date.now(),
         data: new Map(rows.map(row => [String(row.project_id), row])),
@@ -227,22 +259,58 @@ async function enrichedMarkers() {
   });
 }
 
+// Preview only. Never use a privileged client, infer a workspace from a
+// lead ID, or expose provider account details through the workspace API.
+if (useWorkspaces) {
+  app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
+    res.json({workspace:req.workspace.id});
+  });
+  app.get('/api/outreach/:leadId/preview', requireSiteFinderAuth, async (req,res) => {
+    const {db,id,role} = req.workspace;
+    if (!['member','admin'].includes(role)) return res.status(403).json({error:'Member access required'});
+    const lead = req.params.leadId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lead)) {
+      return res.status(400).json({error:'Invalid lead ID'});
+    }
+    try {
+      const {data,error} = await db.rpc('workspace_handoff_preview',{t:id,lead});
+      if (error) throw error;
+      if (!(await canReturnPreview(req.workspace))) {
+        return res.status(403).json({error:'Workspace access changed'});
+      }
+      if (data === null) return res.status(404).json({error:'Preview unavailable'});
+      if (!['attio','gmail'].includes(data.provider) || typeof data.digest !== 'string'
+        || !/^[0-9a-f]{64}$/.test(data.digest)) throw new Error('Invalid preview');
+      return res.json({provider:data.provider,digest:data.digest,previewOnly:true,dispatchAuthorized:false});
+    } catch {
+      return res.status(503).json({error:'Preview unavailable'});
+    }
+  });
+}
+
 app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
   try {
     const q = String(req.query.q || '').toLowerCase();
     const region = String(req.query.region || 'target');
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
-    const all = await enrichedMarkers();
+    const all = req.workspace ? await workspaceProjects(req.workspace) : await enrichedMarkers();
     const filtered = all.filter(x => {
       const haystack = [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
-      return (region === 'all' || isTargetProject(x))
+      return (req.workspace || region === 'all' || isTargetProject(x))
         && (!q || haystack.toLowerCase().includes(q))
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
-    res.set('Cache-Control', 'private, max-age=300');
-    res.json({ source: MARKERS, updatedAt: new Date(markerCache.at).toISOString(), total: filtered.length, projects: filtered });
-  } catch (error) { res.status(502).json({ error: error.message }); }
+    if (req.workspace && !(await stillSelected(req.workspace))) {
+      return res.status(403).json({error:'Workspace access changed'});
+    }
+    res.set('Cache-Control', 'private, no-store');
+    res.json({
+      source: MARKERS, updatedAt: req.workspace ? null : new Date(markerCache.at).toISOString(),
+      stale: !req.workspace && (markersStale() || Boolean(scheduleCache.lastError)),
+      total: filtered.length, projects: filtered,
+    });
+  } catch { res.status(502).json({ error: 'Project feed unavailable' }); }
 });
 
 app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
@@ -250,6 +318,12 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
     const id = String(req.params.id).replace(/^site/, '');
     if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Invalid CCS site ID' });
     const sourceUrl = `${DETAILS}/${id}/null`;
+    if (req.workspace) {
+      const detail = await workspaceDetail(req.workspace,id);
+      if (!(await stillSelected(req.workspace))) return res.status(403).json({error:'Workspace access changed'});
+      if (!detail) return res.status(404).json({error: 'Project unavailable'});
+      return res.json({...detail,SourceUrl:sourceUrl});
+    }
     const response = await fetch(sourceUrl);
     if (!response.ok) throw new Error(`CCS detail feed returned ${response.status}`);
     res.set('Cache-Control', 'private, no-store');
@@ -259,7 +333,7 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
 
 app.post('/api/research/ingest', requireResearchIngestAuth, async (req, res) => {
   try {
-    const result = await applyResearchIngestMessage(researchAdminClient, req.body);
+    const result = await applyResearchIngestMessage(req.researchClient, req.body);
     res.status(202).json(result);
   } catch (error) {
     const validationFailure = error?.name === 'ZodError';
@@ -279,7 +353,7 @@ app.get('/api/research/runs/:runId/control', requireResearchIngestAuth, async (r
     return res.status(400).json({error: 'Invalid research run identifier'});
   }
   try {
-    const {data, error} = await researchAdminClient
+    const {data, error} = await req.researchClient
       .from('research_runs')
       .select('status')
       .eq('id', runId)
@@ -297,7 +371,7 @@ app.post('/api/research/worker/claim', requireResearchIngestAuth, async (req, re
   try {
     const input = parseResearchQueueClaimRequest(req.body);
     const result = await claimNextResearchRun(
-      researchAdminClient,
+      req.researchClient,
       input,
     );
     res.set('Cache-Control', 'no-store');
@@ -312,6 +386,7 @@ app.post('/api/research/worker/claim', requireResearchIngestAuth, async (req, re
   }
 });
 
+
 function researchActionError(res, error, fallback) {
   if (error?.name === 'ZodError') {
     return res.status(400).json({error: 'Invalid Research Agent action'});
@@ -323,7 +398,7 @@ function researchActionError(res, error, fallback) {
 }
 
 app.post('/api/research/runs/:runId/control', requireSiteFinderAuth, async (req, res) => {
-  if (!researchAdminClient) {
+  if (!req.workspace && !researchAdminClient) {
     return res.status(503).json({error: 'Research controls are not configured'});
   }
   if (!req.siteFinderAuth?.userId) {
@@ -331,11 +406,9 @@ app.post('/api/research/runs/:runId/control', requireSiteFinderAuth, async (req,
   }
   try {
     const input = parseResearchControlRequest(req.params.runId, req.body);
-    const result = await applyResearchRunControl(
-      researchAdminClient,
-      input,
-      req.siteFinderAuth.userId,
-    );
+    const result = req.workspace
+      ? await workspaceResearchAction(req.workspace,'control',input)
+      : await applyResearchRunControl(researchAdminClient,input,req.siteFinderAuth.userId);
     return res.json(result);
   } catch (error) {
     return researchActionError(
@@ -347,7 +420,7 @@ app.post('/api/research/runs/:runId/control', requireSiteFinderAuth, async (req,
 });
 
 app.post('/api/research/runs', requireSiteFinderAuth, async (req, res) => {
-  if (!researchAdminClient) {
+  if (!req.workspace && !researchAdminClient) {
     return res.status(503).json({error: 'Research requests are not configured'});
   }
   if (!req.siteFinderAuth?.userId) {
@@ -355,11 +428,9 @@ app.post('/api/research/runs', requireSiteFinderAuth, async (req, res) => {
   }
   try {
     const input = parseResearchRunRequest(req.body);
-    const result = await applyResearchRunRequest(
-      researchAdminClient,
-      input,
-      req.siteFinderAuth.userId,
-    );
+    const result = req.workspace
+      ? await workspaceResearchAction(req.workspace,'queue',input)
+      : await applyResearchRunRequest(researchAdminClient,input,req.siteFinderAuth.userId);
     return res.status(201).json(result);
   } catch (error) {
     return researchActionError(
@@ -371,7 +442,7 @@ app.post('/api/research/runs', requireSiteFinderAuth, async (req, res) => {
 });
 
 app.post('/api/research/candidates/:candidateId/review', requireSiteFinderAuth, async (req, res) => {
-  if (!researchAdminClient) {
+  if (!req.workspace && !researchAdminClient) {
     return res.status(503).json({error: 'Research reviews are not configured'});
   }
   if (!req.siteFinderAuth?.userId) {
@@ -379,11 +450,9 @@ app.post('/api/research/candidates/:candidateId/review', requireSiteFinderAuth, 
   }
   try {
     const input = parseResearchReviewRequest(req.params.candidateId, req.body);
-    const result = await applyResearchCandidateReview(
-      researchAdminClient,
-      input,
-      req.siteFinderAuth.userId,
-    );
+    const result = req.workspace
+      ? await workspaceResearchAction(req.workspace,'review',input)
+      : await applyResearchCandidateReview(researchAdminClient,input,req.siteFinderAuth.userId);
     return res.json(result);
   } catch (error) {
     return researchActionError(
@@ -421,7 +490,7 @@ app.all('/mcp', validateMcpOrigin, requireSiteFinderAuth, async (req, res) => {
     });
   }
 
-  const client = createSiteFinderClient(`http://127.0.0.1:${PORT}`, req.siteFinderToken);
+  const client = createSiteFinderClient(`http://127.0.0.1:${PORT}`, req.siteFinderToken, req.workspace?.id);
   const server = createSiteFinderMcpServer({ client });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -451,27 +520,32 @@ app.use('/api', requireSiteFinderAuth, (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  const markerAgeMs = markerCache.at ? Date.now() - markerCache.at : null;
+  if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled'});
   res.json({
     ok: Boolean(markerCache.data.length) || !markerCache.lastError,
     markerCacheStatus: markerCache.data.length
-      ? (markerAgeMs > CACHE_TTL_MS ? 'stale' : 'ready')
+      ? (markersStale() ? 'stale' : 'ready')
       : (markerCache.lastError ? 'error' : 'warming'),
     markerCacheAt: markerCache.at || null,
     markerCacheProjects: markerCache.data.length,
     markerCacheLastAttemptAt: markerCache.lastAttemptAt || null,
-    markerCacheLastError: markerCache.lastError,
+    markerCacheLastError: markerCache.lastError ? 'Refresh failed' : null,
     scheduleCacheAt: scheduleCache.at || null,
     scheduleCacheProjects: scheduleCache.data.size,
-    scheduleCacheLastError: scheduleCache.lastError,
+    scheduleCacheLastError: scheduleCache.lastError ? 'Refresh failed' : null,
   });
 });
 const root = path.dirname(fileURLToPath(import.meta.url));
+// The legacy SPA reads directly from Supabase and has shared browser storage.
+// Do not expose that bundle on the workspace API, even for deep links.
+if (useWorkspaces) {
+  app.use((_req,res) => res.set('Cache-Control','no-store').status(404).json({error:'Workspace API only'}));
+}
 app.use(express.static(path.join(root, 'dist')));
 app.use((req, res, next) => req.method === 'GET' ? res.sendFile(path.join(root, 'dist', 'index.html')) : next());
-setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 30 * 60_000).unref();
+if (!useWorkspaces) setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 5 * 60_000).unref();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`GSD SiteFinder listening on port ${PORT}`);
-  Promise.all([markers(), projectSchedules()])
+  if (!useWorkspaces) Promise.all([markers(), projectSchedules()])
     .catch(error => console.error('SiteFinder cache warm failed:', error.message));
 });

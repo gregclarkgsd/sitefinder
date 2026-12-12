@@ -1,0 +1,85 @@
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import express from 'express';
+import {stageURL} from './prepare.mjs';
+
+import {createClient} from '@supabase/supabase-js';
+import {resolveWorkspace} from '../../../workspace-access.js';
+
+let next=0;
+function readFixture(tenant){
+  return new Promise(resolve=>{
+    const id=++next;
+    const finish=result=>{
+      clearTimeout(timer);
+      process.off('message',receive);
+      resolve(result);
+    };
+    const timer=setTimeout(()=>finish(null),12000);
+    const receive=msg=>{ if(msg.id===id) finish(msg.text); };
+    process.on('message',receive);
+    process.send({id,tenant});
+  });
+}
+
+function mountFiles(app,url,key){
+  const auth=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}).auth;
+  app.get('/fixture/file',async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    const token=req.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    const requested=req.get('X-SiteFinder-Workspace');
+    if(!token || !requested) return res.sendStatus(401);
+    try{
+      const {data,error}=await auth.getUser(token);
+      if(error || !data.user) return res.sendStatus(401);
+      const current=()=>resolveWorkspace({url,key,token,user:data.user,requested});
+      const selected=await current();
+      if(!selected) return res.sendStatus(403);
+      const text=await readFixture(selected.id);
+      if(!text) return res.sendStatus(503);
+      if((await current())?.id!==selected.id) return res.sendStatus(403);
+      res.json({text});
+    }catch{res.sendStatus(503)}
+  });
+}
+
+export async function startApi(ref,key,setup) {
+  return listen(stageURL(ref),key,setup,true);
+}
+
+// No hosted project selector, privileged credentials or file bridge.
+export function startExpiryApi(key) {
+  return listen('http://127.0.0.1:57981',key,undefined,false);
+}
+
+async function listen(url,key,setup,files) {
+  let server;
+  // Use the same route stack as production, bound to loopback only.
+  const original=express.application.listen;
+  const env=process.env;
+  let app;
+  try {
+    express.application.listen=function(){app=this;};
+    server=createServer();
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const port=server.address().port;
+    process.env={SITEFINDER_ACCESS_MODE:'workspace',VITE_SUPABASE_URL:url,
+      VITE_SUPABASE_PUBLISHABLE_KEY:key,PORT:String(port)};
+    await import('../../../server.js');
+    const base='http://127.0.0.1:'+port;
+    const wrapper=express();
+    wrapper.disable('x-powered-by');
+    if(files) mountFiles(wrapper,url,key);
+    if(setup) setup(wrapper,base);
+    wrapper.use(app);
+    server.on('request',wrapper);
+    return {server,base};
+  } catch (error) {
+    server?.close();
+    throw error;
+  } finally {
+    express.application.listen=original;
+    process.env=env;
+  }
+}

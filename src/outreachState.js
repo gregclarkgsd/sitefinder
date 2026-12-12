@@ -1,13 +1,15 @@
+import {hasPriorContact} from '../supabase/functions/_shared/initial-contact.js';
+
 const INITIAL_SEND_STATUSES = new Set(['queued', 'approved', 'failed']);
 
 export function canSendInitial(status) {
   const lead = status && typeof status === 'object' ? status : { status };
   return INITIAL_SEND_STATUSES.has(String(lead.status || ''))
-    && !String(lead.gmail_message_id || '').trim();
+    && !hasPriorContact(lead);
 }
 
 export function outreachFolderFor(lead) {
-  if (lead?.status === 'approved') return 'ready';
+  if (lead?.status === 'approved' && canSendInitial(lead)) return 'ready';
   if (lead?.status === 'followup_due') return 'followup';
   if (lead?.status === 'sent') return 'waiting';
   return 'review';
@@ -74,7 +76,7 @@ export function outreachTimelineFor(lead = {}) {
   } else if (lead.status === 'suppressed') {
     email = step('email', 'Email sent', 'error', 'Do not contact');
   } else if (lead.status === 'replied') {
-    email = step('email', 'Reply received', 'complete', lead.replied_at || lead.updated_at || 'Reply recorded');
+    email = step('email', 'Reply received', 'complete', lead.last_reply_at || lead.replied_at || lead.updated_at || 'Reply recorded');
   } else if (
     lead.gmail_message_id
     || lead.sent_at

@@ -46,14 +46,17 @@ function publicProject(project) {
 export function createSiteFinderClient(
   baseUrl = process.env.SITEFINDER_URL || DEFAULT_BASE_URL,
   authToken = process.env.SITEFINDER_MCP_TOKEN,
+  workspaceId = process.env.SITEFINDER_WORKSPACE_ID,
 ) {
   const origin = String(baseUrl).replace(/\/+$/, '');
 
   async function request(pathname) {
     const headers = { Accept: 'application/json', 'User-Agent': 'GSD-SiteFinder-MCP/1.1' };
+    if (workspaceId) headers['X-SiteFinder-Workspace'] = workspaceId;
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const response = await fetch(`${origin}${pathname}`, {
       headers,
+      redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -126,6 +129,7 @@ export function createSiteFinderMcpServer(options = {}) {
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
+        feed_stale: feed.stale ?? null,
         total_matches: matches.length,
         offset,
         returned: Math.min(limit, Math.max(0, matches.length - offset)),
@@ -260,6 +264,7 @@ export function createSiteFinderMcpServer(options = {}) {
         sitefinder_url: client.origin,
         active_projects: Number(feed.total || 0),
         feed_updated_at: feed.updatedAt || null,
+        feed_stale: feed.stale ?? null,
         marker_cache_at: health.markerCacheAt || null,
         source: feed.source,
       });

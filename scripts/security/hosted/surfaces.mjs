@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {stableResearchTaskId} from '../../../research-agent-ingest.js';
+
+const bucket='sitefinder-phase-zero';
+export async function denyDirectFiles(db,teams) {
+  for(const j of [0,1]) {
+    const storage=db.storage.from(bucket);
+    const list=await storage.list(teams[j]);
+    assert.equal(list.error,null);
+    assert.deepEqual(list.data,[]);
+    const result=await storage.download(teams[j]+'/fixture.txt');
+    assert.equal(result.data,null);
+    assert.ok(result.error);
+  }
+}
+
+async function observe(db,seen) {
+  await db.realtime.setAuth((await db.auth.getSession()).data.session.access_token);
+  return new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>finish(false),15000);
+    function finish(ok){
+      clearTimeout(timeout);
+      if(ok)resolve();
+      else reject(Error('Subscription failed'));
+    }
+    watchMarkers(db,seen,status=>{
+      if(status==='READY')finish(true);
+      if(['TIMED_OUT','CHANNEL_ERROR','CLOSED'].includes(status))finish(false);
+    });
+  });
+}
+
+// Joining a channel alone does not mean the database changefeed is listening.
+export function watchMarkers(db,seen,report){
+  let joined=false,replicating=false,ready=false;
+  function check(){
+    if(joined&&replicating&&!ready){
+      ready=true;
+      report('READY');
+    }
+  }
+  return db.channel('refresh-'+randomUUID()).on('system',{},message=>{
+    if(message.extension!=='postgres_changes')return;
+    if(message.status==='ok'){
+      replicating=true;
+      check();
+    }else{
+      replicating=ready=false;
+      report('CHANNEL_ERROR','database subscription');
+    }
+  }).on('postgres_changes',
+    {event:'INSERT',schema:'public',table:'workspace_refresh'},p=>seen.push(p.new)
+  ).subscribe((status,error)=>{
+    if(status==='SUBSCRIBED')joined=true;
+    else joined=replicating=ready=false;
+    if(status==='CHANNEL_ERROR'){
+      // Never expose raw SDK errors: a handshake may contain secrets.
+      const category=error?.message?.match(/\b(InitializingProjectConnection|IncreaseConnectionPool|DatabaseLackOfConnections|UnableToConnectToProject|RealtimeRestarting|InvalidJWTExpiration|Unauthorized|MalformedJWT|JwtSignatureError|ConnectionRateLimitReached|ClientJoinRateLimitReached|ChannelRateLimitReached|TenantNotFound)\b/)?.[1];
+      report(status,category||'channel or transport');
+    }else report(status);
+    check();
+  },10000);
+}
+
+export async function marker(db,tenant_id) {
+  const {data,error}=await db.from('workspace_refresh').insert({tenant_id}).select('id,tenant_id').single();
+  assert.equal(error,null);
+  return data;
+}
+
+export async function expectMarkers(seen,expected) {
+  for(let tries=0;tries<100 && seen.length<expected.length;tries++)
+    await new Promise(resolve=>setTimeout(resolve,100));
+  assert.deepEqual(seen.map(r=>[r.id,r.tenant_id]),expected.map(r=>[r.id,r.tenant_id]));
+}
+
+// The final allowed marker is an ordered positive control for the denied one.
+export async function viewerRevocation(clients,teams,revoke) {
+  const viewer=clients[2],seen=[];
+  async function pair() {
+    const a=await marker(clients[0],teams[0]);
+    const b=await marker(clients[1],teams[1]);
+    return [a,b];
+  }
+  try {
+    await observe(viewer,seen);
+    const before=await pair();
+    await expectMarkers(seen,before);
+    await revoke();
+    const [,allowed]=await pair();
+    await expectMarkers(seen,[...before,allowed]);
+    await viewer.removeAllChannels();
+    assert.equal(viewer.realtime.isConnected(),false);
+    const after=[];
+    await observe(viewer,after);
+    const [,again]=await pair();
+    await expectMarkers(after,[again]);
+  } finally {
+    await viewer.removeAllChannels();
+  }
+}
+
+export async function subscriptions(clients,teams){
+  const seen=[[],[]];
+  try{
+    await Promise.all(clients.slice(0,2).map((c,i)=>observe(c,seen[i])));
+    // Each own marker is an ordered positive control after the other tenant's insert.
+    const expected=[[],[]];
+    for(const i of [0,1,0,1]){
+      expected[i].push(await marker(clients[i],teams[i]));
+    }
+    for(const i of [0,1]){
+      await expectMarkers(seen[i],expected[i]);
+      console.log('CHECK realtime',i,'received',seen[i].length,'foreign',seen[i].filter(r=>r.tenant_id!==teams[i]).length);
+    }
+    for(const i of [0,1]) {
+      const denied=await clients[i].from('workspace_refresh').insert({tenant_id:teams[1-i]});
+      assert.equal(denied.error?.code,'42501');
+    }
+  }finally{
+    await Promise.all(clients.slice(0,2).map(c=>c.removeAllChannels()));
+  }
+}
+
+export async function research(clients,teams,request,mark){
+  const companies=['Alder','Birch'].map(companyName=>({companyId:'same',companyName,domain:companyName.toLowerCase()+'.test'}));
+  const queue=i=>({name:'Synthetic '+companies[i].companyName,companies:[companies[i]],
+    sources:{website:true,apollo:false,companiesHouse:false,procurement:false},apolloMaxPeople:1,procurementDays:0});
+  const claim={workerId:'isolated-test',availableSources:['website']};
+  const runs=[];
+  for(const i of [0,1]){
+    mark('queue '+i);
+    const tenant=teams[i];
+    const bot=clients[3+i];
+    assert.deepEqual((await bot.from('ccs_projects').select('project_id')).data,[]);
+    assert.deepEqual((await clients[i].from('research_workers').select('user_id')).data,[]);
+    await request(2,tenant,'/api/research/runs',403,queue(i));
+    await request(i,tenant,'/api/research/runs',409,queue(1-i));
+    await request(i,tenant,'/api/research/worker/claim',403,claim);
+    await request(3+i,teams[1-i],'/api/research/worker/claim',403,claim);
+    await request(3+i,tenant,'/api/projects',403);
+    const queued=await request(i,tenant,'/api/research/runs',201,queue(i));
+    runs.push(queued.runId);
+  }
+  for(const i of [0,1]){
+    mark('worker claim '+i);
+    const tenant=teams[i],runId=runs[i],worker=3+i;
+    const taskId=stableResearchTaskId(runId,'same');
+    assert.deepEqual((await clients[worker].from('research_runs').select('id').eq('status','queued')).data,[{id:runId}]);
+    await request(worker,tenant,'/api/research/runs/'+runs[1-i]+'/control',404);
+    const result=await request(worker,tenant,'/api/research/worker/claim',200,claim);
+    assert.equal(result.run.id,runId);
+    assert.deepEqual(result.run.companies,[companies[i]]);
+    assert.equal((await request(worker,tenant,'/api/research/worker/claim',200,claim)).claimed,false);
+    mark('worker progress '+i);
+    const id=randomUUID();
+    const candidate={id,runId,taskId,externalCandidateId:'same',companyId:'same',name:'Synthetic Buyer',
+      jobTitle:'Buyer',roleCategory:'Commercial',sourceKind:'website',sourceUrl:'https://'+companies[i].domain+'/',
+      crmComparison:'missing_from_both',emailStatus:'public_email_found',confidence:0.9};
+    await request(worker,tenant,'/api/research/ingest',202,{type:'candidate.upsert',candidate});
+    mark('human review '+i);
+    const review='/api/research/candidates/'+id+'/review';
+    await request(1-i,teams[1-i],review,409,{decision:'approved'});
+    await request(2,tenant,review,403,{decision:'approved'});
+    const approval=await request(i,tenant,review,200,{decision:'approved'});
+    assert.equal(approval.crmWritebackAuthorized,false);
+    await request(worker,tenant,'/api/research/ingest',202,{type:'run.status',run:{
+      id:runId,status:'completed',companiesChecked:1,pagesInspected:1,peopleFound:1,completedAt:new Date().toISOString()}});
+    const after=await clients[i].from('research_candidates').select('review_status').eq('id',id);
+    assert.deepEqual(after.data,[{review_status:'approved'}]);
+    assert.deepEqual((await clients[1-i].from('research_candidates').select('id').eq('id',id)).data,[]);
+  }
+}

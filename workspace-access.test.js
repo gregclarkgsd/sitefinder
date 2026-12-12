@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import express from 'express';
+import {stableResearchTaskId} from './research-agent-ingest.js';
+import { workspaceMode } from './workspace-access.js';
+import { createSiteFinderClient } from './mcp/sitefinder-mcp.js';
+
+const a = '20000000-0000-0000-0000-000000000001';
+const b = '20000000-0000-0000-0000-000000000002';
+const userId = '10000000-0000-0000-0000-000000000001';
+
+test('workspace mode is explicit and a typo cannot silently fall back', () => {
+  assert.equal(workspaceMode('workspace'),true);
+  assert.equal(workspaceMode('legacy'),false);
+  assert.throws(() => workspaceMode('workspaces'));
+});
+
+test('distinct workspace sessions do not share results and revocation is immediate',async t => {
+  const env = process.env;
+  process.env = {
+    SITEFINDER_ACCESS_MODE: 'workspace',
+    VITE_SUPABASE_URL: 'https://fixture.invalid',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'public-test',
+    SUPABASE_SECRET_KEY: 'never-use',
+  };
+  t.after(() => { process.env = env; });
+  const request = globalThis.fetch;
+  const unexpected = [];
+  let allowed = [a,b];
+  let detailMissing = false;
+  let pendingChange;
+  let pageLimit = 0;
+  let pageFailure;
+  let membershipError = false;
+  const queryLog = [];
+  let role = 'viewer';
+  const commands = [];
+  const previews = [];
+  let preview;
+  let afterPreview;
+  t.mock.method(globalThis,'fetch',async (url,init) => {
+    const target = new URL(url);
+    const headers = new Headers(init.headers);
+    const filter = target.searchParams;
+    if (target.origin !== 'https://fixture.invalid' || headers.get('apikey') !== 'public-test'
+      || headers.get('authorization') !== 'Bearer synthetic-session') {
+      unexpected.push(target.pathname);
+      throw new Error('Unexpected request');
+    }
+    if (target.pathname === '/auth/v1/user') return Response.json({id:userId,email:'member@example.test'});
+    if (target.pathname === '/rest/v1/tenant_members' && filter.get('user_id') === 'eq.'+userId) {
+      if (membershipError) return Response.json({message:'test'}, {status:400});
+      return Response.json(allowed.filter(id=>!filter.has('tenant_id') || filter.get('tenant_id')==='eq.'+id)
+        .map(tenant_id=>({tenant_id,role})));
+    }
+    if (target.pathname === '/rest/v1/rpc/workspace_handoff_preview') {
+      previews.push(JSON.parse(init.body));
+      afterPreview?.();
+      return Response.json(preview);
+    }
+    if (target.pathname === '/rest/v1/rpc/workspace_research_action') {
+      const command = JSON.parse(init.body);
+      commands.push(command);
+      const {op,target:id,payload} = command;
+      if (op==='queue') return Response.json({runId:id,status:'queued',companyCount:1});
+      if (op==='control') return Response.json({status:'queued'});
+      if (op==='review') return Response.json({decision:payload.decision});
+    }
+    if (target.pathname === '/rest/v1/ccs_projects' && filter.get('is_active') === 'eq.true') {
+      const id = allowed.find(id=>filter.get('tenant_id')==='eq.'+id);
+      if (id) {
+        queryLog.push(id);
+        if (pageLimit && !filter.has('project_id')) {
+          assert.match(headers.get('prefer'),/count=exact/);
+          return Response.json(Array.from({length:pageLimit},(_,i)=>({
+            tenant_id:id,project_id:String(1000+i),source_data:{Name:id}
+          })),{headers:{'Content-Range':`0-${pageLimit-1}/${pageLimit+1}`}});
+        }
+        if (pendingChange) {
+          allowed = pendingChange;
+          pendingChange = null;
+        }
+        if (pageLimit) {
+          assert.equal(filter.get('project_id'),'gt.'+(999+pageLimit));
+          if (pageFailure==='empty') return Response.json([]);
+          return Response.json([{
+            tenant_id:pageFailure==='foreign'?(id===a?b:a):id,
+            project_id:pageFailure==='duplicate'?'1000':String(1000+pageLimit),
+            source_data:{Name:id},
+          }]);
+        }
+        if (filter.has('project_id')) {
+          if (filter.get('project_id') !== 'in.(42,site42)') unexpected.push('detail filter');
+          return Response.json(detailMissing ? [] : [{tenant_id:id,project_id:'site42',detail_data:{Name:id}}]);
+        }
+        return Response.json([{tenant_id:id,project_id:'site42',source_data:{Name:id,LaId:'Glasgow'}}],
+          {headers:{'Content-Range':'0-0/1'}});
+      }
+    }
+    unexpected.push(target.pathname);
+    throw new Error('Unscoped request');
+  });
+  let app;
+  t.mock.method(express.application,'listen',function(){ app=this; });
+  await import('./server.js?workspace-test');
+  const server = createServer(app);
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  async function call(path,workspace,expected) {
+    const headers = {Authorization:'Bearer synthetic-session'};
+    if (workspace) headers['X-SiteFinder-Workspace'] = workspace;
+    const response = await request(base+path,{headers});
+    assert.equal(response.status,expected,path);
+    if (expected===200) assert.match(response.headers.get('cache-control'),/no-store/);
+    return response.json();
+  }
+  for (const path of ['/','/index.html','/assets/main.js','/projects/42']) {
+    const response = await request(base+path);
+    assert.equal(response.status,404);
+    assert.deepEqual(await response.json(),{error:'Workspace API only'});
+  }
+  assert.equal((await request(base+'/api/projects')).status,401);
+  await call('/api/projects',null,403);
+  await call('/api/workspace/access',null,403);
+  for(const id of [a,b])assert.deepEqual(await call('/api/workspace/access',id,200),{workspace:id});
+  await call('/api/projects','unknown',403);
+  await call('/mcp',userId,403);
+  await call('/api/projects/42',userId,403);
+  await call('/api/research/worker/claim',a,404);
+  assert.deepEqual(queryLog,[]);
+  const pages = await Promise.all([a,b].map(id=>call('/api/projects?region=all',id,200)));
+  assert.deepEqual(pages.map(p=>p.projects[0].Name),[a,b]);
+  assert.equal((await call('/api/projects/site42',a,200)).Name,a);
+  for (const id of [a,b]) {
+    for (const path of ['/api/projects','/api/projects/42']) {
+      allowed = [a,b];
+      pendingChange = allowed.filter(other=>other!==id);
+      assert.deepEqual(await call(path,id,403),{error:'Workspace access changed'});
+    }
+    allowed = [a,b];
+    pageLimit = 2;
+    const capped=await call('/api/projects',id,200);
+    assert.deepEqual(capped.projects.map(p=>p.Id),['1000','1001','1002']);
+    assert.ok(capped.projects.every(p=>p.Name===id));
+    for (pageFailure of ['empty','duplicate','foreign']) {
+      assert.deepEqual(await call('/api/projects',id,502),{error:'Project feed unavailable'});
+    }
+    pageFailure = undefined;
+    pendingChange = allowed.filter(other=>other!==id);
+    pageLimit = 500;
+    assert.deepEqual(await call('/api/projects',id,403),{error:'Workspace access changed'});
+    pageLimit = 0;
+    allowed = [id];
+    pendingChange = [a,b];
+    assert.deepEqual(await call('/api/projects',null,403),{error:'Workspace access changed'});
+  }
+  detailMissing = true;
+  await call('/api/projects/42',b,404);
+  allowed = [b];
+  await call('/api/workspace/access',a,403);
+  assert.deepEqual(await call('/api/workspace/access',b,200),{workspace:b});
+  await call('/api/projects',a,403);
+  assert.equal((await call('/api/projects',null,200)).projects[0].Name,b);
+  const post = async (path,body,expected)=>{
+    const result = await request(base+'/api/research/'+path,{method:'POST',body:JSON.stringify(body),
+      headers:{Authorization:'Bearer synthetic-session','Content-Type':'application/json','X-SiteFinder-Workspace':b}});
+    assert.equal(result.status,expected);
+    return result.json();
+  };
+  const payload = {name:'Trial',companies:[{companyId:'one',companyName:'One',domain:'one.test'}],
+    sources:{website:true,apollo:false,procurement:false,companiesHouse:false},apolloMaxPeople:1,procurementDays:0};
+  await post('runs',payload,403);
+  const lead='77777777-7777-4777-8777-777777777777';
+  const path='/api/outreach/'+lead+'/preview';
+  await call(path,b,403);
+  role='member';
+  await call(path,a,403);
+  await call('/api/outreach/not-an-id/preview',b,400);
+  assert.deepEqual(previews,[]);
+  preview=null;
+  await call(path,b,404);
+  preview={provider:'gmail',digest:'bad'};
+  await call(path,b,503);
+  for (const provider of ['gmail','attio']) {
+    preview={provider,digest:'a'.repeat(64),account:'private',dispatchAuthorized:true};
+    assert.deepEqual(await call(path+'?tenant_id='+a,b,200),{
+      provider,digest:preview.digest,previewOnly:true,dispatchAuthorized:false,
+    });
+  }
+  assert.deepEqual(previews,Array(4).fill({t:b,lead}));
+  for (const id of [a,b]) {
+    for (const change of ['removed','viewer','unavailable']) {
+      allowed=[a,b];
+      role='member';
+      afterPreview=()=>{
+        if(change==='removed') allowed=allowed.filter(other=>other!==id);
+        if(change==='viewer') role='viewer';
+        if(change==='unavailable') membershipError=true;
+      };
+      const result=await call(path,id,change==='unavailable'?503:403);
+      assert.deepEqual(result,{error:change==='unavailable'?'Preview unavailable':'Workspace access changed'});
+      assert.deepEqual(previews.at(-1),{t:id,lead});
+      afterPreview=null;
+      membershipError=false;
+    }
+  }
+  allowed=[b];
+  role='member';
+  await post('runs',{...payload,tenant_id:a},400);
+  await post('runs',{...payload,sources:{...payload.sources,apollo:true}},403);
+  assert.deepEqual(commands,[]);
+  const {runId} = await post('runs',payload,201);
+  assert.equal((await post('runs/'+runId+'/control',{status:'running'},200)).status,'queued');
+  const candidateId='44444444-4444-4444-8444-444444444444';
+  const decision=await post('candidates/'+candidateId+'/review',{decision:'approved'},200);
+  assert.equal(decision.crmWritebackAuthorized,false);
+  assert.deepEqual(commands,[
+    {t:b,op:'queue',target:runId,payload},
+    {t:b,op:'control',target:runId,payload:{status:'running'}},
+    {t:b,op:'review',target:candidateId,payload:{decision:'approved'}},
+  ]);
+  membershipError = true;
+  await call('/api/projects',b,503);
+  assert.deepEqual(unexpected,[]);
+});
+
+test('MCP passes workspace and user credentials on each lookup, refuses redirects',async t=>{
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    calls.push([url,options.headers.Authorization,options.headers['X-SiteFinder-Workspace'],options.redirect]);
+    return Response.json({});
+  });
+  const client = createSiteFinderClient('https://fixture.invalid','session',a);
+  await client.listProjects();
+  await client.getProject('site42');
+  assert.deepEqual(calls,['/api/projects','/api/projects/42'].map(path=>[
+    'https://fixture.invalid'+path,'Bearer session',a,'error',
+  ]));
+});
+
+test('worker session, expected workspace and scoped queue are all required',async t=>{
+  const env = process.env;
+  process.env = {
+    SITEFINDER_ACCESS_MODE:'workspace', VITE_SUPABASE_URL:'https://fixture.invalid',
+    VITE_SUPABASE_PUBLISHABLE_KEY:'public-test', SUPABASE_SECRET_KEY:'never-use',
+    RESEARCH_AGENT_INGEST_TOKEN:'legacy',
+  };
+  t.after(()=>{process.env=env;});
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const other = '22222222-2222-4222-8222-222222222222';
+  const runId = '33333333-3333-4333-8333-333333333333';
+  const taskId = stableResearchTaskId(runId,'company');
+  const created_at = '2026-12-01T12:00:00.123456+00:00';
+  const request = globalThis.fetch;
+  const calls = [];
+  let active = true;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    const target = new URL(url);
+    const filter = target.searchParams;
+    const headers = new Headers(init.headers);
+    const table = target.pathname.split('/').at(-1);
+    const body = init.body && JSON.parse(init.body);
+    const one = row=>Response.json(headers.get('accept')?.includes('object') ? row : [row]);
+    assert.equal(target.origin,'https://fixture.invalid');
+    assert.equal(headers.get('apikey'),'public-test');
+    if (table==='user') {
+      if (headers.get('authorization')!=='Bearer worker') return Response.json({message:'bad'},{status:401});
+      return Response.json({id:userId});
+    }
+    assert.equal(headers.get('authorization'),'Bearer worker');
+    if (table==='tenant_members') return Response.json([]);
+    if (table==='research_workers') {
+      assert.equal(filter.get('user_id'),'eq.'+userId);
+      return active && filter.get('tenant_id')==='eq.'+tenant ? one({tenant_id:tenant}) : Response.json([]);
+    }
+    calls.push([table,init.method]);
+    if(init.method==='POST') {
+      assert.equal(body.tenant_id,tenant);
+      assert.equal(body.run_id,runId);
+      assert.equal('created_by' in body,false);
+      return new Response(null,{status:201});
+    }
+    assert.equal(filter.get('tenant_id'),'eq.'+tenant);
+    if(init.method==='PATCH') {
+      assert.equal('configuration' in body,false);
+      assert.equal('tenant_id' in body,false);
+      if(table==='research_tasks') {
+        assert.equal(filter.get('run_id'),'eq.'+runId);
+        assert.equal(filter.get('company_id'),'eq.company');
+        assert.equal('domain' in body,false);
+        return one({id:taskId});
+      }
+      assert.equal(filter.get('status'),'eq.queued');
+      return one({id:runId});
+    }
+    if(table==='research_tasks') return Response.json([{
+      id:taskId,run_id:runId,company_id:'company',company_name:'Test',
+      domain:'example.test',status:'waiting',created_at,
+    }]);
+    if(filter.has('id')) return one({status:'running'});
+    return Response.json([{
+      id:runId,name:'Test',source:'file',status:'queued',company_limit:1,created_at,
+      configuration:{requestedSources:['website'],apolloMaxPeople:1,procurementDays:0,
+        companies:[{companyId:'company',domain:'example.test'}],requestedBy:other,requestVersion:1},
+    }]);
+  });
+  let app;
+  t.mock.method(express.application,'listen',function(){app=this;});
+  await import('./server.js?worker-test');
+  const server = createServer(app);
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/research/';
+  async function send(path,id,body,status,token='worker'){
+    const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};
+    if(id) headers['X-SiteFinder-Workspace']=id;
+    const result=await request(base+path,{headers,method:body?'POST':'GET',body:JSON.stringify(body)});
+    assert.equal(result.status,status,path);
+    return result.json();
+  }
+  const claim={workerId:'test',availableSources:['website']};
+  await send('worker/claim',tenant,claim,401,'legacy');
+  await send('worker/claim',null,claim,403);
+  await send('worker/claim',other,claim,403);
+  await send('runs',tenant,{},403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await send('worker/claim',tenant,claim,200)).run.id,runId);
+  await send('runs/'+runId+'/control',tenant,undefined,200);
+  await send('ingest',tenant,{type:'task.upsert',task:{
+    id:taskId,runId,companyId:'company',companyName:'Test',domain:'example.test',status:'running',
+  }},202);
+  const event={type:'event.append',event:{runId,sequence:2,eventType:'run',message:'test'}};
+  await send('ingest',tenant,{...event,tenant_id:other},400);
+  await send('ingest',tenant,event,202);
+  active=false;
+  await send('ingest',tenant,event,403);
+  assert.deepEqual(calls,[['research_runs','GET'],['research_tasks','GET'],['research_runs','PATCH'],
+    ['research_runs','GET'],['research_tasks','PATCH'],['research_events','POST']]);
+});

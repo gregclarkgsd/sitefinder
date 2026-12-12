@@ -1,0 +1,224 @@
+// Disposable Auth + PostgreSQL + PostgREST; no ports, external network or project link.
+import {spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {schema} from './prepare.mjs';
+
+const root=fileURLToPath(new URL('../../../',import.meta.url));
+const fixture=file=>readFileSync(new URL(file,import.meta.url),'utf8');
+const secret=()=>randomBytes(32).toString('hex');
+const id='sfexpiry'+secret().slice(0,16);
+const db=id+'-db',node=id+'-node';
+const containers=[];
+const concurrent=process.argv[2]==='--concurrent';
+const realtime=concurrent||process.argv[2]==='--realtime';
+const browser=process.argv[2]==='--browser';
+if(process.argv.length>(realtime||browser?3:2))throw Error('Expected no arguments, --browser, --realtime or --concurrent');
+const registry='public.ecr.aws/supabase/';
+let phase='local Docker verification',cancelled=false;
+for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
+
+function run(args,input,extra={},cmd='docker'){
+  const env={PATH:process.env.PATH,HOME:process.env.HOME,...extra};
+  const result=spawnSync(cmd,args,{env,input,encoding:'utf8',timeout:90000,maxBuffer:4000000});
+  // Never print raw logs, headers, SQL statements or session objects.
+  if(result.status!==0) {
+    const diagnostic=(result.stderr||'')+(result.stdout||'');
+    const hint=diagnostic.match(/ERROR:\s+(?:relation|column|function|schema|role|type) "[\w. ]+" does not exist|permission denied for \w+ \w+|Cannot find (?:module|package) '[\w@./-]+'|Expected isolated staging baseline|no such image|connection refused|invalid mount config|Review staging identity state|already exists/i);
+    if(hint)console.error(hint[0]);
+    if(phase==='expiry'||phase==='subscription recovery')console.error(diagnostic.split('\n').filter(l=>/^(CHECK |Unexpected response |Stopped at )/.test(l)).join('\n'));
+    throw Error('Local command failed');
+  }
+  if(args[0]==='logs')return result.stdout+result.stderr;
+  return result.stdout.trim();
+}
+function start(name,image,env,flags=[],args=[]){
+  if(cancelled)throw Error();
+  const mode=name===db?'none':'container:'+run(['inspect','--format','{{.Id}}',db]);
+  run(['run','-d','--pull=never','--name',name,'--network',mode,...flags,
+    ...Object.keys(env).flatMap(k=>['-e',k]),image,...args],undefined,env);
+  containers.push(name);
+  const binding=run(['inspect','--format','{{.HostConfig.NetworkMode}} {{len .HostConfig.PortBindings}}',name]);
+  if(binding!==mode+' 0'){console.error('Unexpected network',binding);throw Error();}
+}
+const sql=text=>run(['exec','-i',db,'psql',...(realtime?['-h','/tmp']:[]),'-XqAt','-1','-v','ON_ERROR_STOP=1','-U',realtime?'supabase_admin':'postgres','-d','postgres'],text);
+async function ready(name,args,started=()=>true){
+  for(let i=0;i<35&&!cancelled;i++){
+    if(started()){
+      try{run(['exec',...args]);return}catch{}
+    }
+    if(run(['inspect','--format','{{.State.Running}}',name])!=='true')break;
+    await delay(300);
+  }
+  const logs=run(['logs','--tail','12',name]);
+  console.error(logs.match(/ERROR: [a-zA-Z_ \\".]{1,90}|password authentication failed|permission denied|missing required value \w+|connection refused|relation "\w+" does not exist|no schema has been selected|database migration failed|must be owner of function \w+/i)?.[0]||'Not ready');
+  throw Error();
+}
+const health=(url,expected='')=>[node,'node','--input-type=module','-e',`
+  const res=await fetch('http://127.0.0.1:'+process.argv[1],{
+    redirect:'error',signal:AbortSignal.timeout(1500)
+  });
+  if(!res.ok||(process.argv[2]&&await res.text()!==process.argv[2]))process.exit(1);
+`,url,expected];
+
+try {
+  if(!run(['context','inspect','--format','{{.Endpoints.docker.Host}}']).startsWith('unix:///'))throw Error();
+  console.log('Starting network-disabled fixture',id);
+  phase='Postgres';
+  const dbPassword=secret();
+  if(realtime){
+    // Fresh upstream cluster, no platform bootstrap. The Supabase build includes wal2json.
+    start(db,registry+'postgres:17.6.1.167',{},['--entrypoint','sleep','--user','postgres'],['infinity']);
+    run(['exec','-i',db,'initdb','-D','/tmp/test','--no-sync','--locale=C','--encoding=UTF8',
+      '--auth-local=trust','--auth-host=scram-sha-256','-U','supabase_admin','--pwfile=/dev/stdin'],dbPassword+'\n');
+    run(['exec',db,'pg_ctl','-D','/tmp/test','-l','/tmp/test.log','-o',
+      '-c wal_level=logical -c listen_addresses=127.0.0.1 -k /tmp','-w','start']);
+  }else start(db,'postgres:17',{POSTGRES_PASSWORD:dbPassword},[],['-c','wal_level=logical']);
+  await ready(db,[db,'pg_isready','-h','127.0.0.1','-d','postgres','-U',realtime?'supabase_admin':'postgres']);
+  phase='isolated Node runner';
+  const files=['node_modules','package.json','scripts/security/hosted','supabase/functions/_shared/read-pages.js',
+    'supabase/functions/_shared/sync-safety.js','server.js','mcp/sitefinder-mcp.js','credential-utils.js',
+    'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js'];
+  start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
+    ...files.flatMap(f=>['--mount','type=bind,source='+root+f+',target=/fixture/'+f+',readonly'])],
+    ['-e','setInterval(()=>{},60000)']);
+  phase='local roles';
+  const authPassword=secret(),restPassword=secret(),jwt=secret();
+  if(realtime)sql('create role postgres; create role dashboard_user; create schema _realtime;');
+  sql(`create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create role sf_rest login noinherit password '${restPassword}';
+    grant anon,authenticated to sf_rest;
+    create role sf_auth login password '${authPassword}';
+    create schema auth authorization sf_auth;
+    alter role sf_auth set search_path=auth,public;
+    create schema extensions;
+    create extension pgcrypto with schema extensions;
+    grant usage on schema extensions to sf_auth;
+    create publication supabase_realtime;
+    create schema storage;
+    create table storage.buckets(id text primary key);
+    create table storage.objects(bucket_id text,name text);
+    alter table storage.objects enable row level security;
+    grant usage on schema auth,extensions to anon,authenticated,service_role;`);
+  phase='GoTrue';
+  const origin='http://127.0.0.1:57981';
+  start(id+'-auth',registry+'gotrue:v2.196.0',{
+    GOTRUE_API_HOST:'127.0.0.1',GOTRUE_API_PORT:'9999',API_EXTERNAL_URL:origin+'/auth/v1',GOTRUE_SITE_URL:origin,
+    GOTRUE_DB_DRIVER:'postgres',GOTRUE_DB_NAMESPACE:'auth',
+    GOTRUE_DB_DATABASE_URL:'postgres://sf_auth:'+authPassword+'@127.0.0.1:5432/postgres?sslmode=disable',
+    GOTRUE_JWT_SECRET:jwt,GOTRUE_JWT_AUD:'authenticated',GOTRUE_JWT_DEFAULT_GROUP_NAME:'authenticated',
+    GOTRUE_JWT_EXP:realtime?'300':'30',GOTRUE_MAILER_AUTOCONFIRM:'true',GOTRUE_EXTERNAL_EMAIL_ENABLED:'true',
+    GOTRUE_RATE_LIMIT_EMAIL_SENT:'100',GOTRUE_RATE_LIMIT_SIGN_UP_SIGN_INS:'100',GOTRUE_SMTP_HOST:'127.0.0.1'
+  });
+  await ready(id+'-auth',health('9999/health'));
+  phase='blank staging schema';
+  sql(schema());
+  const accounts=[],identities={};
+  for(const role of ['alpha','beta','viewer','botone','bottwo']){
+    phase='signup and logout '+role;
+    const account={email:'sf-'+role+'-'+secret().slice(0,16)+'@example.test',password:secret()+'!6A'};
+    const uid=run(['exec','-i',node,'node','--input-type=module','-e',`
+      let input='';
+      for await(const chunk of process.stdin)input+=chunk;
+      const response=await fetch('http://127.0.0.1:9999/signup',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:input
+      });
+      const data=await response.json();
+      if(!response.ok||!data.access_token)process.exit(1);
+      const logout=await fetch('http://127.0.0.1:9999/logout?scope=local',{
+        method:'POST',headers:{Authorization:'Bearer '+data.access_token}
+      });
+      if(!logout.ok)process.exit(1);
+      console.log(data.user.id);`],JSON.stringify(account));
+    if(!/^[a-f0-9-]{36}$/.test(uid))throw Error();
+    accounts.push(account);
+    identities[role]=uid;
+    if(role==='viewer'){
+      phase='seed synthetic contractors';
+      sql(fixture('seed.sql').replace(/\{(alpha|beta|viewer)\}/g,(_,name)=>identities[name]));
+      phase='session and file gates';
+      const expansion=run([fileURLToPath(new URL('expand.mjs',import.meta.url))],undefined,{},process.execPath);
+      sql(expansion+'\n'+fixture('file-gate.sql'));
+    }
+  }
+  phase='worker bindings';
+  sql(fixture('token-expiry.sql'));
+  sql(fixture('bind.sql'));
+  phase='PostgREST';
+  start(id+'-rest',registry+'postgrest:v14.15',{
+    PGRST_DB_URI:'postgres://sf_rest:'+restPassword+'@127.0.0.1:5432/postgres?sslmode=disable',
+    PGRST_DB_SCHEMAS:'public',PGRST_DB_ANON_ROLE:'anon',PGRST_JWT_SECRET:jwt,
+    PGRST_JWT_AUD:'authenticated',PGRST_SERVER_HOST:'127.0.0.1',PGRST_SERVER_PORT:'3000'
+  });
+  await ready(id+'-rest',health('3000/'));
+  if(realtime){
+    phase='Realtime';
+    start(id+'-realtime',registry+'realtime:v2.130.0',{
+      PORT:'4000',DB_HOST:'127.0.0.1',DB_PORT:'5432',DB_NAME:'postgres',DB_USER:'supabase_admin',
+      DB_PASSWORD:dbPassword,DB_AFTER_CONNECT_QUERY:'SET search_path TO _realtime',
+      DB_ENC_KEY:secret().slice(0,16),API_JWT_SECRET:jwt,METRICS_JWT_SECRET:secret(),
+      SECRET_KEY_BASE:secret(),ERL_AFLAGS:'-proto_dist inet_tcp',APP_NAME:'realtime',
+      SEED_SELF_HOST:'true',CLUSTER_STRATEGIES:'',RUN_JANITOR:'false'
+    });
+    // The v2.130.0 entrypoint runs migrations and a temporary seed VM before
+    // exec'ing the server. An HTTP response during bootstrap is not readiness.
+    const realtimeName=id+'-realtime';
+    await ready(realtimeName,health('4000/healthcheck','ok'),()=>
+      /^Starting Realtime\r?$/m.test(run(['logs',realtimeName])));
+    console.log('CHECK final Realtime server healthy after seed');
+    if(sql("select to_regclass('realtime.subscription') is not null;")!=='t'){
+      const logs=run(['logs',id+'-realtime']);
+      console.error(logs.match(/message: "(?:role|permission|schema|type|function|extension|relation) [^\n]{1,110}/)?.[0]||'Platform schema not ready');
+      throw Error();
+    }
+  }
+  if(realtime){
+    phase='subscription recovery';
+    for(const removedIndex of [0,1]){
+      console.log('CHECK revoke contractor',removedIndex);
+      console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
+        '--realtime',String(removedIndex),concurrent?'concurrent':'serial'],JSON.stringify(accounts)));
+      // Local-only reset: mirror the same strict guard for the second direction.
+      const restore=fixture('restore-viewer.sql').replace('{viewer}',identities.viewer);
+      sql(removedIndex===0?restore:restore.replace('tenant_id=b and user_id','tenant_id=a and user_id')
+        .replace("values(a,observer,'viewer')","values(b,observer,'viewer')"));
+      if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
+    }
+  }else if(browser){
+    phase='browser expiry';
+    const {verifyBrowser}=await import('./verify-browser.mjs');
+    await verifyBrowser(node,accounts.slice(0,3));
+  }else{
+    phase='expiry';
+    console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs'],JSON.stringify(accounts)));
+  }
+  phase='close workers';
+  sql(fixture('close.sql'));
+  if(sql('select count(*) from auth.sessions; select count(*) from public.research_workers where expires_at>now();')!=='0\n0')
+    throw Error();
+  console.log('PASS no remaining sessions or enabled workers');
+} catch {
+  console.error('Stopped at',phase);
+  if(phase==='subscription recovery'){
+    try{
+      const logs=run(['logs','--tail','120',id+'-realtime']);
+      const codes=[...logs.matchAll(/error_code=([A-Za-z_]{2,64})\s+\[error\]/g)].map(m=>m[1]);
+      console.error('Realtime error categories:',[...new Set(codes)].join(', ')||'none recorded');
+    }catch{console.error('Realtime diagnostics unavailable')}
+  }
+  process.exitCode=1;
+} finally {
+  for(const name of containers.reverse()){
+    try{
+      run(['stop','-t','2',name]);
+      run(['rm','-v',name]);
+    } catch {
+      console.error('Check cleanup for',name);
+      process.exitCode=1;
+    }
+  }
+}

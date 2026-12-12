@@ -37,6 +37,7 @@ export const reviewedIdentityResolutionSchema = z
 export const identityResolutionManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
+    workspaceId: z.uuid().optional(),
     kind: z.literal("sitefinder_crm_identity_resolutions"),
     status: z.literal("approved"),
     reviewedBy: z.string().trim().min(1).max(256),
@@ -85,6 +86,11 @@ export type IdentityResolutionManifest = z.infer<
 
 export function parseIdentityResolutionManifest(
   input: ImmutableInput,
+  workspaceId?: string,
 ): IdentityResolutionManifest {
-  return identityResolutionManifestSchema.parse(parseCapturedJson(input));
+  const manifest = identityResolutionManifestSchema.parse(parseCapturedJson(input));
+  if (manifest.workspaceId !== workspaceId) {
+    throw new Error("Identity resolution workspace mismatch");
+  }
+  return manifest;
 }
