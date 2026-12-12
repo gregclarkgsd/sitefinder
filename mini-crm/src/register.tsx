@@ -319,7 +319,8 @@ function Board({
       return (
         p.DiscoveredAfterBaseline === true &&
         seen !== undefined &&
-        seen <= today && Date.parse(p.FirstSeenAt!)<=Date.now()
+        seen <= today &&
+        Date.parse(p.FirstSeenAt!) <= Date.now()
       );
     },
     [today],
@@ -521,7 +522,13 @@ function Board({
           {section === "Connections" ? (
             <Connections team={team} read={read} preview={preview} />
           ) : section === "Research" ? (
-            <Research team={team.id} read={read} query={query} />
+            <Research
+              team={team.id}
+              read={read}
+              query={query}
+              review={team.review}
+              preview={preview}
+            />
           ) : section !== "Projects" ? (
             <Directory
               key={section}

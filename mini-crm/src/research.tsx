@@ -22,7 +22,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { displayDate, type Read } from "./projects";
+import { displayDate, type Read, type Review, type Decision } from "./projects";
 
 type Candidate = {
   id: string;
@@ -35,6 +35,7 @@ type Candidate = {
   excerpt?: string;
   comparison: string;
   emailStatus: string;
+  confidence: number;
   decision: "approved" | "pending" | "investigate" | "rejected";
   foundAt: string;
 };
@@ -80,6 +81,7 @@ function source(c: Candidate) {
   return <span className="break-all">{c.source}</span>;
 }
 function useResearch(team: string, read: Read) {
+  const [editable, allow] = useState(false);
   const [rows, setRows] = useState<Candidate[] | null>(null);
   const [error, fail] = useState(false);
   const [revision, refresh] = useState(0);
@@ -95,9 +97,12 @@ function useResearch(team: string, read: Read) {
       try {
         const response = await read(team, "research", request.signal);
         if (!response.ok) throw Error();
-        const { results } = await response.json();
+        const { results, canReview } = await response.json();
         if (!Array.isArray(results)) throw Error();
-        if (!request.signal.aborted) setRows(results);
+        if (!request.signal.aborted) {
+          allow(canReview === true);
+          setRows(results);
+        }
       } catch {
         if (!request.signal.aborted) fail(true);
       } finally {
@@ -110,19 +115,23 @@ function useResearch(team: string, read: Read) {
       clearTimeout(timeout);
     };
   }, [team, read, revision]);
-  return { rows, error, refresh: () => refresh((r) => r + 1) };
+  return { rows, error, editable, refresh: () => refresh((r) => r + 1) };
 }
 
 export function Research({
   team,
   read,
   query,
+  review,
+  preview,
 }: {
   team: string;
   read: Read;
   query: string;
+  review?: Review;
+  preview?: boolean;
 }) {
-  const { rows, error, refresh } = useResearch(team, read);
+  const { rows, error, refresh, editable } = useResearch(team, read);
   if (error)
     return (
       <p role="alert" className="p-5">
@@ -135,7 +144,15 @@ export function Research({
         Loading workspace research…
       </p>
     );
-  return <Results rows={rows} query={query} refresh={refresh} />;
+  return (
+    <Results
+      rows={rows}
+      query={query}
+      refresh={refresh}
+      review={editable ? review : undefined}
+      preview={preview}
+    />
+  );
 }
 
 type CompanyProps = { team: string; read: Read; company: string };
@@ -215,10 +232,14 @@ function Results({
   rows,
   query,
   refresh,
+  review,
+  preview,
 }: {
   rows: Candidate[];
   query: string;
   refresh: () => void;
+  review?: Review;
+  preview?: boolean;
 }) {
   const [status, filter] = useState("");
   const [selected, open] = useState<Candidate | null>(null);
@@ -395,14 +416,139 @@ function Results({
                 <dt>Email evidence</dt>
                 <dd>{selected.emailStatus.replaceAll("_", " ")}</dd>
               </div>
+              <div>
+                <dt>Confidence</dt>
+                <dd>
+                  {Number.isFinite(selected.confidence)
+                    ? Math.round(selected.confidence * 100) + "%"
+                    : "Unknown"}
+                </dd>
+              </div>
             </dl>
             <p className="muted">
-              Read only. Check current employer, project and buying role before
-              linking this person.
+              Check the employer and buying role. This decision does not link a
+              project, update Attio or send an email.
             </p>
+            {["pending", "investigate"].includes(selected.decision) &&
+              (review ? (
+                <ReviewActions
+                  key={selected.id}
+                  person={selected}
+                  review={review}
+                  preview={preview}
+                  refresh={refresh}
+                />
+              ) : (
+                <p className="mt-3">
+                  Only members and admins can review candidates.
+                </p>
+              ))}
           </div>
         </RecordDrawer>
       )}
     </>
+  );
+}
+
+function ReviewActions({
+  person,
+  review,
+  refresh,
+  preview,
+}: {
+  person: Candidate;
+  review: Review;
+  refresh: () => void;
+  preview?: boolean;
+}) {
+  const [saving, save] = useState(false);
+  const [error, fail] = useState(false);
+  const [selection, choose] = useState<Decision>();
+  const [controller] = useState(() => new AbortController());
+  useEffect(() => () => controller.abort(), [controller]);
+  const reasons = [
+    !["missing_from_both", "pipedrive_only"].includes(person.comparison) &&
+      "CRM comparison unresolved or already in Attio",
+    person.emailStatus !== "public_email_found" &&
+      "No public work email confirmed",
+    !(person.confidence >= 0.65) && "Confidence below 65% or unavailable",
+  ].filter(Boolean);
+  async function commit() {
+    if (!selection || saving || (selection === "approved" && reasons.length))
+      return;
+    save(true);
+    try {
+      const res = await review(
+        person.id,
+        selection,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      );
+      if (!res.ok) throw Error();
+      const receipt = await res.json();
+      if (
+        receipt.accepted !== true ||
+        receipt.decision !== selection ||
+        receipt.crmWritebackAuthorized !== false
+      )
+        throw Error();
+      if (!controller.signal.aborted) refresh();
+    } catch {
+      if (!controller.signal.aborted) fail(true);
+    }
+  }
+  if (error)
+    return (
+      <p className="mt-4" role="alert">
+        Decision unconfirmed.{" "}
+        <Button variant="outline" onClick={refresh}>
+          Reload research
+        </Button>
+      </p>
+    );
+  return (
+    <div className="mt-5 space-y-3">
+      {preview && (
+        <p className="text-sm muted">
+          Preview only. Decisions reset on page reload.
+        </p>
+      )}
+      {!!reasons.length && (
+        <p className="text-sm">Approval unavailable: {reasons.join(". ")}.</p>
+      )}
+      {selection ? (
+        <>
+          <p>
+            {person.name} · {labels[selection]}
+          </p>
+          <Button disabled={saving} onClick={commit}>
+            {saving ? "Saving…" : "Confirm decision"}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={saving}
+            onClick={() => choose(undefined)}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={!!reasons.length}
+            onClick={() => choose("approved")}
+          >
+            Approve
+          </Button>
+          {person.decision !== "investigate" && (
+            <Button variant="outline" onClick={() => choose("investigate")}>
+              Investigate
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => choose("rejected")}>
+            Reject
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

@@ -61,3 +61,11 @@ nor a logged call establishes permission to contact someone. Open the
 fictional Alder workspace → Due or overdue → Foundry Court to review an
 example. The optional isolated [history fixture](../scripts/security/hosted/README.md)
 is separate from the default, empty-history hosted schema.
+
+In Research, open a candidate and inspect the evidence. A member or admin
+can confirm a decision on pending or investigating records. The existing
+server and database enforce the review rules. Review is not consent to
+contact or write to a CRM. If the result is unclear, reload research to
+read the current decision before doing anything else. The preview stores
+fictional decisions only in this tab until reload. Try approving Ella
+Frost, then switch to Birch: Sid Brown is still awaiting review.

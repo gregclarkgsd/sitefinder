@@ -92,7 +92,10 @@ export function projectActivity({ tracking, leads, communications }) {
     if (c.channel !== "email") continue;
     if (c.direction === "outbound" && ["sent", "delivered"].includes(c.status))
       event(c.project_id, c.occurred_at, "Email sent");
-    if (c.direction === "inbound" && ["received", "replied"].includes(c.status)) {
+    if (
+      c.direction === "inbound" &&
+      ["received", "replied"].includes(c.status)
+    ) {
       replied.add(c.outreach_lead_id || c.project_id);
       event(c.project_id, c.occurred_at, "Reply received");
     }
@@ -106,13 +109,14 @@ export function projectActivity({ tracking, leads, communications }) {
   for (const lead of leads) {
     if (
       lead.follow_up_enabled === true &&
-      [0,1].includes(lead.follow_up_step) &&
+      [0, 1].includes(lead.follow_up_step) &&
       ["sent", "followup_due"].includes(lead.status) &&
-      !replied.has(lead.id) && !replied.has(lead.project_id) &&
+      !replied.has(lead.id) &&
+      !replied.has(lead.project_id) &&
       !lead.last_reply_at &&
       !lead.last_bounce_at &&
       !lead.last_unsubscribe_at &&
-      Date.parse(lead.sent_at)<=Date.now() &&
+      Date.parse(lead.sent_at) <= Date.now() &&
       Date.parse(lead.next_follow_up_at) > Date.parse(lead.sent_at)
     ) {
       due(lead.project_id, lead.next_follow_up_at, "Email follow-up");

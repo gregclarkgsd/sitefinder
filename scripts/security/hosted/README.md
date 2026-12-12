@@ -126,8 +126,9 @@ and explicit permission to rotate just the three human test passwords, run
 normal sign-in. The loopback child gets ephemeral synthetic logins, uses
 the staging publishable key, and can request only the two operator-held
 file fixtures. No provider settings. Both admins and the shared viewer
-must see the correct note and private file, recover from a project outage,
-and sign out. Confirm zero hosted sessions and jobs afterwards, even on
+must see the correct note, approved synthetic buyer and private file,
+recover from a project outage, and sign out. The staging browser only
+reads research records. Confirm zero hosted sessions and jobs afterwards, even on
 failure. The browser permits staging sockets; an open socket does not prove
 delivery or renewal. The normal app has no synthetic file endpoint.
 This flow is prepared, not yet run on hosted staging.

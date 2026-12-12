@@ -314,7 +314,7 @@ if (useWorkspaces) {
         .select('tenant_id,id,'+fields,options).eq('tenant_id',id),'id');
       const [tasks,candidates]=await Promise.all([
         rows('research_tasks','run_id,company_id,company_name,domain'),
-        rows('research_candidates','run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,created_at'),
+        rows('research_candidates','run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,confidence,created_at'),
       ]);
       const byId=new Map(tasks.map(t=>[t.id,t]));
       const results=candidates.map(c=>{
@@ -325,11 +325,13 @@ if (useWorkspaces) {
           id:c.id, name:c.name, title:c.job_title, company:t.company_name, domain:t.domain,
           source:c.source_url, kind:c.source_kind, excerpt:c.evidence_excerpt,
           decision:c.review_status, comparison:c.crm_comparison, emailStatus:c.email_status,
-          foundAt:c.created_at,
+          foundAt:c.created_at,confidence:c.confidence,
         };
       });
-      if(!await stillSelected(req.workspace))return res.status(403).json({error:'Workspace access changed'});
-      return res.json({results});
+      const canReview=['admin','member'].includes(req.workspace.role);
+      const allowed=canReview?canReturnPreview:stillSelected;
+      if(!await allowed(req.workspace))return res.status(403).json({error:'Workspace access changed'});
+      return res.json({results,canReview});
     } catch {
       return res.status(502).json({error:'Research results unavailable'});
     }

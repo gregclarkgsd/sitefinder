@@ -1,12 +1,37 @@
 import { createRoot } from "react-dom/client";
 import { Register } from "./register";
-import { day, type Read, type Project } from "./projects";
+import {
+  day,
+  type Read,
+  type Project,
+  type Team,
+  type Decision,
+} from "./projects";
 import "./index.css";
 
-const teams = [
+const decisions = new Map<string, Decision>();
+const teams: Team[] = [
   { id: "alder", name: "Alder Finishes" },
   { id: "birch", name: "Birch Roofing" },
-];
+].map((team) => ({
+  ...team,
+  async review(id, decision, signal) {
+    signal.throwIfAborted();
+    const key = team.id + ":" + id;
+    if (
+      !["0", "1"].includes(id) ||
+      ["approved", "rejected"].includes(decisions.get(key) || "") ||
+      (decision === "approved" && id !== "0")
+    )
+      return new Response(null, { status: 409 });
+    decisions.set(key, decision);
+    return Response.json({
+      accepted: true,
+      decision,
+      crmWritebackAuthorized: false,
+    });
+  },
+}));
 const london = [
   ["Alder Mill", "Greenbank Build", "Southwark"],
   ["Riverside Exchange", "Hartwell & Co", "Greenwich"],
@@ -66,10 +91,12 @@ const read: Read = async (id, path, signal) => {
     return Response.json({ admin: true, available: [] });
   if (path === "research")
     return Response.json({
+      canReview: true,
       results: ["pending", "investigate", "approved", "rejected"].map(
         (decision, i) => ({
           id: String(i),
-          decision,
+          decision: decisions.get(id + ":" + i) ?? decision,
+          confidence: i === 1 ? 0.6 : 0.9,
           company: (id === "alder" ? london : yorkshire)[i][1],
           name: (id === "alder"
             ? ["Ella Frost", "Nina Baker", "Ray Patel", "Jordan Tan"]
@@ -85,8 +112,10 @@ const read: Read = async (id, path, signal) => {
           kind: "website",
           excerpt:
             "Fictional team page listing this role. No project assignment confirmed.",
-          comparison: i === 2 ? "missing_from_both" : "not_checked",
-          emailStatus: i === 2 ? "public_email_found" : "not_publicly_found",
+          comparison:
+            i % 2 === 0 ? "missing_from_both" : "unverifiable_no_email",
+          emailStatus:
+            i % 2 === 0 ? "public_email_found" : "not_publicly_found",
           foundAt: date(-i - 1),
         }),
       ),

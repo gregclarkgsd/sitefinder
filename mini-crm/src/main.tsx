@@ -215,13 +215,50 @@ function Workspace({
         .abortSignal(request.signal);
       if (request.signal.aborted) return;
       if (error || !data) setFailed(true);
-      else setTeams(data.map(({ id, name }) => ({ id, name, syntheticFile })));
+      else
+        setTeams(
+          data.map(({ id, name }): Team => ({
+            id,
+            name,
+            syntheticFile,
+            async review(candidate, decision, signal) {
+              if (
+                !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(candidate)
+              )
+                throw Error();
+              const response = await fetch(
+                "/api/research/candidates/" + candidate + "/review",
+                {
+                  method: "POST",
+                  headers: {
+                    Authorization: "Bearer " + token,
+                    "X-SiteFinder-Workspace": id,
+                    "Content-Type": "application/json",
+                  },
+                  signal,
+                  redirect: "error",
+                  cache: "no-store",
+                  body: JSON.stringify({ decision }),
+                },
+              );
+              if (!signal.aborted) {
+                if (response.status === 401)
+                  void end("Session ended. Sign in again.");
+                else if (response.status === 403) {
+                  setTeams(null);
+                  retry((n) => n + 1);
+                }
+              }
+              return response;
+            },
+          })),
+        );
     }
     load().catch(() => {
       if (!request.signal.aborted) setFailed(true);
     });
     return () => request.abort();
-  }, [db, token, revision]);
+  }, [db, token, revision, end]);
   const read = useCallback(
     async (team: string, path: string, signal: AbortSignal) => {
       if (

@@ -1,6 +1,17 @@
 import { londonDay } from "../../src/projectInbox.js";
 
-export type Team = { id: string; name: string; syntheticFile?: boolean };
+export type Decision = "approved" | "rejected" | "investigate";
+export type Review = (
+  candidate: string,
+  decision: Decision,
+  signal: AbortSignal,
+) => Promise<Response>;
+export type Team = {
+  id: string;
+  name: string;
+  syntheticFile?: boolean;
+  review?: Review;
+};
 export type Read = (
   id: string,
   path: string,

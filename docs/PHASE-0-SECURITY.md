@@ -1,4 +1,16 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Research decisions — 23:37 UTC
+
+Members and admins can now confirm a research decision via the existing
+workspace command. The drawer explains blocked approvals; no provider
+write is authorised. Build and 11 tests in workspace-access.test.js and
+src/registerSafety.test.js passed. Preview: an ineligible record was
+disabled; approving Alder's fictional candidate did not change Birch's
+same-ID record. Hosted aggregate read: eight approved records per tenant
+with matching tasks. The hosted walkthrough now expects results, unlike
+the isolated empty-research walkthrough. No hosted decision made or
+hosted app test performed. Still awaiting approvals.
+
 ## Workspace follow-ups and isolation — 23:35 UTC
 
 The app now sorts first seen by timestamp within the day. Project history

@@ -91,7 +91,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         assert.equal(await button(names[1-t]).count(),0);
         mark('research '+i+':'+t);
         await button('Research').click();
-        await p.getByText('No research results recorded in this workspace.').waitFor();
+        if(files){
+          const domains=['alder.test','birch.test'];
+          await p.locator('tbody').getByText(domains[t],{exact:true}).first().waitFor();
+          assert.equal(await p.locator('tbody').getByText(domains[1-t],{exact:true}).count(),0);
+          await p.locator('tbody button.name').first().click();
+          await p.getByRole('dialog').getByText('Approved',{exact:true}).waitFor();
+          await p.keyboard.press('Escape');
+        }else await p.getByText('No research results recorded in this workspace.').waitFor();
         if(files){
           mark('private file '+i+':'+t);
           await button('Connections').click();
