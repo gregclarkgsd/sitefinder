@@ -2,7 +2,15 @@
 
 Private construction-lead identification tool for GSD Decorating. It reads the public Considerate Constructors Scheme marker feed, exposes the full London and selected Home Counties result set, and retrieves an individual public CCS record when a user opens a project.
 
-## Local development
+## Contractor workspace (under review)
+
+For the [new signed-in register and fictional demo](mini-crm/README.md),
+use the separate workspace build. The default commands below and Render
+still run the single-company application. Do not point either application
+at the other database. The [Phase 0 release hold](docs/PHASE-0-RELEASE.md)
+applies before any deployment, migration or change to a scheduled job.
+
+## Local development (legacy)
 
 ```bash
 npm install
@@ -53,7 +61,7 @@ its unpushed branches and stashes have been recovered.
 
 ## Production
 
-The included `render.yaml` builds and serves the React application and Express API as one Render web service. Apply the SQL migration in `supabase/migrations` to a dedicated Supabase project before deploying.
+The included `render.yaml` builds and serves the legacy React application and Express API as one Render web service. Do not replay the migration directory against production; the migration history and deployed functions require reconciliation.
 
 The production Supabase project runs `sync-ccs-projects` nightly through Supabase Cron. The sync:
 
