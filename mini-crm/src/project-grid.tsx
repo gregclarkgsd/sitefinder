@@ -25,8 +25,8 @@ import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { day, displayDate, programme, title, type Project } from "./projects";
 
-function heading(label: string, Icon: LucideIcon) {
-  return ({ column }: HeaderContext<Project, unknown>) => {
+export function heading<T = Project>(label: string, Icon: LucideIcon) {
+  return ({ column }: HeaderContext<T, unknown>) => {
     const sort = column.getIsSorted();
     const Indicator =
       sort === "asc" ? ArrowUp : sort === "desc" ? ArrowDown : ArrowUpDown;

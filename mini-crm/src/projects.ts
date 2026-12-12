@@ -15,6 +15,9 @@ export type Project = {
   };
   Id: string;
   Name: string;
+  SiteContact?: { name: string; role: string };
+  MainContractorId?: string | number;
+  ClientId?: string | number;
   MainContractor?: string;
   Client?: string;
   LaId?: string;

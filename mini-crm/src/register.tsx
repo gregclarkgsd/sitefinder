@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Users,
   MailCheck,
   MailQuestion,
   Inbox,
@@ -36,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import { inboxRange } from "../../src/projectInbox.js";
+import { Directory } from "./directory";
 import { ProjectGrid } from "./project-grid";
 import { ProjectDrawer } from "./project-drawer";
 import {
@@ -103,7 +105,18 @@ export function Register({ teams, read, logout, preview }: Props) {
 
 // Search state belongs to one explicit workspace selection. A tab switch
 // hides all records, but does not discard the user's place in the list.
+const sections = [
+  ["Projects", HardHat],
+  ["Companies", Building2],
+  ["People", Users],
+] as const;
+type Section = (typeof sections)[number][0];
+
 function useFilters() {
+  const [section, navigate] = useState<Section>("Projects");
+  const [subset, scope] = useState<{ label: string; ids: Set<string> } | null>(
+    null,
+  );
   const [query, search] = useState("");
   const [view, select] = useState<View>("All projects");
   const [range, showRange] = useState(false);
@@ -112,6 +125,8 @@ function useFilters() {
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
   const clear = useCallback(() => {
+    scope(null);
+    navigate("Projects");
     search("");
     from("");
     to("");
@@ -121,6 +136,10 @@ function useFilters() {
     select("All projects");
   }, []);
   return {
+    section,
+    navigate,
+    subset,
+    scope,
     query,
     search,
     view,
@@ -220,6 +239,10 @@ function Board({
 }) {
   const { setOpenMobile } = useSidebar();
   const {
+    section,
+    navigate,
+    subset,
+    scope,
     query,
     search,
     view,
@@ -313,6 +336,7 @@ function Board({
     () =>
       groups[view].filter(
         (p) =>
+          (!subset || subset.ids.has(p.Id)) &&
           (!since || (day(p.FirstSeenAt) ?? "") >= since) &&
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
@@ -322,7 +346,7 @@ function Board({
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
       ),
-    [groups, view, firm, location, query, since, untilSeen],
+    [groups, view, firm, location, query, since, untilSeen, subset],
   );
   const hasDates = projects.some(
     (p) => day(p.FirstSeenAt) && p.DiscoveredAfterBaseline != null,
@@ -346,11 +370,33 @@ function Board({
           <SidebarContent className="nav-scroll flex-1 min-h-0">
             <nav>
               <NavigationGroup groupLabel={team.name}>
+                {sections.map(([name, Icon]) => (
+                  <SidebarMenuItem key={name}>
+                    <SidebarMenuButton
+                      className="w-full"
+                      aria-current={section === name ? "page" : undefined}
+                      onClick={() => {
+                        clear();
+                        navigate(name);
+                        setOpenMobile(false);
+                      }}
+                    >
+                      <Icon data-page={name} />
+                      {name}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </NavigationGroup>
+              <NavigationGroup groupLabel="Project views">
                 {views.map(([label, Icon, page]) => (
                   <SidebarMenuItem key={label}>
                     <SidebarMenuButton
                       className="w-full"
-                      aria-current={view === label ? "page" : undefined}
+                      aria-current={
+                        section === "Projects" && !subset && view === label
+                          ? "page"
+                          : undefined
+                      }
                       onClick={() => {
                         clear();
                         select(label);
@@ -392,16 +438,22 @@ function Board({
         <header>
           <SidebarTrigger aria-label="Toggle navigation" />
           <div className="page">
-            <HardHat data-page="Projects" size={17} />
-            Projects
+            {section === "Companies" ? (
+              <Building2 data-page={section} size={17} />
+            ) : section === "People" ? (
+              <Users data-page={section} size={17} />
+            ) : (
+              <HardHat data-page={section} size={17} />
+            )}
+            {section}
           </div>
           <div className="relative search">
             <Search size={16} />
             <Input
               className="pl-9 h-8"
               type="search"
-              aria-label="Search projects"
-              placeholder="Search projects…"
+              aria-label={"Search " + section.toLowerCase()}
+              placeholder={"Search " + section.toLowerCase() + "…"}
               value={query}
               onChange={(e) => search(e.target.value)}
             />
@@ -418,147 +470,166 @@ function Board({
           </Button>
         </header>
         <section className="body">
-          <div className="toolbar">
-            <h1>
-              <Table2 size={15} />
-              {view}
-              <span>· {filtered.length}</span>
-            </h1>
-            <div className="actions">
-              <select
-                className="field max-w-48"
-                aria-label="Main contractor"
-                value={firm}
-                onChange={(e) => setFirm(e.target.value)}
-              >
-                <option value="">All contractors</option>
-                {companies.map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-              <select
-                className="field max-w-40"
-                aria-label="Location"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              >
-                <option value="">All locations</option>
-                {locations.map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-              <Button
-                variant="ghost"
-                aria-expanded={range}
-                onClick={() => showRange(!range)}
-              >
-                <CalendarPlus />
-                {since || untilSeen ? "Date filtered" : "First seen"}
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={
-                  !since &&
-                  !untilSeen &&
-                  !firm &&
-                  !location &&
-                  !query &&
-                  view === "All projects"
-                }
-                onClick={clear}
-              >
-                <SlidersHorizontal />
-                Reset
-              </Button>
-              <Button onClick={reload}>
-                <RefreshCw />
-                Refresh
-              </Button>
-            </div>
-          </div>
-          {range && (
-            <div className="tools filters pb-3 text-xs">
-              <b>First seen</b>
-              <label>
-                From{" "}
-                <input
-                  className="field"
-                  type="date"
-                  max={untilSeen || today}
-                  value={since}
-                  onChange={(e) => from(e.target.value)}
-                />
-              </label>
-              <label>
-                To{" "}
-                <input
-                  className="field"
-                  type="date"
-                  min={since}
-                  max={today}
-                  value={untilSeen}
-                  onChange={(e) => to(e.target.value)}
-                />
-              </label>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  from("");
-                  to("");
-                }}
-              >
-                Clear dates
-              </Button>
-              {since && untilSeen && since > untilSeen && (
-                <span role="alert">
-                  Choose a start date before the end date.
-                </span>
+          {section !== "Projects" ? (
+            <Directory
+              key={section}
+              section={section}
+              projects={projects}
+              query={query}
+              open={open}
+              showProjects={(label, rows) => {
+                clear();
+                scope({ label, ids: new Set(rows.map((p) => p.Id)) });
+              }}
+            />
+          ) : (
+            <>
+              <div className="toolbar">
+                <h1>
+                  <Table2 size={15} />
+                  {subset?.label || view}
+                  <span>· {filtered.length}</span>
+                </h1>
+                <div className="actions">
+                  <select
+                    className="field max-w-48"
+                    aria-label="Main contractor"
+                    value={firm}
+                    onChange={(e) => setFirm(e.target.value)}
+                  >
+                    <option value="">All contractors</option>
+                    {companies.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="field max-w-40"
+                    aria-label="Location"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  >
+                    <option value="">All locations</option>
+                    {locations.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="ghost"
+                    aria-expanded={range}
+                    onClick={() => showRange(!range)}
+                  >
+                    <CalendarPlus />
+                    {since || untilSeen ? "Date filtered" : "First seen"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={
+                      !subset &&
+                      !since &&
+                      !untilSeen &&
+                      !firm &&
+                      !location &&
+                      !query &&
+                      view === "All projects"
+                    }
+                    onClick={clear}
+                  >
+                    <SlidersHorizontal />
+                    Reset
+                  </Button>
+                  <Button onClick={reload}>
+                    <RefreshCw />
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+              {range && (
+                <div className="tools filters pb-3 text-xs">
+                  <b>First seen</b>
+                  <label>
+                    From{" "}
+                    <input
+                      className="field"
+                      type="date"
+                      max={untilSeen || today}
+                      value={since}
+                      onChange={(e) => from(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    To{" "}
+                    <input
+                      className="field"
+                      type="date"
+                      min={since}
+                      max={today}
+                      value={untilSeen}
+                      onChange={(e) => to(e.target.value)}
+                    />
+                  </label>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      from("");
+                      to("");
+                    }}
+                  >
+                    Clear dates
+                  </Button>
+                  {since && untilSeen && since > untilSeen && (
+                    <span role="alert">
+                      Choose a start date before the end date.
+                    </span>
+                  )}
+                </div>
               )}
-            </div>
+              <Stats
+                hasHydrated
+                stats={[
+                  {
+                    label: "Total projects",
+                    value: String(projects.length),
+                    icon: HardHat,
+                  },
+                  {
+                    label: "New yesterday",
+                    value: hasDates
+                      ? String(groups["New yesterday"].length)
+                      : "—",
+                    icon: CalendarPlus,
+                  },
+                  {
+                    label: "Main contractors",
+                    value: String(companies.length),
+                    icon: Building2,
+                  },
+                  {
+                    label: "Finishing in 90 days",
+                    value: String(groups["Finishing in 90 days"].length),
+                    icon: CalendarCheck,
+                  },
+                ]}
+              />
+              {!hasDates && projects.length > 0 && (
+                <p className="mb-3 muted">
+                  First-seen dates unavailable for this workspace. New-project
+                  counts are unknown.
+                </p>
+              )}
+              {!hasContacts && projects.length > 0 && (
+                <p className="mb-3 muted">
+                  No verified contact history. These projects need review.
+                </p>
+              )}
+              <ProjectGrid
+                data={filtered}
+                today={today}
+                open={open}
+                company={company}
+              />
+            </>
           )}
-          <Stats
-            hasHydrated
-            stats={[
-              {
-                label: "Total projects",
-                value: String(projects.length),
-                icon: HardHat,
-              },
-              {
-                label: "New yesterday",
-                value: hasDates ? String(groups["New yesterday"].length) : "—",
-                icon: CalendarPlus,
-              },
-              {
-                label: "Main contractors",
-                value: String(companies.length),
-                icon: Building2,
-              },
-              {
-                label: "Finishing in 90 days",
-                value: String(groups["Finishing in 90 days"].length),
-                icon: CalendarCheck,
-              },
-            ]}
-          />
-          {!hasDates && projects.length > 0 && (
-            <p className="mb-3 muted">
-              First-seen dates unavailable for this workspace. New-project
-              counts are unknown.
-            </p>
-          )}
-          {!hasContacts && projects.length > 0 && (
-            <p className="mb-3 muted">
-              No verified contact history. These projects need review.
-            </p>
-          )}
-          <ProjectGrid
-            data={filtered}
-            today={today}
-            open={open}
-            company={company}
-          />
           {chosen && (
             <ProjectDrawer
               key={chosen.Id}

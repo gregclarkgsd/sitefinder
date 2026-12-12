@@ -53,7 +53,8 @@ export async function workspaceProjects(workspace) {
   const seen = new Set();
   let cursor, total;
   for (;;) {
-    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed',
+    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed,'+
+      'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle',
       cursor ? {} : {count:'exact'})
       .order('project_id').limit(pageSize);
     if (cursor) query = query.gt('project_id',cursor);
@@ -66,7 +67,9 @@ export async function workspaceProjects(workspace) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
       if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
+      const name=[row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...row.source_data,Id:row.project_id,FirstSeenAt:undefined,
+        SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         DiscoveredAfterBaseline:undefined,Contact:undefined,SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
     }

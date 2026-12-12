@@ -37,6 +37,12 @@ const contacts: Project["Contact"][] = [
   { group: "contacted", label: "Reply received" },
   { group: "contacted", label: "Email sent" },
 ];
+const roles = [
+  "Site manager",
+  "Quantity surveyor",
+  "Commercial manager",
+  "Project manager",
+];
 const read: Read = async (id, path, signal) => {
   signal.throwIfAborted();
   if (!teams.some((t) => t.id === id))
@@ -47,6 +53,27 @@ const read: Read = async (id, path, signal) => {
       Id: String(42 + i),
       Name,
       MainContractor,
+      SiteContact:
+        i % 4 === 3
+          ? undefined
+          : {
+              name: (id === "alder"
+                ? [
+                    "Sam Green",
+                    "Nora Singh",
+                    "Dan Reed",
+                    "",
+                    "Jo Li",
+                    "Ian Chen",
+                    "Eva Hill",
+                    "",
+                    "Eli Lane",
+                    "Max Fox",
+                    "Liz Boyd",
+                  ]
+                : ["Sam Wood", "Anna Park", "Dean Ford"])[i],
+              role: roles[i % roles.length],
+            },
       LaId,
       Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
         i % 3
@@ -68,9 +95,10 @@ const read: Read = async (id, path, signal) => {
     Address: "24 Example Street, " + project.LaId,
     Summary:
       project.Name + " is a phased refurbishment for " + project.Client + ".",
-    SiteManagerFirstName: "Sam",
-    SiteManagerLastName: id === "alder" ? "Green" : "Wood",
-    SiteManagerJobTitle: "Site manager",
+    SiteManagerFirstName: project.SiteContact?.name.split(" ")[0],
+    SiteManagerLastName: project.SiteContact?.name.split(" ")[1],
+    SiteManagerJobTitle: project.SiteContact?.role,
+    SiteManagerPhone: project.SiteContact ? "020 7946 0100" : undefined,
   });
 };
 createRoot(document.getElementById("root")!).render(

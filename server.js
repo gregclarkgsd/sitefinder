@@ -571,7 +571,8 @@ if (useWorkspaces) {
 app.use(express.static(path.join(root, 'dist')));
 app.use((req, res, next) => req.method === 'GET' ? res.sendFile(path.join(root, 'dist', 'index.html')) : next());
 if (!useWorkspaces) setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 5 * 60_000).unref();
-app.listen(PORT, '0.0.0.0', () => {
+const bindHost = useWorkspaces && process.env.SITEFINDER_LOOPBACK==='enabled' ? '127.0.0.1' : '0.0.0.0';
+app.listen(PORT, bindHost, () => {
   console.log(`GSD SiteFinder listening on port ${PORT}`);
   if (!useWorkspaces) Promise.all([markers(), projectSchedules()])
     .catch(error => console.error('SiteFinder cache warm failed:', error.message));
