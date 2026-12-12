@@ -21,6 +21,19 @@ function browser() {
 
 for(const id of ['Alder','Birch']) {
   const projects=[{Id:'42',Name:id}];
+  test(id+': a stalled register cannot show rows after its access window ends',async()=>{
+    const env=browser();
+    let pending,failed=false,visible=null;
+    const stop=watchRegister({...env,id,reset:denied=>{failed=denied;visible=null},show:rows=>visible=rows,
+      read:()=>new Promise(resolve=>{pending=resolve})});
+    env.tick(20_000);
+    pending(Response.json({projects}));
+    await flush();
+    assert.equal(failed,true);
+    assert.equal(visible,null);
+    assert.equal(env.timers.size,0);
+    stop();
+  });
   test(id+': reconnect and page restore fetch new rows; late and unmounted results are ignored',async()=>{
     const env=browser();
     const calls=[];

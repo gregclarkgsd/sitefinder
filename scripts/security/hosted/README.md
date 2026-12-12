@@ -6,6 +6,26 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Offline first
 
+- For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
+  from the repository root. Use the printed loopback URL in one tab, with
+  one simulated session. It runs the same React entry point with fixed test
+  responses only. The server stops after ten minutes; Ctrl-C stops it sooner.
+  It never signs in to Supabase or reads provider settings.
+  1. Choose Shared viewer, then Alder. Search London. Set Slow detail, click
+     Alder Mill and switch to Birch before two seconds have passed. Return to
+     Normal and open Birch Hall. Only the Birch detail should appear, even
+     after the delayed response. Both projects have ID 42.
+  2. For each workspace, select Deny detail, search the correct city and
+     open the record. Expect an empty disabled search box, no table or drawer
+     and an access warning instead of a zero count. Select Normal and refresh.
+  3. For each admin, select their workspace, search London or Leeds and open
+     the record. Emulate offline for this tab only. Verify the error state
+     above, restore the connection and verify a fresh list with no search or
+     drawer. Do not change the host network or use a production tab.
+  4. With a drawer open, select Expire access and leave the tab visible.
+     The next 30-second check should clear the register. Return to Normal,
+     sign out and stop the local server. Simulated 401s are not Auth expiry.
+
 - `bash scripts/security/hosted/ci.sh` renders the two SQL sections and
   rehearses them in a network-disabled PostgreSQL 17 container. Requires Docker.
   Alternatively run `bash scripts/security/hosted/rehearse.sh` natively with

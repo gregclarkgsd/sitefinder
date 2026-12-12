@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {Search,RefreshCw} from 'lucide-react';
 import {ProjectDrawer,ProjectTable} from './ProjectRecords';
 import {latestRequest} from './projectSession';
@@ -33,22 +33,20 @@ function Register({team,read}) {
   const [record,setRecord]=useState(null);
   const [revision,refresh]=useState(0);
   const detail=useMemo(()=>latestRequest(),[]);
+  const reset=useCallback(failed=>{
+    detail.cancel();
+    setRecord(null);
+    setProjects(null);
+    setQuery('');
+    setFailure(failed);
+  },[detail]);
   useEffect(()=>{
-    const stop=watchRegister({
-      id:team.id, read, show:setProjects,
-      reset(failed){
-        detail.cancel();
-        setRecord(null);
-        setProjects(null);
-        setQuery('');
-        setFailure(failed);
-      },
-    });
+    const stop=watchRegister({id:team.id, read, show:setProjects, reset});
     return ()=>{
       stop();
       detail.cancel();
     };
-  },[team.id,read,revision,detail]);
+  },[team.id,read,revision,detail,reset]);
 
   async function open(project) {
     const signal=detail.start();
@@ -60,19 +58,18 @@ function Register({team,read}) {
       if(!signal.aborted) setRecord({project,data});
     } catch {
       if(signal.aborted) return;
-      setProjects(null);
-      setRecord(null);
-      setFailure(true);
+      reset(true);
     }
   }
   const filtered=projects?.filter(p=>[p.Name,p.MainContractor,p.Client,p.LaId,p.Id]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase()))||[];
   return <main className="wide">
     <section className="toolbar">
-      <div><strong>{team.name} · {filtered.length} {filtered.length===1?'project':'projects'}</strong>
+      <div><strong>{team.name} · {failure?'Access unavailable':projects===null?'Checking access…':
+        `${filtered.length} ${filtered.length===1?'project':'projects'}`}</strong>
         <button className="icon" aria-label="Refresh projects" onClick={()=>refresh(v=>v+1)}><RefreshCw size={16}/></button>
       </div>
-      <label className="search"><Search size={16}/><input type="search" value={query} onChange={e=>setQuery(e.target.value)}
+      <label className="search"><Search size={16}/><input type="search" disabled={projects===null} value={query} onChange={e=>setQuery(e.target.value)}
         placeholder="Project, company or location" aria-label="Search projects"/></label>
     </section>
     {failure?<div className="notice" role="alert">Access unavailable. Check your workspace and refresh.</div>:

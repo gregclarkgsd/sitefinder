@@ -4,6 +4,24 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Local browser rehearsal — 22:10 UTC
+
+The [loopback rehearsal](../scripts/security/hosted/README.md#offline-first)
+uses the staging React entry point with synthetic HTTP responses, no Auth
+or database. Both records have ID 42. The shared viewer had no default;
+opening Alder then selecting Birch during a delayed detail read showed
+only Birch detail and cleared the search. A denied detail request originally
+left the city in the search and claimed zero projects. Both now clear the
+search and show unavailable, then refresh correctly. Each admin saw only
+their own option and an empty placeholder. Offline emulation in the test
+tab removed the drawer and list. Reconnecting fetched the correct workspace
+with the drawer closed. The visible register cleared on a simulated 401 at
+the next periodic check for both contractors. Signed out and stopped server.
+
+135 local tests and the app build passed, including a stalled-list timeout
+and late-response test for both workspaces. This is not a test of hosted
+expiry, production, or Realtime reconnect. No hosted accounts changed.
+
 ## Register continuity — 22:06 UTC
 
 **Local only.** Both contractor fixtures passed delayed and cancelled reads,

@@ -37,9 +37,11 @@ export function watchRegister({id, read, reset, show, page=window, doc=document}
     clear(offline);
     if(offline || suspended || doc.hidden)return;
     const signal=requests.start();
+    timer=page.setTimeout(()=>clear(true),20_000);
     try {
       const projects=await loadProjectList(await read(id,'projects',signal));
       if(signal.aborted)return;
+      page.clearTimeout(timer);
       show(projects);
       schedule(signal);
     } catch {
