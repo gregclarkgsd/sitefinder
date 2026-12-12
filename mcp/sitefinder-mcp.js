@@ -176,7 +176,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('get_project', {
     title: 'Get verified CCS project',
-    description: 'Retrieve the complete public CCS detail record for one SiteFinder project, including published contact, address and dates.',
+    description: 'Retrieve published site details, contact name, phone, address and dates for one project. Workspace results omit email addresses.',
     inputSchema: {
       site_id: z.string().trim().regex(/^(?:site)?\d+$/i).describe('CCS site ID, with or without the "site" prefix'),
     },
@@ -199,7 +199,7 @@ export function createSiteFinderMcpServer(options = {}) {
         site_manager: clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' ')),
         site_manager_job_title: clean(detail.SiteManagerJobTitle),
         telephone: clean(detail.SiteManagerPhone),
-        email: clean(detail.MarkerEmail),
+        ...(client.workspace ? {} : {email: clean(detail.MarkerEmail)}),
         start_date: detail.SiteStartDate || null,
         completion_date: detail.SiteEndDate || null,
         summary: clean(detail.Summary || detail.ContractorText),

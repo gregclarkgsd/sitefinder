@@ -1,5 +1,6 @@
 import { programmeEstimate } from '../_shared/programme.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { ccsIdentityIndex } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -993,9 +994,7 @@ async function loadProjects(
   db: DbClient,
   body: JsonRecord,
 ) {
-  const requestedIds = Array.isArray(body.project_ids)
-    ? body.project_ids.map(value => String(value)).filter(value => /^site\d+$/.test(value)).slice(0, MAX_BATCH_SIZE)
-    : [];
+  const requestedIds = Array.isArray(body.project_ids) ? body.project_ids : null;
   let query = db.from('ccs_projects').select(`
     project_id, project_name, main_contractor, client, local_authority,
     latitude, longitude, first_seen_at, last_seen_at, last_changed_at,
@@ -1005,7 +1004,7 @@ async function loadProjects(
     ccs_project_enrichment (*)
   `).order('project_id');
 
-  if (requestedIds.length) {
+  if (requestedIds) {
     query = query.in('project_id', requestedIds);
   } else {
     const offset = Math.max(0, Number(body.offset) || 0);
@@ -1014,6 +1013,7 @@ async function loadProjects(
   }
   const { data, error } = await query;
   if (error) throw error;
+  if (requestedIds && data?.length !== requestedIds.length) throw new Error('Incomplete project selection');
   return data as ProjectRow[];
 }
 
@@ -1053,7 +1053,19 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Invalid request body' }, 400);
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request' }, 400);
   const action = String(body.action || 'sync');
+  if ('project_ids' in body) {
+    const ids = body.project_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH_SIZE) {
+      return json({ error: 'Invalid project selection' }, 400);
+    }
+    try {
+      ccsIdentityIndex(ids);
+    } catch {
+      return json({ error: 'Invalid project selection' }, 400);
+    }
+  }
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const attio = new AttioClient(attioToken);
 
@@ -1088,6 +1100,7 @@ Deno.serve(async (req: Request) => {
     }
     if (action !== 'sync') return json({ error: 'Unknown action' }, 400);
 
+    const projects = await loadProjects(db, body);
     const ensured = await ensureProjectAttributes(attio, projectObject, initialAttributes);
     const warnings = [...ensured.warnings];
     const attributes = ensured.attributes;
@@ -1139,7 +1152,6 @@ Deno.serve(async (req: Request) => {
     );
     if (contactReference.warning) warnings.push(contactReference.warning);
 
-    const projects = await loadProjects(db, body);
     let synced = 0;
     const failures: Array<{ project_id: string; error: string }> = [];
     for (const project of projects) {

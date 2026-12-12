@@ -3,6 +3,8 @@ import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
+  alignCcsMarkers,
+  ccsIdentityIndex,
   assertSafeCcsFeedSnapshot,
   isExplicitlyEnabled,
 } from '../_shared/sync-safety.js';
@@ -102,11 +104,13 @@ Deno.serve(async request => {
     if (!markerResponse.ok) throw new Error(`CCS marker feed returned ${markerResponse.status}`);
     const allMarkers = await markerResponse.json() as JsonRecord[];
     if (!Array.isArray(allMarkers)) throw new Error('CCS marker feed did not return an array');
-    const projects = allMarkers.filter(project => TARGET_AUTHORITY.test(String(project.LaId || '')));
+    const targets = allMarkers.filter(project => TARGET_AUTHORITY.test(String(project.LaId || '')));
 
     const existing = await fetchExistingProjects(db);
     const activeProjectCount = existing.filter(project => project.is_active).length;
-    assertSafeCcsFeedSnapshot(allMarkers, projects.length, activeProjectCount);
+    assertSafeCcsFeedSnapshot(allMarkers, targets.length, activeProjectCount);
+    const projects: JsonRecord[] = alignCcsMarkers(targets,
+      ccsIdentityIndex(existing.map(row => row.project_id)));
 
     const baseline = existing.length === 0;
     const previous = new Map(existing.map(row => [row.project_id, row]));

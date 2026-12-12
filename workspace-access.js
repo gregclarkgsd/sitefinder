@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const pageSize = 500;
@@ -53,6 +54,23 @@ function projects({db,id}, fields, options) {
   return db.from('ccs_projects').select(fields,options).eq('tenant_id',id).eq('is_active',true);
 }
 
+// The upstream feed isn't the register contract. Never pass through raw JSON,
+// CRM identifiers, recipients or upstream claims about a workspace's activity.
+const markerFields = ['Name','MainContractor','MainContractorId','Client','ClientId','LaId','Latitude','Longitude'];
+const detailFields = [...markerFields,'SiteName','Address','LocalAuthority','Summary','ContractorText',
+  'SiteManagerFirstName','SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone',
+  'SiteStartDate','SiteEndDate','LastVisitDate'];
+const numericFields = new Set(['Latitude','Longitude','ClientId','MainContractorId']);
+function published(record, fields) {
+  const result = {};
+  for (const key of fields) {
+    const value = record?.[key];
+    if (typeof value === 'string') result[key] = value;
+    else if (Number.isFinite(value)) result[key] = numericFields.has(key) ? value : String(value);
+  }
+  return result;
+}
+
 export async function workspaceProjects(workspace) {
   const rows = [];
   const seen = new Set();
@@ -73,12 +91,15 @@ export async function workspaceProjects(workspace) {
       if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
       const name=[row.given,row.family].filter(Boolean).join(' ').trim();
-      rows.push({...row.source_data,Id:row.project_id,FirstSeenAt:undefined,
+      rows.push({...published(row.source_data,markerFields),Id:row.project_id,
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
-        DiscoveredAfterBaseline:undefined,Contact:undefined,SiteStartDate:row.site_start_date,
+        SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
     }
-    if (rows.length === total) return rows;
+    if (rows.length === total) {
+      ccsIdentityIndex(seen);
+      return rows;
+    }
     cursor = data.at(-1).project_id;
   }
 }
@@ -89,5 +110,5 @@ export async function workspaceDetail(workspace, number) {
     .in('project_id',[number,'site'+number]).limit(2);
   if (error) throw new Error('Workspace detail unavailable');
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
-  return data[0].detail_data ?? null;
+  return data[0].detail_data ? published(data[0].detail_data,detailFields) : null;
 }

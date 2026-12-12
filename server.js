@@ -1,6 +1,6 @@
 import express from 'express';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
-import { assertSafeCcsFeedSnapshot } from './supabase/functions/_shared/sync-safety.js';
+import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
 import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -207,13 +207,12 @@ async function markers() {
       const response = await fetch(MARKERS, { signal: AbortSignal.timeout(20_000) });
       if (!response.ok) throw new Error(`CCS marker feed returned ${response.status}`);
       const raw = await response.json();
-      if (!Array.isArray(raw) || raw.some(row => !row?.Id || typeof row.Id !== 'string')) {
-        throw new Error('Invalid CCS feed');
-      }
-      assertSafeCcsFeedSnapshot(raw, raw.filter(isTargetProject).length, markerCache.data.filter(isTargetProject).length);
+      if (!Array.isArray(raw)) throw new Error('Invalid CCS feed');
+      const data = alignCcsMarkers(raw, new Map());
+      assertSafeCcsFeedSnapshot(data, data.filter(isTargetProject).length, markerCache.data.filter(isTargetProject).length);
       markerCache = {
         at: Date.now(),
-        data: raw,
+        data,
         lastAttemptAt: markerCache.lastAttemptAt,
         lastError: null,
       };
@@ -240,9 +239,11 @@ async function projectSchedules() {
         .select('project_id,site_start_date,site_end_date,site_closed,is_active', options)
         .eq('is_active', true), 'project_id');
       if (!rows.length) throw new Error('No schedule available');
+      const index = ccsIdentityIndex(rows.map(row => row.project_id));
+      const byId = new Map(rows.map(row => [row.project_id, row]));
       scheduleCache = {
         at: Date.now(),
-        data: new Map(rows.map(row => [String(row.project_id), row])),
+        data: new Map(Array.from(index, ([number, key]) => ['site' + number, byId.get(key)])),
         lastAttemptAt: scheduleCache.lastAttemptAt,
         lastError: null,
       };
@@ -271,6 +272,7 @@ async function enrichedMarkers() {
     const schedule = schedules.get(String(project.Id));
     return schedule ? {
       ...project,
+      Id: schedule.project_id,
       SiteStartDate: schedule.site_start_date,
       SiteEndDate: schedule.site_end_date,
       SiteClosed: schedule.site_closed,
