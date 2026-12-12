@@ -36,7 +36,11 @@ begin
     update public.project_notes set note=new_note,updated_by=auth.uid()
       where tenant_id=workspace_id and project_id=site_id and note=previous_note;
   end if;
-  return found;
+  if not found then return false; end if;
+  -- No note, user or project details on the channel. This insert is
+  -- committed with the edit and uses the same caller's membership.
+  insert into public.workspace_refresh(tenant_id) values(workspace_id);
+  return true;
 end $$;
 revoke all on function public.save_workspace_note(uuid,text,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.save_workspace_note(uuid,text,text,text) to authenticated;

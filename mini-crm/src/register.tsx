@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Users,
   Plug,
@@ -52,9 +52,11 @@ import {
   type Project,
 } from "./projects";
 export type { Team } from "./projects";
+type Connection = "connecting" | "connected" | "interrupted";
 export type Subscribe = (
   workspace: string,
   invalidate: () => void,
+  connection: (status: Connection) => void,
 ) => () => void;
 
 type Props = {
@@ -183,17 +185,44 @@ function Selected({
   const [projects, show] = useState<Project[] | null>(null);
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [pendingUpdate, setPendingUpdate] = useState(false);
+  const drawerOpen = useRef(false);
+  const updateDrawer = useCallback(
+    (open: boolean) => {
+      drawerOpen.current = open;
+      if (!open && pendingUpdate) {
+        setPendingUpdate(false);
+        refresh((r) => r + 1);
+      }
+    },
+    [pendingUpdate],
+  );
   useEffect(() => {
     if (!subscribe) return;
     let timer: number | undefined;
-    const stop = subscribe(team.id, () => {
-      if (document.hidden || !navigator.onLine || timer !== undefined) return;
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        if (!document.hidden && navigator.onLine) refresh((r) => r + 1);
-      }, 250);
-    });
+    let handshake: number | undefined = window.setTimeout(
+      () => setConnection("interrupted"),
+      12000,
+    );
+    const stop = subscribe(
+      team.id,
+      () => {
+        if (document.hidden || !navigator.onLine || timer !== undefined) return;
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          if (document.hidden || !navigator.onLine) return;
+          if (drawerOpen.current) setPendingUpdate(true);
+          else refresh((r) => r + 1);
+        }, 250);
+      },
+      (status) => {
+        window.clearTimeout(handshake);
+        setConnection(status);
+      },
+    );
     return () => {
+      window.clearTimeout(handshake);
       window.clearTimeout(timer);
       stop();
     };
@@ -205,6 +234,8 @@ function Selected({
       show,
       recover: true,
       reset: (error: boolean, retry: boolean) => {
+        drawerOpen.current = false;
+        setPendingUpdate(false);
         show(null);
         if (error && !retry) clearFilters();
         reconnect(retry);
@@ -235,7 +266,18 @@ function Selected({
     );
   return (
     <Board
-      {...{ projects, team, read, change, logout, preview, filters }}
+      {...{
+        projects,
+        team,
+        read,
+        change,
+        logout,
+        preview,
+        filters,
+        connection,
+        pendingUpdate,
+        updateDrawer,
+      }}
       reload={() => refresh((n) => n + 1)}
     />
   );
@@ -256,6 +298,9 @@ const views = [
 type View = (typeof views)[number][0];
 function Board({
   filters,
+  connection,
+  pendingUpdate,
+  updateDrawer,
   projects,
   team,
   read,
@@ -267,6 +312,9 @@ function Board({
   team: Team;
   projects: Project[];
   filters: ReturnType<typeof useFilters>;
+  connection: Connection;
+  pendingUpdate: boolean;
+  updateDrawer: (open: boolean) => void;
   change: () => void;
   reload: () => void;
 }) {
@@ -292,7 +340,14 @@ function Board({
     setLocation,
     clear,
   } = filters;
-  const [chosen, open] = useState<Project | null>(null);
+  const [chosen, choose] = useState<Project | null>(null);
+  const open = useCallback(
+    (project: Project | null) => {
+      updateDrawer(Boolean(project));
+      choose(project);
+    },
+    [updateDrawer],
+  );
   const [dark, theme] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
@@ -311,7 +366,7 @@ function Board({
       open(null);
       setFirm(name);
     },
-    [clear],
+    [clear, open],
   );
   const fresh = useCallback(
     (p: Project) => {
@@ -527,6 +582,17 @@ function Board({
           </Button>
         </header>
         <section className="body">
+          {!preview && connection === "interrupted" && (
+            <div
+              className="flex flex-wrap items-center gap-2 text-xs amber py-2"
+              role="status"
+            >
+              Live updates interrupted. You can still refresh the workspace.
+              <Button variant="outline" size="sm" onClick={reload}>
+                Reload workspace
+              </Button>
+            </div>
+          )}
           {section === "Connections" ? (
             <Connections team={team} read={read} preview={preview} />
           ) : section === "Research" ? (
@@ -755,6 +821,7 @@ function Board({
           {chosen && (
             <ProjectDrawer
               key={chosen.Id}
+              pendingUpdate={pendingUpdate}
               project={chosen}
               team={team.id}
               read={read}

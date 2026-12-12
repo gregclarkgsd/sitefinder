@@ -161,7 +161,7 @@ function Workspace({
   // Hints only: neither project nor membership data is trusted over a socket.
   // Re-read under the active user after each delivery or restored subscription.
   const subscribe = useCallback<Subscribe>(
-    (team, invalidate) => {
+    (team, invalidate, connection) => {
       let closed = false,
         joined = false,
         ready = false,
@@ -169,14 +169,18 @@ function Workspace({
       function connected() {
         if (closed || !joined || !ready || synced) return;
         synced = true;
+        connection("connected");
         invalidate();
       }
       const channel = db
         .channel("workspace-refresh-" + crypto.randomUUID())
         .on("system", {}, (message) => {
-          if (message.extension !== "postgres_changes") return;
+          if (closed || message.extension !== "postgres_changes") return;
           ready = message.status === "ok";
-          if (!ready) synced = false;
+          if (!ready) {
+            synced = false;
+            connection("interrupted");
+          }
           connected();
         })
         .on(
@@ -192,8 +196,12 @@ function Workspace({
           },
         )
         .subscribe((status) => {
+          if (closed) return;
           joined = status === "SUBSCRIBED";
-          if (!joined) ready = synced = false;
+          if (!joined) {
+            ready = synced = false;
+            connection("interrupted");
+          }
           connected();
         });
       return () => {

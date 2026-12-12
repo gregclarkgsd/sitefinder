@@ -179,6 +179,7 @@ function TeamNote({
 
 export function ProjectDrawer({
   project: p,
+  pendingUpdate,
   team,
   read,
   today,
@@ -186,6 +187,7 @@ export function ProjectDrawer({
   company,
 }: {
   project: Project;
+  pendingUpdate: boolean;
   team: string;
   read: Read;
   today: string;
@@ -237,6 +239,12 @@ export function ProjectDrawer({
       }}
     >
       <div className="break-words">
+        {pendingUpdate && (
+          <p role="status" className="text-sm rounded-md bg-muted p-3">
+            Workspace updates available. Save any draft before closing this
+            project. The list will refresh when you close it.
+          </p>
+        )}
         <h3>Project</h3>
         <dl>
           <div>

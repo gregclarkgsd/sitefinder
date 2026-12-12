@@ -1,4 +1,19 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+## Live update handling — 23:54 UTC
+
+The synthetic note command now adds a workspace-only refresh hint in
+the same transaction. No note text on the channel. While a project is
+open, the register shows a pending update instead of discarding the
+editor. Normal access checks, tab hiding and sign-out still clear data.
+If live updates disconnect the app offers a manual refresh.
+
+Compiled browser with simulated socket events: Alder and Birch each
+ignored the other team's update, retained an edited draft on their own
+update, refreshed on close, and reloaded after a socket interruption.
+The separate isolated --workspace walkthrough with PostgreSQL and Auth
+saved and restored each note, read both as viewer and closed all sessions.
+Not an end-to-end hosted Realtime or provider result.
+
 ## Workspace file delivery — 23:52 UTC
 
 The app, API and browser walkthrough now use the same private file route.
