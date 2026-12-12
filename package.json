@@ -12,6 +12,7 @@
     "build:workspace": "npm --prefix mini-crm run build",
     "test": "node --test *.test.js src/*.test.js supabase/functions/_shared/*.test.js",
     "start": "node server.js",
+    "start:workspace": "SITEFINDER_ACCESS_MODE=workspace SITEFINDER_WORKSPACE_UI=enabled node server.js",
     "mcp": "node mcp/stdio.js",
     "mcp:test": "node mcp/smoke-test.js",
     "mcp:http:test": "node mcp/http-smoke-test.js"

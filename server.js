@@ -2,6 +2,7 @@ import express from 'express';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
 import { assertSafeCcsFeedSnapshot } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createClient } from '@supabase/supabase-js';
@@ -37,6 +38,8 @@ const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
 const app = express();
 const PORT = process.env.PORT || 8787;
+const serveRegister = process.env.SITEFINDER_WORKSPACE_UI === 'enabled';
+if (serveRegister && !useWorkspaces) throw Error('The register requires workspace access mode');
 const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live/json/sitemarkers.json';
 const DETAILS = 'https://portal.ccscheme.org.uk/api/searchwebapi/getsiteposterdetails';
 const CACHE_TTL_MS = 30 * 60_000;
@@ -50,7 +53,14 @@ const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const researchIngestToken = process.env.RESEARCH_AGENT_INGEST_TOKEN;
 const researchIngestTokenHash = process.env.RESEARCH_AGENT_INGEST_TOKEN_SHA256;
-const siteFinderOrigin = String(process.env.SITEFINDER_URL || 'https://gsd-sitefinder.onrender.com').replace(/\/+$/, '');
+const legacyOrigin = 'https://gsd-sitefinder.onrender.com';
+const localOrigin = 'http://127.0.0.1:' + PORT;
+const siteFinderOrigin = String(process.env.SITEFINDER_URL || (useWorkspaces ? localOrigin : legacyOrigin)).replace(/\/+$/, '');
+if (serveRegister && (process.env.SITEFINDER_LOOPBACK === 'enabled'
+  ? siteFinderOrigin !== localOrigin
+  : !siteFinderOrigin.startsWith('https://') || new URL(siteFinderOrigin).origin !== siteFinderOrigin || siteFinderOrigin === legacyOrigin)) {
+  throw Error('Set SITEFINDER_URL to a dedicated HTTPS workspace origin');
+}
 const oauthIssuer = supabaseUrl ? `${supabaseUrl.replace(/\/+$/, '')}/auth/v1` : null;
 const mcpTokenHash = process.env.SITEFINDER_MCP_TOKEN_SHA256;
 const authClient = supabaseUrl && supabaseKey
@@ -167,12 +177,11 @@ async function requireSiteFinderAuth(req, res, next) {
 function validateMcpOrigin(req, res, next) {
   const origin = req.get('origin');
   if (!origin) return next();
-  const allowed = new Set([
-    'https://gsd-sitefinder.onrender.com',
+  const allowed = new Set(useWorkspaces ? [siteFinderOrigin] : [
+    legacyOrigin, siteFinderOrigin,
     'http://127.0.0.1:8787',
     'http://localhost:8787',
   ]);
-  if (process.env.SITEFINDER_URL) allowed.add(process.env.SITEFINDER_URL.replace(/\/+$/, ''));
   return allowed.has(origin)
     ? next()
     : res.status(403).json({ error: 'Origin not allowed' });
@@ -600,7 +609,7 @@ app.use('/api', requireSiteFinderAuth, (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled'});
+  if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled', workspaceUI:serveRegister?'ready':'disabled'});
   res.json({
     ok: Boolean(markerCache.data.length) || !markerCache.lastError,
     markerCacheStatus: markerCache.data.length
@@ -619,7 +628,16 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 // The legacy SPA reads directly from Supabase and has shared browser storage.
 // Do not expose that bundle on the workspace API, even for deep links.
 if (useWorkspaces) {
-  if (process.env.SITEFINDER_WORKSPACE_UI==='enabled') {
+  if (serveRegister) {
+    const bundle = path.join(root, 'mini-crm', 'dist');
+    const index = path.join(bundle, 'index.html');
+    const html = readFileSync(index, 'utf8');
+    const assets = [...html.matchAll(/(?:src|href)="\/workspace\/assets\/([\w.-]+\.(?:js|css))"/g)].map(match => match[1]);
+    if (!assets.some(file => file.endsWith('.js')) || !assets.some(file => file.endsWith('.css')) ||
+        !assets.every(file => statSync(path.join(bundle, 'assets', file)).size > 0)) {
+      throw Error('Missing workspace assets. Run npm run build:workspace first.');
+    }
+    app.get('/', (_req, res) => res.set('Cache-Control','no-store').redirect('/workspace/'));
     const url=new URL(supabaseUrl);
     if (url.origin!==supabaseUrl || url.protocol!=='https:' || !url.hostname.endsWith('.supabase.co')
         || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(supabaseKey||'')) {
@@ -634,7 +652,8 @@ if (useWorkspaces) {
       next();
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey}));
-    workspace.use(express.static(path.join(root,'mini-crm','dist'),{cacheControl:false}));
+    workspace.get(['/', '/index.html'], (_req, res) => res.sendFile(index, {cacheControl:false}));
+    workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));
     app.use('/workspace',workspace);
   }
   app.use((_req,res) => res.set('Cache-Control','no-store').status(404).json({error:'Workspace API only'}));

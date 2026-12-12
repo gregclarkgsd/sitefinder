@@ -70,7 +70,9 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false) {
     const port=server.address().port;
     process.env={SITEFINDER_ACCESS_MODE:'workspace',VITE_SUPABASE_URL:url,
       VITE_SUPABASE_PUBLISHABLE_KEY:key,PORT:String(port)};
-    if(workspaceUI)process.env.SITEFINDER_WORKSPACE_UI='enabled';
+    if(workspaceUI) Object.assign(process.env, {
+      SITEFINDER_WORKSPACE_UI:'enabled',SITEFINDER_LOOPBACK:'enabled',SITEFINDER_URL:'http://127.0.0.1:'+port
+    });
     if(history)process.env.SITEFINDER_WORKSPACE_HISTORY='enabled';
     await import('../../../server.js');
     const base='http://127.0.0.1:'+port;

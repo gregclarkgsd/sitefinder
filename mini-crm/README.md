@@ -43,7 +43,9 @@ Run `npm run build:workspace`. On a dedicated workspace host only, configure
 `SITEFINDER_ACCESS_MODE=workspace`, `SITEFINDER_WORKSPACE_UI=enabled`,
 `VITE_SUPABASE_URL` (hosted project origin), `VITE_SUPABASE_PUBLISHABLE_KEY`
 (modern publishable key only) and the correct `SITEFINDER_URL` at runtime.
-Use `npm start` and open `/workspace/`. No service key, provider credentials or legacy
+Use `npm run start:workspace` to set both mode flags and open `/`.
+The app redirects to `/workspace/`. Use a dedicated HTTPS origin, not the
+legacy Render URL. No service key, provider credentials or legacy
 client required. Do not point this at the single-company database. No persistent browser
 login: reload requires signing in again. Access is rechecked on tab return.
 
