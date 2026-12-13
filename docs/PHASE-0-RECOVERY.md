@@ -52,7 +52,7 @@ publications, cron or provider settings travel with these records.
    tools on PATH. Eleven input types: 70 synthetic rows, 14 accepted across
    seven tables, 56 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
-   passed. This does not implement a live importer or a persistent quarantine.
+   passed. This restore is separate from the synthetic private archive below.
 
 ### Recovery into discovery · 13 December
 
@@ -100,7 +100,7 @@ before the existing restore test. Neither script is a real-data importer.
 2. [Read](../scripts/security/staging/read-history.sql): one repeatable-read,
    read-only snapshot, no source DDL or installed functions. Compare
    synthetic account status and staff decisions at source. Return fresh
-   random tokens, relationships, flags, categories and a project digest.
+   random tokens, relationships, flags, categories and a full evidence digest.
    No Auth row, email, team name or account ID crosses to the reviewer.
    Require finite nonfuture send time and nonblank Gmail ID on the same
    lead. This does not prove delivery, consent or ownership. A project
@@ -112,17 +112,29 @@ before the existing restore test. Neither script is a real-data importer.
    any source reply that points to another project's lead before output.
 4. [Receive](../scripts/security/staging/review-history.sql): typed temporary
    rows over stdin, separate login without access to the source database.
-   Both a disconnect and a retry with new tokens and explicit rollback must
-   reproduce 2,000 raw projects, three with paired evidence, nine with
+   Both a disconnect and a retry with new tokens and explicit rollback leave
+   the archive empty. The valid batch has 2,000 raw projects, three with paired evidence, nine with
    contact holds and two with both. This includes explicit suppressions
    (including a separate site matching a suppressed lead without an
    unsubscribe timestamp) and message-only matches on the inbound sender or outbound recipient,
-   never the receiving team mailbox. Check for residual tables from fresh sessions
-   and for business rows before continuing the two-contractor restore.
+   never the receiving team mailbox. No workspace rows are written.
+5. [Hold](../scripts/security/staging/history-hold.sql): commit one fictional
+   batch under a private schema with RLS, no app access and a separate
+   read-only audit account. A retry with the first snapshot's different
+   IDs must stop at the single batch receipt and preserve the second snapshot.
+   [Seal](../scripts/security/staging/seal-history.sql) under a short exclusive
+   lock, revoke intake, disable its login and recompare the source digest.
+6. [Read back](../scripts/security/staging/audit-history.sql) as the auditor.
+   Dump only the sealed schema through memory into a new database and repeat
+   the comparison against the original digest. Both copies must deny reads
+   by anon, authenticated and service_role, with no publication membership.
+   The session role and policy checks assume a trusted fixture owner. During
+   intake only the controlled test client writes; no external logins.
 
-The destination is another database **on the same disposable cluster**,
-not a separate host. No persistent quarantine, verified ownership, approved
-backup, machine-crash test or proof of secure erasure. The fixture and
+All three databases are **on the same disposable cluster**, not separate
+hosts. This private hold survives disconnects within the rehearsal; it
+is not a production quarantine, verified ownership, approved backup,
+machine-crash test or proof of secure erasure. The fixture and
 offline cluster may remain on disk; use fictional records only. A real
 exercise still requires independent review and explicit approval.
 
@@ -150,10 +162,12 @@ not assumed automated. All projects still have raw data and **none**
 transfer. The categories cannot grant access, remove a contact hold or
 establish historical staff membership. No actual staff roster was read.
 
-The source emits a SHA-256 digest over sorted project tokens, decision
-categories and raw/marker hold flags. A swapped consistent/conflict pair
-failed the destination comparison despite unchanged totals. This checks
-accidental changes, not authenticity or integrity of every child row.
+The source emits SHA-256 over token-ordered JSONB records (same PostgreSQL
+version, UTF-8 and newline separator). The destination reconstructs them
+from typed columns. Swapped consistent/conflict decisions, a moved call
+and swapped message holds each failed independently. This checks accidental
+changes including child references, not origin authentication. The digest
+and masked records are delivered by the same rehearsal process.
 
 Separate 70-row restore regression: a second, unmapped team decision
 previously disappeared in a join, leaving one apparent owner. Keep all

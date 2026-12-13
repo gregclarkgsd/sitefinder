@@ -133,43 +133,95 @@ function verifyFixture(rows) {
 
 // Send only validated UUIDs, closed categories and booleans to a second
 // database. Nothing from the source is interpolated into SQL or argv.
-function review({rows,digest}, interrupt, swap=false) {
+function review({rows,digest}, mode) {
   verifyFixture(rows);
   const lines = rows.map(({kind,token,project,lead,flags:f}) =>
     [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,f.ownership].join(','));
-  if (swap) {
+  if (mode === 'decisions') {
     const i = rows.findIndex(row => row.flags.ownership === 'consistent');
     const j = rows.findIndex(row => row.flags.ownership === 'conflict');
     lines[i] = lines[i].replace(/,consistent$/,',conflict');
     lines[j] = lines[j].replace(/,conflict$/,',consistent');
   }
+  if (mode === 'call') {
+    const i = rows.findIndex(r => r.flags.activity === 'call' && r.project);
+    const j = rows.findIndex(r => r.flags.activity === 'unknown');
+    lines[i] = lines[i].replace(rows[i].project,rows[j].project);
+  }
+  if (mode === 'suppression') {
+    const i = rows.findIndex(r => r.flags.partyHold);
+    const j = rows.findIndex(r => r.flags.partyHold === false && r.flags.activity === 'reply' && !r.lead);
+    lines[i] = lines[i].replace(/,true,$/,',false,');
+    lines[j] = lines[j].replace(/,false,$/,',true,');
+  }
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-v','decision_digest='+digest,
-    '-v','interrupt='+Number(interrupt),'-f','scripts/security/staging/review-history.sql',
+    '-v','interrupt='+Number(mode === 'disconnect'),'-v','persist='+Number(mode !== 'rollback'),
+    '-f','scripts/security/staging/review-history.sql',
   ], {encoding:'utf8',input:lines.join('\n')+'\n'});
-  if (swap) {
-    check(result.status === 3 && result.stderr.includes('Project decision mismatch'),
-      'relabelled decision not rejected by source digest');
+  if (['decisions','call','suppression'].includes(mode)) {
+    check(result.status === 3 && result.stderr.includes('History evidence mismatch'),
+      mode+' change not rejected by source digest');
+  } else if (mode === 'duplicate') {
+    check(result.status === 3 && result.stderr.includes('batch_pkey'), 'second deposit not refused');
   } else {
-    check(result.status === 0 && result.stdout.trim() === (interrupt ? 'disconnect' : 'rolled back'),
-      'review reconciliation failed');
+    check(result.status === 0 && result.stdout.trim() ===
+      ({disconnect:'disconnect',rollback:'rolled back',commit:'held'})[mode],
+      'review reconciliation failed: '+mode);
   }
   const fresh = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
-    '-c', "select not exists(select from pg_catalog.pg_class where relname='held')",
+    '-c', "select not exists(select from pg_catalog.pg_class where relname='held' and relpersistence='t')",
   ], {encoding:'utf8'});
   check(fresh.status === 0 && fresh.stdout.trim() === 't','review table survived disconnect');
+}
+
+function audit(db,digest,sealed=false) {
+  const result = spawnSync('psql', [
+    '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_audit','-d',db,
+    '-v','empty='+Number(!digest),'-v','sealed='+Number(sealed),'-v','decision_digest='+(digest ?? ''),
+    '-f','scripts/security/staging/audit-history.sql',
+  ], {encoding:'utf8'});
+  check(result.status === 0 && result.stdout.trim() === 't','private history readback: '+db);
+  if (!sealed) return;
+  for (const role of ['anon','authenticated','service_role']) {
+    const denied = spawnSync('psql', [
+      '-XqAt','-v','ON_ERROR_STOP=1','-d',db,
+      '-c','begin read only; set local role '+role+'; select count(*) from history_hold.records; rollback',
+    ], {encoding:'utf8'});
+    check(denied.status !== 0 && denied.stderr.includes('permission denied for schema history_hold'),
+      'expected private schema denial: '+role);
+  }
 }
 
 const snapshot = read();
 const first = snapshot.rows;
 const tokens = verifyFixture(first);
-review(snapshot,false,true);
-review(snapshot,true);
+for (const mode of ['decisions','call','suppression','disconnect']) {
+  review(snapshot,mode);
+  audit('sf_restore');
+}
 const second = read();
 check(![...verifyFixture(second.rows).keys()].some(key => tokens.has(key)), 'token reused on retry');
-review(second,false);
+review(second,'rollback');
+audit('sf_restore');
+review(second,'commit');
+audit('sf_restore',second.digest);
+review(snapshot,'duplicate');
+audit('sf_restore',second.digest);
+const seal = spawnSync('psql', [
+  '-XqAt','-v','ON_ERROR_STOP=1','-d','sf_restore','-v','decision_digest='+second.digest,
+  '-f','scripts/security/staging/seal-history.sql',
+], {encoding:'utf8'});
+check(seal.status === 0,'intake seal');
+audit('sf_restore',second.digest,true);
+// Only the private schema goes to a fresh, otherwise blank rehearsal DB.
+const dump = spawnSync('pg_dump',['-Fc','-n','history_hold','sf_restore'],{maxBuffer:4*1024*1024});
+check(dump.status === 0,'private backup');
+const restore = spawnSync('pg_restore',['-e','-1','-d','sf_archive'],{input:dump.stdout});
+check(restore.status === 0,'private restore');
+audit('sf_archive',second.digest,true);
 function expectReject(rows, reason) {
   try { reconcile(rows); } catch (e) {
     if (e.message === 'Offline history: '+reason) return;
@@ -185,4 +237,4 @@ expectReject(first.with(pi,{...first[pi],flags:{...first[pi].flags,ownership:'ap
 const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
-console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 9 contact holds, 2 overlapping; swapped decisions rejected');
+console.log('Read-only history: '+size+' held; 3 paired sends, 9 contact holds, 2 overlapping; decisions, calls and holds bound; separate restore matched');

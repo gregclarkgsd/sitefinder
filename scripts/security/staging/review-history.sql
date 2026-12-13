@@ -1,4 +1,4 @@
--- Receive only typed synthetic history over stdin. No public or durable rows.
+-- Receive only typed synthetic history over stdin. Never write application rows.
 \set ON_ERROR_STOP on
 begin;
 set local search_path=pg_catalog;
@@ -12,31 +12,10 @@ do $$ begin
     then raise exception 'Not an isolated review connection'; end if;
 end $$;
 
-create temporary table held (
-  kind text not null check(kind in ('project','lead','reply','communication','link','enrichment',
-    'suppression','tracking','note','task','save')),
-  token uuid primary key, project uuid, lead uuid,
-  raw boolean, marker_hold boolean, paired boolean, incomplete boolean, recipient_hold boolean,
-  activity text check(activity in ('call','reply','outbound','unknown')),
-  party_hold boolean,
-  ownership text check(ownership in ('consistent','conflict','missing','inactive','disputed','restricted','unreviewed')),
-  check ((kind='project')=(ownership is not null)),
-  check ((kind='project')=(raw is not null) and (kind='project')=(marker_hold is not null)),
-  check ((kind='lead')=(paired is not null) and (kind='lead')=(incomplete is not null)
-    and (kind='lead')=(recipient_hold is not null)),
-  check ((kind='communication')=(activity is not null) and (kind='communication')=(party_hold is not null))
-) on commit drop;
+create temporary table held (like history_hold.shape including all) on commit drop;
 \copy pg_temp.held from pstdin with (format csv)
-
-select encode(sha256(convert_to(
-  string_agg(token::text||':'||ownership||':'||raw::int||':'||marker_hold::int,',' order by token),
-  'UTF8')),'hex') is not distinct from :'decision_digest' as matched
-from pg_temp.held where kind='project'
-\gset
-\if :matched
-\else
-  do $$ begin raise exception 'Project decision mismatch'; end $$;
-\endif
+\set held_relation pg_temp.held
+\ir history-digest.sql
 
 do $$ declare summary record;
 begin
@@ -65,9 +44,17 @@ begin
     is distinct from (2000::bigint,2000::bigint,3::bigint,9::bigint,2::bigint)
     then raise exception 'Unexpected project evidence totals'; end if;
 end $$;
+-- Single sealed rehearsal: even a retry with all-new tokens must stop.
+insert into history_hold.batch(digest) values (decode(:'decision_digest','hex'));
+insert into history_hold.records select * from pg_temp.held;
 \if :interrupt
   \echo disconnect
   \quit
 \endif
-rollback;
-\echo rolled back
+\if :persist
+  commit;
+  \echo held
+\else
+  rollback;
+  \echo rolled back
+\endif

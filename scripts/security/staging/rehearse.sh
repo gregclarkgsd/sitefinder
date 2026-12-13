@@ -74,7 +74,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   pg_restore -e -d sf_history "$socket/synthetic.dump"
   history_db=(psql -XqAt -v ON_ERROR_STOP=1 -d sf_history)
   "${history_db[@]}" -f "$stage/seed-history.sql"
-  "${restore[@]}" -f "$stage/check-rollback.sql" -c 'create role sf_history_review login noinherit'
+  "${restore[@]}" -1 -f "$stage/history-hold.sql"
   # Confirm the reader cannot change a source record even outside the read-only
   # transaction. The predicate also prevents any change on a broken fixture.
   if failure=$("${history_db[@]}" -U sf_history_reader -c 'begin read write; update public.outreach_leads set sent_at=null where false; rollback' 2>&1); then
@@ -82,6 +82,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     exit 1
   fi
   [[ "$failure" == *'permission denied for table outreach_leads'* ]] || exit 1
+  createdb sf_archive
   node "$stage/history-contract.js"
   "${restore[@]}" -f "$stage/check-interruption.sql"
   # Two valid foreign keys that contradict each other must not be silently joined.

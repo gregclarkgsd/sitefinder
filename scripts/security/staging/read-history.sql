@@ -141,13 +141,15 @@ evidence(kind,project_id,token,lead_id,flags) as (
   union all select 'tracking',project_id,gen_random_uuid(),null,'{}' from public.lead_tracking
   union all select 'link',project_id,gen_random_uuid(),null,'{}' from public.attio_sync_links
   union all select 'enrichment',project_id,gen_random_uuid(),null,'{}' from public.ccs_project_enrichment
+), masked as materialized (
+  select e.kind,e.token,p.token as project,l.token as lead,
+    e.project_id is not null and p.token is null as "missingParent",e.flags
+  from evidence e left join projects p using(project_id) left join leads l on l.id=e.lead_id
 )
-select jsonb_build_object('kind',e.kind,'token',e.token,'project',p.token,'lead',l.token,
-  'missingParent',e.project_id is not null and p.token is null,'flags',e.flags)
-from evidence e left join projects p using(project_id) left join leads l on l.id=e.lead_id
+select to_jsonb(m) from masked m
 union all
--- Independent of output ordering. A reassignment can leave all counts equal.
+-- Bind the full graph, including unassigned calls and each child relationship.
 select jsonb_build_object('decisionDigest',encode(sha256(convert_to(
-  string_agg(token::text||':'||ownership||':'||raw::int||':'||marker_hold::int,',' order by token),
-  'UTF8')),'hex')) from projects;
+  string_agg(to_jsonb(m)::text,E'\n' order by token),
+  'UTF8')),'hex')) from masked m;
 rollback;
