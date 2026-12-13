@@ -39,6 +39,17 @@ render expand | "${pg[@]}"
   select gen_random_uuid(),'sf-'||bot||'-abc123@example.test',now()
   from unnest(array['botone','bottwo']) bot"
 "${pg[@]}" -f "$stage/token-expiry.sql"
+# Recreate the old function body only inside this temporary database.
+# The update must reproduce the fingerprint of the current fresh schema.
+"${pg[@]}" -f - <<'SQL'
+create or replace function sitefinder_authz.active_account(actor uuid)
+returns boolean language sql stable security invoker set search_path='' as $$
+  select exists(select from auth.users u where u.id=actor and u.deleted_at is null
+    and u.is_anonymous is false and u.email_confirmed_at<=statement_timestamp()
+    and (u.banned_until is null or u.banned_until<=statement_timestamp()))
+$$;
+\ir scripts/security/hosted/finite-account-dates.sql
+SQL
 "${pg[@]}" -f "$stage/evidence-receipts.sql"
 "${pg[@]}" -f "$stage/session-test.sql"
 "${pg[@]}" -f "$stage/bind.sql"

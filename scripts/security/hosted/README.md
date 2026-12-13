@@ -4,6 +4,14 @@ From the repository root, Node 22. No project link, production snapshot,
 provider connection, invitations, scheduled work or website deployment.
 Never run the hosted steps in CI or against a project with real users.
 
+**13 December, 23:21 UTC.** Staging only: applied
+[synthetic_finite_account_dates](finite-account-dates.sql), version
+20261213232126. Do not replay. The fresh schema already uses the new
+definition. The local network-disabled `bash scripts/security/hosted/ci.sh`
+recreates the old account check and exercises the guarded upgrade before
+worker binding. Keep the previous body for comparison only; don't restore
+an account rule that permits an unbounded confirmation date.
+
 ## Provider return walkthrough
 
 With approved rotation of the three synthetic human passwords, confirm
