@@ -167,7 +167,30 @@ updated register-history.sql passed admin note edits and recovery for both
 teams, both read-only viewer selections, and zero sessions/active workers
 at close. Separate runs, not an end-to-end hosted import. No hosted changes.
 
-## 13 December · 00:07 UTC · workspace imports (local only)
+## 13 December · 21:30 UTC · reviewed history before import (offline only)
+
+Run `bash scripts/security/hosted/offline.sh` with PostgreSQL 17 and Node 22
+on PATH. [Two dedicated logins](../scripts/security/staging/import-recovery.sql)
+test the same territory with opposite exclusions. Before this change the
+first unreviewed batch succeeded. Now each operator must first bind an
+independently reviewed list to its licence. Never infer an empty list from
+missing history. The expected SHA-256 input is UTF-8: lowercase tenant UUID,
+colon, then unique canonical decimal site numbers sorted as text (C collation)
+joined with commas. An explicitly reviewed empty list ends at the colon.
+Do not derive approval from the importer's own data. This integrity check
+does not verify the operator's decision or the completeness of a real list.
+
+Both logins saw zero new on baseline, one new, one changed and one withheld
+on the delta, then no new or changed on an alias replay. Mixed batches
+publish only accepted counts; the withheld count is private. Foreign,
+duplicate alias, zero-padded, entirely withheld and same-count substitution
+cases did not publish or advance the cursor. Six receipts, four projects,
+zero leads or CRM links before rollback. This is a **pre-import** safeguard:
+it does not remove earlier publications. Stop imports and reconcile existing
+rows and ownership separately before changing the reviewed list. No live
+history transfer, automatic creation of holds or hosted rollout.
+
+## 13 December · 00:07 UTC · workspace imports (historical, local only)
 
 [Private catalogue command](../scripts/tenancy/import-ccs.sql) for the full
 isolated overlay, not a Supabase migration or a change to the live importer.
@@ -181,7 +204,8 @@ fixture rollback. In one transaction create sf_catalogue_writer NOLOGIN
 NOINHERIT NOBYPASSRLS, load the command, and create two separate test
 roles. Grant only schema usage and EXECUTE on import_ccs to each.
 Insert one enabled ccs_licences row per synthetic tenant, bound to the
-role name and a future expiry. Use SET SESSION AUTHORIZATION with the
+role name and a future expiry. For the historical no-hold fixture only,
+explicitly attest an empty list as above before running. Use SET SESSION AUTHORIZATION with the
 fixture roles only inside this disposable database. No shared connection
 or user-provided tenant selector can substitute for this binding.
 

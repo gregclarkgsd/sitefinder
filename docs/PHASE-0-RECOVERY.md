@@ -6,6 +6,9 @@ contractors. Agreement review is on the [commercial launch checklist](COMMERCIAL
 not a development gate. Historical record attribution remains unverified. This
 does not make existing GSD data available to new subscribers. A future
 contractor starts empty and needs its own confirmed source entitlement.
+The [offline import rehearsal](PHASE-0-SECURITY.md#13-december--2130-utc--reviewed-history-before-import-offline-only)
+tests a separately reviewed exclusion list so unresolved projects do not
+reappear as new opportunities. It does not provision a real exclusion list.
 
 ## Inventory and disposition
 

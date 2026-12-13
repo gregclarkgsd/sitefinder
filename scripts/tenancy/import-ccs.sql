@@ -22,6 +22,9 @@ create table sitefinder_authz.ccs_licences (
   expires_at timestamptz not null,
   enabled boolean not null default false,
   site_details boolean not null default false,
+  -- Only the operator can attest a reconciled history (including an
+  -- empty list for a new tenant). NULL means not reviewed.
+  reviewed_hold_digest bytea check (octet_length(reviewed_hold_digest)=32),
   last_batch uuid,
   refreshed_at timestamptz,
   check ((last_batch is null)=(refreshed_at is null))
@@ -45,6 +48,19 @@ grant select, update(last_batch,refreshed_at) on sitefinder_authz.ccs_licences t
 create policy own_licence on sitefinder_authz.ccs_licences to sf_catalogue_writer
   using(importer=session_user and enabled and expires_at>statement_timestamp())
   with check(importer=session_user and enabled and expires_at>statement_timestamp());
+
+-- Never seed a contractor's holds from another workspace or from visible
+-- contacts. Operator-only, canonical CCS project numbers, no free text.
+create table sitefinder_authz.ccs_history_holds (
+  tenant_id uuid not null references sitefinder_authz.ccs_licences(tenant_id),
+  site_number text not null check (site_number ~ '^[1-9][0-9]{0,23}$'),
+  primary key(tenant_id,site_number)
+);
+alter table sitefinder_authz.ccs_history_holds enable row level security;
+revoke all on sitefinder_authz.ccs_history_holds from public,anon,authenticated,service_role;
+grant select on sitefinder_authz.ccs_history_holds to sf_catalogue_writer;
+create policy own_history on sitefinder_authz.ccs_history_holds for select to sf_catalogue_writer
+  using (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences));
 
 grant select(tenant_id,project_id,payload_hash,last_changed_at,is_active,
     project_name,client,main_contractor,local_authority,source_data),
@@ -105,12 +121,16 @@ declare
   added int;
   changed int;
   total int;
+  withheld int;
+  reconciled boolean;
 begin
   select * into licence from sitefinder_authz.ccs_licences
     where tenant_id=workspace and importer=session_user for update;
   if not found or licence.expires_at<=clock_timestamp() then
     raise exception 'No current source rights' using errcode='42501';
   end if;
+  if licence.reviewed_hold_digest is null
+    then raise exception 'Source history review required' using errcode='42501'; end if;
   observed:=clock_timestamp();
   if batch is null or captured_at is null or not isfinite(captured_at)
     or captured_at>observed or captured_at<=licence.refreshed_at
@@ -118,7 +138,7 @@ begin
     or octet_length(markers::text)>16000000 or jsonb_array_length(markers) not between 1 and 25000
     then raise exception 'Invalid or outdated CCS batch'; end if;
   if exists(select from jsonb_array_elements(markers) m where
-      jsonb_typeof(m->'Id') is distinct from 'string' or (m->>'Id') !~ '^(site)?[0-9]{1,24}$'
+      jsonb_typeof(m->'Id') is distinct from 'string' or (m->>'Id') !~ '^(site)?[1-9][0-9]{0,23}$'
       or jsonb_typeof(m->'Name') is distinct from 'string' or length(btrim(m->>'Name')) not between 1 and 500
       or jsonb_typeof(m->'LaId') is distinct from 'string' or not (m->>'LaId'=any(licence.authorities))
       or jsonb_typeof(m->'Client') not in ('null','string')
@@ -149,7 +169,13 @@ begin
             and jsonb_typeof(entry.value) not in ('null','string')))
       )) then raise exception 'CCS site details not accepted'; end if;
 
-  with projected as (
+  -- Fail a duplicate batch even when both spellings would be held.
+  if exists(select from jsonb_array_elements(markers) m
+    group by regexp_replace(m->>'Id','^site','') having count(*)>1)
+    then raise exception 'Duplicate CCS project'; end if;
+  with holds as materialized (
+    select site_number from sitefinder_authz.ccs_history_holds where tenant_id=workspace
+  ), projected as (
     select regexp_replace(m->>'Id','^site','') as number,
       jsonb_strip_nulls(jsonb_build_object(
         'Name',btrim(m->>'Name'),'LaId',m->>'LaId','MainContractor',m->>'MainContractor',
@@ -163,6 +189,10 @@ begin
         'SiteStartDate',(m->'Detail'->>'SiteStartDate')::date,'SiteEndDate',(m->'Detail'->>'SiteEndDate')::date,
         'LastVisitDate',(m->'Detail'->>'LastVisitDate')::date)) end as detail
     from jsonb_array_elements(markers) m
+  ), eligible as (
+    select f.* from projected f where not exists (
+      select from holds h where h.site_number=f.number
+    )
   ), resolved as (
     select coalesce(p.project_id,'site'||f.number) as key,f.data,
       -- An unchanged marker may reuse its last verified snapshot. Never
@@ -172,7 +202,7 @@ begin
       case when f.detail is not null then captured_at
         when licence.site_details and p.is_active and p.source_data=f.data then p.detail_last_checked_at end as checked,
       p.project_id is null as fresh,p.payload_hash as previous
-    from projected f left join public.ccs_projects p on p.tenant_id=workspace
+    from eligible f left join public.ccs_projects p on p.tenant_id=workspace
       and p.project_id ~ '^(site)?[0-9]+$' and regexp_replace(p.project_id,'^site','')=f.number
   ), aligned as materialized (
     select *,encode(sha256(convert_to(jsonb_build_array(data,detail)::text,'UTF8')),'hex') as fingerprint
@@ -195,9 +225,17 @@ begin
     returning project_id
   )
   select count(*),count(*) filter(where fresh and licence.last_batch is not null),
-    count(*) filter(where not fresh and previous<>fingerprint) into total,added,changed
+    count(*) filter(where not fresh and previous<>fingerprint),
+    (select count(*) from projected)-(select count(*) from eligible),
+    (select sha256(convert_to(workspace::text||':'||coalesce(
+      string_agg(site_number,',' order by site_number collate "C"),''),'UTF8')) from holds)
+      =licence.reviewed_hold_digest
+    into total,added,changed,withheld,reconciled
     from written join aligned on key=project_id;
-  if total<>jsonb_array_length(markers) or licence.expires_at<=clock_timestamp() then
+  if reconciled is not true then
+    raise exception 'Source history review required' using errcode='42501';
+  end if;
+  if total=0 or total+withheld<>jsonb_array_length(markers) or licence.expires_at<=clock_timestamp() then
     raise exception 'CCS batch not accepted'; end if;
   update sitefinder_authz.ccs_licences set last_batch=batch,refreshed_at=captured_at
     where tenant_id=workspace;
@@ -205,7 +243,8 @@ begin
   insert into public.workspace_imports(tenant_id,batch_id,captured_at,imported_at,
       baseline,accepted,new_projects,changed_projects)
     values(workspace,batch,captured_at,clock_timestamp(),licence.last_batch is null,total,added,changed);
-  return jsonb_build_object('baseline',licence.last_batch is null,'accepted',total,'new',added,'changed',changed);
+  return jsonb_build_object('baseline',licence.last_batch is null,'accepted',total,'new',added,
+    'changed',changed,'withheld',withheld);
 end $$;
 
 revoke all on function sitefinder_authz.import_ccs(uuid,uuid,timestamptz,jsonb)

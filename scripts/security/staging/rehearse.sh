@@ -163,6 +163,7 @@ for db in sf_ci sf_restore; do
   psql -X -q -v ON_ERROR_STOP=1 -d "$db" -f "$stage/isolation.sql"
   echo "Isolation passed on $db"
 done
+"${restore[@]}" -f "$stage/import-recovery.sql"
 
 # Require real overlap, not just parallel process launches. psql's shell
 # command runs after the coordinator locks the start gate.
