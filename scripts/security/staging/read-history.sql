@@ -69,7 +69,7 @@ with trim_chars as (
 ), accounts as (
   select id,lower(btrim(email,ws)) as mailbox,
     (deleted_at is null and is_anonymous is false and isfinite(email_confirmed_at)
-      and email_confirmed_at<=now() and (banned_until is null or banned_until<=now())) is true as active
+      and email_confirmed_at<=now() and (banned_until is null or (isfinite(banned_until) and banned_until<=now()))) is true as active
   from auth.users cross join trim_chars
 ), members as materialized (
   select a.*,s.team,count(*) over(partition by mailbox) as aliases
@@ -108,7 +108,8 @@ with trim_chars as (
     when d.project_id in (select project_id from bad_assignments) then 'conflict'
     when bool_or(a.actor is not null and m.active is not true) then 'inactive'
     when bool_or(a.actor is not null and (m.team is distinct from d.team or m.aliases<>1
-      or m.mailbox is null or m.mailbox !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')) then 'conflict'
+      or m.mailbox is null or m.mailbox !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+      or m.mailbox ~ U&'[\00a0\1680\2000-\200a\2028\2029\202f\205f\3000\feff]')) then 'conflict'
     when bool_or(a.actor is null) then 'missing'
     else 'consistent' end as result
   from decisions d left join actors a using(project_id) left join members m on a.actor=m.id

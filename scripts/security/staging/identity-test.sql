@@ -36,4 +36,17 @@ do $$ begin
     then raise exception 'Deleted worker retained binding'; end if;
 end $$;
 rollback to account_changes;
+update auth.users set email_confirmed_at='-infinity' where id='10000000-0000-4000-8000-000000000001';
+update auth.users set banned_until='-infinity' where id='10000000-0000-4000-8000-000000000002';
+set local role authenticated;
+do $$ declare actor uuid;
+begin
+  foreach actor in array array['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002']::uuid[]
+  loop
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',actor)::text,true);
+    if exists(select from public.tenants) or exists(select from public.ccs_projects)
+      then raise exception 'Non-finite account date accepted'; end if;
+  end loop;
+end $$;
+rollback to account_changes;
 release savepoint account_changes;

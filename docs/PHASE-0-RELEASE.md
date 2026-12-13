@@ -29,6 +29,18 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:18 UTC · Offline account evidence fix. Added two malformed staff
+  cases; the prior restore failed its single-member assertion. Require
+  finite confirmation and, where present, ban end dates. Reject internal
+  Unicode whitespace before assigning a valid masked address. Only one
+  of 13 former-staff fixture users qualifies; both tenant checks deny
+  non-finite dates. Node 22, PostgreSQL 17: `bash scripts/security/hosted/offline.sh`
+  and `bash scripts/security/hosted/ci.sh` passed. The latter exercises
+  the generated fresh staging schema in a network-disabled container;
+  it does **not** update an existing service. Reconcile the active_account
+  definition before a hosted change. [Prior CI on aa0f449](https://github.com/gregclarkgsd/sitefinder/actions/runs/49177608271)
+  passed all four checks.
+
 - 23:15 UTC · [Expanded private history rehearsal](PHASE-0-RECOVERY.md#expanded-fictional-cohort--13-december-2315-utc).
   Node 22 and PostgreSQL 17, `bash scripts/security/hosted/offline.sh`
   exited 0, including both contractors and disposal. 11,182 fictional

@@ -88,12 +88,20 @@ insert into address_tokens(address)
     select marker_email from public.ccs_projects
   ) x where addr is not null;
 
+-- Reject embedded Unicode whitespace before replacing an address with a
+-- syntactically valid token. [:space:] alone misses these in the C locale.
+create function pg_temp.valid_address_key(addr text) returns boolean
+language sql immutable strict set search_path='' as $$
+  select addr ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+    and addr !~ U&'[\00a0\1680\2000-\200a\2028\2029\202f\205f\3000\feff]'
+$$;
+
 create function pg_temp.mask_address(addr text) returns text
 language plpgsql stable strict set search_path='' as $$
 declare result text;
 begin
   select token into strict result from pg_temp.address_tokens where address=pg_temp.address_key(addr);
-  if pg_temp.address_key(addr) !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+  if not pg_temp.valid_address_key(pg_temp.address_key(addr))
     then return 'invalid-'||split_part(result,'@',1); end if;
   return result;
 end $$;

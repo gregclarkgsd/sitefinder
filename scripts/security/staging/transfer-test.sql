@@ -140,10 +140,11 @@ insert into source_members values
   update auth.users set banned_until=now()+interval '1 day' where email='one@example.test';
   insert into auth.users(id,email,email_confirmed_at,deleted_at,is_anonymous)
     select gen_random_uuid(),k||'@example.test',
-      case when k='future' then now()+interval '1 day' when k<>'unconfirmed' then now() end,
+      case when k='future' then now()+interval '1 day'
+        when k='indefinite' then '-infinity'::timestamptz when k<>'unconfirmed' then now() end,
       case when k='deleted' then now() end,k='anonymous'
     from unnest(array['future','unconfirmed','deleted','anonymous','unassigned','rejected',
-      'conflict','duplicate-address','DUPLICATE-ADDRESS']) k;
+      'conflict','duplicate-address','DUPLICATE-ADDRESS','indefinite',U&'bad\202faddress']) k;
   insert into source_members
     select id,'alpha','member',email<>'rejected@example.test' from auth.users
     where email not in ('one@example.test','two@example.test','unassigned@example.test')
@@ -210,9 +211,10 @@ select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
       select actor,min(slug) slug,min(member_role) member_role from pg_temp.source_members
       group by actor having count(*)=1 and bool_and(reviewed is true)
     ) d on d.actor=u.id
-    where u.deleted_at is null and u.is_anonymous is false and u.email_confirmed_at<=statement_timestamp()
-      and (u.banned_until is null or u.banned_until<=statement_timestamp())
-      and pg_temp.address_key(u.email) ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+    where u.deleted_at is null and u.is_anonymous is false
+      and isfinite(u.email_confirmed_at) and u.email_confirmed_at<=statement_timestamp()
+      and (u.banned_until is null or (isfinite(u.banned_until) and u.banned_until<=statement_timestamp()))
+      and pg_temp.valid_address_key(pg_temp.address_key(u.email))
       and not exists(select from auth.users x where x.id<>u.id
         and pg_temp.address_key(x.email)=pg_temp.address_key(u.email))) as actors,
   (select jsonb_agg(jsonb_build_object('project_id',pg_temp.mask_id('project',project_id),

@@ -228,10 +228,13 @@ addresses fail closed. This is a fixture, not a production Auth migration.
 
 - Normal restore: Alpha admin and Beta member. The agent's quote review
   returns only Beta's held quote, with no suggested contact action.
-- Separate former-staff scenario: of 11 synthetic identities, only the Beta
+- Separate former-staff scenario: of 13 synthetic identities, only the Beta
   member qualified. The banned Alpha author, deleted, anonymous, future or
   unconfirmed users, missing/rejected/conflicting decisions and both address
-  aliases were excluded. Alpha's suppression stayed under review and its
+  aliases were excluded, as were an unbounded confirmation timestamp
+  and an embedded non-ASCII space in an address. Invalid addresses must
+  not turn into plausible email tokens during masking.
+  Alpha's suppression stayed under review and its
   matching project stayed withheld. Beta saw exactly its seven rows; 63 of
   70 inputs were held. No leads or handoffs activated. Rollback rechecked.
 
