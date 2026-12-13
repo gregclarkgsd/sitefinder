@@ -29,6 +29,7 @@ import {
   buyerResearch,
   contractorId,
   discoveryTime,
+  newestFirst,
   quoteAwardLabels,
   quoteTiming,
   siteDate,
@@ -113,7 +114,7 @@ export function ProjectGrid({
         id: "seen",
         accessorFn: (p) => discoveryTime(p),
         sortUndefined: "last",
-        sortingFn: "basic",
+        sortingFn: (a,b) => newestFirst(b.original,a.original),
         header: heading("First seen", CalendarClock),
         cell: ({ row, getValue }) =>
           getValue() === undefined

@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import express from 'express';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+
+test('API and agent: two contractors catch up without misclassifying old or contacted jobs',async t=>{
+  const env=process.env;
+  process.env={NODE_ENV:'production',SITEFINDER_ACCESS_MODE:'workspace',
+    SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_WORKSPACE_IMPORTS:'enabled',
+    SITEFINDER_WORKSPACE_REVIEWS:'enabled',VITE_SUPABASE_URL:'https://fixture.invalid',
+    VITE_SUPABASE_PUBLISHABLE_KEY:'fixture'};
+  t.after(()=>{process.env=env});
+  const now='2026-07-03T09:00:00Z';
+  const cutoff='2026-07-01T22:59:59.123456Z';
+  t.mock.method(Date,'now',()=>Date.parse(now));
+  const request=globalThis.fetch;
+  const user='10000000-0000-4000-8000-000000000001';
+  const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
+  let outage=false, role='admin';
+  t.mock.method(globalThis,'fetch',async url=>{
+    const {origin,pathname,searchParams:q}=new URL(url);
+    assert.equal(origin,'https://fixture.invalid');
+    if(pathname==='/auth/v1/user')return Response.json({id:user,is_anonymous:false});
+    const tenant_id=teams.find(id=>q.get('tenant_id')==='eq.'+id);
+    assert.ok(tenant_id);
+    const team=tenant_id===teams[0]?'Alder':'Birch';
+    const rows=data=>Response.json(data.map(row=>({...row,tenant_id})),{
+      headers:{'Content-Range':data.length?'0-'+(data.length-1)+'/'+data.length:'*/0'}});
+    switch(pathname){
+      case '/rest/v1/tenant_members':return rows([{role}]);
+      case '/rest/v1/workspace_imports':return rows([{captured_at:now,imported_at:now,baseline:false,
+        accepted:4,new_projects:0,changed_projects:0}]);
+      case '/rest/v1/workspace_register_reviews':
+        assert.equal(q.get('user_id'),'eq.'+user);
+        return rows([{user_id:user,workspace_imports:{imported_at:cutoff}}]);
+      case '/rest/v1/ccs_projects':
+        return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
+          .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
+            source_data:{MainContractor:team+' Build',LaId:'Camden',Name:team+i},
+            site_closed:false,detail_last_checked_at:now})));
+      case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
+        channel:'phone',status:'logged',occurred_at:now}]);
+      case '/rest/v1/outreach_suppressions':
+        if(outage)return Response.json({message:'offline'},{status:400});
+        return rows([]);
+      case '/rest/v1/lead_tracking':
+      case '/rest/v1/outreach_leads':return rows([]);
+      default:throw Error('Unexpected path');
+    }
+  });
+  let app;
+  t.mock.method(express.application,'listen',function(){app=this});
+  await import('./server.js?discovery-test');
+  const server=createServer(app);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  for(const [i,id] of teams.entries()){
+    const team=i?'Birch':'Alder';
+    const api=async (args,status=200)=>{
+      const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects?'+new URLSearchParams(args),
+        {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
+      assert.equal(res.status,status,JSON.stringify(args));
+      return res.json();
+    };
+    const mcp=createSiteFinderMcpServer({client:{workspace:true,listProjects:()=>api({})}});
+    const agent=new Client({name:'discovery',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    await mcp.connect(right);
+    await agent.connect(left);
+    t.after(async()=>{await agent.close();await mcp.close()});
+    const search=args=>agent.callTool({name:'search_projects',arguments:args});
+    for (const [args,expected] of [
+      [{},[2,1,0,3]],
+      [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
+      [{contact:'contacted'},i?[2]:[1]],
+      [{new_since:'yesterday',location:'cam',contractor:team},[2]],
+      [{contractor:team,exact_match:true},[]],
+      [{location:'Camden',exact_match:true,seen_from:'2026-07-02',seen_to:'2026-07-02'},[2]],
+      [{new_since:'7'},[2,1,0]],
+    ]){
+      const names=expected.map(n=>team+n);
+      assert.deepEqual((await api(args)).projects.map(p=>p.Name),names);
+      const report=await search(args);
+      assert.ok(!report.isError);
+      assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
+    }
+    for(const bad of ['contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
+        'seen_from=2026-07-02&seen_to=2026-06-01','exact_match=0'])await api(bad,400);
+    role='viewer';
+    await api({new_since:'review'},503);
+    assert.equal((await search({new_since:'review'})).isError,true);
+    role='admin';
+    outage=true;
+    await api({contact:'new_uncontacted'},503);
+    assert.equal((await search({contact:'new_uncontacted'})).isError,true);
+    assert.equal((await api({})).coverage.missingHistory,4);
+    outage=false;
+  }
+});

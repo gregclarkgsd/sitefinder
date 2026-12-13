@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
+import { contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
   matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
-  buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -127,11 +128,11 @@ export function createSiteFinderMcpServer(options = {}) {
       client: z.string().trim().max(200).optional().describe('Exact or partial client name'),
       location: z.string().trim().max(200).optional().describe('Exact or partial local-authority/location name'),
       ...(client.workspace ? {
-        new_since: z.enum(['review','yesterday','7','30','90']).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        contact: z.enum(['new_uncontacted','contacted','queued','review']).optional().describe('New uncontacted excludes holds, queued outreach and already scheduled actions.'),
+        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, queued outreach and already scheduled actions.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
@@ -186,30 +187,22 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
-        throw Error('No personal review available in this workspace. Choose a date range.');
-      if (new_since==='review' && coverage?.missingDiscovery)
-        throw Error('Discovery dates are incomplete. Cannot confirm what arrived since review.');
+      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,exact_match};
+      const issue = coverage && discoveryIssue(discovery,feed.lastImport,coverage);
+      if (issue) throw Error(issue);
       const today = londonDay(Date.now());
-      const [from, to] = inboxRange({period:new_since}, today);
-      const match = (value, filter) => !filter || (client.workspace && exact_match
-        ? clean(value) === filter : lower(value).includes(lower(filter)));
+      const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today);
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
           if (!matchesSiteFinish(project,site_finish_quarter)) return false;
           if (!matchesPackage(project,main_contract_stage,trade_start_quarter)) return false;
-          const day=londonDay(discoveryTime(project));
-          if (new_since==='review') {
-            if (!discoveredAfter(project,feed.lastImport.reviewedThrough)) return false;
-          } else if (new_since && (!newDiscovery(project) || !inDateRange(day,from,to))) return false;
-          if (!inDateRange(day,seen_from,seen_to)) return false;
+          if (!discover(project)) return false;
           if (missing_site_contact!==undefined && (project.SiteClosed === true ||
               missing_site_contact!==missingSiteContact(project))) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
-          if (contact && !matchesContact(project,contact)) return false;
           if (!matchesBuyer(project,buyer_research)) return false;
           if (!matchesQuote(project,quote_review,today)) return false;
           if (!matchesQuoteAward(project,quote_award)) return false;
@@ -218,15 +211,14 @@ export function createSiteFinderMcpServer(options = {}) {
         const haystack = client.workspace ? projectSearchText(project)
           : lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));
         return (!query || haystack.includes(lower(query)))
-          && match(project.MainContractor,contractor)
+          && (client.workspace || !contractor || lower(project.MainContractor).includes(lower(contractor)))
           && (!clientFilter || lower(project.Client).includes(lower(clientFilter)))
-          && match(project.LaId,location)
+          && (client.workspace || !location || lower(project.LaId).includes(lower(location)))
           && inDateRange(project.SiteStartDate, startFrom, startTo)
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       if (client.workspace) {
-        matches.sort(quote_review || quote_award ? compareQuotes : (a,b)=>
-          (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
+        matches.sort(quote_review || quote_award ? compareQuotes : newestFirst);
       }
       return textResult({
         source: feed.source,

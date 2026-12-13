@@ -90,8 +90,7 @@ function quoteOrder(project) {
   return Number.isFinite(at) ? at : Infinity;
 }
 export function compareQuotes(a, b) {
-  return quoteOrder(a) - quoteOrder(b) ||
-    (discoveryTime(b) ?? -Infinity) - (discoveryTime(a) ?? -Infinity) || 0;
+  return quoteOrder(a) - quoteOrder(b) || newestFirst(a,b);
 }
 
 // The agent and the register use the same discovery and contact evidence.
@@ -105,9 +104,15 @@ export function newDiscovery(project, now = Date.now()) {
 }
 // Postgres serialises up to six fractional digits. A second import can
 // arrive within the same millisecond. Preserve the tail lost by Date.parse.
+const tail = value => Number((String(value).match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6));
+export function newestFirst(a,b) {
+  const left = discoveryTime(a), right = discoveryTime(b);
+  if (left === undefined) return right === undefined ? 0 : 1;
+  if (right === undefined) return -1;
+  return right-left || tail(b.FirstSeenAt)-tail(a.FirstSeenAt);
+}
 export function discoveredAfter(project, cutoff) {
   if (!newDiscovery(project) || !cutoff) return false;
-  const tail = value => Number((String(value).match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6));
   const delta = Date.parse(project.FirstSeenAt) - Date.parse(cutoff);
   return delta > 0 || (delta === 0 && tail(project.FirstSeenAt) > tail(cutoff));
 }

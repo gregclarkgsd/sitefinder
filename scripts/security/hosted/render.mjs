@@ -339,12 +339,15 @@ export async function visit({
             ...args,
           };
           const response = await request(t, "/mcp", 200, JSON.stringify(query));
+          const shortlist = "/api/projects?" + new URLSearchParams(query.params.arguments);
           if (args.new_since && i === 2) {
             assert.equal(response.result.isError, true);
+            await request(t,shortlist,503);
             continue;
           }
           const buyers = JSON.parse(response.result.content[0].text);
           const expected = args.contact && t === 1 ? [] : [names[t]];
+          assert.deepEqual((await request(t,shortlist)).projects.map(p=>p.Name),expected);
           assert.equal(buyers.total_matches, expected.length);
           assert.deepEqual(buyers.projects.map((p) => p.project_name), expected);
           assert.ok(buyers.projects.every((p) => t ? p.buyer_research === "recheck" :

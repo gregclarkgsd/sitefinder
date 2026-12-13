@@ -34,6 +34,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
+import { discoveryFilter, discoveryIssue, discoveryQuery, newestFirst } from './workspace-discovery.js';
 import { buyerFilters, compareQuotes, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
   matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
@@ -579,6 +580,12 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const buyer = req.query.buyer_research;
     const quote = req.query.quote_review;
     const award = req.query.quote_award;
+    const discovery = discoveryQuery.safeParse(req.query);
+    if (!discovery.success || (!historyEnabled &&
+        (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to)) ||
+        (!req.workspace && (discovery.data.contractor || discovery.data.location || discovery.data.exact_match))) {
+      return res.status(400).json({error:'Invalid or unavailable project discovery filter.'});
+    }
     if (award !== undefined && (!req.workspace || !historyEnabled || !packageEnabled || !quoteAwards.includes(award))) {
       return res.status(400).json({error:'Invalid or unavailable quote award filter.'});
     }
@@ -614,16 +621,21 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt) {
       return res.status(503).json({error:'Import changed during read. Refresh the register.'});
     }
-    if ((quote || award || buyer) && registerCoverage(all).missingHistory) {
+    const coverage = req.workspace ? registerCoverage(all) : null;
+    if ((quote || award || buyer) && coverage?.missingHistory) {
       return res.status(503).set('Cache-Control','private, no-store')
         .json({error:quote || award ? 'Quote history unavailable. Refresh before reviewing quotes.'
           : 'Contact history unavailable. Refresh before researching buyers.'});
     }
-    const reviewDay = quote ? londonDay(Date.now()) : undefined;
+    const issue = coverage && discoveryIssue(discovery.data,receipt,coverage);
+    if (issue) return res.status(503).set('Cache-Control','private, no-store').json({error:issue});
+    const reviewDay = londonDay(Date.now());
+    const discover = req.workspace && discoveryFilter(discovery.data,receipt,reviewDay);
     const filtered = all.filter(x => {
       const haystack = req.workspace ? projectSearchText(x) : [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
         && (!q || haystack.toLowerCase().includes(q))
+        && (!discover || discover(x))
         && matchesSiteFinish(x, quarter)
         && matchesPackage(x,stage,start)
         && matchesBuyer(x,buyer)
@@ -631,14 +643,14 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         && matchesQuoteAward(x,award)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
-    if (quote || award) filtered.sort(compareQuotes);
+    if (req.workspace) filtered.sort(quote || award ? compareQuotes : newestFirst);
     if (req.workspace && !(await stillSelected(req.workspace))) {
       return res.status(403).json({error:'Workspace access changed'});
     }
     res.set('Cache-Control', 'private, no-store');
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
-      ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role} : {}),
+      ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage} : {}),
       stale: req.workspace ? null : markerStatus() !== 'ready' || (authClient != null && scheduleStatus() !== 'ready'),
       total: filtered.length, projects: filtered,
     });

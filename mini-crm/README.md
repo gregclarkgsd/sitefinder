@@ -133,6 +133,17 @@ for a contractor or location dropdown match. Check workspace_coverage:
 unknown dates and unverified history are counts across the workspace
 before filtering. Missing evidence is not proof of no previous contact.
 
+The signed-in workspace API also accepts these discovery filters. For
+example, `GET /api/projects?new_since=review&contact=new_uncontacted`
+returns eligible discoveries after the caller's saved import, newest first.
+Combine with `contractor`, `location`, `exact_match=true`, `seen_from` and
+`seen_to` (inclusive UK calendar dates). For a fixed period replace
+`review` with `yesterday`, `7`, `30` or `90`. Invalid or repeated values
+return 400. Contact history unavailable or no personal review for a
+requested comparison returns 503, not an empty shortlist. The unfiltered
+register remains readable. Inspect `coverage.missingDiscovery` and
+`coverage.missingHistory` before concluding nothing is outstanding.
+
 **Site finish quarter** filters by a checked open site's calendar completion
 date. It does not indicate a tender outcome, package start or a callback.
 Use **Finish unknown** for non-closed jobs with missing, conflicting or

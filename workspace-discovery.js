@@ -1,0 +1,41 @@
+import { z } from 'zod/v4';
+import { discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery } from './src/projectInbox.js';
+
+export const discoveryPeriods = ['review','yesterday','7','30','90'];
+export const contactGroups = ['new_uncontacted','contacted','queued','review'];
+const name = z.string().trim().min(1).max(200).optional();
+export const discoveryQuery = z.object({
+  new_since:z.enum(discoveryPeriods).optional(),
+  seen_from:z.iso.date().optional(), seen_to:z.iso.date().optional(),
+  contractor:name, location:name,
+  exact_match:z.enum(['true','false']).optional().transform(v=>v==='true'),
+  contact:z.enum(contactGroups).optional(),
+}).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
+
+export function discoveryIssue({new_since,contact},receipt,coverage) {
+  if (contact && coverage.missingHistory) return 'Contact history unavailable. Refresh before filtering.';
+  if (new_since !== 'review') return;
+  if (!Number.isFinite(Date.parse(receipt?.reviewedThrough)))
+    return 'No personal review available in this workspace. Choose a date range.';
+  if (coverage.missingDiscovery)
+    return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
+}
+
+export function discoveryFilter({new_since,seen_from,seen_to,contractor,location,exact_match,contact}, receipt, today) {
+  const [from,to] = inboxRange({period:new_since},today);
+  const match = (value,filter) => !filter || (exact_match
+    ? String(value ?? '').trim()===filter
+    : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
+  return project => {
+    if (!match(project.MainContractor,contractor) || !match(project.LaId,location)) return false;
+    if (contact && !matchesContact(project,contact)) return false;
+    if (new_since==='review' && !discoveredAfter(project,receipt?.reviewedThrough)) return false;
+    if (from && !newDiscovery(project)) return false;
+    if (!from && !seen_from && !seen_to) return true;
+    const day = londonDay(discoveryTime(project));
+    return Boolean(day && (!from || (day>=from && day<=to)) &&
+      (!seen_from || day>=seen_from) && (!seen_to || day<=seen_to));
+  };
+}
+
+export { newestFirst } from './src/projectInbox.js';

@@ -29,6 +29,16 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:20 UTC · Workspace shortlist candidate. API now supports the
+  [personal catch-up and contact filters](../mini-crm/README.md) used by
+  MCP. Node 22 `npm test` (163) and standard workspace build passed. Local
+  HTTP and in-memory MCP with simulated Auth/REST: both teams, same four
+  project IDs with different prior calls. Tested baseline exclusion,
+  one microsecond after review, UK midnight, viewer without a review,
+  suppression read failure and repeated filter rejection. No live data.
+- [5373941 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49171407328)
+  passed all four jobs. The legacy Edge functions remain undeployed.
+
 - 22:16 UTC · [Legacy operator scopes](OPERATIONAL-CRON-JOBS.md#legacy-operator-permissions-candidate-only)
   candidate only. With a simulated confirmed staff user and no grant, the
   manual project handler reached selection validation (400); now it stops
