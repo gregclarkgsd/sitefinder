@@ -46,12 +46,12 @@ publications, cron or provider settings travel with these records.
 4. The [offline exercise](../scripts/security/staging/transfer-test.sql)
    uses **fictional data only** in an empty isolated PostgreSQL 17 cluster.
    Run `bash scripts/security/hosted/offline.sh` with Node 22 and the PostgreSQL
-   tools on PATH. Eleven input types: 63 synthetic rows, 14 accepted across
-   seven tables, 49 held. Both authenticated users saw only their own seven
+   tools on PATH. Eleven input types: 68 synthetic rows, 14 accepted across
+   seven tables, 54 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
-### Masking and rollback evidence · 13 December 17:02 UTC
+### Masking and rollback evidence · 13 December 18:06 UTC
 
 The [source projection](../scripts/security/staging/mask-source.sql) checks
 column names for all eleven relations before emitting a snapshot. An extra
@@ -64,7 +64,7 @@ in addition to the four previously disputed entries.
 
 After rolling back the workspace, a separate transaction records only
 random receipt IDs, kind, hold reason and rollback time. A [new connection](../scripts/security/staging/check-receipts.sql)
-verified 63 receipts including 49 holds, no publication or app-role access
+verified 68 receipts including 54 holds, no publication or app-role access
 and no restored contractors, users or projects. The original dataset,
 address map and receipt-to-input mapping do not survive the exercise.
 These receipts cannot locate real records or recover an interrupted run.
@@ -73,7 +73,11 @@ The source also checks each lead's recipient against the normalised
 suppression list. The snapshot carries a required boolean on lead rows,
 not a recipient, address token or matching suppression ID. Two lead-only
 matches stayed flagged in the receipts, even with another recipient on
-the project or a raw-data hold. This is a hold signal, not a claim about
+the project or a raw-data hold. A recorded unsubscribe without a suppression
+entry also held its lead, a second lead and a marker-only project. The latter
+uses a required boolean on project rows. Only the single-operator source
+uses this pre-attribution check: hold for private review, never copy an opt-out
+from one tenant to another. This is a hold signal, not a claim about
 ownership, consent or outreach eligibility. All lead history remains private.
 
 The [second source step](../scripts/security/staging/mask-identifiers.sql)

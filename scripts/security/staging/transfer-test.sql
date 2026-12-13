@@ -19,7 +19,9 @@ insert into auth.users(id,email_confirmed_at) values
   ('10000000-0000-4000-8000-000000000001',now()),('10000000-0000-4000-8000-000000000002',now());
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['one','two','unknown','conflicting','unverified','wrong-actor',
-    'future-call','wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending']) p;
+    'future-call','wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending',
+    'unsubscribe-source','unsubscribe-lead','unsubscribe-marker']) p;
+update public.ccs_projects set marker_email=' Canary@Example.Test ' where project_id='unsubscribe-marker';
 update public.ccs_projects set marker_email=' Mixed@Example.Test ' where project_id='optout-pending';
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['42','site42','43','site44','45','46','47','48','49']) p;
@@ -58,6 +60,10 @@ insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_
 insert into public.outreach_leads(project_id,project_name,recipient_email,status) values
   ('mail-pending','canary',' Mixed@Example.Test ','suppressed'),
   ('46','canary',' TWO@EXAMPLE.TEST ','suppressed');
+-- No suppression entry, a second lead, and a marker-only project.
+insert into public.outreach_leads(project_id,project_name,recipient_email,status,last_unsubscribe_at) values
+  ('unsubscribe-source','canary','canary@example.test','suppressed',now()),
+  ('unsubscribe-lead','canary',' CANARY@example.test ','queued',null);
 insert into public.outreach_communications(project_id,direction,channel,status,created_by,occurred_at,body)
   select p,'internal',channel,'logged',('10000000-0000-4000-8000-00000000000'||actor)::uuid,
     now()-interval '1 day', 'synthetic history '||p
@@ -89,6 +95,7 @@ insert into source_decisions
     ('wrong-actor','alpha',true),('orphan','alpha',true),('no-rights','alpha',true),
     ('wrong-caller','alpha',true),('mail-only','alpha',true),('unknown-caller','beta',true),
     ('optout-pending','alpha',true),
+    ('unsubscribe-source','alpha',true),('unsubscribe-lead','alpha',true),('unsubscribe-marker','alpha',true),
     ('future-call','alpha',true),('42','alpha',true),('site42','beta',true),('43','alpha',true),
     ('site44','beta',true),('44','alpha',true),('45','alpha',true),
     ('46','beta',true),('47','alpha',true),('48','alpha',true),('49','beta',true),
@@ -110,7 +117,7 @@ do $$ begin
   end;
   if exists(select from pg_temp.masked_rows where payload::text ~*
       'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
-    or (select count(*) from pg_temp.masked_rows)<>63
+    or (select count(*) from pg_temp.masked_rows)<>68
     or exists(select from pg_temp.masked_rows m cross join lateral jsonb_each_text(m.payload) x(k,v)
       join pg_temp.recovery_ids r on r.original=x.v where k in
         ('project_id','id','assigned_to','updated_by','created_by','saved_by','outreach_lead_id'))
@@ -124,7 +131,9 @@ do $$ begin
       on t.payload->>'project_id'=h.payload->>'project_id'
       where t.kind='task' and h.kind='tracking' and
         (h.payload->>'next_action_at')::timestamptz - (t.payload->>'due_date')::date=interval '10 hours')
-    or (select count(*) from pg_temp.masked_rows where lead_optout)<>2
+    or (select count(*) from pg_temp.masked_rows where lead_optout)<>4
+    or (select array_agg(payload->>'project_id') from pg_temp.masked_rows where marker_optout)
+      is distinct from array[pg_temp.mask_id('project','unsubscribe-marker')::text]
     or (select count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>8
     or (select payload->>'marker_email' from pg_temp.masked_rows where kind='project'
         and payload->>'project_id'=pg_temp.mask_id('project','one')::text)
@@ -179,7 +188,7 @@ insert into decisions
 \unset legacy_projects
 create temp table transfer (
   receipt_id uuid unique not null default gen_random_uuid(),
-  lead_optout boolean, ambiguous_key boolean, invalid_call boolean,
+  lead_optout boolean, marker_optout boolean, ambiguous_key boolean, invalid_call boolean,
   kind text not null, source_id text not null, payload jsonb not null,
   project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
@@ -192,10 +201,10 @@ insert into suppression_decisions
   from jsonb_array_elements(:'legacy_reviews'::jsonb) s
   join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
-insert into transfer(kind,source_id,payload,lead_optout,ambiguous_key,invalid_call)
-  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,ambiguous_key,invalid_call
+insert into transfer(kind,source_id,payload,lead_optout,marker_optout,ambiguous_key,invalid_call)
+  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,ambiguous_key,invalid_call
   from jsonb_to_recordset(:'legacy_batch'::jsonb)
-    m(kind text,payload jsonb,lead_optout boolean,ambiguous_key boolean,invalid_call boolean);
+    m(kind text,payload jsonb,lead_optout boolean,marker_optout boolean,ambiguous_key boolean,invalid_call boolean);
 \unset legacy_batch
 \unset legacy_reviews
 \unset legacy_actors
@@ -206,17 +215,17 @@ select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>49
-    or (select count(distinct project_id) from transfer where kind='lead' and hold='lead opt-out')<>2
+    or (select count(*) from transfer where hold is not null)<>54
+    or (select count(distinct project_id) from transfer where kind='lead' and hold='lead opt-out')<>4
     or (select count(*) from transfer where hold='requires separate review')<>4
     or (select count(*) from transfer where hold='ambiguous project key')<>4
     or (select count(*) from transfer where hold='raw source pending')<>3
     or (select count(*) from transfer where hold='suppression review required')<>7
-    or (select count(*) from transfer where hold='unresolved opt-out')<>1
+    or (select count(*) from transfer where hold='unresolved opt-out')<>2
     or (select count(*) from transfer where hold='actor mismatch')<>5
     or (select count(*) from transfer where hold='communication review required')<>3
     or (select count(*) from transfer where hold='source rights not confirmed')<>1
-    or (select count(*) from transfer where hold='dependent history pending')<>5
+    or (select count(*) from transfer where hold='dependent history pending')<>7
     or exists(select from public.ccs_project_enrichment)
     or exists(select from public.attio_sync_links)
     or exists(select from public.outreach_reply_outcomes)
@@ -273,7 +282,7 @@ do $$ begin
     or exists(select from public.outreach_suppressions)
     or exists(select from pg_temp.transfer t full join pg_temp.results r using(receipt_id,kind)
       where t.receipt_id is null or r.receipt_id is null)
-    or (select count(*) from transfer where hold is null and ownership is null)<>63
+    or (select count(*) from transfer where hold is null and ownership is null)<>68
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;

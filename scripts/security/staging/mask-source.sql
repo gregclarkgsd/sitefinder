@@ -118,10 +118,23 @@ end $$;
 -- Check every lead, not just the site's marker. Preserve the hold even
 -- when the project already has a different reason for quarantine. Keep
 -- the recipient, matching address and suppression ID out of the snapshot.
-update pg_temp.masked_rows m set lead_optout=exists(
-  select from public.outreach_suppressions s
-  where lower(btrim(s.email))=lower(btrim(l.recipient_email))
-)
+-- An unsubscribe may precede its suppression row. Resolve matches at
+-- source, before stripping recipients. These addresses never leave it.
+create temp table unsubscribed_addresses(address text primary key) on commit drop;
+revoke all on unsubscribed_addresses from public,anon,authenticated,service_role;
+insert into unsubscribed_addresses
+  select distinct lower(btrim(recipient_email)) from public.outreach_leads
+  where last_unsubscribe_at is not null and btrim(recipient_email)<>'';
+update pg_temp.masked_rows m set lead_optout=l.last_unsubscribe_at is not null
+  or exists(select from pg_temp.unsubscribed_addresses u where u.address=lower(btrim(l.recipient_email)))
+  or exists(select from public.outreach_suppressions s
+    where lower(btrim(s.email))=lower(btrim(l.recipient_email)))
 from public.outreach_leads l
 where m.kind='lead' and m.payload->>'id'=l.id::text;
 alter table pg_temp.masked_rows add check ((kind='lead')=(lead_optout is not null));
+alter table pg_temp.masked_rows add column marker_optout boolean;
+update pg_temp.masked_rows m set marker_optout=exists(
+  select from pg_temp.unsubscribed_addresses u where u.address=lower(btrim(p.marker_email))
+)
+from public.ccs_projects p where m.kind='project' and m.payload->>'project_id'=p.project_id;
+alter table pg_temp.masked_rows add check ((kind='project')=(marker_optout is not null));

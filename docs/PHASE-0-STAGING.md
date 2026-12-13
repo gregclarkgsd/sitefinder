@@ -499,6 +499,11 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
+13 Dec, 18:06 UTC: [masked recovery](PHASE-0-RECOVERY.md), 68 rows.
+14 restored, 54 held. One recorded unsubscribe without a suppression entry
+protected the original lead, a second recipient match and a marker-only job.
+Rollback, restricted receipts, isolation and the concurrent claim runs passed.
+
 13 Dec, 17:02 UTC: [masked recovery](PHASE-0-RECOVERY.md), 63 rows.
 14 restored, 49 held. Replaced identifiers and shifted dates retained
 both teams' joins, private opt-out holds and original timing exceptions.

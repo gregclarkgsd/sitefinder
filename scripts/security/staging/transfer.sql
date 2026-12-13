@@ -13,6 +13,7 @@ do $$ begin
           then payload->>'id' else project_id end))
     or exists(select from pg_temp.transfer where ownership is not null or hold is not null
       or (kind='lead')<>(lead_optout is not null)
+      or (kind='project')<>(marker_optout is not null)
       or (kind='project')<>(ambiguous_key is not null)
       or (kind='communication')<>(invalid_call is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
@@ -69,10 +70,10 @@ where kind='suppression' and ownership is null;
 -- A disputed opt-out cannot be disclosed to either team, and a matching
 -- project must not be presented as a new prospect during reconciliation.
 update pg_temp.transfer p set hold='unresolved opt-out',ownership=null
-where p.kind='project' and p.ownership is not null and exists(
+where p.kind='project' and p.ownership is not null and (p.marker_optout or exists(
   select from pg_temp.transfer s where s.kind='suppression' and s.hold is not null
     and lower(btrim(s.payload->>'email'))=lower(btrim(p.payload->>'marker_email'))
-);
+));
 -- Only completed, project-local manual calls with a verified author can
 -- travel with a project. Mail, delivery state and provider links never do.
 update pg_temp.transfer set hold='communication review required'

@@ -29,6 +29,17 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 18:05 UTC · [5a0a46d deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdrmd6e07s73ce92ug)
+  matched [all four checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49143947967)
+  and all eight standard workspace assets. Node 22: 154 tests passed.
+  Hosted operator `pairing-fixture` passed with simulated providers. Then
+  `render-ui 5a0a46debbe77451bceb19989a3ca60c9b87e01a --catchup --files`
+  passed for both admins and both viewer selections, including Alder with
+  no contact logged, Birch with a call, research, notes, files, recovery
+  and agent searches. Zero sessions, active workers or open jobs afterwards.
+  No real provider calls or legacy deployment. The later offline recovery
+  changes do not affect the Render runtime.
+
 - 17:53 UTC · [2879494 on Render](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdm8bl550s738qc4v0)
   matched [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49142775105).
   Hosted operator `render-ui 287949405dff481f0a9115aed6bb547b88093159 --catchup --files`
