@@ -477,12 +477,18 @@ calls already in flight. Verify those separately with real staging Auth.
 [Transfer test](../scripts/security/staging/transfer-test.sql) seeds the legacy
 schema on the disposable restore. The client retains only its own synthetic
 snapshot in memory while the seed is rolled back. It runs the workspace
-overlay on the empty baseline, transfers two explicitly matched projects
-and two matching notes, compares their full contents, and verifies visibility
-from both accounts. Ten records stay in a private temporary hold: missing,
-conflicting or unreviewed decisions, an unrelated author and their parent
-project, an orphan note and a queued lead. No lead, claim or email is created
-in the target. Rollback restores all 14 synthetic inputs to undecided status.
+overlay on the empty baseline. The [batch rules](../scripts/security/staging/transfer.sql)
+require a single reviewed owner and explicit source permission. Missing or
+inactive authors, conflicting assignments and unsupported dependent history
+hold the whole project rather than making past activity look like a new lead.
+
+13 Dec: `bash scripts/security/hosted/offline.sh` restored 10 of 26 inputs.
+Each contractor saw only their own project, note, saved job, task and
+pipeline record (contacted vs quoting, with dated callbacks). Full-row
+comparison in both directions passed. The private temporary hold retained
+eight projects, five notes, one task, one tracking entry and one queued lead.
+No target lead or handoff was created. Rollback returned all 26 synthetic
+inputs to undecided status.
 This is **not** a migration tool: no production snapshot, persistent quarantine,
 all-table mapping or business sign-off. Those remain release gates.
 
