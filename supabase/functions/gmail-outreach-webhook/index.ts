@@ -1,6 +1,7 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { authorHold, matchesBuyer, messageAuthor } from '../_shared/gmail-author.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -119,7 +120,7 @@ Deno.serve(async req => {
   const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  const expectedSecret = Deno.env.get('GMAIL_WEBHOOK_SECRET');
+  const expectedSecret = jobKey('webhook');
   const suppliedSecret = new URL(req.url).searchParams.get('token');
   if (!expectedSecret || suppliedSecret !== expectedSecret) return json({ error: 'Unauthorised' }, 401);
 

@@ -1,5 +1,6 @@
 import { readPages } from '../_shared/read-pages.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -85,7 +86,8 @@ async function fetchExistingProjects(db: any) {
 Deno.serve(async request => {
   const blocked = legacyBoundary(request, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
-  const syncToken = Deno.env.get('CCS_SYNC_TOKEN');
+  if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  const syncToken = jobKey('import');
   if (!syncToken || request.headers.get('x-sync-token') !== syncToken) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -251,8 +253,10 @@ Deno.serve(async request => {
     const attioAutoSyncEnabled = isExplicitlyEnabled(
       Deno.env.get('CCS_ATTIO_AUTO_SYNC_ENABLED'),
     );
-    const projectsForAttio = attioAutoSyncEnabled ? projectsEligibleForAttio : [];
-    for (let index = 0; index < projectsForAttio.length; index += 10) {
+    const mirrorToken = attioAutoSyncEnabled ? jobKey('mirror') : undefined;
+    if (attioAutoSyncEnabled && !mirrorToken) attioSyncErrors.push('Separate Attio mirror credential unavailable');
+    const projectsForAttio = mirrorToken ? projectsEligibleForAttio : [];
+    for (let index = 0; mirrorToken && index < projectsForAttio.length; index += 10) {
       try {
         const response = await fetch(
           `${Deno.env.get('SUPABASE_URL')}/functions/v1/sync-ccs-projects-to-attio`,
@@ -260,12 +264,13 @@ Deno.serve(async request => {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-sync-token': syncToken,
+              'x-sync-token': mirrorToken,
             },
             body: JSON.stringify({
               action: 'sync',
               project_ids: projectsForAttio.slice(index, index + 10),
             }),
+            redirect: 'error',
             signal: AbortSignal.timeout(120_000),
           },
         );

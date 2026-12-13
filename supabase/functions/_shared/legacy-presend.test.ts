@@ -27,7 +27,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
     refresh_token_ciphertext:btoa(String.fromCharCode(...new Uint8Array(encrypted)))};
   const env:Record<string,string> = {SITEFINDER_ACCESS_MODE:'legacy',SITEFINDER_LEGACY_DELIVERY:'enabled',
     SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'fixture',SUPABASE_SERVICE_ROLE_KEY:'fixture',
-    OUTREACH_CRON_SECRET:'fixture',MAILBOX_ENCRYPTION_KEY:secret,GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture'};
+    FOLLOWUP_DISPATCH_SECRET:'dispatch-only',MAILBOX_ENCRYPTION_KEY:secret,GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture'};
   type Handler = (req:Request)=>Promise<Response>;
   const handlers:Handler[] = [];
   try {
@@ -96,7 +96,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
         };
         const extra = scenario==='dry_run'?{dry_run:true}:scenario==='lead_ids'?{lead_ids:[base.id]}:{};
         const req = new Request('https://fixture.invalid/',{method:'POST',
-          headers:follow?{'x-sitefinder-cron-secret':'fixture'}:{Authorization:'Bearer fixture'},
+          headers:follow?{'x-sitefinder-cron-secret':'dispatch-only'}:{Authorization:'Bearer fixture'},
           body:JSON.stringify({...body,...extra})});
         const response = await handlers[0](req);
         const result = await response.json();

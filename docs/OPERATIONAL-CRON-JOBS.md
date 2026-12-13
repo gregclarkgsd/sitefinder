@@ -26,10 +26,36 @@ files are kept as no-ops (`select 1;`) so the migration ledgers line up:
 
 The outreach jobs were unscheduled out of band after those migrations ran.
 
+## Candidate only
+
+The table above is historical, not instructions for configuring this branch.
+The old shared `OUTREACH_CRON_SECRET` is not accepted by the candidate.
+Do **not** apply these changes to the live schedules or to workspace staging.
+
+| Caller → recipient | Required separate server setting | Scope |
+| --- | --- | --- |
+| Nightly job → CCS importer | CCS_SYNC_TOKEN | POST, x-sync-token; never forwarded to the CRM |
+| Importer → project mirror | CCS_ATTIO_MIRROR_TOKEN | x-sync-token; enabled at both ends; explicit batches of 1–10 IDs only |
+| Watch job → renewal | GMAIL_WATCH_CRON_SECRET | Watch renewal only, including the legacy connect endpoint |
+| Follow-up job → due queue | FOLLOWUP_CRON_SECRET | Scheduled check only; delivery flag also required |
+| Due queue → sender | FOLLOWUP_DISPATCH_SECRET | Follow-up only; separate gateway JWT, no forwarded service role |
+| Gmail push → webhook | GMAIL_WEBHOOK_SECRET | Incoming notifications only; preserve callback confidentiality |
+
+Before replacing any pair, confirm its owner, inventory callers and pending
+work, and preserve the previous code and settings privately for rollback.
+Plan independent random values, rotation and revocation on both sides.
+Confirm the legacy anon JWT is accepted by the gateway; if unavailable,
+stop rather than substituting a service key or disabling verification.
+Require an isolated rehearsal with real provider actions disabled. A missing
+or duplicated job key blocks that job. Wrong machine headers are not retried
+as signed-in users. This separates incoming requests, **not** the shared
+legacy Edge environment or database privileges. Do not use this as a
+multi-tenant worker or enable previously unscheduled jobs.
+
 ## Command shape (for an approved reinstall only)
 
-Every job posts to an Edge Function with a secret read from Vault at run time.
-Never write a secret inline.
+Example for watch renewal only. The CCS importer uses a different header.
+Every job reads its own secret from Vault at run time. Never write a secret inline.
 
 ```sql
 select cron.schedule(

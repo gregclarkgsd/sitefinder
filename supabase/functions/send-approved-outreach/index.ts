@@ -1,6 +1,7 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import { canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -226,11 +227,7 @@ Deno.serve(async req => {
   }
 
   const cronSecret = req.headers.get('x-sitefinder-cron-secret');
-  const isCron = Boolean(
-    cronSecret
-    && Deno.env.get('OUTREACH_CRON_SECRET')
-    && cronSecret === Deno.env.get('OUTREACH_CRON_SECRET'),
-  );
+  const isCron = Boolean(cronSecret && cronSecret === jobKey('delivery'));
   if (req.headers.has('x-sitefinder-cron-secret') && !isCron)
     return json({ error: 'Unauthorised' }, 401);
   let requestBody;

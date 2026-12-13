@@ -1,4 +1,5 @@
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2.110.7/cors';
@@ -24,13 +25,9 @@ Deno.serve(async req => {
     return json({ error: 'Gmail watch is not fully configured' }, 503);
   }
 
-  const configuredCronSecret = Deno.env.get('OUTREACH_CRON_SECRET');
   const suppliedCronSecret = req.headers.get('x-sitefinder-cron-secret');
-  const isCron = Boolean(
-    configuredCronSecret
-    && suppliedCronSecret
-    && suppliedCronSecret === configuredCronSecret,
-  );
+  const isCron = Boolean(suppliedCronSecret && suppliedCronSecret === jobKey('watch'));
+  if (suppliedCronSecret !== null && !isCron) return json({ error: 'Unauthorised' }, 401);
   if (!isCron) {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },

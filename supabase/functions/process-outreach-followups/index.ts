@@ -1,4 +1,5 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -25,13 +26,17 @@ Deno.serve(async req => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled')
     return json({ error: 'Legacy email delivery is disabled' }, 503);
-  const cronSecret = Deno.env.get('OUTREACH_CRON_SECRET');
+  const cronSecret = jobKey('followups');
   if (!cronSecret || req.headers.get('x-sitefinder-cron-secret') !== cronSecret) {
     return json({ error: 'Unauthorised' }, 401);
   }
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const dispatchKey = jobKey('delivery');
+  if (!dispatchKey) return json({ error: 'Follow-up dispatch unavailable' }, 503);
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !serviceKey) return json({ error: 'Follow-up processor not configured' }, 503);
+  const gatewayKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !serviceKey || !gatewayKey || gatewayKey === serviceKey)
+    return json({ error: 'Follow-up processor not configured' }, 503);
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const { data: due, error, count } = await db
@@ -58,11 +63,12 @@ Deno.serve(async req => {
       const response = await fetch(`${supabaseUrl}/functions/v1/send-approved-outreach`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${serviceKey}`,
+          Authorization: `Bearer ${gatewayKey}`,
           'Content-Type': 'application/json',
-          'x-sitefinder-cron-secret': cronSecret,
+          'x-sitefinder-cron-secret': dispatchKey,
         },
         body: JSON.stringify({ lead_id: lead.id, mode: 'followup', revision: lead.updated_at, step: lead.follow_up_step }),
+        redirect: 'error',
         signal: AbortSignal.timeout(requestTimeout),
       });
       const responseText = await response.text();

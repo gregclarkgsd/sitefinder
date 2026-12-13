@@ -1,6 +1,7 @@
 import { programmeEstimate } from '../_shared/programme.js';
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
-import { ccsIdentityIndex, latestImportCovers } from '../_shared/sync-safety.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
+import { ccsIdentityIndex, isExplicitlyEnabled, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -1026,12 +1027,15 @@ Deno.serve(async (req: Request) => {
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const attioToken = Deno.env.get('ATTIO_ACCESS_TOKEN');
-  const syncToken = Deno.env.get('CCS_SYNC_TOKEN');
-  if (!supabaseUrl || !anonKey || !serviceKey || !attioToken || !syncToken) {
+  if (!supabaseUrl || !anonKey || !serviceKey || !attioToken) {
     return json({ error: 'SiteFinder Attio sync is not fully configured' }, 503);
   }
 
-  const internalRequest = req.headers.get('x-sync-token') === syncToken;
+  const internalRequest = req.headers.has('x-sync-token');
+  if (internalRequest && (!isExplicitlyEnabled(Deno.env.get('CCS_ATTIO_AUTO_SYNC_ENABLED')) ||
+      req.headers.get('x-sync-token') !== jobKey('mirror'))) {
+    return json({ error: 'Unauthorised' }, 401);
+  }
   if (!internalRequest) {
     const authorization = req.headers.get('Authorization') || '';
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -1054,6 +1058,8 @@ Deno.serve(async (req: Request) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request' }, 400);
   const inspect = body.action === 'inspect' && Object.keys(body).length === 1;
   const scope = selection(body);
+  if (internalRequest && (!scope || !('ids' in scope) || scope.ids.length > 10))
+    return json({ error: 'Only explicit import batches are supported' }, 403);
   if (!inspect && !scope) return json({ error: 'Expected explicit project IDs or sync_batch with offset and limit' }, 400);
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const attio = new AttioClient(attioToken);

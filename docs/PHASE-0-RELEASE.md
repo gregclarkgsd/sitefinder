@@ -29,6 +29,19 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 17:44 UTC · [aef8f94 deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdi2rl550s738q0l3g)
+  matched [four passing checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49141855537).
+  Repeat with `node scripts/security/hosted/operator.mjs render-ui aef8f94ea249be861f15f8aff9bddb70b8216a41 --catchup --files`
+  after checking the synthetic project is idle. Both admins and the shared
+  viewer in each workspace passed browser, API, MCP, file, research and
+  recovery checks. Combined buyer review + no contact: Alder one, Birch
+  zero. Viewer without a review: control absent and MCP comparison refused.
+  Cleanup matched the counts below. Production remains on hold.
+- Subsequent [legacy machine identity changes](OPERATIONAL-CRON-JOBS.md#candidate-only)
+  are for review only. Offline Deno fixtures exercise cross-job rejection
+  and simulated dispatch. No live settings changed or provider calls made.
+  These functions are not part of the Render workspace app.
+
 - 17:38 UTC · [bcb5487 deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdf5ugekts73anuln0)
   matched [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49140190284).
   Hosted browser and MCP Buyer research showed only the selected project

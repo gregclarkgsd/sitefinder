@@ -3,6 +3,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { jobKey } from '../_shared/legacy-jobs.ts';
 import { activeMailboxes, renewMailbox } from '../_shared/legacy-gmail-watch.ts';
 
 function reply(body: unknown, status: number) {
@@ -13,7 +14,7 @@ Deno.serve(async req => {
   const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
   if (req.method !== 'POST') return reply({error:'Method not allowed'}, 405);
-  const secret = Deno.env.get('OUTREACH_CRON_SECRET');
+  const secret = jobKey('watch');
   if (!secret || req.headers.get('x-sitefinder-cron-secret') !== secret)
     return reply({error:'Unauthorised'}, 401);
 

@@ -76,7 +76,10 @@ The production Supabase project runs `sync-ccs-projects` nightly through Supabas
 - preserves the last successful sync time for the application freshness warning.
 
 Set the Edge Function secret `CCS_SYNC_TOKEN` to the same value stored in the
-Supabase Vault secret `ccs_sync_token`; do not commit that value.
+Supabase Vault secret `ccs_sync_token`; do not commit that value. In the
+candidate this is for the POST importer only. The optional automatic
+mirror requires a different `CCS_ATTIO_MIRROR_TOKEN` and the enable flag
+on both ends. See [job separation](docs/OPERATIONAL-CRON-JOBS.md#candidate-only).
 
 The nightly job updates SiteFinder and its outreach review queue only. Automatic
 CCS-to-Attio mirroring is disabled by default so an unreviewed project cannot
@@ -328,7 +331,9 @@ GMAIL_CLIENT_ID
 GMAIL_CLIENT_SECRET
 GMAIL_PUBSUB_TOPIC
 GMAIL_WEBHOOK_SECRET
-OUTREACH_CRON_SECRET
+GMAIL_WATCH_CRON_SECRET
+FOLLOWUP_CRON_SECRET
+FOLLOWUP_DISPATCH_SECRET
 MAILBOX_ENCRYPTION_KEY
 SITEFINDER_URL
 ```
