@@ -1,5 +1,17 @@
 # Phase 0 release decision — HOLD
 
+13 December 2026 02:16 UTC · [Staging-only private file bridge](../deploy/README.md#private-file-bridge)
+prepared locally. Standard workspace build and Deno type check passed.
+Run `node scripts/security/hosted/local-expiry.mjs` in the isolated setup.
+Both admins and the shared viewer read only authorised fixtures. Workers
+and foreign admins denied. Five sessions expired, renewed and signed out.
+Both admin logouts during the read withheld the file. Zero sessions or
+active workers remained. Real isolated Auth, database and REST; Storage
+simulated. Separate intercepted bridge check: seven cases per contractor
+(success, missing selection, revocation at either layer, substituted or
+oversized file and upstream failure). No hosted gateway or Render file
+proof yet. This is not general document storage.
+
 13 December 2026, 02:10 UTC · **First scheduled import after the permissions
 change passed.** Read-only production check for 02:00 ≤ start < 02:10 UTC:
 one `nightly-ccs-project-sync` in `cron.job_run_details` succeeded and one

@@ -51,6 +51,30 @@ the synthetic viewer password and prints the matching fictional email.
 Treat this account as private. Further authorised operator rehearsals
 rotate test passwords and can invalidate this login.
 
+### Private file bridge
+
+Prepared locally, **not deployed**. Separate approval required. The
+only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). With no sessions
+or active workers, confirm the two existing private text fixtures in
+sitefinder-phase-zero, zero Storage policies and the session expiry gate.
+Do not change any of these. Review the isolated [function](supabase/functions/staging-private-file/handler.js)
+and [gateway setting](supabase/config.toml). Deploy only staging-private-file
+from this deploy directory with gateway JWT verification on. Do not sync
+project config, deploy the root functions, link a project or supply keys.
+The Edge runtime must provide default publishable and secret key dictionaries.
+If missing, stop. No secret goes to Render or the client. The endpoint
+itself permits authenticated members of these two workspaces even before
+the UI is enabled; disabling Render alone does not remove the function.
+
+After approval, set SITEFINDER_STAGING_FILES=read-only on the existing
+staging service only, deploy the reviewed SHA and confirm the /workspace/config
+syntheticFile flag is true, temporaryConnections false. Use the
+[combined operator run](../scripts/security/hosted/README.md#private-staging-files--optional-not-deployed).
+Confirm zero sessions and enabled workers. If unsuccessful, with rollback
+approval remove that Render option and redeploy, then remove only the
+staging-private-file function and verify it is no longer listed. Never
+change production, existing objects or database grants as a fallback.
+
 ### Reproduction and recovery settings
 
 This is a separate signed-in synthetic environment, not the fictional
@@ -78,8 +102,9 @@ Do not sync, deploy, create a service or rotate accounts without approval.
    project 42, team note, research results and viewer separation. Log out.
    The email restriction in the form is guidance, not authorisation.
    The UI and /api are read-only here; direct database grants are unchanged.
-   Synthetic contact history is enabled. The server does not enable imports, note writes, private files,
-   workers or integrations. The isolated operator walkthrough remains separate.
+   Synthetic contact history is enabled. Defaults exclude import receipts
+   and private files; the two opt-ins above are independent. Keep note
+   writes, workers and provider integrations disabled.
 6. If the revision is wrong or any tenant data is mixed, stop testing.
    Suspend **only** the new staging web service under the approved rollback
    scope. Do not roll back the live app or change either database.

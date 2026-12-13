@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {research} from './surfaces.mjs';
+import {fileCheck} from './verify-private-file.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 const names=['Alder Mill','Birch Hall'];
@@ -57,6 +58,10 @@ export async function verifyExpiry({base,accounts,client,mark}){
     await direct(expected===200);
     for(const i of [0,1]){
       const team=teams[i];
+      for (const actor of [i,2,1-i,3+i]) {
+        await fileCheck(tokens[actor].access_token,team,
+          expected===200 && (actor===i || actor===2) ? 200 : 403);
+      }
       const access=await request(i,team,'/api/workspace/access',expected);
       const list=await request(i,team,'/api/projects',expected);
       const detail=await request(i,team,'/api/projects/42',expected);
@@ -94,10 +99,15 @@ export async function verifyExpiry({base,accounts,client,mark}){
   await check(200);
   mark('expired bearers still denied after renewal');
   await direct(false,original.map(s=>client(async()=>s.access_token)));
+  for(const i of [0,1]) await fileCheck(original[i].access_token,teams[i],403);
   mark('sign out before renewed tokens expire');
-  for(const db of authClients)assert.equal((await db.auth.signOut({scope:'local'})).error,null);
+  for(const [i,db] of authClients.entries()){
+    const logout=async()=>assert.equal((await db.auth.signOut({scope:'local'})).error,null);
+    if(i<2)await fileCheck(tokens[i].access_token,teams[i],403,logout);
+    else await logout();
+  }
   assert.ok(tokens.every(s=>s.expires_at*1000>Date.now()));
   await check([401,403]);
   assert.ok(tokens.every(s=>s.expires_at*1000>Date.now()));
-  console.log('PASS both contractors: direct reads, API, MCP, research, expiry, renewal and logout');
+  console.log('PASS both contractors: direct reads, API, MCP, research, expiry, renewal, private file and in-flight logout');
 }

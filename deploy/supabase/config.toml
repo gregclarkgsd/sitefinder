@@ -1,0 +1,5 @@
+# Isolated staging only. Never include these functions in the production bundle.
+project_id = "ezkqrrufvstfvbtrdjao"
+
+[functions.staging-private-file]
+verify_jwt = true

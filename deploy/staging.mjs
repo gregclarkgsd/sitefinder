@@ -24,6 +24,9 @@ process.env = {
   SITEFINDER_WORKSPACE_UI: 'enabled',
   // Synthetic read projection 20261213004922, verified on this project only.
   SITEFINDER_WORKSPACE_HISTORY: 'enabled',
+  ...(env.SITEFINDER_STAGING_FILES === 'read-only' ? {
+    SITEFINDER_WORKSPACE_FILES: 'staging-edge',
+  } : {}),
   // Opt in only after the synthetic catch-up projection has been applied.
   ...(env.SITEFINDER_STAGING_CATCHUP === 'read-only' ? {
     SITEFINDER_WORKSPACE_IMPORTS: 'enabled',

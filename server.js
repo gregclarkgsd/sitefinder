@@ -56,7 +56,7 @@ const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
   ? process.env.SITEFINDER_STAGING_REVISION : undefined;
-const fileReader = useWorkspaces && workspaceFiles(supabaseUrl);
+const fileReader = useWorkspaces && workspaceFiles(supabaseUrl,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,stagingRevision);
 const personalReviews = historyEnabled && receiptsEnabled && !stagingRevision &&
   process.env.SITEFINDER_WORKSPACE_REVIEWS === 'enabled';
 const stagingCatchup = Boolean(stagingRevision && historyEnabled && receiptsEnabled &&

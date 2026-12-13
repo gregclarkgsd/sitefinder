@@ -405,7 +405,7 @@ export function Connections({
         )}
         {state?.admin && rehearsal && <TestInbox key={team.id} team={team} />}
         {state && team.syntheticFile && (
-          <WorkspaceFile team={team} read={read} />
+          <WorkspaceFile key={team.id} team={team} read={read} />
         )}
       </div>
     </>

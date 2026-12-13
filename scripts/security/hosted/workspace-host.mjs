@@ -7,14 +7,14 @@ import {visit} from './workspace-walkthrough.mjs';
 import {base as renderOrigin,verifyTarget} from './render.mjs';
 
 let phase='initialisation';
-async function run({ref,key,accounts,history,renderRevision,catchup=false}){
+async function run({ref,key,accounts,history,renderRevision,catchup=false,files=false}){
   const url=stageURL(ref);
   if(!process.connected || accounts.length!==3 || !/^sb_publishable_[\w-]+$/.test(key))throw Error();
   const {chromium}=createRequire(import.meta.url)('playwright');
   const rendered=renderRevision!==undefined;
   if(rendered){
     phase='Render identity';
-    if(await verifyTarget({url,key,revision:renderRevision})!==catchup)throw Error();
+    if(await verifyTarget({url,key,revision:renderRevision,files})!==catchup)throw Error();
   }
   const {server,base}=rendered?{base:renderOrigin}:await startApi(ref,key,undefined,true,history===true);
   let browser,outage=false;
@@ -41,9 +41,10 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false}){
             const config=await response.json().catch(()=>null);
             if(config?.url!==url || config.key!==key || config.stagingRevision!==renderRevision ||
                 (config.stagingCatchup===true)!==catchup ||
-                config.syntheticFile!==false || config.temporaryConnections!==false)return route.abort();
+                config.syntheticFile!==files || config.temporaryConnections!==false)return route.abort();
             return route.fulfill({response});
           }
+          if(files && pathname==='/api/workspace/file')return route.continue();
           if(pathname==='/workspace/' || /^\/workspace\/assets\/[\w.-]+\.(js|css|woff2)$/.test(pathname) ||
               /^\/api\/(?:projects(?:\/42)?|workspace\/(?:access|notes\/42|research|connections))$/.test(pathname))
             return route.continue();
@@ -58,11 +59,11 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false}){
       ))return route.continue();
       return route.abort();
     });
-    await visit(context,accounts,{origin:base,files:!rendered,renderRevision,catchup,history:rendered||history===true,
+    await visit(context,accounts,{origin:base,files:!rendered||files,renderRevision,catchup,history:rendered||history===true,
       interrupt:v=>{outage=v},mark:v=>{phase=v}});
     if(rendered){
       phase='Render final revision';
-      if(await verifyTarget({url,key,revision:renderRevision})!==catchup)throw Error();
+      if(await verifyTarget({url,key,revision:renderRevision,files})!==catchup)throw Error();
     }
   }finally{
     try{

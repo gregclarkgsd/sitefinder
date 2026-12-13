@@ -573,7 +573,9 @@ async function start() {
   }
   syntheticFile =
     allowFile === true &&
-    location.hostname === "127.0.0.1" &&
+    (location.hostname === "127.0.0.1" ||
+      (location.origin === "https://sitefinder-workspace-staging.onrender.com" &&
+        stagingLabel.startsWith("Staging · Read-only · "))) &&
     url === "https://ezkqrrufvstfvbtrdjao.supabase.co";
   if (
     !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||

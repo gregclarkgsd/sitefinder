@@ -13,7 +13,7 @@ const get = (path, init = {}) =>
     signal: AbortSignal.timeout(75000),
   });
 
-export async function verifyTarget({ url, key, revision }) {
+export async function verifyTarget({ url, key, revision, files = false }) {
   assert.equal(url, staging);
   assert.match(revision, /^[a-f0-9]{40}$/);
   const status = await (await get("/health")).json();
@@ -29,14 +29,14 @@ export async function verifyTarget({ url, key, revision }) {
     config.url === staging &&
       config.key === key &&
       config.stagingRevision === revision &&
-      config.syntheticFile === false &&
+      config.syntheticFile === files &&
       config.temporaryConnections === false,
   );
   assert.equal((await get("/api/projects")).status, 401);
   return config.stagingCatchup === true;
 }
 
-export async function visit({ url, key, accounts, teams, catchup = false }) {
+export async function visit({ url, key, accounts, teams, catchup = false, files = false }) {
   assert.equal(url, staging);
   const names = ["Alder Mill", "Birch Hall"];
   const labels = ["No contact logged", "Call logged"];
@@ -91,7 +91,12 @@ export async function visit({ url, key, accounts, teams, catchup = false }) {
       const denied = i === 2 ? null : 1 - i;
       await request(denied, "/api/projects", 403);
       await request(denied, "/mcp", 403);
+      if (files) await request(denied, "/api/workspace/file", 403);
       for (const t of i === 2 ? [0, 1] : [i]) {
+        if (files) {
+          const file = await request(t, "/api/workspace/file");
+          assert.deepEqual(file, {text: ["Synthetic alpha", "Synthetic beta"][t]});
+        }
         const feed = await request(t, "/api/projects");
         assert.equal(feed.workspace, teams[t]);
         assert.equal(feed.role, i === 2 ? "viewer" : "admin");
@@ -154,5 +159,6 @@ export async function visit({ url, key, accounts, teams, catchup = false }) {
       assert.ok(!(await db.auth.signOut({ scope: "local" })).error);
     }
     await request(i % 2, "/api/projects", [401, 403]);
+    if (files) await request(i % 2, "/api/workspace/file", [401, 403]);
   }
 }

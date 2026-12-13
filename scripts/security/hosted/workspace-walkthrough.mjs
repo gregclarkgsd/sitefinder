@@ -140,12 +140,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await p.getByText('Not configured',{exact:true}).first().waitFor();
             assert.equal(await p.getByText('Not configured',{exact:true}).count(),2);
           }
-          assert.equal(await button('Open test file').count(),0);
+          assert.equal(await button('Open test file').count(),files?1:0);
           assert.equal(await p.getByRole('button',{name:/^(Verify |Connect test |Compare company)/}).count(),0);
         }
         if(files){
           mark('private file '+i+':'+t);
-          await button('Connections').click();
+          if(!renderRevision)await button('Connections').click();
           await button('Open test file').click();
           const labels=['Synthetic alpha','Synthetic beta'];
           await p.getByText(labels[t],{exact:true}).waitFor();

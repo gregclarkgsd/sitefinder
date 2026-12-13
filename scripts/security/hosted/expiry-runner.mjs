@@ -69,7 +69,7 @@ try {
     await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
   }
 } catch(error) {
-  const location=error.stack?.match(/(?:surfaces|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
+  const location=error.stack?.match(/(?:surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
   console.error('Stopped at',location||'local runner');
   process.exitCode=1;
 } finally {

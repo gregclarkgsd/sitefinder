@@ -17,8 +17,12 @@ async function launch(mode){
   const browserOnRender=mode==='render-ui';
   const rendered=mode==='render' || viewer || browserOnRender;
   const revision=rendered && process.argv[3];
-  const requireCatchup=browserOnRender && process.argv[4]==='--catchup';
-  insist(rendered ? process.argv.length===(requireCatchup?5:4) && /^[a-f0-9]{40}$/.test(revision) :
+  const flags=process.argv.slice(4);
+  const requireCatchup=flags.includes('--catchup');
+  const files=flags.includes('--files');
+  const validFlags = !flags.length || (browserOnRender && flags.length===Number(requireCatchup)+Number(files))
+    || (viewer && files && flags.length===1);
+  insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
   insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
   if(mode==='workspace' || browserOnRender){
@@ -81,7 +85,7 @@ async function launch(mode){
   if(rendered){
     step='Render revision and configuration';
     deployed=await import('./render.mjs');
-    catchup=await deployed.verifyTarget({url,key,revision});
+    catchup=await deployed.verifyTarget({url,key,revision,files});
     if(requireCatchup)insist(catchup);
     if(viewer){
       step='private viewer setup';
@@ -102,7 +106,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup});
+    await deployed.visit({url,key,accounts,teams,catchup,files});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
@@ -121,7 +125,7 @@ async function launch(mode){
     }catch{}
     if(child.connected) child.send({type,id,tenant,text},()=>{});
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,renderRevision:browserOnRender?revision:undefined})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

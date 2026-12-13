@@ -79,6 +79,26 @@ personal cutoff in either workspace. Each still has job 42 under All
 projects. No Mark reviewed, no note edits, no dispatch. Check sessions,
 jobs and worker expiry on exit. The test does not create import receipts.
 
+### Private staging files · optional, not deployed
+
+This requires separate approval for the [staging function and Render
+switch](../../../deploy/README.md#private-file-bridge), and the usual
+approval to rotate all three synthetic human passwords. When both
+projections are approved, combine the exercises into a **single** run:
+
+```sh
+node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha> --catchup --files
+```
+
+Omit --catchup when that projection is absent. The file flag must match
+the hosted configuration before any password changes. For the separate
+viewer setup command append --files only if the service enables files.
+The signed-in browser opens Connections → Open test file as each admin
+and in each shared viewer selection. Expect only Synthetic alpha in
+Alder, Synthetic beta in Birch. Check close clears the text. The API also
+checks unselected viewer, opposite admin, no-store and logged-out access.
+Do not enable client Storage policies, signed URLs, uploads or real files.
+
 ## Offline first
 
 - The compiled workspace app uses the real password form, session listener,
@@ -105,7 +125,10 @@ jobs and worker expiry on exit. The test does not create import receipts.
   read-only. It creates fresh users, credentials and two projects numbered
   42, runs both research workflows, holds five original tokens through their
   30-second lifetime, checks denial, refreshes, checks the original tokens
-  again and signs out. Expect zero sessions and enabled workers. On abnormal
+  again and signs out. It exercises the staging file handler with real user
+  lookups and RLS and a simulated Storage response. The admin signs out
+  between the two membership checks; no bytes should be released.
+  Expect zero sessions and enabled workers. On abnormal
   termination inspect only the printed random stack prefix for cleanup.
   This is not the hosted gateway, browser, Storage or Realtime.
 
@@ -205,7 +228,7 @@ must see the correct note, approved synthetic buyer and private file,
 recover from a project outage, and sign out. The staging browser only
 reads research records. Confirm zero hosted sessions and jobs afterwards, even on
 failure. The browser permits staging sockets; an open socket does not prove
-delivery or renewal. The app's own /api/workspace/file endpoint is enabled
+delivery or renewal. In this walkthrough /api/workspace/file is enabled
 only for the loopback synthetic operator (SITEFINDER_WORKSPACE_FILES=synthetic).
 It uses normal workspace auth and rechecks membership after the Storage read.
 The test wrapper no longer supplies a substitute route or app configuration.
