@@ -11,6 +11,7 @@ import {
   normaliseSlug,
   optionalValues,
   recordReference,
+  verifyPersonMatch,
 } from '../_shared/attio.ts';
 import {
   classifyCcsProject,
@@ -727,14 +728,19 @@ async function resolvePerson(
   if (!email) return null;
   const sourceKey = `email:${email}`;
   const mapped = await findLink(db, 'person', sourceKey);
-  if (mapped?.attio_record_id) return mapped;
+  const existing = await attio.uniqueRecord('people', {email_addresses:{email_address:{$eq:email}}});
+  if (mapped?.attio_record_id && !existing)
+    throw new Error('Saved person link no longer matches the site email.');
 
   const personValues: Record<string, unknown> = { email_addresses: [email] };
   const name = splitName(project.site_manager_name);
   if (name) personValues.name = name;
   if (companyRecordId) personValues.company = recordReference('companies', companyRecordId);
 
-  const record = await attio.assertRecord('people', 'email_addresses', personValues);
+  const record = existing
+    ? verifyPersonMatch(existing, email, companyRecordId, mapped?.attio_record_id)
+    : await attio.createRecord('people', personValues);
+  if (mapped?.attio_record_id) return mapped;
   await saveLink(db, {
     entityType: 'person',
     sourceKey,

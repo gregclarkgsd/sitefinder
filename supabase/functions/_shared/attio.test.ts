@@ -1,4 +1,4 @@
-import { AttioClient } from './attio.ts';
+import { AttioClient, verifyPersonMatch } from './attio.ts';
 
 function check(ok: boolean) {
   if (!ok) throw Error('Unexpected Attio result');
@@ -8,6 +8,26 @@ async function rejected(action: () => Promise<unknown>) {
   try { await action(); } catch { return; }
   throw Error('Expected a hold');
 }
+
+Deno.test('existing people require a current email, stable link and one matching employer', async () => {
+  const email = 'same@example.test';
+  const address = {active_until:null,email_address:email.toUpperCase()};
+  for (const [own,other] of [['Alder','Birch'],['Birch','Alder']]) {
+    const employer = {active_until:null,target_object:'companies',target_record_id:own};
+    const foreign = {...employer,target_record_id:other};
+    const past = '2021-01-01T00:00:00Z';
+    const person = {id:{record_id:'person'},values:{
+      email_addresses:[address],company:[employer,{...foreign,active_until:past}],
+    }};
+    check(verifyPersonMatch(person,email,own,'person') === person);
+    for (const company of [undefined, [], [foreign], [employer,foreign], [{...employer,active_until:past}]]) {
+      await rejected(async () => verifyPersonMatch({...person,values:{...person.values,company}},email,own));
+    }
+    await rejected(async () => verifyPersonMatch(person,email,own,'different'));
+    await rejected(async () => verifyPersonMatch(person,'other@example.test',own));
+    await rejected(async () => verifyPersonMatch(person,email,null));
+  }
+});
 
 Deno.test('Attio lookup rejects ambiguous projects, companies and stale links before use', async () => {
   const original = globalThis.fetch;

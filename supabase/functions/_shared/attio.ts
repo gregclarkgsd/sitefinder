@@ -29,6 +29,33 @@ function confirmedRecord(record: AttioRecord, expectedId?: string) {
   return record;
 }
 
+function currentValues(values: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(values)) throw new Error('Attio evidence unavailable.');
+  return values.filter(value => {
+    if (value?.active_until === null) return true;
+    if (typeof value?.active_until === 'string' && Date.parse(value.active_until) <= Date.now())
+      return false;
+    throw new Error('Attio evidence has uncertain dates.');
+  });
+}
+
+// A search hit or cached link is not evidence of a current employer.
+// Never replace an existing person's name or company from a site listing.
+export function verifyPersonMatch(
+  person: AttioRecord, email: string, companyId: string | null, mappedId?: string | null,
+) {
+  confirmedRecord(person, mappedId ?? undefined);
+  const addresses = currentValues(person.values?.email_addresses);
+  if (!addresses.some(item => typeof item.email_address === 'string' &&
+      item.email_address.toLowerCase() === email))
+    throw new Error('Attio person does not have the confirmed email. Review before linking.');
+  const employers = currentValues(person.values?.company);
+  if (!companyId || employers.length !== 1 || employers[0].target_object !== 'companies' ||
+      employers[0].target_record_id !== companyId)
+    throw new Error('Attio employer missing or conflicting. Review before linking.');
+  return person;
+}
+
 export class AttioError extends Error {
   status: number;
   body: unknown;
@@ -156,14 +183,6 @@ export class AttioClient {
       { method: 'PUT', body: { data: { values } } },
     );
     return confirmedRecord(body?.data, recordId);
-  }
-
-  async assertRecord(object: string, matchingAttribute: string, values: Record<string, unknown>) {
-    const body = await this.request<{ data: AttioRecord }>(
-      `/objects/${encodeURIComponent(object)}/records?matching_attribute=${encodeURIComponent(matchingAttribute)}`,
-      { method: 'PUT', body: { data: { values } } },
-    );
-    return confirmedRecord(body?.data);
   }
 
   async createAttribute(

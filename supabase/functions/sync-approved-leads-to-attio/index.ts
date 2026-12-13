@@ -1,4 +1,5 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { verifyPersonMatch } from '../_shared/attio.ts';
 import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -127,7 +128,7 @@ async function findOrCreatePerson(
   const matches = await queryRecords(token, 'people', {
     email_addresses: { email_address: { $eq: email } },
   });
-  if (matches.length) return { record: matches[0], created: false, matched_by: 'email' };
+  if (matches.length) return { record: verifyPersonMatch(matches[0], email, companyRecordId), created: false, matched_by: 'email' };
 
   const names = personName.split(' ').filter(Boolean);
   const firstName = names.shift() || '';
@@ -147,7 +148,7 @@ async function findOrCreatePerson(
     const retry = await queryRecords(token, 'people', {
       email_addresses: { email_address: { $eq: email } },
     });
-    if (retry.length) return { record: retry[0], created: false, matched_by: 'email' };
+    if (retry.length) return { record: verifyPersonMatch(retry[0], email, companyRecordId), created: false, matched_by: 'email' };
     throw error;
   }
 }

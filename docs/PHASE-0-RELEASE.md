@@ -255,7 +255,17 @@ matches, timeout, 429, 503 and missing write acknowledgement. No live
 provider. Not transactional: schema setup and other records may already
 have changed when a later step fails. Existing company/person links and
 name-only matches still need review. Production sender, lead handoff,
-workspace API and provider settings are unaffected.
+workspace API and provider settings are unaffected by that change.
+
+09:09 UTC · both legacy Attio candidates now require a current matching
+email and exactly one matching current employer before using an existing
+person, including the handoff's second lookup. Project sync rechecks a
+saved person ID and no longer upserts names and employers over an existing
+person. A missing employer, multiple live employers, wrong link or uncertain
+dates require review. Six Deno tests passed with synthetic payloads,
+including the same address tested independently against both companies.
+This does not establish name-only company identity, prevent a company
+creation before a person conflict or authorise either path in production.
 
 The 13 December staging release deployed only the synthetic private-file
 reader, not the legacy Edge functions.
