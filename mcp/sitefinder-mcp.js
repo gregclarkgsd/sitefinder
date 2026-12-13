@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  contractorHistory, discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, registerCoverage, siteCheckNeeded,
+  contractorHistory, discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -55,6 +55,11 @@ function publicProject(project,workspace,related) {
       contact_logged: matchesContact(project,'contacted') ? true : matchesContact(project,'review') ? null : false,
       last_contact: project.Contact?.last ?? null,
       next_action: project.Contact?.next ?? null,
+      quote_review: project.Contact?.quoteReview ? {
+        team_date: londonDay(project.Contact.quoteReview.at) || null,
+        timing: quoteTiming(project),
+        note: 'Internal review only. Verify submission on the tender board. Not permission to contact.',
+      } : null,
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
       site_details_checked_at: project.SiteDetailsCheckedAt ?? null,
@@ -107,7 +112,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('search_projects', {
     title: 'Search SiteFinder projects',
-    description: 'Search active CCS projects. Workspace results are newest first. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
+    description: 'Search active CCS projects. Workspace results are newest first except quote reviews, ordered by team date. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
     inputSchema: {
       query: z.string().trim().max(200).optional().describe('Search project, contractor, client, local authority, CCS site ID and, in a workspace, site contact or job title'),
       contractor: z.string().trim().max(200).optional().describe('Exact or partial main-contractor name'),
@@ -119,6 +124,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
+        quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage only. Include all, overdue and today, or missing team dates. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('True if no named site contact is on file, including unverified sites'),
@@ -143,7 +149,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    new_since, exact_match, seen_from, seen_to, contact, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+    new_since, exact_match, seen_from, seen_to, contact, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -169,6 +175,11 @@ export function createSiteFinderMcpServer(options = {}) {
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact && !matchesContact(project,contact)) return false;
+          if (quote_review) {
+            const timing = quoteTiming(project);
+            if (!timing || (quote_review === 'due' && !['Today','Overdue'].includes(timing))
+              || (quote_review === 'undated' && timing !== 'No date')) return false;
+          }
           if (related_activity && !related.has(project.Id)) return false;
         }
         const haystack = client.workspace ? projectSearchText(project)
@@ -180,8 +191,12 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteStartDate, startFrom, startTo)
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
-      if (client.workspace) matches.sort((a,b)=>
-        (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
+      if (client.workspace) {
+        const reviewAt = p => Date.parse(p.Contact?.quoteReview?.at);
+        const order = p => Number.isFinite(reviewAt(p)) ? reviewAt(p) : Infinity;
+        matches.sort((a,b)=> (quote_review && (order(a)-order(b))) ||
+          (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
+      }
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       return textResult({
         source: feed.source,

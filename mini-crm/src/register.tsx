@@ -42,6 +42,7 @@ import {
   inboxRange,
   contractorId,
   contractorHistory,
+  quoteTiming,
   siteCheckNeeded,
   newDiscovery,
   projectSearchText,
@@ -451,6 +452,7 @@ const views = [
   ["New, no contact", MailQuestion, "People"],
   ["Contacted", MailCheck, "Tasks"],
   ["Due or overdue", CalendarClock, "Opportunities"],
+  ["Quotes to review", CalendarCheck, "Opportunities"],
   ["In queue", Inbox, "Companies"],
   ["Needs review", Ban, "Opportunities"],
 ] as const;
@@ -563,6 +565,7 @@ function Board({
       ),
       Contacted: projects.filter((p) => matchesContact(p, "contacted")),
       "In queue": projects.filter((p) => matchesContact(p, "queued")),
+      "Quotes to review": projects.filter((p) => p.Contact?.quoteReview),
       "Due or overdue": projects.filter((p) => {
         const date = day(p.Contact?.next?.at);
         return date && date <= today && p.Contact?.group !== "review";
@@ -694,6 +697,7 @@ function Board({
                             "In queue",
                             "New, no contact",
                             "Due or overdue",
+                            "Quotes to review",
                           ].includes(label))
                           ? "—"
                           : groups[label].length}
@@ -989,7 +993,34 @@ function Board({
                   )}
                 </div>
               )}
-              {view === "Due or overdue" ? (
+              {view === "Quotes to review" ? (
+                <>
+                  <Stats
+                    hasHydrated
+                    stats={[
+                      { label: "Overdue", icon: CalendarClock },
+                      { label: "Today", icon: CalendarCheck },
+                      { label: "Upcoming", icon: CalendarPlus },
+                      { label: "No date", icon: CalendarX },
+                    ].map(({ label, icon }) => ({
+                      label,
+                      icon,
+                      value: hasContacts
+                        ? String(
+                            filtered.filter(
+                              (p) => quoteTiming(p, today) === label,
+                            ).length,
+                          )
+                        : "—",
+                    }))}
+                  />
+                  <p className="mb-3 muted">
+                    Jobs marked quoting. Check the tender board before following
+                    up. These are internal review dates, not permission to
+                    contact.
+                  </p>
+                </>
+              ) : view === "Due or overdue" ? (
                 <Stats
                   hasHydrated
                   stats={[
@@ -1109,11 +1140,13 @@ function Board({
               <ProjectGrid
                 key={view + ":" + prospects}
                 mode={
-                  view === "Due or overdue"
-                    ? "due"
-                    : prospects
-                      ? "prospects"
-                      : "register"
+                  view === "Quotes to review"
+                    ? "quotes"
+                    : view === "Due or overdue"
+                      ? "due"
+                      : prospects
+                        ? "prospects"
+                        : "register"
                 }
                 data={filtered}
                 related={related}

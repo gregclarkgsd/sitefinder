@@ -25,7 +25,11 @@ import {
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { day, displayDate, programme, title, type Project } from "./projects";
-import { contractorId, discoveryTime } from "../../src/projectInbox.js";
+import {
+  contractorId,
+  discoveryTime,
+  quoteTiming,
+} from "../../src/projectInbox.js";
 import type { RelatedActivity } from "./projects";
 
 export function heading<T = Project>(label: string, Icon: LucideIcon) {
@@ -59,13 +63,14 @@ export function ProjectGrid({
   company,
   mode,
 }: {
-  mode: "register" | "due" | "prospects";
+  mode: "register" | "due" | "prospects" | "quotes";
   data: Project[];
   today: string;
   open: (p: Project) => void;
   company: (p: Project) => void;
   related: Map<string, RelatedActivity>;
 }) {
+  const timed = mode === "due" || mode === "quotes";
   const columns = useMemo<ColumnDef<Project>[]>(
     () => [
       {
@@ -188,14 +193,36 @@ export function ProjectGrid({
       ...(["last", "next"] as const).map((key): ColumnDef<Project> => ({
         id: key,
         header: heading(
-          key === "last" ? "Last contact" : "Next action",
+          key === "last"
+            ? "Last contact"
+            : mode === "quotes"
+              ? "Quote review"
+              : "Next action",
           CalendarClock,
         ),
         accessorFn: (p) =>
-          p.Contact?.[key] ? Date.parse(p.Contact[key].at) : undefined,
+          key === "next" && mode === "quotes"
+            ? p.Contact?.quoteReview?.at
+              ? Date.parse(p.Contact.quoteReview.at)
+              : undefined
+            : p.Contact?.[key]
+              ? Date.parse(p.Contact[key].at)
+              : undefined,
         sortUndefined: "last",
         sortingFn: "basic",
         cell: ({ row }) => {
+          if (key === "next" && mode === "quotes") {
+            const timing = quoteTiming(row.original, today);
+            const at = row.original.Contact?.quoteReview?.at;
+            return (
+              <div>
+                {at ? displayDate(at) : "No date"}
+                <small className={timing === "Overdue" ? "bad" : "muted"}>
+                  {at ? timing : "Check tender board"}
+                </small>
+              </div>
+            );
+          }
           const event = row.original.Contact?.[key];
           if (key === "next" && event) {
             const date = day(event.at);
@@ -246,7 +273,7 @@ export function ProjectGrid({
         cell: () => <ChevronRight className="mx-auto muted" size={15} />,
       },
     ],
-    [today, open, company, related],
+    [today, open, company, related, mode],
   );
   const table = useReactTable({
     columns,
@@ -254,57 +281,56 @@ export function ProjectGrid({
     getRowId: (p) => p.Id,
     enableColumnResizing: false,
     initialState: {
-      columnVisibility:
-        mode === "due" ? { seen: false, schedule: false, finish: false } : {},
-      columnOrder:
-        mode === "due"
+      columnVisibility: timed
+        ? { seen: false, schedule: false, finish: false }
+        : {},
+      columnOrder: timed
+        ? [
+            "mark",
+            "Name",
+            "next",
+            "MainContractor",
+            "person",
+            "last",
+            "contact",
+            "LaId",
+            "seen",
+            "schedule",
+            "finish",
+            "open",
+          ]
+        : mode === "prospects"
           ? [
               "mark",
               "Name",
-              "next",
+              "seen",
               "MainContractor",
               "person",
-              "last",
-              "contact",
               "LaId",
-              "seen",
+              "contact",
+              "next",
+              "last",
               "schedule",
               "finish",
               "open",
             ]
-          : mode === "prospects"
-            ? [
-                "mark",
-                "Name",
-                "seen",
-                "MainContractor",
-                "person",
-                "LaId",
-                "contact",
-                "next",
-                "last",
-                "schedule",
-                "finish",
-                "open",
-              ]
-            : [
-                "mark",
-                "Name",
-                "seen",
-                "MainContractor",
-                "LaId",
-                "contact",
-                "next",
-                "last",
-                "person",
-                "schedule",
-                "finish",
-                "open",
-              ],
-      sorting:
-        mode === "due"
-          ? [{ id: "next", desc: false }]
-          : [{ id: "seen", desc: true }],
+          : [
+              "mark",
+              "Name",
+              "seen",
+              "MainContractor",
+              "LaId",
+              "contact",
+              "next",
+              "last",
+              "person",
+              "schedule",
+              "finish",
+              "open",
+            ],
+      sorting: timed
+        ? [{ id: "next", desc: false }]
+        : [{ id: "seen", desc: true }],
       pagination: { pageIndex: 0, pageSize: 25 },
     },
     getCoreRowModel: getCoreRowModel(),
@@ -320,9 +346,11 @@ export function ProjectGrid({
           onRowClick={open}
           emptyState={
             <p className="p-8 text-center">
-              {mode === "due"
-                ? "No dated actions due in this selection."
-                : "No matching projects. Try changing the filters."}
+              {mode === "quotes"
+                ? "No matching quotes in this selection."
+                : timed
+                  ? "No dated actions due in this selection."
+                  : "No matching projects. Try changing the filters."}
             </p>
           }
         />

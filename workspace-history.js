@@ -44,10 +44,11 @@ export async function attachProjectHistory({ db, id }, projects) {
     ),
     rows("outreach_suppressions", "id,email"),
   ]);
+  const stages = index(tracking);
   const contacts = contactIndex({
     projects,
     history,
-    tracking: index(tracking),
+    tracking: stages,
     leads,
     communications,
     suppressions,
@@ -67,8 +68,19 @@ export async function attachProjectHistory({ db, id }, projects) {
       };
     }
     const record = activity.get(project.Id);
+    const stage = stages[project.Id];
+    // A quote needs internal review even when all outreach is on hold.
+    // Only the team date counts here, never the automated mail date.
+    const reviewAt = stage?.next_action_at;
     project.Contact = {
       ...status,
+      ...(stage?.stage === "quoting"
+        ? {
+            quoteReview: {
+              at: Number.isFinite(Date.parse(reviewAt)) ? reviewAt : null,
+            },
+          }
+        : {}),
       last: record?.last,
       next: status.group === "review" ? undefined : record?.next,
     };

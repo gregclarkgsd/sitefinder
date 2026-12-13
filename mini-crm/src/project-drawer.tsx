@@ -318,6 +318,20 @@ export function ProjectDrawer({
         {p.MainContractor && (
           <CompanyResearch team={team} read={read} company={p.MainContractor} />
         )}
+        {p.Contact?.quoteReview && (
+          <div className="my-3 rounded-lg border p-3 text-sm">
+            <strong>Quoting · internal review</strong>
+            <p>
+              {p.Contact.quoteReview.at
+                ? "Review date: " + displayDate(p.Contact.quoteReview.at)
+                : "No review date recorded."}
+            </p>
+            <p className="muted">
+              Check the tender board for the return date, buyer and award
+              status. Quoting does not mean a price was submitted.
+            </p>
+          </div>
+        )}
         <h3>Outreach</h3>
         <p>{p.Contact?.label || "Contact history unavailable"}</p>
         {(p.Contact?.last || p.Contact?.next) && (

@@ -9,6 +9,15 @@ export function londonDay(time) {
 }
 export const emptyInbox = {view:'all',period:'',since:'',until:'',includeQueued:true};
 
+// Internal review dates are not permission to make contact.
+export function quoteTiming(project, today = londonDay(Date.now())) {
+  const review = project.Contact?.quoteReview;
+  if (!review) return null;
+  const date = londonDay(review.at);
+  if (!date) return 'No date';
+  return date < today ? 'Overdue' : date === today ? 'Today' : 'Upcoming';
+}
+
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {

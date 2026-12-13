@@ -58,6 +58,23 @@ for a contractor or location dropdown match. Check workspace_coverage:
 unknown dates and unverified history are counts across the workspace
 before filtering. Missing evidence is not proof of no previous contact.
 
+**Quotes to review** lists jobs marked `quoting` by the team. It does not
+infer submission, an award or permission to follow up. The internal review
+date comes from the team's next action, never the email scheduler. A held
+job stays in Needs review and its outbound action stays hidden. Check the
+tender board for the actual return date, buyer and award. For the same
+list through workspace MCP use `search_projects` with `quote_review` set
+to `all`, `due` (today and overdue in London) or `undated`. Use this instead
+of `action_due_by`, which excludes held records.
+
+Offline walkthrough, 13 Dec: as Admin and Viewer, open Quotes to review.
+Alder shows Old Library overdue, New Wharf Studios today, Market Yard
+upcoming with Do not contact, Station Quarter undated. Birch shows only
+Civic Exchange. Open the first row and check the internal review panel.
+In-memory API history and agent search with two separate fixture feeds
+kept blocked quotes on hold, excluded won jobs, returned undated jobs
+last and omitted private action text. These are not hosted fixtures.
+
 The signed-in app reports unknown freshness unless the database has
 workspace import receipts and the server has SITEFINDER_WORKSPACE_IMPORTS
 set to enabled. Leave it off on the existing hosted environments. A receipt

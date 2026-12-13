@@ -32,6 +32,7 @@ export type Project = {
     group: "review" | "none" | "queued" | "contacted";
     label: string;
     contacted?: boolean;
+    quoteReview?: { at: string | null };
     last?: { at: string; label: string };
     next?: { at: string; label: string };
   };

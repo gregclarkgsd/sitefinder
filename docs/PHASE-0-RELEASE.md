@@ -20,6 +20,13 @@ and the [related job workflow](../mini-crm/README.md) shared with agent
 search. The standard workspace build and offline demo compiled.
 They don't change the hosted database or authorise a provider connection.
 
+13 December 01:19 UTC: the [isolated restore](PHASE-0-STAGING.md#synthetic-legacy-transfer-rehearsal)
+retained reviewed team history for both contractors and held 16 disputed
+or unsupported inputs. The [quote review table](../mini-crm/README.md)
+now shows internal dates without enabling outreach. Both are local only.
+Still missing: real source and ownership approval, authorised masked
+restore and full reconciliation, and verification of the new build on staging.
+
 ## Legacy importer and Attio compatibility · review only
 
 The 13 December staging release did not deploy any Edge functions.

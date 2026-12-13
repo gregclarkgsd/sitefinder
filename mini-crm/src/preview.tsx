@@ -71,6 +71,7 @@ const yorkshire = [
   ["Canal Wharf", "Dales Build", "Bradford"],
   ["Victoria Mills", "Northern Structures", "Leeds"],
   ["Eastgate College", "Hillside Works", "Wakefield"],
+  ["Civic Exchange", "Dales Build", "Bradford"],
 ];
 const date = (n: number) =>
   day(new Date(Date.now() + n * 86400000).toISOString());
@@ -209,7 +210,7 @@ function previewReader(role: "admin" | "viewer"): Read {
                       "Max Fox",
                       "Liz Boyd",
                     ]
-                  : ["Sam Wood", "Anna Park", "Dean Ford"])[i],
+                  : ["Sam Wood", "Anna Park", "Dean Ford", "", "Jo Tate"])[i],
                 role: roles[i % roles.length],
               },
         LaId,
@@ -219,7 +220,22 @@ function previewReader(role: "admin" | "viewer"): Read {
         Contact:
           i === 3
             ? { group: "review", label: "Check site status" }
-            : contacts[i % contacts.length],
+            : [4, 7, 9, 10].includes(i)
+              ? {
+                  group: "review",
+                  label:
+                    i === 9
+                      ? "Do not contact"
+                      : i === 7
+                        ? "Check history"
+                        : "Reply received · Review",
+                  contacted: i === 4 || i === 10,
+                  last: contacts[i % contacts.length]?.last,
+                  quoteReview: {
+                    at: i === 7 ? null : date(i === 10 ? -2 : i === 4 ? 0 : 3)!,
+                  },
+                }
+              : contacts[i % contacts.length],
         DiscoveredAfterBaseline: i < 10,
         FirstSeenAt: date(i < 2 ? -1 : -i * 3),
         SiteClosed: i === 3 ? null : false,
