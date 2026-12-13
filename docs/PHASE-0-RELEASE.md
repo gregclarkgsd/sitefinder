@@ -1,14 +1,14 @@
 # Phase 0 release decision — HOLD
 
-## 13 December 2026, 00:35 UTC · build handover
+## 13 December 2026, 00:55 UTC · live staging handover
 
 **Production stays on hold.** Keep the release tracks separate:
 
 | Track | Evidence | Next action |
 | --- | --- | --- |
 | Security [#24](https://github.com/gregclarkgsd/sitefinder/pull/24) | Open draft at f6a7a25, all four checks green. Earlier [hosted exercise](PHASE-0-SECURITY.md#approved-rerun--2301-utc) covered two synthetic contractors. | Keep the production reconciliation and scheduled import gates below. These checks do not cover the later app. |
-| Workspace register | Local codex/project-register, not on origin. [Offline demo](../mini-crm/README.md) opened without network: both admins opened the correct project and trade draft, both viewers saw their own notes without edit controls. | Publish only after approval, review against #24 and run CI at that head. The extra workflow on codex/workspace-build-ci is separate. Never publish the paid template or generated bundle. |
-| Hosted staging | [Dedicated web entry](../deploy/README.md) prepared, not deployed. Its read-only configuration intentionally omits history and private files. | Separate approval for the Render service. For the [operator exercise](../scripts/security/hosted/README.md), get approval for fixture sign-ins and password rotation, and separately for the history extension before using --history. Verify clean shutdown. |
+| Workspace register | [Draft #25](https://github.com/gregclarkgsd/sitefinder/pull/25) targets #24. All four CI jobs passed on dd4df8e. [Render](../deploy/README.md) serves that exact revision. | Keep manual deploys. Review the legacy Edge changes separately. |
+| Hosted staging | Synthetic history at 20261213004922. [Operator results](../scripts/security/hosted/README.md#deployed-render-service) cover two admin selections and two viewer selections. | No hosted imports or private files on Render. Keep external providers off. |
 | CRM and mail | [Sandbox mocks](PHASE-0-SANDBOX.md), not provider proof. | Only independently approved empty accounts. No sends, watches, CRM writes or customer onboarding. |
 
 ## Production comparison · 12 December 2026, 22:47 UTC

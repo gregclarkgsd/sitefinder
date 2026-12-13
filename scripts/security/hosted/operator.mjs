@@ -13,8 +13,12 @@ const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
   const history=process.argv[3]==='--history';
-  insist(process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
-  insist(['prepare','check','browser','workspace'].includes(mode));
+  const viewer=mode==='viewer';
+  const rendered=mode==='render' || viewer;
+  const revision=rendered && process.argv[3];
+  insist(rendered ? process.argv.length===4 && /^[a-f0-9]{40}$/.test(revision) :
+    process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
+  insist(['prepare','check','browser','workspace','render','viewer'].includes(mode));
   if(mode==='workspace'){
     const {accessSync}=await import('node:fs');
     accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
@@ -71,6 +75,18 @@ async function launch(mode){
     return;
   }
   insist(users.size===5);
+  let deployed;
+  if(rendered){
+    step='Render revision and configuration';
+    deployed=await import('./render.mjs');
+    await deployed.verifyTarget({url,key,revision});
+    if(viewer){
+      step='private viewer setup';
+      const {setViewerPassword}=await import('./viewer.mjs');
+      await setViewerPassword(admin,users.get('viewer'));
+      return;
+    }
+  }
   const accounts=[];
   for(const role of roles){
     if(mode!=='check' && role.startsWith('bot')) continue;
@@ -80,6 +96,11 @@ async function launch(mode){
     const result=await admin.updateUserById(user.id,{password:pass});
     insist(!result.error && result.data.user.id===user.id);
     accounts.push({email:user.email,password:pass});
+  }
+  if(rendered){
+    step='Render walkthrough';
+    await deployed.visit({url,key,accounts,teams});
+    return;
   }
   step='isolated verifier';
   const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs'}[mode];

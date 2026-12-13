@@ -1,4 +1,27 @@
-# SiteFinder workspace staging · not deployed
+# SiteFinder workspace staging · live, synthetic only
+
+[Workspace](https://sitefinder-workspace-staging.onrender.com/workspace/) ·
+[Health](https://sitefinder-workspace-staging.onrender.com/health) ·
+[CI for deployed code](https://github.com/gregclarkgsd/sitefinder/actions/runs/49047923575)
+
+First deployment 13 December 2026, 00:53 UTC. Free Frankfurt service,
+manual deploy, not managed by Blueprint. **Do not create another service.**
+Read the health revision, not the latest branch tip, to identify the release.
+
+For private viewer access on a trusted Mac with the staging operator's
+Supabase CLI login, run from the repository root:
+
+```sh
+node scripts/security/hosted/operator.mjs viewer dd4df8e93454418af636f20bdaebc0f942096336
+```
+
+This checks the deployed revision and staging project before prompting
+twice for a new, unique **test** password without echo. It changes only
+the synthetic viewer password and prints the matching fictional email.
+Treat this account as private. Further authorised operator rehearsals
+rotate test passwords and can invalidate this login.
+
+### Reproduction and recovery settings
 
 This is a separate signed-in synthetic environment, not the fictional
 preview, the production Blueprint or an invitation to use customer data.
@@ -7,7 +30,7 @@ Do not sync, deploy, create a service or rotate accounts without approval.
 1. Review the approved head of codex/project-register on gregclarkgsd/sitefinder.
    Keep the private NexaCRM package off GitHub. This build uses the standard UI.
    Do not use the production service, its environment groups or its credentials.
-2. After approval, create a **new** Render Web Service on that branch using
+2. For initial creation only, after approval, create a Render Web Service using
    the settings in deploy/render-staging.yaml. Use manual configuration
    when Blueprint sync cannot be disabled before creation.
    Expect only sitefinder-workspace-staging, one free Frankfurt web service.

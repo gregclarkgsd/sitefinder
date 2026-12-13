@@ -4,6 +4,34 @@ From the repository root, Node 22. No project link, production snapshot,
 provider connection, invitations, scheduled work or website deployment.
 Never run the hosted steps in CI or against a project with real users.
 
+## Deployed Render service
+
+13 Dec 2026 00:55 UTC. After the hosted idle checks below, the
+approved synthetic_register_history migration was applied on staging.
+Readback: four RLS tables, member read policies, no anonymous reads
+or authenticated writes, two dated jobs and one fictional call. The
+security advisor returned one informational RLS-without-policy notice,
+no warnings or errors. Signup disabled; email auto-confirm off.
+
+The standard workspace browser walkthrough using the loopback API and
+hosted staging passed both admins and both selections for the viewer,
+including private files, project list recovery, research and team notes.
+The separate **deployed** API and MCP run used:
+
+```sh
+node scripts/security/hosted/operator.mjs render dd4df8e93454418af636f20bdaebc0f942096336
+```
+
+Only with approval: rotates all three synthetic human passwords.
+It pins the service, staging project, public key and approved revision.
+Both admins and the dual viewer saw the expected #42 job: Alder Mill
+with no contact, Birch Hall with a logged call. Matching team note,
+eight research rows per team, no edit/review controls advertised.
+Foreign admin selections and ambiguous viewer selections denied on
+both interfaces. Old bearer denied after each logout. Final hosted
+readback: four memberships, two projects, one call, zero leads, sessions,
+active workers or queued/running research runs. Not a real email test.
+
 ## Offline first
 
 - The compiled workspace app uses the real password form, session listener,
