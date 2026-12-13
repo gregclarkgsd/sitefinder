@@ -55,7 +55,7 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
           if ('capturedAt' in access && (
             access.capturedAt !== (receipt?.capturedAt ?? null) ||
             access.reviewedThrough !== receipt?.reviewedThrough
-          )) onUpdate();
+          )) onUpdate(access.capturedAt !== (receipt?.capturedAt ?? null));
           schedule(signal,role,receipt);
         }
       } catch {

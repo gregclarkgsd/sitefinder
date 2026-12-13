@@ -1,5 +1,24 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+## 13 December, 08:38 UTC · source changes, local only
+
+After deployment 008633b. With workspace receipts enabled, do not project
+an older check as current. Keep the previous date and history; no contact
+name, phone or new-uncontacted match. Missing receipt also withholds
+the contact. No change to storage rights or the legacy feed. Compare
+against source capture, not import completion or a guessed schedule.
+
+Reproduction: Node 22 workspace-access.test.js and mcp-date-filter.test.js
+(six passing), standard workspace build. In isolated Chromium intercept
+Auth, REST and API for Alder and Birch separately, job 42. Return equal
+capture and detail dates; edit a team note. Advance the access response's
+capturedAt by one day and leave detail behind. Within one 30-second
+heartbeat the phone was hidden and draft unchanged. Close and return
+PreviousSiteCheckAt instead of current details. Recheck site displayed
+and reopening omitted phone. Advance both dates one more day with a
+different fictional contact and no open drawer: list refreshed unaided.
+Both passed; simulated data, not an external import or live role change.
+
 ## Personal register reviews
 
 13 Dec 02:04 UTC · **read-only staging candidate, not deployed**.
@@ -541,8 +560,9 @@ bindings remained. No hosted update or password rotation.
 
 ### Remaining release gates
 
-1. [13 December scheduled import passed](PHASE-0-RELEASE.md). Cache
-   freshness and feed detail errors remain unverified. Repeat signed-in
+1. [13 December production feed readback](PHASE-0-RELEASE.md): the import
+   completed with zero detail errors. Stale cache recovered on a signed-in
+   list read. One overnight project absent from the later source. Repeat signed-in
    reads after any approved release. Do not run an import manually or trigger outreach.
 2. Test real Attio and email callbacks only in separate approved sandbox
    accounts. The SQL simulations are not a live provider connection.

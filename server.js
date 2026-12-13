@@ -545,7 +545,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
     const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
-    const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled) : await enrichedMarkers();
+    const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled,
+      receiptsEnabled ? receipt : undefined) : await enrichedMarkers();
     if (req.workspace && historyEnabled) {
       try {
         const {attachProjectHistory}=await import('./workspace-history.js');
@@ -584,7 +585,10 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
     if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Invalid CCS site ID' });
     const sourceUrl = `${DETAILS}/${id}/null`;
     if (req.workspace) {
-      const detail = await workspaceDetail(req.workspace,id,receiptsEnabled || historyEnabled);
+      const receipt = receiptsEnabled ? await lastImport(req.workspace) : undefined;
+      const detail = await workspaceDetail(req.workspace,id,receiptsEnabled || historyEnabled,receipt);
+      if (receiptsEnabled && (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt)
+        return res.status(503).json({error:'Import changed during read. Refresh the register.'});
       if (!(await stillSelected(req.workspace))) return res.status(403).json({error:'Workspace access changed'});
       if (!detail) return res.status(404).json({error: 'Project unavailable'});
       return res.json({...detail,SourceUrl:sourceUrl});

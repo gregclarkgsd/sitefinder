@@ -269,7 +269,10 @@ export function ProjectDrawer({
           <div>
             <dt>Location</dt>
             <dd>
-              {detail?.Address || detail?.LocalAuthority || p.LaId || "—"}
+              {(!pendingUpdate &&
+                detail?.SiteDetailsCheckedAt === p.SiteDetailsCheckedAt &&
+                (detail?.Address || detail?.LocalAuthority)) ||
+                p.LaId || "—"}
             </dd>
           </div>
           <div>
@@ -285,12 +288,22 @@ export function ProjectDrawer({
             <dd>{displayDate(p.SiteEndDate)}</dd>
           </div>
         </dl>
-        {failed ? (
+        {pendingUpdate ? (
+          <p className="muted">
+            Site contact hidden until the project list refreshes.
+          </p>
+        ) : failed ? (
           <p role="alert">Additional site details unavailable.</p>
         ) : !detail ? (
           <p role="status">Loading site details…</p>
         ) : p.SiteClosed || detail.SiteClosed ? (
           <p className="muted">Site closed. Contact details withheld.</p>
+        ) : detail.PreviousSiteCheckAt ? (
+          <p className="muted">
+            Last checked {displayDate(detail.PreviousSiteCheckAt)}. The latest
+            import didn’t confirm this site. Check the project and buyer before
+            contacting anyone.
+          </p>
         ) : detail.SiteDetailsAvailable === false ||
           !detail.SiteDetailsCheckedAt ? (
           <p className="muted">

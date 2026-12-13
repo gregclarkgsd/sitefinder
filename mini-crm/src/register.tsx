@@ -438,7 +438,10 @@ function Selected({
       read,
       networkRequired: !preview,
       requireRole: true,
-      onUpdate: () => setPendingUpdate(true),
+      onUpdate: (sourceChanged = false) => {
+        if (sourceChanged && !drawerOpen.current) refresh((n) => n + 1);
+        else setPendingUpdate(true);
+      },
       show: (
         rows: Project[],
         lastImport: ImportReceipt | undefined,

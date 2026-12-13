@@ -48,10 +48,13 @@ Requires the [offline review overlay](../docs/PHASE-0-SECURITY.md#personal-regis
 
 With import receipts enabled, the open register checks for new imports
 and a review saved on another device during its existing 30-second access
-check. Select **Refresh list** to see the change. If editing a project,
-save the draft before closing the drawer; the list refreshes on close.
+check. A new source snapshot reloads the list automatically when no
+project is open. Select **Refresh list** for a review-only change.
+If editing a project, the site contact is hidden on invalidation; save
+the draft before closing the drawer and the list refreshes on close.
 The notice does not broadcast your personal review to the team.
-Off on hosted staging. No browser storage or shared team cutoff.
+Hosted 008633b has read-only receipts; automatic reload on a new receipt
+is a local follow-up. No browser storage or shared team cutoff.
 
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
@@ -112,6 +115,10 @@ Use **Site checks needed** to find unverified sites, or ask the workspace
 agent for `search_projects` with `site_check_needed: true`. Open a project
 to see when its details were checked. A blank name after a check means no
 name was listed. An unchecked site needs research before prospecting.
+With receipts enabled, a check older than the source capture is labelled
+**Recheck site**. The previous check date is retained, but the contact
+is withheld from the table, drawer, People and MCP. The agent receives
+previous_site_check_at. Missing from a batch does not mean closed.
 The site contact is not necessarily the person buying your package.
 This entry has no live sign-in or provider calls. It isn't included in the production bundle.
 

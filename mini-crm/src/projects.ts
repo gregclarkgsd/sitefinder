@@ -50,10 +50,12 @@ export type Project = {
   SiteEndDate?: string;
   SiteClosed?: boolean | null;
   SiteDetailsCheckedAt?: string | null;
+  PreviousSiteCheckAt?: string;
 };
 export type Detail = {
   SiteDetailsAvailable?: boolean;
   SiteDetailsCheckedAt?: string | null;
+  PreviousSiteCheckAt?: string;
   SiteClosed?: boolean | null;
   Summary?: string;
   ContractorText?: string;

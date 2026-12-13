@@ -166,7 +166,9 @@ export function ProjectGrid({
             <span className="muted">
               {row.original.SiteClosed
                 ? "Site closed"
-                : row.original.SiteDetailsCheckedAt ? "Not listed" : "Not checked"}
+                : row.original.PreviousSiteCheckAt
+                  ? "Recheck site"
+                  : row.original.SiteDetailsCheckedAt ? "Not listed" : "Not checked"}
             </span>
           );
         },

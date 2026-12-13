@@ -23,10 +23,10 @@ test('the register and agent agree on checked contacts and closed sites in both 
       select(){return this},eq(){return this},order(){return this},in(){return this},
       limit(){return {data:[row],count:1}},
     })};
-    let checks=true;
+    let checks=true,receipt;
     const client={workspace:true,
-      listProjects:async()=>({projects:await workspaceProjects({id,db},checks)}),
-      getProject:()=>workspaceDetail({id,db},'42',checks)};
+      listProjects:async()=>({projects:await workspaceProjects({id,db},checks,receipt)}),
+      getProject:()=>workspaceDetail({id,db},'42',checks,receipt)};
     const server=createSiteFinderMcpServer({client});
     const agent=new Client({name:'synthetic',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
@@ -42,6 +42,21 @@ test('the register and agent agree on checked contacts and closed sites in both 
     const detail=()=>call('get_project',{site_id:'42'});
     assert.equal((await detail()).telephone,'fixture-phone');
     assert.equal((await search({missing_site_contact:false})).projects[0].site_contact,'Sam '+person);
+    for(receipt of [null,{capturedAt:'2026-01-01T08:00:00.000001Z'},{capturedAt:'2026-01-02T08:00:00Z'}]){
+      const held=await detail();
+      assert.equal(held.previous_site_check_at,stamp);
+      assert.equal(held.site_details_available,false);
+      assert.doesNotMatch(JSON.stringify(held),/Sam|fixture-phone|Surveyor/);
+      const recheck=await search({site_check_needed:true});
+      assert.equal(recheck.total_matches,1);
+      assert.equal(recheck.projects[0].previous_site_check_at,stamp);
+      assert.equal(recheck.projects[0].site_closed,false);
+      assert.equal((await search({site_role:'Surveyor'})).total_matches,0);
+    }
+    receipt={capturedAt:'2026-01-01T09:00:00.000000+01:00'};
+    assert.equal((await detail()).telephone,'fixture-phone');
+    assert.equal((await search({site_check_needed:true})).total_matches,0);
+    receipt=undefined;
     for(const [enabled,at,closed] of [
       [false,stamp,false],[true,null,false],[true,'invalid',false],
       [true,'2999-01-01T00:00:00Z',false],[true,stamp,null],[true,stamp,true],

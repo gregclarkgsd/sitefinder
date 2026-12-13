@@ -97,12 +97,27 @@ const contactFields = ['SiteManagerFirstName','SiteManagerLastName','SiteManager
 
 // Decide before serialisation: People, the project grid and MCP all use
 // these projections. A retained detail blob alone is not a site check.
-function checkedAt(row, includeChecks, detailClosed) {
+function siteEvidence(row, includeChecks, detailClosed, receipt) {
+  if (!includeChecks) return {};
   const stamp = row.detail_last_checked_at;
-  if (!includeChecks || typeof row.site_closed !== 'boolean' ||
+  if (typeof row.site_closed !== 'boolean' ||
       (detailClosed != null && detailClosed !== row.site_closed) ||
-      typeof stamp !== 'string' || !(Date.parse(stamp) <= Date.now())) return null;
-  return stamp;
+      typeof stamp !== 'string' || !(Date.parse(stamp) <= Date.now()))
+    return {SiteDetailsCheckedAt:null};
+  // undefined: history without the import overlay. null: the overlay is
+  // enabled but no successful import is known. A newer marker batch is
+  // not a fresh check of retained details, nor proof a job has closed.
+  if (receipt === null || (receipt && beforeCapture(stamp, receipt.capturedAt)))
+    return {SiteDetailsCheckedAt:null, PreviousSiteCheckAt:stamp};
+  return {SiteDetailsCheckedAt:stamp};
+}
+
+function beforeCapture(stamp, capture) {
+  const delta = Date.parse(stamp) - Date.parse(capture);
+  if (delta !== 0) return !(delta > 0);
+  // PostgreSQL timestamps carry microseconds; Date.parse drops the last three.
+  const tail = s => (s.match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6);
+  return tail(stamp) < tail(capture);
 }
 const numericFields = new Set(['Latitude','Longitude','ClientId','MainContractorId']);
 function published(record, fields) {
@@ -115,7 +130,7 @@ function published(record, fields) {
   return result;
 }
 
-export async function workspaceProjects(workspace, includeChecks=false) {
+export async function workspaceProjects(workspace, includeChecks=false, receipt) {
   const rows = [];
   const seen = new Set();
   let cursor, total;
@@ -135,10 +150,10 @@ export async function workspaceProjects(workspace, includeChecks=false) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
       if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
-      const checked=checkedAt(row,includeChecks,row.closed);
-      const name=checked && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
+      const evidence=siteEvidence(row,includeChecks,row.closed,receipt);
+      const name=evidence.SiteDetailsCheckedAt && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...published(row.source_data,markerFields),Id:row.project_id,
-        ...(includeChecks ? {SiteDetailsCheckedAt:checked} : {}),
+        ...evidence,
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
@@ -151,7 +166,7 @@ export async function workspaceProjects(workspace, includeChecks=false) {
   }
 }
 
-export async function workspaceDetail(workspace, number, includeChecks=false) {
+export async function workspaceDetail(workspace, number, includeChecks=false, receipt) {
   if (!/^\d+$/.test(number)) return null;
   const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed'+
     (includeChecks ? ',detail_last_checked_at' : ''))
@@ -160,10 +175,11 @@ export async function workspaceDetail(workspace, number, includeChecks=false) {
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
   const row=data[0];
   if (!row.source_data && !row.detail_data) return null;
-  const checked=row.detail_data ? checkedAt(row,includeChecks,row.detail_data.SiteClosed) : null;
+  const evidence=row.detail_data ? siteEvidence(row,includeChecks,row.detail_data.SiteClosed,receipt) : {};
+  const checked=evidence.SiteDetailsCheckedAt;
   return {...published(row.detail_data,checked ? detailFields : ['Name','SiteName']),
     ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
     ...published(row.source_data,markerFields),
     SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!checked,
-    ...(includeChecks ? {SiteDetailsCheckedAt:checked} : {})};
+    ...evidence};
 }
