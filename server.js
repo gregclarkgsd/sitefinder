@@ -34,6 +34,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
+import { matchesSiteFinish, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -569,6 +570,11 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const region = String(req.query.region || 'target');
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
+    const quarter = req.query.site_finish_quarter;
+    if (quarter !== undefined && (!req.workspace || typeof quarter !== 'string' ||
+        (quarter !== 'unknown' && !siteQuarterPattern.test(quarter)))) {
+      return res.status(400).json({error:'Use a workspace site finish quarter (YYYY-Q1 to YYYY-Q4 or unknown).'});
+    }
     const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
     const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled,
       receiptsEnabled ? receipt : undefined) : await enrichedMarkers();
@@ -589,6 +595,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       const haystack = [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
         && (!q || haystack.toLowerCase().includes(q))
+        && matchesSiteFinish(x, quarter)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
     if (req.workspace && !(await stillSelected(req.workspace))) {

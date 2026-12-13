@@ -9,6 +9,29 @@ export function londonDay(time) {
 }
 export const emptyInbox = {view:'all',period:'',since:'',until:'',includeQueued:true};
 
+// Workspace date columns are calendar dates, not timestamps. A site finish
+// is a planning signal, never evidence of a package start or contract award.
+export function siteDate(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d\d-\d\d$/.test(value)) return null;
+  const date = Date.parse(value);
+  return Number.isFinite(date) && new Date(date).toISOString().startsWith(value) ? value : null;
+}
+
+export function siteFinishQuarter(project) {
+  if (project.SiteClosed !== false || siteCheckNeeded(project)) return null;
+  const start = siteDate(project.SiteStartDate);
+  const end = siteDate(project.SiteEndDate);
+  if (!end || (project.SiteStartDate != null && (!start || start > end))) return null;
+  return end.slice(0,4) + '-Q' + Math.ceil(Number(end.slice(5,7)) / 3);
+}
+
+export const siteQuarterPattern = /^[1-9]\d{3}-Q[1-4]$/;
+export function matchesSiteFinish(project, quarter) {
+  if (!quarter) return true;
+  if (project.SiteClosed === true) return false;
+  return (siteFinishQuarter(project) ?? 'unknown') === quarter;
+}
+
 // Internal review dates are not permission to make contact.
 export function quoteTiming(project, today = londonDay(Date.now())) {
   const review = project.Contact?.quoteReview;

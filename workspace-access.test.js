@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { buyerRole, buyerResearch } from './src/projectInbox.js';
+import { buyerRole, buyerResearch, matchesSiteFinish, siteFinishQuarter } from './src/projectInbox.js';
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
@@ -65,12 +65,36 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
   }
 });
 
+test('site finish is a checked calendar quarter, not a package or review date', () => {
+  const site = {SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01', SiteEndDate:'2027-03-31'};
+  for (const [date,expected] of [
+    ['2028-02-29','2028-Q1'],['2027-03-31','2027-Q1'],['2027-04-01','2027-Q2'],
+    ['2027-07-01','2027-Q3'],['2027-12-31','2027-Q4'],['2028-01-01','2028-Q1'],
+  ]) {
+    const p={...site,SiteEndDate:date};
+    assert.equal(siteFinishQuarter(p),expected);
+    assert.ok(matchesSiteFinish(p,expected));
+    assert.ok(!matchesSiteFinish(p,'unknown'));
+  }
+  for (const overrides of [{SiteStartDate:'2027-04-01'}, {SiteStartDate:'bad'},
+      {SiteEndDate:null}, {SiteEndDate:'2027-02-29'}, {SiteEndDate:'2027-03-31T23:00:00Z'},
+      {SiteDetailsCheckedAt:null}, {SiteDetailsCheckedAt:'2999-01-01'}, {SiteClosed:null}]) {
+    const p = {...site,...overrides};
+    assert.equal(siteFinishQuarter(p),null);
+    assert.ok(matchesSiteFinish(p,'unknown'));
+    assert.ok(!matchesSiteFinish(p,'2027-Q1'));
+  }
+  for (const choice of ['unknown','2027-Q1']) assert.ok(!matchesSiteFinish({...site,SiteClosed:true},choice));
+});
+
 test('the register and agent agree on checked contacts and closed sites in both workspaces', async t=>{
   for(const [id,person] of [[a,'Alder'],[b,'Birch']]){
     const stamp='2026-01-01T08:00:00Z';
     const row={tenant_id:id,project_id:'site42',source_data:{Name:person+' project'},
+      site_start_date:'2026-11-01',site_end_date:id===a?'2027-03-31':'2027-04-01',
       given:'Sam',family:person,job:'Surveyor',site_closed:false,closed:false,
       detail_last_checked_at:stamp,detail_data:{SiteClosed:false,SiteManagerFirstName:'Sam',
+        SiteStartDate:'1999-01-01',SiteEndDate:'1999-03-01',
         SiteManagerLastName:person,SiteManagerJobTitle:'Surveyor',SiteManagerPhone:'fixture-phone'}};
     const db={from:()=>({
       select(){return this},eq(){return this},order(){return this},in(){return this},
@@ -93,10 +117,27 @@ test('the register and agent agree on checked contacts and closed sites in both 
     }
     const search=args=>call('search_projects',args);
     const detail=()=>call('get_project',{site_id:'42'});
+    const quarter = id===a?'2027-Q1':'2027-Q2';
+    const other = id===a?'2027-Q2':'2027-Q1';
+    const list = await search({site_finish_quarter:quarter});
+    assert.equal(list.total_matches,1);
+    for(const project of [list.projects[0],await detail()]){
+      assert.equal(project.site_finish_quarter,quarter);
+      assert.equal(project.completion_date,row.site_end_date);
+      assert.equal(project.start_date,row.site_start_date);
+      assert.doesNotMatch(JSON.stringify(project),/1999-/);
+    }
+    assert.equal((await search({site_finish_quarter:other})).total_matches,0);
+    assert.equal((await search({site_finish_quarter:'unknown'})).total_matches,0);
+    assert.equal((await agent.callTool({name:'search_projects',arguments:{site_finish_quarter:'2027-Q5'}})).isError,true);
     assert.equal((await detail()).telephone,'fixture-phone');
     assert.equal((await search({missing_site_contact:false})).projects[0].site_contact,'Sam '+person);
     for(receipt of [null,{capturedAt:'2026-01-01T08:00:00.000001Z'},{capturedAt:'2026-01-02T08:00:00Z'}]){
       const held=await detail();
+      assert.equal(held.site_finish_quarter,null);
+      assert.equal(held.completion_date,null);
+      assert.equal((await search({site_finish_quarter:quarter})).total_matches,0);
+      assert.equal((await search({site_finish_quarter:'unknown'})).total_matches,1);
       assert.equal(held.previous_site_check_at,stamp);
       assert.equal(held.site_details_available,false);
       assert.doesNotMatch(JSON.stringify(held),/Sam|fixture-phone|Surveyor/);
@@ -256,6 +297,10 @@ test('distinct workspace sessions do not share results and revocation is immedia
   assert.deepEqual(pages.map(p=>p.projects[0].Name),[a,b]);
   assert.equal((await call('/api/projects/site42',a,200)).Name,a);
   for (const id of [a,b]) {
+    await call('/api/projects?site_finish_quarter=2027-Q5',id,400);
+    await call('/api/projects?site_finish_quarter=unknown&site_finish_quarter=2027-Q1',id,400);
+    assert.deepEqual((await call('/api/projects?site_finish_quarter=unknown',id,200)).projects.map(p=>p.Name),[id]);
+    assert.equal((await call('/api/projects?site_finish_quarter=2027-Q1',id,200)).total,0);
     for (const path of ['/api/projects','/api/projects/42']) {
       allowed = [a,b];
       pendingChange = allowed.filter(other=>other!==id);

@@ -1,4 +1,4 @@
-import { londonDay } from "../../src/projectInbox.js";
+import { londonDay, siteDate, siteFinishQuarter } from "../../src/projectInbox.js";
 
 export type Decision = "approved" | "rejected" | "investigate";
 export type Review = (
@@ -96,10 +96,15 @@ export function displayDate(value?: string) {
   return d ? dateFormat.format(Date.parse(d)) : "—";
 }
 export const title = (p: Project) => p.Name || "CCS " + p.Id;
+export function finishLabel(p: Project) {
+  const value = siteFinishQuarter(p);
+  return value ? value.slice(5) + " " + value.slice(0, 4) : undefined;
+}
 export function programme(p: Project, today: string) {
-  const start = day(p.SiteStartDate),
-    end = day(p.SiteEndDate);
+  const start = siteDate(p.SiteStartDate),
+    end = siteDate(p.SiteEndDate);
   if (p.SiteClosed) return "Closed";
+  if ((p.SiteStartDate != null && !start) || (p.SiteEndDate != null && !end)) return "Check dates";
   if (end && start && end < start) return "Check dates";
   if (end && end < today) return "Past finish";
   if (start && start > today) return "Upcoming";

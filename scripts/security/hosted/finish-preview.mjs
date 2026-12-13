@@ -1,0 +1,53 @@
+// The self-contained demo is compiled separately. No network or live accounts.
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const pageUrl=new URL('../../../mini-crm/.local/SiteFinder.html',import.meta.url);
+const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM});
+try {
+  for(const [width,role] of [[1440,'Admin'],[390,'Viewer']]){
+    const page=await browser.newPage({viewport:{width,height:950},serviceWorkers:'block'});
+    page.setDefaultTimeout(4500);
+    const failures=[];
+    page.on('pageerror',e=>failures.push(e.message));
+    await page.route(/^https?:/,route=>{failures.push('external request');return route.abort()});
+    const button=name=>page.getByRole('button',{name,exact:true});
+    for(const [team,job,unknown,other] of [
+      ['Alder Finishes','Alder Mill','Willow Lane School','Birch Hall'],
+      ['Birch Roofing','Birch Hall','Eastgate College','Alder Mill'],
+    ]){
+      await page.goto(pageUrl.href);
+      await page.getByRole('radio',{name:role}).check();
+      await button(team).click();
+      await button(job).waitFor();
+      const quarter=page.getByLabel('Site finish quarter');
+      const review=button('Mark reviewed');
+      assert.equal(await review.count(),role==='Admin'?1:0);
+      const wanted=await page.getByRole('row').filter({has:button(job)}).innerText();
+      const [,n,year]=wanted.match(/Q([1-4]) (\d{4})/)??[];
+      assert.ok(year);
+      await quarter.selectOption(year+'-Q'+n);
+      await button(job).waitFor();
+      assert.equal(await button(unknown).count(),0);
+      assert.equal(await button(other).count(),0);
+      assert.equal(await review.count(),0);
+      await button(job).click();
+      const dialog=page.getByRole('dialog');
+      await dialog.getByText(/Site completion only/).waitFor();
+      assert.ok((await dialog.innerText()).includes('Q'+n+' '+year));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      await quarter.selectOption('unknown');
+      await button(unknown).waitFor();
+      assert.equal(await button(job).count(),0);
+      await button('Reset').click();
+      await button(job).waitFor();
+      assert.equal(await quarter.inputValue(),'');
+      assert.equal(await review.count(),role==='Admin'?1:0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.deepEqual(failures,[]);
+      console.log('PASS',team,role,width,'site finish, drawer, unknown, reset and personal review');
+    }
+    await page.close();
+  }
+} finally {await browser.close()}

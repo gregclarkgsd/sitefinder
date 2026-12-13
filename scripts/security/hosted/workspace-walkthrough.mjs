@@ -102,6 +102,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button('Reset').click();
           }
           if(renderRevision){
+            mark('unknown site finish '+i+':'+t);
+            const quarter=p.getByLabel('Site finish quarter');
+            await quarter.selectOption('unknown');
+            await p.getByText(/Site finish missing or unverified/).waitFor();
+            await button(names[t]).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            await button('Reset').click();
+            assert.equal(await quarter.inputValue(),'');
             mark('buyer research '+i+':'+t);
             await p.getByRole('button',{name:/^Buyer research/}).click();
             const fresh=p.getByRole('checkbox',{name:'New jobs with no contact logged'});

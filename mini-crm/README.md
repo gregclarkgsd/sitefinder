@@ -119,6 +119,19 @@ for a contractor or location dropdown match. Check workspace_coverage:
 unknown dates and unverified history are counts across the workspace
 before filtering. Missing evidence is not proof of no previous contact.
 
+**Site finish quarter** filters by a checked open site's calendar completion
+date. It does not indicate a tender outcome, package start or a callback.
+Use **Finish unknown** for non-closed jobs with missing, conflicting or
+unverified finishes. The 90-day list uses the same checked dates. The
+quarter filter works alongside contractor, location and first seen, and
+cannot advance the personal review point. Reset to see all jobs.
+Workspace API: `GET /api/projects?site_finish_quarter=2027-Q2`.
+Agent: `search_projects` with `{"site_finish_quarter":"2027-Q2"}`.
+Use `unknown` instead of a quarter for both. No separate package date
+is recorded by this filter. After building the offline demo, run
+`node scripts/security/hosted/finish-preview.mjs` from the repository root
+with the hosted test browser prerequisites.
+
 **Quotes to review** lists jobs marked `quoting` by the team. It does not
 infer submission, an award or permission to follow up. The internal review
 date comes from the team's next action, never the email scheduler. A held

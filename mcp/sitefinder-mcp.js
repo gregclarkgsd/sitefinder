@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
+  matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -42,6 +43,7 @@ function publicProject(project,workspace,related) {
     completion_date: project.SiteEndDate || null,
     site_closed: project.SiteClosed ?? null,
     ...(workspace ? {
+      site_finish_quarter: siteFinishQuarter(project),
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       project_contact_history: project.Contact?.label || 'History unavailable',
@@ -125,7 +127,9 @@ export function createSiteFinderMcpServer(options = {}) {
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
+        contact: z.enum(['new_uncontacted','contacted','queued','review']).optional().describe('New uncontacted excludes holds, queued outreach and already scheduled actions.'),
+        site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
+          .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(['all','possible','other','missing']).optional().describe('Checked open sites outside review holds. Possible = named QS, commercial or purchasing role, not a verified buyer. Other = other named contact. Missing = no name. Combine with contact:new_uncontacted for new jobs without logged activity. Never permission to contact.'),
         quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage only. Include all, overdue and today, or missing team dates. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
@@ -152,6 +156,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
+    site_finish_quarter,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
@@ -173,6 +178,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ? clean(value) === filter : lower(value).includes(lower(filter)));
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
+          if (!matchesSiteFinish(project,site_finish_quarter)) return false;
           const day=londonDay(discoveryTime(project));
           if (new_since==='review') {
             if (!discoveredAfter(project,feed.lastImport.reviewedThrough)) return false;
@@ -260,6 +266,7 @@ export function createSiteFinderMcpServer(options = {}) {
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
           site_details_available:detail.SiteDetailsAvailable ?? null,
+          site_finish_quarter:siteFinishQuarter(detail),
           site_details_checked_at:detail.SiteDetailsCheckedAt ?? null,
           previous_site_check_at:detail.PreviousSiteCheckAt ?? null,
           site_closed:detail.SiteClosed ?? null,

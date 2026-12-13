@@ -40,6 +40,8 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   buyerResearch,
+  matchesSiteFinish,
+  siteFinishQuarter,
   inboxRange,
   contractorId,
   contractorHistory,
@@ -308,6 +310,7 @@ function useFilters() {
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
+  const [finish, setFinish] = useState("");
   const clear = useCallback(() => {
     scope(null);
     navigate("Projects");
@@ -320,6 +323,7 @@ function useFilters() {
     setSinceReview(false);
     setFirm("");
     setLocation("");
+    setFinish("");
     select("All projects");
   }, []);
   return {
@@ -347,6 +351,8 @@ function useFilters() {
     setFirm,
     location,
     setLocation,
+    finish,
+    setFinish,
     clear,
   };
 }
@@ -610,6 +616,8 @@ function Board({
     setFirm,
     location,
     setLocation,
+    finish,
+    setFinish,
     clear,
   } = filters;
   const [chosen, choose] = useState<Project | null>(null);
@@ -688,7 +696,7 @@ function Board({
       }),
       "Finishing in 90 days": projects.filter(
         (p) =>
-          !p.SiteClosed &&
+          siteFinishQuarter(p) &&
           p.SiteEndDate &&
           p.SiteEndDate >= today &&
           p.SiteEndDate <= until,
@@ -708,6 +716,10 @@ function Board({
     () => distinct(projects.map((p) => p.LaId)),
     [projects],
   );
+  const quarters = useMemo(
+    () => distinct(projects.map((p) => siteFinishQuarter(p) ?? undefined)),
+    [projects],
+  );
   const selection = useMemo(
     () =>
       groups[view].filter(
@@ -718,9 +730,10 @@ function Board({
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
+          matchesSiteFinish(p, finish) &&
           projectSearchText(p).includes(query.trim().toLowerCase()),
       ),
-    [groups, view, firm, location, query, since, untilSeen, subset],
+    [groups, view, firm, location, query, since, untilSeen, subset, finish],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -1002,6 +1015,21 @@ function Board({
                       <option key={name}>{name}</option>
                     ))}
                   </select>
+                  <select
+                    className="field max-w-44"
+                    aria-label="Site finish quarter"
+                    value={finish}
+                    onChange={(e) => setFinish(e.target.value)}
+                  >
+                    <option value="">All site finishes</option>
+                    {finish && finish !== "unknown" && !quarters.includes(finish) && (
+                      <option value={finish}>{finish} · no matches</option>
+                    )}
+                    {quarters.map((key) => (
+                      <option key={key} value={key}>Finish {key.slice(5)} {key.slice(0, 4)}</option>
+                    ))}
+                    <option value="unknown">Finish unknown</option>
+                  </select>
                   <Button
                     variant="ghost"
                     aria-expanded={range}
@@ -1020,6 +1048,7 @@ function Board({
                       !untilSeen &&
                       !firm &&
                       !location &&
+                      !finish &&
                       !query &&
                       view === "All projects"
                     }
@@ -1047,6 +1076,7 @@ function Board({
                   !untilSeen &&
                   !firm &&
                   !location &&
+                  !finish &&
                   !query &&
                   (view === "All projects" ||
                     (view === "Since my review" &&
@@ -1366,6 +1396,13 @@ function Board({
                     },
                   ]}
                 />
+              )}
+              {(finish || view === "Finishing in 90 days") && (
+                <p className="mb-3 muted">
+                  {finish === "unknown"
+                    ? "Site finish missing or unverified. Check the programme with the contractor."
+                    : "Site finish only. Confirm the package start and buying deadline with the project team."}
+                </p>
               )}
               {view === "Site checks needed" && (
                 <p className="mb-3 muted">

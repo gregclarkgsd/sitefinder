@@ -3,10 +3,11 @@ import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
-import { buyerResearch, contractorId } from "../../src/projectInbox.js";
+import { buyerResearch, contractorId, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
+  finishLabel,
   programme,
   title,
   type Project,
@@ -236,6 +237,7 @@ export function ProjectDrawer({
     .filter(Boolean)
     .join(" ");
   const category = buyerResearch(p);
+  const finish = !pendingUpdate && finishLabel(p);
   const buyer = category && buyerActions[category];
   return (
     <RecordDrawer
@@ -284,13 +286,18 @@ export function ProjectDrawer({
           </div>
           <div>
             <dt>Site start</dt>
-            <dd>{displayDate(p.SiteStartDate)}</dd>
+            <dd>{displayDate(siteDate(p.SiteStartDate) ?? undefined)}</dd>
           </div>
           <div>
             <dt>Site finish</dt>
-            <dd>{displayDate(p.SiteEndDate)}</dd>
+            <dd>{displayDate(siteDate(p.SiteEndDate) ?? undefined)}{finish && " · " + finish}</dd>
           </div>
         </dl>
+        {!p.SiteClosed && !pendingUpdate && (
+          <p className="muted">
+            {finish ? "Site completion only." : "Site finish unverified."} Confirm the package start, buying deadline and award with the contractor before planning a follow-up.
+          </p>
+        )}
         {pendingUpdate ? (
           <p className="muted">
             Site contact hidden until the project list refreshes.

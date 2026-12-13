@@ -91,8 +91,7 @@ export async function reviewedThrough({db,id,userId}) {
 // The upstream feed isn't the register contract. Never pass through raw JSON,
 // CRM identifiers, recipients or upstream claims about a workspace's activity.
 const markerFields = ['Name','MainContractor','MainContractorId','Client','ClientId','LaId','Latitude','Longitude'];
-const detailFields = [...markerFields,'SiteName','Address','LocalAuthority','Summary','ContractorText',
-  'SiteStartDate','SiteEndDate','LastVisitDate'];
+const detailFields = [...markerFields,'SiteName','Address','LocalAuthority','Summary','ContractorText','LastVisitDate'];
 const contactFields = ['SiteManagerFirstName','SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone'];
 
 // Decide before serialisation: People, the project grid and MCP all use
@@ -168,7 +167,7 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt)
 
 export async function workspaceDetail(workspace, number, includeChecks=false, receipt) {
   if (!/^\d+$/.test(number)) return null;
-  const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed'+
+  const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed,site_start_date,site_end_date'+
     (includeChecks ? ',detail_last_checked_at' : ''))
     .in('project_id',[number,'site'+number]).limit(2);
   if (error) throw new Error('Workspace detail unavailable');
@@ -178,6 +177,7 @@ export async function workspaceDetail(workspace, number, includeChecks=false, re
   const evidence=row.detail_data ? siteEvidence(row,includeChecks,row.detail_data.SiteClosed,receipt) : {};
   const checked=evidence.SiteDetailsCheckedAt;
   return {...published(row.detail_data,checked ? detailFields : ['Name','SiteName']),
+    ...(checked ? {SiteStartDate:row.site_start_date, SiteEndDate:row.site_end_date} : {}),
     ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
     ...published(row.source_data,markerFields),
     SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!checked,

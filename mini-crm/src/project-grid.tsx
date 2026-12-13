@@ -24,12 +24,13 @@ import {
 } from "@tanstack/react-table";
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
-import { buyerActions, day, displayDate, programme, title, type Project } from "./projects";
+import { buyerActions, day, displayDate, finishLabel, programme, title, type Project } from "./projects";
 import {
   buyerResearch,
   contractorId,
   discoveryTime,
   quoteTiming,
+  siteDate,
 } from "../../src/projectInbox.js";
 import type { RelatedActivity } from "./projects";
 
@@ -277,10 +278,15 @@ export function ProjectGrid({
       {
         id: "finish",
         header: heading("Site finish", CalendarDays),
-        accessorFn: (p) => day(p.SiteEndDate),
+        accessorFn: (p) => siteDate(p.SiteEndDate) ?? undefined,
         sortUndefined: "last",
         sortingFn: "basic",
-        cell: ({ row }) => displayDate(row.original.SiteEndDate),
+        cell: ({ row }) => {
+          const p = row.original;
+          const date = siteDate(p.SiteEndDate);
+          if (!date) return "—";
+          return <div>{displayDate(date)}<small>{finishLabel(p) ?? (p.SiteClosed ? "Closed" : "Unverified")}</small></div>;
+        },
       },
       {
         id: "open",

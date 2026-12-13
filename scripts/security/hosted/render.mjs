@@ -261,6 +261,17 @@ export async function visit({
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const query = JSON.parse(rpc);
+        // The two hosted sites have no confirmed programme dates.
+        assert.equal(feed.projects[0].SiteEndDate, null);
+        for (const quarter of ["unknown", "2027-Q1"]) {
+          const subset = await request(t, "/api/projects?site_finish_quarter=" + quarter);
+          assert.deepEqual(subset.projects.map(p => p.Name), quarter === "unknown" ? [names[t]] : []);
+          query.params.arguments = { site_finish_quarter: quarter };
+          const result = await request(t, "/mcp", 200, JSON.stringify(query));
+          const rows = JSON.parse(result.result.content[0].text).projects;
+          assert.deepEqual(rows.map(p => [p.project_name, p.site_finish_quarter]),
+            quarter === "unknown" ? [[names[t], null]] : []);
+        }
         for (const args of [{}, { contact: "new_uncontacted" }, { contact: "new_uncontacted", new_since: "review" }]) {
           query.params.arguments = {
             buyer_research: "all",
