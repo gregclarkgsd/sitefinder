@@ -96,8 +96,15 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await start.inputValue(),'');
           mark('quote recipient and award '+i+':'+t);
           await p.getByRole('button',{name:/^Quotes to review/}).click();
+          const dates=p.getByRole('group',{name:'Quote review dates'});
+          await dates.getByRole('button',{name:'No date '+t,exact:true}).waitFor();
           if(t){
+            await dates.getByRole('button',{name:'Overdue 0'}).click();
+            await p.getByText(/No matching quotes/).waitFor();
+            await dates.getByRole('button',{name:'No date 1'}).click();
             await table.getByText('Returned to Hillmere Projects').waitFor();
+            await dates.getByRole('button',{name:'No date 1',pressed:true}).click();
+            assert.equal(await dates.getByRole('button',{pressed:true}).count(),0);
             assert.match(await table.innerText(),/Fenbrook Build · Check contractor.*Returned to Hillmere Projects.*No date/s);
           }else{
             await p.getByText(/No matching quotes/).waitFor();

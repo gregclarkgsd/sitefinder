@@ -31,8 +31,22 @@ try {
       const stage=page.getByRole('combobox',{name:'Main contract',exact:true});
       assert.equal(await stage.inputValue(),'');
       const table=page.getByRole('table',{name:'Projects'});
+      const dates=page.getByRole('group',{name:'Quote review dates'});
+      assert.equal(await dates.getByRole('button',{pressed:true}).count(),0);
       if(team.startsWith('Alder')){
         if(width===390) await button('Dark theme').click();
+        for(const [label,job] of [['Overdue','Old Library'],['Today','New Wharf Studios'],
+          ['Upcoming','Market Yard'],['No date','Station Quarter']]){
+          await dates.getByRole('button',{name:label+' 1',exact:true}).click();
+          await button(job).waitFor();
+          assert.equal(await table.locator('tbody tr').count(),1);
+          assert.equal(await dates.getByRole('button',{pressed:true}).count(),1);
+        }
+        await stage.selectOption('Live');
+        await page.getByText('No matching quotes in this selection.').waitFor();
+        await button('Clear date filter').click();
+        assert.equal(await stage.inputValue(),'Live');
+        await button('Old Library').waitFor();
         for(const [value,count,first] of [['check',1,'Old Library'],['Live',1,'Old Library'],
             ['Tender',1,'New Wharf Studios'],['Unknown',2,'Market Yard']]){
           await stage.selectOption(value);

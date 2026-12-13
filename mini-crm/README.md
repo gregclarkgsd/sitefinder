@@ -142,6 +142,13 @@ list through workspace MCP use `search_projects` with `quote_review` set
 to `all`, `due` (today and overdue in London) or `undated`. Use this instead
 of `action_due_by`, which excludes held records.
 
+Select **Overdue**, **Today**, **Upcoming** or **No date** to narrow the
+quote table. Counts reflect the other filters, so you can switch between
+dates without losing a contractor, main contract stage or search. Select
+the same card again or **Clear date filter** to show all matching quotes.
+Use **Reset** to return to all projects. A dash means history is unavailable,
+not zero quotes. This is an internal review list, not permission to call.
+
 In the signed-in synthetic pilot, Birch Hall shows Returned to Hillmere
 Projects and a main contract awarded to Fenbrook Build. Confirm whether
 the quote still applies. Its overdue sales task does not make the quote

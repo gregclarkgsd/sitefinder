@@ -296,6 +296,13 @@ const contactFilters = [
 ] as const;
 type ContactFilter = (typeof contactFilters)[number][0];
 type BuyerFilter = "all" | keyof typeof buyerActions;
+const quoteFilters = [
+  ["Overdue", CalendarClock],
+  ["Today", CalendarCheck],
+  ["Upcoming", CalendarPlus],
+  ["No date", CalendarX],
+] as const;
+type QuoteFilter = (typeof quoteFilters)[number][0];
 
 function useFilters() {
   const [section, navigate] = useState<Section>("Projects");
@@ -307,6 +314,7 @@ function useFilters() {
   const [range, showRange] = useState(false);
   const [contactFilter, setContactFilter] = useState<ContactFilter>("all");
   const [buyerFilter, setBuyerFilter] = useState<BuyerFilter>("all");
+  const [quoteFilter, setQuoteFilter] = useState<QuoteFilter | null>(null);
   const [sinceReview, setSinceReview] = useState(false);
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
@@ -324,6 +332,7 @@ function useFilters() {
     showRange(false);
     setContactFilter("all");
     setBuyerFilter("all");
+    setQuoteFilter(null);
     setSinceReview(false);
     setFirm("");
     setLocation("");
@@ -347,6 +356,8 @@ function useFilters() {
     setContactFilter,
     buyerFilter,
     setBuyerFilter,
+    quoteFilter,
+    setQuoteFilter,
     sinceReview,
     setSinceReview,
     since,
@@ -616,6 +627,8 @@ function Board({
     setContactFilter,
     buyerFilter,
     setBuyerFilter,
+    quoteFilter,
+    setQuoteFilter,
     sinceReview,
     setSinceReview,
     since,
@@ -805,7 +818,21 @@ function Board({
     }
     return lists;
   }, [buyers, selection, contactFilter, sinceReview, canCompare, cutoff]);
-  const filtered = buyers ? buyerLists[buyerFilter] : worklists.get(contactFilter) ?? selection;
+  const quoteLists = useMemo(() => {
+    const lists: Record<QuoteFilter, Project[]> = {
+      Overdue: [], Today: [], Upcoming: [], "No date": [],
+    };
+    if (view === "Quotes to review") {
+      for (const project of selection) {
+        const timing = quoteTiming(project, today);
+        if (timing) lists[timing].push(project);
+      }
+    }
+    return lists;
+  }, [selection, today, view]);
+  const filtered = buyers ? buyerLists[buyerFilter]
+    : view === "Quotes to review" && quoteFilter ? quoteLists[quoteFilter]
+    : worklists.get(contactFilter) ?? selection;
   return (
     <>
       <Sidebar>
@@ -1318,30 +1345,30 @@ function Board({
                 </div>
               ) : view === "Quotes to review" ? (
                 <>
-                  <Stats
-                    hasHydrated
-                    stats={[
-                      { label: "Overdue", icon: CalendarClock },
-                      { label: "Today", icon: CalendarCheck },
-                      { label: "Upcoming", icon: CalendarPlus },
-                      { label: "No date", icon: CalendarX },
-                    ].map(({ label, icon }) => ({
-                      label,
-                      icon,
-                      value: hasContacts
-                        ? String(
-                            filtered.filter(
-                              (p) => quoteTiming(p, today) === label,
-                            ).length,
-                          )
-                        : "—",
-                    }))}
-                  />
-                  <p className="mb-3 muted">
-                    Jobs marked quoting and open pricing or returned quotes.
-                    Only dates set while quoting count here. Check the tender
-                    board before following up.
-                  </p>
+                  <div className="metrics" role="group" aria-label="Quote review dates">
+                    {quoteFilters.map(([label, Icon]) => (
+                      <Button
+                        key={label}
+                        variant="outline"
+                        aria-pressed={quoteFilter === label}
+                        disabled={!hasContacts && quoteFilter !== label}
+                        className="h-auto min-w-0 justify-between items-start rounded-xl p-3 text-left shadow-none aria-pressed:border-primary aria-pressed:bg-primary/5"
+                        onClick={() => setQuoteFilter(quoteFilter === label ? null : label)}
+                      >
+                        <span className="space-y-1">
+                          <span className="block text-muted-foreground">{label}</span>
+                          <span className="block text-2xl font-semibold">{hasContacts ? quoteLists[label].length : "—"}</span>
+                        </span>
+                        <span className="bg-muted text-muted-foreground rounded-lg p-2"><Icon /></span>
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="mb-3 flex flex-wrap items-center gap-2 muted">
+                    <span>Only dates set while quoting count here. Check the tender board before following up.</span>
+                    {quoteFilter && (
+                      <Button size="sm" variant="outline" onClick={() => setQuoteFilter(null)}>Clear date filter</Button>
+                    )}
+                  </div>
                 </>
               ) : view === "Due or overdue" ? (
                 <Stats
