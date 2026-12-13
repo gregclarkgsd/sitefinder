@@ -1,5 +1,5 @@
 // Dedicated Render entry point. Never inherit the single-company service's
-// keys, feed, worker, optional database extensions or sandbox integrations.
+// keys, feed, worker, write extensions or sandbox integrations.
 import { stageURL } from '../scripts/security/hosted/prepare.mjs';
 
 const env = process.env;
@@ -22,6 +22,8 @@ process.env = {
   SITEFINDER_URL: origin,
   SITEFINDER_ACCESS_MODE: 'workspace',
   SITEFINDER_WORKSPACE_UI: 'enabled',
+  // Synthetic read projection 20261213004922, verified on this project only.
+  SITEFINDER_WORKSPACE_HISTORY: 'enabled',
   SITEFINDER_STAGING_REVISION: env.RENDER_GIT_COMMIT,
   VITE_SUPABASE_URL: stageURL('ezkqrrufvstfvbtrdjao'),
   VITE_SUPABASE_PUBLISHABLE_KEY: env.SITEFINDER_STAGING_PUBLISHABLE_KEY,

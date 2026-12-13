@@ -135,16 +135,17 @@ only for the loopback synthetic operator (SITEFINDER_WORKSPACE_FILES=synthetic).
 It uses normal workspace auth and rechecks membership after the Storage read.
 The test wrapper no longer supplies a substitute route or app configuration.
 Only the parent has the Storage key. Normal launches have no file reader.
-This flow is prepared, not yet run on hosted staging.
+On 13 December the compiled standard UI passed against hosted staging
+with --history for both admins and the viewer in each workspace. The API
+ran on loopback. This is separate from testing a Render deployment.
 
 **Optional synthetic history:** register-history.sql is a read-only client
 projection of a subset of the tenant schema, not a sender or production
 migration. The isolated --workspace walkthrough loads it after token expiry
 and before activating workers. It leaves the same two project IDs and adds
 fictional dates and a call for Birch. Alder has no contact even though its
-marker matches a Birch suppression. The hosted project does not have this
-extension yet. Only after independent approval, review and apply this SQL
-atomically while idle; verify grants, RLS and project counts. Then append
+marker matches a Birch suppression. Staging has this extension at
+20261213004922. Do not reapply it. For this schema append
 --history to the approved workspace operator or workspace-app command.
 Never use the history flag to imply the real CRM history has been imported.
 

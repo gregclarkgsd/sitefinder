@@ -7,8 +7,9 @@ Do not sync, deploy, create a service or rotate accounts without approval.
 1. Review the approved head of codex/project-register on gregclarkgsd/sitefinder.
    Keep the private NexaCRM package off GitHub. This build uses the standard UI.
    Do not use the production service, its environment groups or its credentials.
-2. After approval, use a **new** Render Blueprint on that branch with path
-   deploy/render-staging.yaml. Review the change list before the initial sync.
+2. After approval, create a **new** Render Web Service on that branch using
+   the settings in deploy/render-staging.yaml. Use manual configuration
+   when Blueprint sync cannot be disabled before creation.
    Expect only sitefinder-workspace-staging, one free Frankfurt web service.
    Stop for a charge, unavailable free plan, rename, existing resource change,
    preview environment or automatic deploy. Initial creation is a deployment.
@@ -24,7 +25,7 @@ Do not sync, deploy, create a service or rotate accounts without approval.
    project 42, team note, research results and viewer separation. Log out.
    The email restriction in the form is guidance, not authorisation.
    The UI and /api are read-only here; direct database grants are unchanged.
-   The server does not enable history, imports, note writes, private files,
+   Synthetic contact history is enabled. The server does not enable imports, note writes, private files,
    workers or integrations. The isolated operator walkthrough remains separate.
 6. If the revision is wrong or any tenant data is mixed, stop testing.
    Suspend **only** the new staging web service under the approved rollback
