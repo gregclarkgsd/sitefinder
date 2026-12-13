@@ -101,6 +101,36 @@ made no connection change. Both renewal routes handled success, provider
 error and absent history without writing the cursor. The scheduled route
 denied absent or wrong secrets and a request carrying workspace selection.
 
+### Mailbox binding · 13 December 01:35 UTC · local only
+
+The legacy sender, notification reader and watch renewal now share a
+[refresh helper](../supabase/functions/_shared/legacy-gmail-identity.ts).
+After refresh, require the [authenticated Gmail profile](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile)
+to match the exact lowercased stored address. No alias expansion. Require
+the same active connection timestamp after that lookup, after claiming a
+send and before recording matched messages. New connections require the
+[verified Google address](https://www.googleapis.com/discovery/v1/apis/oauth2/v2/rest)
+and Gmail profile to agree before starting a watch. This change adds a
+profile read to each flow, no additional requested scope.
+
+Offline reproduction: run the Deno boundary test above, then intercept
+Deno.serve, environment reads and fetch with no network permissions. Use
+two dummy legacy addresses independently, AES-GCM fixture refresh credentials,
+an approved initial lead and a due follow-up. For each address:
+
+- Matching profile: setup, renewal, one simulated submission per scenario
+  and a matched inbound receipt with history 80 → 99. Unverified Google
+  email stopped new setup.
+- Swapped profile, 401, failed refresh, missing timestamp or lost active
+  binding: no submission, renewed watch, inbound write or checkpoint.
+- Remove the binding on the second confirmation: claimed send held for
+  reconciliation; matched message not logged and cursor unchanged.
+
+These were simulated legacy handlers, **not** two provider accounts or
+proof of tenant isolation. A matching address does not prove stable Google
+subject, operator rights or inbound author identity. Disconnect is not
+atomic with provider operations. Existing production functions unchanged.
+
 ## Manual first contact · 13 December 01:25 UTC · local candidate only
 
 **Do not deploy over v17.** #11 at f257417c matches the historical

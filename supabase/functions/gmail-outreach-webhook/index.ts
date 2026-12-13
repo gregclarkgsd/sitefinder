@@ -1,3 +1,4 @@
+import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -19,54 +20,14 @@ function decodeBase64Url(value: string) {
   return atob(padded);
 }
 
-function base64ToBytes(value: string) {
-  return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-}
-
-async function decryptRefreshToken(mailbox: any) {
-  const secret = Deno.env.get('MAILBOX_ENCRYPTION_KEY');
-  if (!secret || !mailbox?.refresh_token_ciphertext || !mailbox?.refresh_token_iv) {
-    throw new Error('The notified GSD mailbox is not connected');
-  }
-  const rawKey = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(mailbox.refresh_token_iv) },
-    key,
-    base64ToBytes(mailbox.refresh_token_ciphertext),
-  );
-  return new TextDecoder().decode(plaintext);
-}
-
-async function accessToken(mailbox: any) {
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID');
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
-  if (!clientId || !clientSecret) throw new Error('GSD Gmail OAuth is not configured');
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: await decryptRefreshToken(mailbox),
-      grant_type: 'refresh_token',
-    }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.access_token) {
-    throw new Error(String(body.error_description || body.error || 'Could not connect to GSD Gmail'));
-  }
-  return String(body.access_token);
-}
-
 async function gmail(token: string, path: string) {
   const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me${path}`, {
+    redirect: 'error',
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(25_000),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(String(body?.error?.message || `Gmail returned ${response.status}`));
+  if (!response.ok) throw new Error(`Gmail returned ${response.status}`);
   return body;
 }
 
@@ -148,7 +109,7 @@ Deno.serve(async req => {
     }
 
     if (!state.connected_at) throw new Error('Mailbox connection requires reconciliation');
-    const token = await accessToken(state);
+    const token = await verifiedGmailToken(db, state, senderEmail);
     const startHistoryId = String(state.gmail_history_id);
     const {messageIds, pagesFetched, nextCursor} = await readMailboxHistory(
       startHistoryId, notificationHistoryId, (path: string) => gmail(token, path),
@@ -173,6 +134,9 @@ Deno.serve(async req => {
         throw databaseError(`Could not find the outreach lead for Gmail message ${messageId}`, leadLookupError);
       }
       if (!lead) continue;
+      // A cursor guard alone would not protect the earlier communication,
+      // lead and suppression writes if a connection changed during history.
+      if (!await stillConnected(db, state)) throw new Error('Mailbox changed while processing history');
 
       const fromLower = from.toLowerCase();
       const snippet = String(message.snippet || '').trim();

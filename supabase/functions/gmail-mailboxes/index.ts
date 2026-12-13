@@ -1,4 +1,5 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { verifyGmailAddress } from '../_shared/legacy-gmail-identity.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { initialWatchState, latestHistoryCursor } from '../_shared/gmail-reliability.js';
@@ -54,7 +55,8 @@ async function authorisedUser(req: Request, supabaseUrl: string, anonKey: string
   });
   const { data, error } = await client.auth.getUser();
   const email = String(data.user?.email || '').toLowerCase();
-  if (error || !data.user || !email.endsWith('@gsdecorating.com')) return null;
+  if (error || !data.user?.email_confirmed_at || data.user.is_anonymous ||
+      !email.endsWith('@gsdecorating.com')) return null;
   return { id: data.user.id, email };
 }
 
@@ -95,6 +97,7 @@ Deno.serve(async req => {
 
     try {
       const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        redirect: 'error',
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
@@ -107,18 +110,22 @@ Deno.serve(async req => {
         signal: AbortSignal.timeout(20_000),
       });
       const tokens = await tokenResponse.json().catch(() => ({}));
-      if (!tokenResponse.ok || !tokens.access_token || !tokens.refresh_token) {
-        throw new Error(String(tokens.error_description || tokens.error || 'Google did not return an offline mailbox connection'));
+      if (!tokenResponse.ok || tokens?.token_type !== 'Bearer' ||
+          typeof tokens.access_token !== 'string' || !tokens.access_token ||
+          typeof tokens.refresh_token !== 'string' || !tokens.refresh_token) {
+        throw new Error('Google did not return an offline mailbox connection');
       }
       const profileResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        redirect: 'error',
         headers: { Authorization: `Bearer ${tokens.access_token}` },
         signal: AbortSignal.timeout(20_000),
       });
       const profile = await profileResponse.json().catch(() => ({}));
-      const mailboxEmail = String(profile.email || '').trim().toLowerCase();
-      if (!profileResponse.ok || !mailboxEmail.endsWith('@gsdecorating.com')) {
+      const mailboxEmail = typeof profile?.email === 'string' ? profile.email.toLowerCase() : '';
+      if (!profileResponse.ok || profile?.verified_email !== true || !mailboxEmail.endsWith('@gsdecorating.com')) {
         throw new Error('Only a @gsdecorating.com mailbox can be connected');
       }
+      await verifyGmailAddress(tokens.access_token, mailboxEmail);
       // Reauthorising a connected mailbox must not acknowledge unread replies.
       // Snapshot its generation before the watch call, not after it.
       const {data: prior, error: lookupError} = await db.from('outreach_mailbox_state')
@@ -129,13 +136,14 @@ Deno.serve(async req => {
       if (prior?.is_active) latestHistoryCursor(prior.gmail_history_id);
       const encrypted = await encryptRefreshToken(String(tokens.refresh_token));
       const watchResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
+        redirect: 'error',
         method: 'POST',
         headers: { Authorization: `Bearer ${tokens.access_token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ topicName, labelIds: ['INBOX'], labelFilterBehavior: 'include' }),
         signal: AbortSignal.timeout(25_000),
       });
       const watch = await watchResponse.json().catch(() => ({}));
-      if (!watchResponse.ok) throw new Error(String(watch?.error?.message || 'Could not start Gmail reply tracking'));
+      if (!watchResponse.ok) throw new Error('Could not start Gmail reply tracking');
 
       const connectedAt = new Date().toISOString();
       const watchState = initialWatchState(watch, connectedAt);

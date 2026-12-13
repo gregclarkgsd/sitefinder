@@ -1,3 +1,4 @@
+import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -64,50 +65,6 @@ ${signoff}
 GSD Decorating`;
 }
 
-function base64ToBytes(value: string) {
-  return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-}
-
-async function decryptRefreshToken(mailbox: any) {
-  const secret = Deno.env.get('MAILBOX_ENCRYPTION_KEY');
-  if (!secret || !mailbox?.refresh_token_ciphertext || !mailbox?.refresh_token_iv) {
-    throw new Error('The selected GSD mailbox is not connected');
-  }
-  const rawKey = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(mailbox.refresh_token_iv) },
-    key,
-    base64ToBytes(mailbox.refresh_token_ciphertext),
-  );
-  return new TextDecoder().decode(plaintext);
-}
-
-async function gmailAccessToken(mailbox: any) {
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID');
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
-  const refreshToken = await decryptRefreshToken(mailbox);
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('GSD Gmail connection is not configured');
-  }
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.access_token) {
-    throw new Error(String(body.error_description || body.error || 'Could not connect to GSD Gmail'));
-  }
-  return String(body.access_token);
-}
-
 class GmailRequestError extends Error {
   outcomeUnknown: boolean;
 
@@ -128,6 +85,7 @@ async function gmailRequest(
   try {
     response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me${path}`, {
       ...init,
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
@@ -135,19 +93,18 @@ async function gmailRequest(
       },
       signal: init.signal || AbortSignal.timeout(25_000),
     });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+  } catch {
     throw new GmailRequestError(
       outcomeUnknownOnNetworkFailure
-        ? `Gmail send outcome is unknown after a network failure: ${detail}`
-        : `Gmail request failed before completion: ${detail}`,
+        ? 'Gmail send outcome is unknown after a network failure'
+        : 'Gmail request failed before completion',
       outcomeUnknownOnNetworkFailure,
     );
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new GmailRequestError(
-      String(body?.error?.message || `Gmail returned ${response.status}`).slice(0, 1000),
+      `Gmail returned ${response.status}`,
       outcomeUnknownOnNetworkFailure && isUnknownGmailFailureStatus(response.status),
     );
   }
@@ -396,7 +353,7 @@ Deno.serve(async req => {
 
   let accessToken;
   try {
-    accessToken = await gmailAccessToken(mailbox);
+    accessToken = await verifiedGmailToken(db, mailbox, senderEmail);
   } catch (error) {
     return json({
       error: String(error instanceof Error ? error.message : error).slice(0, 1000),
@@ -433,9 +390,10 @@ Deno.serve(async req => {
   // writer changed a draft without advancing updated_at.
   const check = await db.from('outreach_suppressions')
     .select('id').eq('email', recipient).maybeSingle();
-  if (check.error || check.data || claim.lead.attio_record_id !== lead.attio_record_id ||
+  if (check.error || check.data || !await stillConnected(db, mailbox) ||
+      claim.lead.attio_record_id !== lead.attio_record_id ||
       claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
-    const message = 'Clearance or reviewed details changed. No Gmail request made. Review before retrying.';
+    const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';
     const reconciliation = await markSendReconciliation(db, claim, actorId, message);
     return json({
       lead_id:lead.id, error:message, email_sent:false, retry_safe:false,
