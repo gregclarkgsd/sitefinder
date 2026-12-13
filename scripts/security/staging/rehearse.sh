@@ -73,6 +73,10 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   "${restore[@]}" -At -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js"
   "${restore[@]}" -f "$stage/check-interruption.sql"
 fi
+result=$("${restore[@]}" -v inactive_staff=1 -f "$stage/transfer-test.sql")
+[[ "$result" == *'HOLD: inactive staff'* ]] || exit 1
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'HOLD: inactive staff and ambiguous access excluded; 7 restored, 63 held'
 result=$("${restore[@]}" -v all_raw=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: zero projects restored'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"

@@ -51,6 +51,23 @@ publications, cron or provider settings travel with these records.
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
+### Staff access and opt-outs · 13 December 20:42 UTC
+
+The offline exercise above now requires a separate, single reviewed
+workspace and role per active synthetic account. Never infer access from
+the end of an ID, historical authorship, or ownership of the business.
+Mask identifiers and addresses before the target step. Duplicate normalised
+addresses fail closed. This is a fixture, not a production Auth migration.
+
+- Normal restore: Alpha admin and Beta member. The agent's quote review
+  returns only Beta's held quote, with no suggested contact action.
+- Separate former-staff scenario: of 11 synthetic identities, only the Beta
+  member qualified. The banned Alpha author, deleted, anonymous, future or
+  unconfirmed users, missing/rejected/conflicting decisions and both address
+  aliases were excluded. Alpha's suppression stayed under review and its
+  matching project stayed withheld. Beta saw exactly its seven rows; 63 of
+  70 inputs were held. No leads or handoffs activated. Rollback rechecked.
+
 ### Recovery under load and lost confirmation · 13 December 19:55 UTC
 
 Run `bash scripts/security/hosted/offline.sh` at the repository root on

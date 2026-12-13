@@ -62,6 +62,9 @@ for (const [index,view] of views.entries()) {
     assert.equal(row.project_contact_history,id.endsWith('1')?'Do not contact':'Call logged · Review');
     assert.equal(Boolean(row.quote_review),id.endsWith('2'));
     assert.equal((await call('search_projects',{contact:'new_uncontacted'})).total_matches,0);
+    const quotes=await call('search_projects',{quote_review:'all'});
+    assert.deepEqual(quotes.projects.map(p=>p.site_id),id.endsWith('2')?[row.site_id]:[]);
+    assert.ok(quotes.projects.every(p=>p.needs_review && p.next_action===null));
     const detail=await call('get_project',{site_id:row.site_id});
     assert.equal(detail.site_id,row.site_id);
     assert.equal(detail.site_details_available,false);

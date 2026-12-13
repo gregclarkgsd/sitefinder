@@ -26,8 +26,9 @@ do $$ begin
   end if;
 end $$;
 savepoint legacy;
-insert into auth.users(id,email_confirmed_at) values
-  ('10000000-0000-4000-8000-000000000001',now()),('10000000-0000-4000-8000-000000000002',now());
+insert into auth.users(id,email,email_confirmed_at) values
+  ('10000000-0000-4000-8000-000000000001','one@example.test',now()),
+  ('10000000-0000-4000-8000-000000000002','two@example.test',now());
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['one','two','unknown','conflicting','unverified','wrong-actor',
     'future-call','wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending',
@@ -87,7 +88,6 @@ insert into public.outreach_communications(project_id,direction,channel,status,c
   select 'future-call','internal','phone','logged',saved_by,now()+interval '1 day'
   from public.saved_projects where project_id='one';
 -- Canary strings must never reach the snapshot, even on rejected records.
-update auth.users set email=case right(id::text,1) when '1' then 'one@example.test' else 'two@example.test' end;
 update public.ccs_projects set project_name='canary site',address='canary address',latitude=51.5,
   site_manager_phone='canary phone',summary='canary summary',marker_email=' ONE@EXAMPLE.TEST '
   where project_id='one';
@@ -118,6 +118,28 @@ insert into source_decisions
   -- Every source project has a payload. No exceptions for a reviewed owner.
   \ir transfer-volume.sql
   update public.ccs_projects set source_data='{"canary":"private"}';
+\endif
+-- Explicit synthetic access decisions, independent of historical authorship.
+create temp table source_members(
+  actor uuid not null, slug text not null check (slug in ('alpha','beta')),
+  member_role text not null check (member_role in ('admin','member','viewer')), reviewed boolean
+) on commit drop;
+revoke all on source_members from public,anon,authenticated,service_role;
+insert into source_members values
+  ('10000000-0000-4000-8000-000000000001','alpha','admin',true),
+  ('10000000-0000-4000-8000-000000000002','beta','member',true);
+\if :{?inactive_staff}
+  update auth.users set banned_until=now()+interval '1 day' where email='one@example.test';
+  insert into auth.users(id,email,email_confirmed_at,deleted_at,is_anonymous)
+    select gen_random_uuid(),k||'@example.test',
+      case when k='future' then now()+interval '1 day' when k<>'unconfirmed' then now() end,
+      case when k='deleted' then now() end,k='anonymous'
+    from unnest(array['future','unconfirmed','deleted','anonymous','unassigned','rejected',
+      'conflict','duplicate-address','DUPLICATE-ADDRESS']) k;
+  insert into source_members
+    select id,'alpha','member',email<>'rejected@example.test' from auth.users
+    where email not in ('one@example.test','two@example.test','unassigned@example.test')
+    union all select id,'beta','admin',true from auth.users where email='conflict@example.test';
 \endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
@@ -169,9 +191,17 @@ begin
 end $$;
 select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
   (select jsonb_agg(c) from pg_temp.input_counts c) as counts,
-  (select jsonb_agg(jsonb_build_object('id',pg_temp.mask_id('actor',id::text),
-    'email',pg_temp.mask_address(email),'slug',case right(id::text,1) when '1' then 'alpha' else 'beta' end))
-    from auth.users) as actors,
+  (select coalesce(jsonb_agg(jsonb_build_object('id',pg_temp.mask_id('actor',u.id::text),
+    'email',pg_temp.mask_address(u.email),'slug',d.slug,'member_role',d.member_role)),'[]'::jsonb)
+    from auth.users u join (
+      select actor,min(slug) slug,min(member_role) member_role from pg_temp.source_members
+      group by actor having count(*)=1 and bool_and(reviewed is true)
+    ) d on d.actor=u.id
+    where u.deleted_at is null and u.is_anonymous is false and u.email_confirmed_at<=statement_timestamp()
+      and (u.banned_until is null or u.banned_until<=statement_timestamp())
+      and pg_temp.address_key(u.email) ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+      and not exists(select from auth.users x where x.id<>u.id
+        and pg_temp.address_key(x.email)=pg_temp.address_key(u.email))) as actors,
   (select jsonb_agg(jsonb_build_object('project_id',pg_temp.mask_id('project',project_id),
     'slug',slug,'reviewed',reviewed,'allowed',allowed)) from source_decisions) as projects,
   pg_temp.mask_id('project','one') as first_project, pg_temp.mask_id('project','two') as second_project,
@@ -195,15 +225,14 @@ insert into public.tenants(id,name,slug) values
   ('20000000-0000-4000-8000-000000000001','Alpha','alpha'),
   ('20000000-0000-4000-8000-000000000002','Beta','beta');
 insert into public.tenant_members(tenant_id,user_id,role)
-  select t.id,a.id,'admin'
-  from jsonb_to_recordset(:'legacy_actors'::jsonb) a(id uuid,slug text) join public.tenants t using(slug);
+  select t.id,a.id,a.member_role
+  from jsonb_to_recordset(:'legacy_actors'::jsonb) a(id uuid,slug text,member_role text)
+  join public.tenants t using(slug);
 -- Synthetic expected pairs, used only by the role-isolation checks.
 create temp table expected_pairs on commit drop as
   select id as actor,case slug when 'alpha' then :'legacy_first_project' else :'legacy_second_project' end as project
   from jsonb_to_recordset(:'legacy_actors'::jsonb) a(id uuid,slug text);
 revoke all on expected_pairs from public,anon,authenticated,service_role;
-\unset legacy_first_project
-\unset legacy_second_project
 
 -- Project ownership requires explicit operator decisions, never inference
 -- from the people in a note, email domains or a tenant default.
@@ -256,7 +285,28 @@ from transfer group by rollup(kind) order by kind;
   \echo HOLD: zero projects restored; only independently reviewed opt-outs survived
   \q
 \endif
+\if :{?inactive_staff}
+create temp table expected_access on commit drop as
+  select :'legacy_first_project'::text as withheld, :'legacy_second_project'::text as restored;
+revoke all on expected_access from public,anon,authenticated,service_role;
 do $$ begin
+  if (select count(*) from auth.users)<>1 or (select count(*) from public.tenant_members)<>1
+    or not exists(select from transfer,expected_access where kind='project' and project_id=withheld
+      and hold='unresolved opt-out' and ownership is null)
+    or not exists(select from transfer,expected_access where kind='project' and project_id=restored
+      and hold is null and ownership is not null)
+    or not exists(select from public.tenant_members m join public.tenants t on t.id=m.tenant_id
+      where t.slug='beta' and m.role='member')
+    or (select count(*) from transfer where hold is not null)<>63
+    or (select count(*) from transfer where ownership is not null)<>7
+    or (select count(*) from transfer where hold='suppression review required')<>8
+    or exists(select from transfer x join public.tenants t on t.id=x.ownership where t.slug<>'beta')
+    or exists(select from public.outreach_leads) or exists(select from sitefinder_authz.handoffs)
+    then raise exception 'Staff review did not preserve isolation and opt-outs'; end if;
+end $$;
+\else
+do $$ begin
+  if (select count(distinct actor) from pg_temp.expected_pairs)<>2 then raise exception 'Expected both users'; end if;
   if exists(select from transfer where (ownership is null)=(hold is null))
     or (select count(*) from transfer where hold is not null)<>56
     or (select count(distinct project_id) from transfer where kind='lead' and hold='lead opt-out')<>4
@@ -291,9 +341,9 @@ do $$ begin
     (table expected except all table actual) union all (table actual except all table expected))
     then raise exception 'Transfer changed source contents'; end if;
 end $$;
+\endif
 do $$ declare actor_id uuid; expected text;
 begin
-  if (select count(distinct actor) from pg_temp.expected_pairs)<>2 then raise exception 'Expected both users'; end if;
   for actor_id,expected in select actor,project from pg_temp.expected_pairs loop
     set local role authenticated;
     perform set_config('request.jwt.claims',jsonb_build_object('sub',actor_id)::text,true);
@@ -312,6 +362,13 @@ begin
     reset role;
   end loop;
 end $$;
+\if :{?inactive_staff}
+  rollback;
+  \echo HOLD: inactive staff and ambiguous access excluded; 7 restored, 63 held
+  \q
+\endif
+\unset legacy_first_project
+\unset legacy_second_project
 \ir transfer-revocation.sql
 \if :{?emit_register}
   \ir transfer-register.sql

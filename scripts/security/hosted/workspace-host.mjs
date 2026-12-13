@@ -72,7 +72,14 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
         outage=false;
         const logout=page.getByRole('button',{name:'Sign out',exact:true});
         if(await logout.isVisible()){
-          await logout.click({timeout:2500});
+          // The signed-out notice can render before Auth has revoked the session.
+          const [response]=await Promise.all([
+            page.waitForResponse(r=>r.request().method()==='POST' &&
+              new URL(r.url()).origin===url && new URL(r.url()).pathname==='/auth/v1/logout',
+              {timeout:12000}),
+            logout.click({timeout:4000}),
+          ]);
+          if(!response.ok())throw Error('Fixture logout not confirmed');
           await page.getByText('Signed out.').waitFor({timeout:8000});
         }
       }
@@ -87,7 +94,9 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
 try{
   const input=createInterface({input:process.stdin});
   await run(JSON.parse((await input[Symbol.asyncIterator]().next()).value));
-}catch{
+}catch(error){
+  if(error?.name==='TimeoutError')console.error('Browser step timed out');
+  if(error?.code==='ERR_ASSERTION')console.error('Browser assertion failed');
   console.error('Stopped during',phase,'— verify staging sessions before retrying.');
   process.exitCode=1;
 }finally{if(process.connected)process.disconnect()}

@@ -29,6 +29,23 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 20:43 UTC · [05a4e80 on free Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfg3ma9lscs738qgt0g)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49160381534),
+  the full health SHA and all eight build files. 161 local Node tests.
+  Run `node scripts/security/hosted/operator.mjs render-ui 05a4e806b6480108475d5cc59df5194e6ccb34be --catchup --files`
+  only on the approved staging revision. Both admins and both viewer
+  selections passed GET projects and MCP search_projects for quote_review
+  all/due/overdue/today/upcoming/undated. Birch alone has one undated
+  quote. Positive dated examples and London clock boundaries tested locally.
+  First browser pass stopped in Alder buyer research; exact cause unknown.
+  One recent synthetic Alder session remained. Rotated that fixture only,
+  verified zero sessions, added narrower checkpoints, waited for the empty
+  result and made failure cleanup await Auth's response. Full rerun passed
+  including buyer checks, research, notes, private files and recovery.
+  Final counts: five accounts, four memberships, two objects, 46 runs;
+  zero sessions, active workers or open runs. No new timed expiry exercise.
+  [Staff recovery](PHASE-0-RECOVERY.md) exercised separately on fictional data.
+  Production remains on hold.
 - 20:29 UTC · [fa2c1e8 on free Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcffu66gekts73aup5ug)
   matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49158833986),
   health SHA and eight standard assets. Signed-in `operator.mjs render-ui`
