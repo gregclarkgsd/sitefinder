@@ -1,5 +1,26 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 09:02 UTC · legacy cache candidate, local only
+
+The prior five-minute marker timer skipped fresh records until their
+30-minute expiry. Schedule reads ran at startup and on demand only.
+This alone does not explain the 49-minute observation below. There is
+no evidence of process uptime throughout that interval.
+
+In legacy mode only, check both cache ages each minute and start reads
+two minutes before expiry (30 minutes for markers, 15 for schedules).
+No external request on a fresh tick. Share in-flight reads; bound schedule
+paging to 20 seconds. On failure keep the last good data, mark stale and
+allow a foreground retry. Health reports scheduleCacheStatus and
+scheduleCacheLastAttemptAt separately. No cron, import or write.
+
+Node 22 npm test: 144 passed. server-access.test.js advanced the clock
+28 minutes without register reads, forced a schedule failure on simultaneous
+ticks, observed stale status and recovered on demand. At an approved
+legacy release verify both cache timestamps advance without opening the
+list on an awake instance. An idle or stopped process cannot run timers.
+Workspace mode still disables both caches.
+
 ## 13 December 2026, 08:32 UTC · deployment 008633b
 
 [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49087243084)

@@ -24,11 +24,16 @@ test('API, MCP and research credentials stay separate', async t => {
   t.mock.method(Date, 'now', () => clock);
   let feed = [{Id:'site42', Name:'Synthetic', LaId:'City of London'}];
   let scheduleAvailable = true;
+  let markerReads = 0, scheduleReads = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const target = new URL(url);
-    if (target.hostname === 'ccsfilestore.blob.core.windows.net') return Response.json(feed);
+    if (target.hostname === 'ccsfilestore.blob.core.windows.net') {
+      markerReads++;
+      return Response.json(feed);
+    }
     if (target.origin === 'https://fixture.invalid') {
       if (target.pathname === '/rest/v1/ccs_project_schedule') {
+        scheduleReads++;
         if (!scheduleAvailable) return Response.json({message:'private error'}, {status:403});
         return Response.json([{project_id:'site42',site_end_date:'2027-01-01'}],{headers:{'Content-Range':'0-0/1'}});
       }
@@ -42,7 +47,11 @@ test('API, MCP and research credentials stay separate', async t => {
   });
   let app;
   t.mock.method(express.application, 'listen', function () { app = this; });
-  t.mock.method(globalThis, 'setInterval', () => ({unref() {}}));
+  let maintain;
+  t.mock.method(globalThis, 'setInterval', (callback,ms) => {
+    if (ms === 60_000) maintain = callback;
+    return {unref() {}};
+  });
   await import('./server.js');
   const server = createServer(app);
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
@@ -70,9 +79,34 @@ test('API, MCP and research credentials stay separate', async t => {
   const original = await list();
   assert.equal(original.stale,false);
   assert.equal(original.projects[0].SiteEndDate,'2027-01-01');
+  const health = async () => (await request(base+'/health')).json();
+  assert.deepEqual([markerReads,scheduleReads],[1,1]);
+  // No foreground list reads for 28 minutes. A poll does not mean a fetch.
+  clock += 12 * 60_000;
+  await maintain();
+  assert.deepEqual([markerReads,scheduleReads],[1,1]);
+  clock += 60_000;
+  await maintain();
+  assert.equal((await health()).scheduleCacheAt,clock);
+  assert.deepEqual([markerReads,scheduleReads],[1,2]);
+  clock += 15 * 60_000;
+  scheduleAvailable=false;
+  await Promise.all([maintain(), maintain()]);
+  const failed=await health();
+  assert.equal(failed.markerCacheAt,clock);
+  assert.equal(failed.scheduleCacheStatus,'stale');
+  assert.equal(failed.scheduleCacheLastAttemptAt,clock);
+  assert.deepEqual([markerReads,scheduleReads],[2,3]);
+  await maintain();
+  assert.deepEqual([markerReads,scheduleReads],[2,3]);
+  scheduleAvailable=true;
+  assert.equal((await list()).stale,false);
+  assert.equal((await health()).scheduleCacheStatus,'ready');
+  assert.deepEqual([markerReads,scheduleReads],[2,4]);
+  const refreshed=await list();
   clock += 31 * 60_000;
   for (feed of [[], {}, [null], [{Id:'site99',LaId:'Outside'}]]) {
-    assert.deepEqual(await list(), {...original, stale:true});
+    assert.deepEqual(await list(), {...refreshed, stale:true});
     const health = await (await request(base+'/health')).json();
     assert.equal(health.markerCacheStatus,'stale');
     assert.equal(health.markerCacheLastError,'Refresh failed');

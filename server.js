@@ -47,6 +47,8 @@ const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live
 const DETAILS = 'https://portal.ccscheme.org.uk/api/searchwebapi/getsiteposterdetails';
 const CACHE_TTL_MS = 30 * 60_000;
 const SCHEDULE_CACHE_TTL_MS = 15 * 60_000;
+const CACHE_POLL_MS = 60_000;
+const REFRESH_AHEAD_MS = 2 * CACHE_POLL_MS;
 let markerCache = { at: 0, data: [], lastAttemptAt: 0, lastError: null };
 let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
@@ -224,12 +226,29 @@ export function isTargetProject(project) {
   return targetAuthority.test(String(project.LaId || ''));
 }
 
-function markersStale() {
-  return Boolean(markerCache.lastError || Date.now() - markerCache.at >= CACHE_TTL_MS);
+function cacheStatus(cache, size, ttl) {
+  if (!size) return cache.lastError ? 'error' : 'warming';
+  return cache.lastError || Date.now() - cache.at >= ttl ? 'stale' : 'ready';
 }
 
-async function markers() {
-  if (Date.now() - markerCache.at < CACHE_TTL_MS && markerCache.data.length) return markerCache.data;
+function markerStatus() {
+  return cacheStatus(markerCache, markerCache.data.length, CACHE_TTL_MS);
+}
+
+function scheduleStatus() {
+  return authClient ? cacheStatus(scheduleCache, scheduleCache.data.size, SCHEDULE_CACHE_TTL_MS) : 'disabled';
+}
+
+// Refresh before the hard expiry. A failed early attempt must not be
+// reported as fresh; retain the last good rows and allow a foreground retry.
+function reuseCache(cache, ttl, background) {
+  const age = Date.now() - cache.at;
+  if (cache.lastError) return background && Date.now() - cache.lastAttemptAt < 5 * CACHE_POLL_MS;
+  return age < ttl - (background ? REFRESH_AHEAD_MS : 0);
+}
+
+async function markers(background = false) {
+  if (markerCache.data.length && reuseCache(markerCache,CACHE_TTL_MS,background)) return markerCache.data;
   if (markerRefresh) return markerRefresh;
   markerRefresh = (async () => {
     markerCache.lastAttemptAt = Date.now();
@@ -258,16 +277,17 @@ async function markers() {
   return markerRefresh;
 }
 
-async function projectSchedules() {
+async function projectSchedules(background = false) {
   if (!authClient) return scheduleCache.data;
-  if (Date.now() - scheduleCache.at < SCHEDULE_CACHE_TTL_MS && scheduleCache.data.size) return scheduleCache.data;
+  if (scheduleCache.data.size && reuseCache(scheduleCache,SCHEDULE_CACHE_TTL_MS,background)) return scheduleCache.data;
   if (scheduleRefresh) return scheduleRefresh;
   scheduleRefresh = (async () => {
     scheduleCache.lastAttemptAt = Date.now();
     try {
+      const signal = AbortSignal.timeout(20_000);
       const rows = await readPages(options => authClient.from('ccs_project_schedule')
         .select('project_id,site_start_date,site_end_date,site_closed,is_active', options)
-        .eq('is_active', true), 'project_id');
+        .eq('is_active', true).abortSignal(signal), 'project_id');
       if (!rows.length) throw new Error('No schedule available');
       const index = ccsIdentityIndex(rows.map(row => row.project_id));
       const byId = new Map(rows.map(row => [row.project_id, row]));
@@ -573,7 +593,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
       ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role} : {}),
-      stale: req.workspace ? null : markersStale() || Boolean(scheduleCache.lastError),
+      stale: req.workspace ? null : markerStatus() !== 'ready' || (authClient != null && scheduleStatus() !== 'ready'),
       total: filtered.length, projects: filtered,
     });
   } catch { res.status(502).json({ error: 'Project feed unavailable' }); }
@@ -795,14 +815,14 @@ app.get('/health', (_req, res) => {
     workspaceUI:serveRegister?'ready':'disabled', stagingRevision});
   res.json({
     ok: Boolean(markerCache.data.length) || !markerCache.lastError,
-    markerCacheStatus: markerCache.data.length
-      ? (markersStale() ? 'stale' : 'ready')
-      : (markerCache.lastError ? 'error' : 'warming'),
+    markerCacheStatus: markerStatus(),
     markerCacheAt: markerCache.at || null,
     markerCacheProjects: markerCache.data.length,
     markerCacheLastAttemptAt: markerCache.lastAttemptAt || null,
     markerCacheLastError: markerCache.lastError ? 'Refresh failed' : null,
     scheduleCacheAt: scheduleCache.at || null,
+    scheduleCacheStatus: scheduleStatus(),
+    scheduleCacheLastAttemptAt: scheduleCache.lastAttemptAt || null,
     scheduleCacheProjects: scheduleCache.data.size,
     scheduleCacheLastError: scheduleCache.lastError ? 'Refresh failed' : null,
   });
@@ -845,7 +865,8 @@ if (useWorkspaces) {
 }
 app.use(express.static(path.join(root, 'dist')));
 app.use((req, res, next) => req.method === 'GET' ? res.sendFile(path.join(root, 'dist', 'index.html')) : next());
-if (!useWorkspaces) setInterval(() => markers().catch(error => console.error('CCS refresh failed:', error.message)), 5 * 60_000).unref();
+if (!useWorkspaces) setInterval(() => Promise.all([markers(true), projectSchedules(true)])
+  .catch(() => console.error('SiteFinder cache refresh failed')), CACHE_POLL_MS).unref();
 const bindHost = useWorkspaces && process.env.SITEFINDER_LOOPBACK==='enabled' ? '127.0.0.1' : '0.0.0.0';
 app.listen(PORT, bindHost, () => {
   console.log(`GSD SiteFinder listening on port ${PORT}`);
