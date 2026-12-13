@@ -30,8 +30,30 @@ the user acknowledged a batch, not that every row was opened.
   user ID and outdated capture rejected. Another user had no point,
   not a zero count. The register build and 10 workspace/access cases
   passed. Offline demo exercised both lists, filters and viewer controls.
-- Outstanding: end-to-end PostgREST embedding and Auth across two real
-  sessions, concurrent hosted import, review retention/expiry and grants
+- 13 Dec 01:59 UTC: exercised the real PostgREST join and GoTrue in a
+  disposable network-disabled fixture, not on hosted staging. Reproduction
+  for the ad hoc run: use local-expiry.mjs workspace setup; after synthetic
+  history, before REST starts, include workspace_imports with authenticated
+  reader columns/policy only, then the schema-only pg_dump of
+  public.workspace_register_reviews from the blank sf_restore above.
+  Use all three flags above only in the isolated API. For both teams
+  capture/import at now minus 40/39 days. Sign in twice per admin and
+  once as shared viewer. Save the same capture concurrently: both 204,
+  one receipt per team, exact joined import time in both sessions,
+  search_projects(new_since=review) returns one. Viewer cannot mark or
+  see a personal point. Wrong team rejected. Log out locally; first bearer
+  denied and second still reads. Reconnect with a later capture/import
+  (20/10 minutes ago). Before saving, still one discovery; after saving,
+  zero. Status private, no-store. No sessions or active workers left.
+- Fresh isolated browser run, same first batch, compiled workspace,
+  two signed-in Chromium pages per admin. Route the review POST via the
+  fixture bridge and shorten the visible access heartbeat from 30s to
+  500ms in the browser only. On page B edit job 42; mark reviewed on
+  A. Both teams: update hint in B, unchanged draft, save note, close
+  drawer, see saved point and the one later job under Since my review.
+  Both sign-outs succeeded. No remaining sessions or active workers.
+- Outstanding: hosted review schema, concurrent hosted import,
+  review retention/expiry and grants
   review. A personal cutoff covers only recorded post-baseline discoveries;
   it does not prove source coverage. Current design is append-only with
   one receipt per acknowledged batch per member, deleted on removal.

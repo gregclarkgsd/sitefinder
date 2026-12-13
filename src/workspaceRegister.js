@@ -2,7 +2,7 @@ import { latestRequest, loadProjectFeed } from './projectSession.js';
 
 // One lifecycle per explicit selection. Never restore a cached list or
 // drawer on reconnect, even if a previous fetch ignores its abort signal.
-export function watchRegister({id, read, reset, show, recover=false, requireRole=false, networkRequired=true, page=window, doc=document}) {
+export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=false, requireRole=false, networkRequired=true, page=window, doc=document}) {
   const requests=latestRequest();
   let stopped=false;
   let suspended=false;
@@ -32,7 +32,7 @@ export function watchRegister({id, read, reset, show, recover=false, requireRole
 
   const validRole=role=>['admin','member','viewer'].includes(role);
 
-  function schedule(signal,role) {
+  function schedule(signal,role,receipt) {
     timer=page.setTimeout(async()=>{
       if(signal.aborted)return;
       timer=page.setTimeout(()=>unavailable(signal,true),10_000);
@@ -50,7 +50,13 @@ export function watchRegister({id, read, reset, show, recover=false, requireRole
             if(!validRole(access.role))throw Error();
             return reload();
           }
-          schedule(signal,role);
+          // The access response is a hint, never a replacement for the
+          // receipt loaded alongside these rows. Keep an open draft intact.
+          if ('capturedAt' in access && (
+            access.capturedAt !== (receipt?.capturedAt ?? null) ||
+            access.reviewedThrough !== receipt?.reviewedThrough
+          )) onUpdate();
+          schedule(signal,role,receipt);
         }
       } catch {
         unavailable(signal,retryable(response));
@@ -73,7 +79,7 @@ export function watchRegister({id, read, reset, show, recover=false, requireRole
       attempts=0;
       page.clearTimeout(timer);
       show(projects,lastImport,role);
-      schedule(signal,role);
+      schedule(signal,role,lastImport);
     } catch {
       unavailable(signal,retryable(response));
     }

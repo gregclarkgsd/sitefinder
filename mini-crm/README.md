@@ -45,6 +45,12 @@ or applying filters, prevents advancing the point in the register.
 For agents, search_projects accepts `{"new_since":"review"}` optionally
 with `"contact":"new_uncontacted"`. The agent cannot change the review.
 Requires the [offline review overlay](../docs/PHASE-0-SECURITY.md#personal-register-reviews).
+
+With import receipts enabled, the open register checks for new imports
+and a review saved on another device during its existing 30-second access
+check. Select **Refresh list** to see the change. If editing a project,
+save the draft before closing the drawer; the list refreshes on close.
+The notice does not broadcast your personal review to the team.
 Off on hosted staging. No browser storage or shared team cutoff.
 
 Open **Last import** for the time of the source snapshot, the time the

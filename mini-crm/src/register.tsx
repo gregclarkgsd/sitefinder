@@ -107,9 +107,9 @@ function ImportSummary({
       !receipt ||
       request.current ||
       !window.confirm(
-        "Move your review point for all projects in " +
+        "Mark all projects in " +
           team.name +
-          " register reviewed through " +
+          " as reviewed through " +
           stamp.format(Date.parse(receipt.importedAt)) +
           "? Only your own view changes.",
       )
@@ -434,6 +434,7 @@ function Selected({
       read,
       networkRequired: !preview,
       requireRole: true,
+      onUpdate: () => setPendingUpdate(true),
       show: (
         rows: Project[],
         lastImport: ImportReceipt | undefined,
@@ -878,7 +879,15 @@ function Board({
               </Button>
             </div>
           )}
-          {!preview && connection === "interrupted" && (
+          {pendingUpdate && (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-sm bg-muted px-3 py-2 rounded-lg mt-3">
+              Projects or your review point changed. Refresh to see the latest list.
+              <Button variant="outline" size="sm" onClick={reload}>
+                Refresh list
+              </Button>
+            </div>
+          )}
+          {!preview && !pendingUpdate && connection === "interrupted" && (
             <div
               className="flex flex-wrap items-center gap-2 text-xs amber py-2"
               role="status"

@@ -308,6 +308,15 @@ async function enrichedMarkers() {
   });
 }
 
+// Use the existing access heartbeat to notice another device's review.
+// A personal cutoff must never be broadcast to the workspace channel.
+async function registerReceipt(workspace) {
+  const receipt=await lastImport(workspace);
+  if (receipt && personalReviews && ['admin','member'].includes(workspace.role))
+    receipt.reviewedThrough=await reviewedThrough(workspace);
+  return receipt;
+}
+
 // Preview only. Never use a privileged client, infer a workspace from a
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
@@ -402,8 +411,16 @@ if (useWorkspaces) {
       res.sendStatus(503);
     }
   });
-  app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
-    res.json({workspace:req.workspace.id,role:req.workspace.role});
+  app.get('/api/workspace/access', requireSiteFinderAuth, async (req,res) => {
+    const {id,role}=req.workspace;
+    res.set('Cache-Control','private, no-store');
+    if (!receiptsEnabled) return res.json({workspace:id,role});
+    try {
+      const receipt=await registerReceipt(req.workspace);
+      if (!await stillSelected(req.workspace)) return res.sendStatus(403);
+      res.json({workspace:id,role,capturedAt:receipt?.capturedAt ?? null,
+        reviewedThrough:receipt?.reviewedThrough});
+    } catch { return res.status(502).json({error:'Register status unavailable'}); }
   });
   if (personalReviews) app.post('/api/workspace/register-review', requireSiteFinderAuth, async (req,res) => {
     const {db,id,role} = req.workspace;
@@ -517,9 +534,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const region = String(req.query.region || 'target');
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
-    const receipt = req.workspace && receiptsEnabled ? await lastImport(req.workspace) : null;
-    if (receipt && personalReviews && ['admin','member'].includes(req.workspace.role))
-      receipt.reviewedThrough=await reviewedThrough(req.workspace);
+    const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
     const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled) : await enrichedMarkers();
     if (req.workspace && historyEnabled) {
       try {
