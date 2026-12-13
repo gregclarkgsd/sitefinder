@@ -2,7 +2,8 @@
 
 **Decision: synthetic staging only.** No live transfer or release. Greg reports
 GSD was the sole historical operator and has written permission covering other
-contractors. The agreement and record attribution still require review. This
+contractors. Agreement review is on the [commercial launch checklist](COMMERCIAL-LAUNCH.md),
+not a development gate. Historical record attribution remains unverified. This
 does not make existing GSD data available to new subscribers. A future
 contractor starts empty and needs its own confirmed source entitlement.
 
@@ -30,9 +31,8 @@ publications, cron or provider settings travel with these records.
 
 1. Compare the current public catalogue with this inventory. New tables,
    unrecognised fields, ambiguous IDs or unexplained counts stop a real transfer.
-   A reviewed operator is not proof of record ownership. Obtain evidence of
-   permitted purposes, territories, history, fields, retention, exports and
-   access by agents. Record reviewer and expiry for each contractor.
+   A reviewed operator is not proof of record ownership. Confirm the scope
+   of each authorised recovery operation; no transfer by default.
 2. For any future real exercise, require a named backup owner, separate
    authorisation, approved isolated destination and a tested rollback.
    Never use hosted synthetic staging. Mask at source before extraction;

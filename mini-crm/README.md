@@ -31,6 +31,21 @@ then simulate a reply and an opt-out. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
+**Buyer research** groups checked open projects by the listed site contact.
+In the fictional preview, choose Alder Finishes → Buyer research. Select
+Possible buyer and open Riverside Exchange. The QS title suggests someone
+to verify; the project is already queued. Switch to All research and tick
+New jobs with no contact logged: Alder Mill has a general site contact,
+Rosewood House has no name. Birch Roofing has only Birch Hall under the
+same filter. A held, closed or unchecked site is not a prospect here.
+No external search, enrichment, CRM write or message is triggered.
+
+Workspace agent equivalent: `search_projects` with
+`{"buyer_research":"all","contact":"new_uncontacted"}`. Choose
+`possible`, `other` or `missing` for one group; omit contact to include
+already contacted and queued jobs. Add `new_since`, contractor or location
+to narrow the list. A title match does not confirm package responsibility.
+
 **Since my review** is a personal catch-up list. In the demo choose
 Admin → Alder Finishes → Since my review. Two new jobs, one with no
 logged contact. Return to All new → Mark reviewed. That records the

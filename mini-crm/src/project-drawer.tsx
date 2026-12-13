@@ -3,8 +3,9 @@ import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
-import { contractorId } from "../../src/projectInbox.js";
+import { buyerResearch, contractorId } from "../../src/projectInbox.js";
 import {
+  buyerActions,
   displayDate,
   programme,
   title,
@@ -234,6 +235,8 @@ export function ProjectDrawer({
   const manager = [detail?.SiteManagerFirstName, detail?.SiteManagerLastName]
     .filter(Boolean)
     .join(" ");
+  const category = buyerResearch(p);
+  const buyer = category && buyerActions[category];
   return (
     <RecordDrawer
       title={title(p)}
@@ -328,9 +331,16 @@ export function ProjectDrawer({
               <small>{detail.SiteManagerJobTitle}</small>
             </div>
             <p>{detail.SiteManagerPhone || "Phone not published"}</p>
-            <small className="muted">
-              A named site contact may not be the buyer for this package.
-            </small>
+            {buyer ? (
+              <div className="my-3 rounded-lg border p-3 text-sm">
+                <strong>Buyer research · {buyer.label}</strong>
+                <p>{buyer.action}</p>
+              </div>
+            ) : (
+              <small className="muted">
+                A named site contact may not be the buyer for this package.
+              </small>
+            )}
           </>
         )}
         <TeamNote team={team} project={p.Id} read={read} />

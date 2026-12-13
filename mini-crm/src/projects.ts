@@ -21,6 +21,23 @@ export type Team = {
 };
 export type Enquiry = { subject: string; body: string };
 export type RelatedActivity = { count: number; latest?: Project };
+export const buyerActions = {
+  possible: {
+    label: "Possible buyer",
+    action: "Confirm this person buys your package on this project. A job title alone is not confirmation.",
+    tone: "tone3",
+  },
+  other: {
+    label: "Other site contact",
+    action: "Check the contractor’s team for the project QS or commercial manager. The listed person may only manage the site.",
+    tone: "tone0",
+  },
+  missing: {
+    label: "No name listed",
+    action: "Start with the main contractor. Look for a named surveyor or commercial manager assigned to this project.",
+    tone: "tone1",
+  },
+} as const;
 export type Read = (
   id: string,
   path: string,

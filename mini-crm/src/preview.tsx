@@ -201,7 +201,7 @@ function previewReader(role: "admin" | "viewer"): Read {
             ([, name]) => name === MainContractor,
           ),
         SiteContact:
-          i % 4 === 3
+          i % 4 === 3 || i === 6
             ? undefined
             : {
                 name: (id === "alder"
@@ -212,7 +212,7 @@ function previewReader(role: "admin" | "viewer"): Read {
                       "",
                       "Jo Li",
                       "Ian Chen",
-                      "Eva Hill",
+                      "",
                       "",
                       "Eli Lane",
                       "Max Fox",

@@ -1,18 +1,50 @@
-# Phase 0 release decision — HOLD
+# Phase 0 · rebuild proceeding · production on hold
 
 ## Current goal · 13 December 2026
 
-Finish the security and isolation review for Alder and Birch across sign-in,
+**Updated by Greg, 13 December.** Continue Phase 0 security and the rebuild
+in parallel. The [CCS agreement review](COMMERCIAL-LAUNCH.md) is a commercial
+launch task only. It does not block either track. This replaces earlier
+sequencing in the dated evidence below and the recovery notes.
+
+1. Finish the security and isolation review for Alder and Birch across sign-in,
 the app, database, API, MCP, workers, private files and subscriptions. Keep
 provider tests simulated. Fix and retest gaps, preserve reproducible evidence
 and record a release decision. Continue independent work within the approved
-synthetic staging budget; no customer onboarding, live data or outreach.
+synthetic staging budget; no customer onboarding, live transfer or outreach.
+2. Rebuild the project register first. Keep newest-first discovery, company,
+location and date filters, contact history, buyer research and project drawers
+aligned with read-only agent searches. Verify with both fictional contractors
+and preserve the separation between research, quoting and sending.
+3. Keep production recovery, historical attribution, migration and rollback
+decisions separate from development. Obtain explicit approval for a masked
+real-data rehearsal before undertaking one, and for any production changes.
+Never infer permission for a new account, spend or production deployment.
 
 **Phase 1 only:** actual Attio and Gmail account setup, consent, callbacks
 and provider tests. No new accounts, seats or GSD connections are required
 for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
+
+## 13 December 2026 · latest evidence and rebuild
+
+- Both directions passed on the deployed c381fe5 browser. Use the hosted
+  operator instructions for separate `--reconnect` and `--reconnect-birch`
+  runs pinned to c381fe519bfc53a3dc52ab6a24ddc29efa71993d. Viewer access
+  was removed during interruption. The revoked drawer closed, the other
+  contractor remained accessible and no foreign Realtime marker appeared.
+  Delayed files and worker calls used loopback against staging. Both notes
+  and all four memberships restored, zero sessions, active workers or jobs.
+- [Recovery checkpoint](PHASE-0-RECOVERY.md) at 87c6b3f: 63 fictional
+  inputs, 14 restored, 49 held. All four CI jobs passed. All ten deployed
+  function sources were preserved privately, not as a runnable backup.
+  Watch renewal v1 uses a major-only dependency. Confirm the original build
+  and settings before replacing it. Never infer rollback readiness from CI.
+- [Buyer research](../mini-crm/README.md) is a subsequent register and
+  workspace agent change. Offline demo: desktop admin and mobile viewer,
+  both workspaces, light and dark, all three drawer prompts. No provider
+  calls. The c381fe5 staging evidence does not cover this change.
 
 ## 13 December 2026 · synthetic staging accepted, production held
 
@@ -105,11 +137,7 @@ Staging readback: zero sessions, active workers and pending runs; four
 memberships intact. Callback server local, not Render. No real provider
 credentials, consent, revocation, messages or customer data.
 
-Source rights still open: the [CCS website terms](https://www.considerateconstructors.com/policies-terms-and-conditions/website-terms-of-use/)
-include Construction Map and require a licence for commercial use of site
-materials. Check the actual feed agreement separately for GSD's internal
-use, site contact data, retained history and distribution to other contractors.
-Neither the public map nor synthetic permissions establish these rights.
+Agreement review moved to the [commercial launch checklist](COMMERCIAL-LAUNCH.md).
 
 ## 13 December 2026, 12:21 UTC · synthetic transfer only
 
@@ -688,7 +716,7 @@ request bodies, environment values or tokens. No handler invoked.
    list checked above. Repeat on any release. Do not invoke a
    sync manually. If stale, isolate importer, schedule and cache failures
    before any rollout; preserve the last good data.
-2. **Database owner:** confirm source rights and historical ownership,
+2. **Database owner:** confirm historical ownership and permitted data scope,
    quarantine unknowns, approve a masked restore outside synthetic staging,
    rehearse reconciliation and rollback. Require fresh backup and separate
    authorisation for any ledger work. Use the frozen guard for all three

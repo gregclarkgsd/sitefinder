@@ -12,6 +12,43 @@ const a = '20000000-0000-0000-0000-000000000001';
 const b = '20000000-0000-0000-0000-000000000002';
 const userId = '10000000-0000-0000-0000-000000000001';
 
+test('buyer research uses only checked jobs in the selected workspace and keeps contact evidence separate', async t => {
+  for (const team of ['Alder','Birch']) {
+    const stamp = '2025-01-01T09:00:00Z';
+    const site = {SiteClosed:false, SiteDetailsCheckedAt:stamp, DiscoveredAfterBaseline:true,
+      FirstSeenAt:stamp, Contact:{group:'none',label:'No contact logged'},
+      SiteContact:{name:team+' Test',role:'Senior Quantity Surveyor'}};
+    const projects = [
+      {}, {SiteContact:{name:team,role:'Site manager'}}, {SiteContact:undefined},
+      {SiteClosed:true}, {SiteClosed:null}, {Contact:{group:'review',label:'Do not contact'}},
+      {Contact:undefined}, {SiteDetailsCheckedAt:null}, {SiteDetailsCheckedAt:'2999-01-01'},
+      {Contact:{group:'queued'}}, {Contact:{group:'contacted'}}, {DiscoveredAfterBaseline:false},
+      {SiteContact:{name:team,role:'Commercial manager'}},
+      {Contact:{group:'review',quoteReview:{at:null}}}, {SiteContact:{name:team,role:'Land surveyor'}},
+    ].map((overrides,i)=>({...site,Id:String(42+i),Name:team+' job '+i,...overrides}));
+    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
+    const agent=new Client({name:'research',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    async function search(category, extra={}) {
+      const result=await agent.callTool({name:'search_projects',arguments:{buyer_research:category,...extra}});
+      assert.ok(!result.isError);
+      const rows=JSON.parse(result.content[0].text).projects;
+      assert.ok(rows.every(p=>p.project_name.startsWith(team) && p.buyer_research &&
+        (category==='all'||category===p.buyer_research)));
+      return rows.map(p=>p.site_id);
+    }
+    assert.deepEqual(await search('all'),['42','43','44','51','52','53','54','56']);
+    assert.deepEqual(await search('possible',{contact:'new_uncontacted'}),['42','54']);
+    assert.deepEqual(await search('missing'),['44']);
+    assert.deepEqual(await search('other'),['43','56']);
+    assert.deepEqual(await search('possible',{contact:'contacted'}),['52']);
+    assert.deepEqual(await search('all',{contact:'review'}),[]);
+  }
+});
+
 test('the register and agent agree on checked contacts and closed sites in both workspaces', async t=>{
   for(const [id,person] of [[a,'Alder'],[b,'Birch']]){
     const stamp='2026-01-01T08:00:00Z';

@@ -24,8 +24,9 @@ import {
 } from "@tanstack/react-table";
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
-import { day, displayDate, programme, title, type Project } from "./projects";
+import { buyerActions, day, displayDate, programme, title, type Project } from "./projects";
 import {
+  buyerResearch,
   contractorId,
   discoveryTime,
   quoteTiming,
@@ -65,7 +66,7 @@ export function ProjectGrid({
   caughtUp = false,
 }: {
   caughtUp?: boolean;
-  mode: "register" | "due" | "prospects" | "quotes";
+  mode: "register" | "due" | "prospects" | "quotes" | "buyers";
   data: Project[];
   today: string;
   open: (p: Project) => void;
@@ -146,6 +147,17 @@ export function ProjectGrid({
         accessorKey: "LaId",
         header: heading("Location", MapPin),
         cell: ({ row }) => row.original.LaId || "—",
+      },
+      {
+        id: "buyer",
+        header: heading("Buyer research", UserRound),
+        accessorFn: (p) => buyerResearch(p),
+        cell: ({ row }) => {
+          const result = buyerResearch(row.original);
+          if (!result) return "—";
+          const item = buyerActions[result];
+          return <span className={"status " + item.tone}>{item.label}</span>;
+        },
       },
       {
         id: "person",
@@ -285,10 +297,14 @@ export function ProjectGrid({
     getRowId: (p) => p.Id,
     enableColumnResizing: false,
     initialState: {
-      columnVisibility: timed
-        ? { seen: false, schedule: false, finish: false }
-        : {},
-      columnOrder: timed
+      columnVisibility: {
+        buyer: mode === "buyers",
+        ...(timed ? { seen: false, schedule: false, finish: false } : {}),
+      },
+      columnOrder: mode === "buyers"
+        ? ["mark", "Name", "buyer", "person", "MainContractor", "contact",
+            "seen", "LaId", "last", "next", "schedule", "finish", "open"]
+        : timed
         ? [
             "mark",
             "Name",

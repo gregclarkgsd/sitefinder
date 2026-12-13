@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -62,6 +62,7 @@ function publicProject(project,workspace,related) {
       } : null,
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
+      buyer_research: buyerResearch(project),
       site_details_checked_at: project.SiteDetailsCheckedAt ?? null,
       previous_site_check_at: project.PreviousSiteCheckAt ?? null,
       site_check_needed:siteCheckNeeded(project),
@@ -125,6 +126,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
+        buyer_research: z.enum(['all','possible','other','missing']).optional().describe('Checked open sites outside review holds. Possible = named QS, commercial or purchasing role, not a verified buyer. Other = other named contact. Missing = no name. Combine with contact:new_uncontacted for new jobs without logged activity. Never permission to contact.'),
         quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage only. Include all, overdue and today, or missing team dates. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
@@ -150,7 +152,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    new_since, exact_match, seen_from, seen_to, contact, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+    new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -183,6 +185,10 @@ export function createSiteFinderMcpServer(options = {}) {
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact && !matchesContact(project,contact)) return false;
+          if (buyer_research) {
+            const category = buyerResearch(project);
+            if (!category || (buyer_research !== 'all' && category !== buyer_research)) return false;
+          }
           if (quote_review) {
             const timing = quoteTiming(project);
             if (!timing || (quote_review === 'due' && !['Today','Overdue'].includes(timing))

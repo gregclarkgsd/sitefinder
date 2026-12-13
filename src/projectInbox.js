@@ -53,8 +53,21 @@ export function matchesContact(p, filter) {
   if (filter === 'queued') return record?.group === 'queued';
   if (filter === 'review') return !record || record.group === 'review';
   if (filter === 'new_uncontacted') return newDiscovery(p) && record?.group === 'none' &&
-    !record.contacted && !record.last && p.SiteClosed === false && !siteCheckNeeded(p);
+    !record.contacted && !record.last && buyerResearch(p) !== null;
   return false;
+}
+
+// A title is a lead for research, never proof of purchasing authority.
+// Keep all sites that require manual review out of this worklist.
+export function buyerResearch(project) {
+  const record = project.Contact;
+  if (project.SiteClosed !== false || siteCheckNeeded(project) ||
+      !['none','queued','contacted'].includes(record?.group) ||
+      record.quoteReview || record.label === 'History unavailable') return null;
+  if (!project.SiteContact?.name?.trim()) return 'missing';
+  const role = project.SiteContact.role?.trim() || '';
+  return /\b(?:quantity[ -]+surveyor|qs|commercial[ -]+(?:manager|director|lead)|head of commercial|procurement[ -]+(?:manager|director|lead)|buyer)\b/i.test(role)
+    ? 'possible' : 'other';
 }
 
 // Project activity is not a conversation with the contractor. Correlate

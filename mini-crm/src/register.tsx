@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
+  buyerResearch,
   inboxRange,
   contractorId,
   contractorHistory,
@@ -58,6 +59,7 @@ import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
 import { ProjectDrawer } from "./project-drawer";
 import {
+  buyerActions,
   day,
   distinct,
   programme,
@@ -289,6 +291,7 @@ const contactFilters = [
   ["review", "Needs review"],
 ] as const;
 type ContactFilter = (typeof contactFilters)[number][0];
+type BuyerFilter = "all" | keyof typeof buyerActions;
 
 function useFilters() {
   const [section, navigate] = useState<Section>("Projects");
@@ -299,6 +302,7 @@ function useFilters() {
   const [view, select] = useState<View>("All projects");
   const [range, showRange] = useState(false);
   const [contactFilter, setContactFilter] = useState<ContactFilter>("all");
+  const [buyerFilter, setBuyerFilter] = useState<BuyerFilter>("all");
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
@@ -311,6 +315,7 @@ function useFilters() {
     to("");
     showRange(false);
     setContactFilter("all");
+    setBuyerFilter("all");
     setFirm("");
     setLocation("");
     select("All projects");
@@ -328,6 +333,8 @@ function useFilters() {
     showRange,
     contactFilter,
     setContactFilter,
+    buyerFilter,
+    setBuyerFilter,
     since,
     from,
     untilSeen,
@@ -534,6 +541,7 @@ const views = [
   ["Missing dates", CalendarX, "Opportunities"],
   ["Site checks needed", Search, "Tasks"],
   ["New, no contact", MailQuestion, "People"],
+  ["Buyer research", Users, "People"],
   ["Contacted", MailCheck, "Tasks"],
   ["Due or overdue", CalendarClock, "Opportunities"],
   ["Quotes to review", CalendarCheck, "Opportunities"],
@@ -586,6 +594,8 @@ function Board({
     showRange,
     contactFilter,
     setContactFilter,
+    buyerFilter,
+    setBuyerFilter,
     since,
     from,
     untilSeen,
@@ -614,6 +624,7 @@ function Board({
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const cutoff = receipt?.reviewedThrough;
+  const buyers = view === "Buyer research";
   const catchUp =
     view === "Since my review" ||
     view === "New yesterday" ||
@@ -659,6 +670,7 @@ function Board({
         return date && date <= today && p.Contact?.group !== "review";
       }),
       "Needs review": projects.filter((p) => matchesContact(p, "review")),
+      "Buyer research": projects.filter((p) => buyerResearch(p) !== null),
       "All projects": projects,
       "Since my review": projects.filter((p) => discoveredAfter(p, cutoff)),
       "New yesterday": projects.filter(
@@ -719,7 +731,22 @@ function Board({
       }
     return lists;
   }, [selection, catchUp]);
-  const filtered = worklists.get(contactFilter) ?? selection;
+  const buyerLists = useMemo(() => {
+    const lists: Record<BuyerFilter, Project[]> = {
+      all: [], possible: [], other: [], missing: [],
+    };
+    if (buyers) for (const project of selection) {
+      if (contactFilter === "new_uncontacted" &&
+          !matchesContact(project, "new_uncontacted")) continue;
+      const category = buyerResearch(project);
+      if (category) {
+        lists.all.push(project);
+        lists[category].push(project);
+      }
+    }
+    return lists;
+  }, [buyers, selection, contactFilter]);
+  const filtered = buyers ? buyerLists[buyerFilter] : worklists.get(contactFilter) ?? selection;
   return (
     <>
       <Sidebar>
@@ -789,6 +816,7 @@ function Board({
                               "Contacted",
                               "In queue",
                               "New, no contact",
+                              "Buyer research",
                               "Due or overdue",
                               "Quotes to review",
                             ].includes(label))
@@ -1140,7 +1168,44 @@ function Board({
                   )}
                 </div>
               )}
-              {view === "Quotes to review" ? (
+              {buyers ? (
+                <div className="my-4 space-y-3">
+                  <div className="flex items-center flex-wrap gap-2">
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={contactFilter === "new_uncontacted"}
+                        onChange={(e) => setContactFilter(e.target.checked ? "new_uncontacted" : "all")}
+                      />
+                      New jobs with no contact logged
+                    </label>
+                    <span className="muted text-xs">Checked, open sites only. Excludes review holds.</span>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Buyer research filters">
+                    {(["all", "possible", "other", "missing"] as const).map((key) => {
+                      const item = key === "all" ? { label: "All research", tone: "neutral" } : buyerActions[key];
+                      return (
+                        <Button
+                          key={key}
+                          variant="outline"
+                          aria-pressed={buyerFilter === key}
+                          className="h-auto min-w-0 flex-col items-start gap-1 whitespace-normal text-left p-3 rounded-xl shadow-none aria-pressed:border-primary aria-pressed:bg-primary/5"
+                          onClick={() => setBuyerFilter(key)}
+                        >
+                          <span className={"text-xs font-semibold " + item.tone}>{item.label}</span>
+                          <span className="text-2xl font-semibold">{hasContacts ? buyerLists[key].length : "—"}</span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs muted">
+                    {buyerFilter === "all"
+                      ? "Job titles suggest who to check. Open a project to see the next research step."
+                      : buyerActions[buyerFilter].action}
+                  </p>
+                </div>
+              ) : view === "Quotes to review" ? (
                 <>
                   <Stats
                     hasHydrated
@@ -1294,7 +1359,9 @@ function Board({
                   groups["Since my review"].length === 0,
                 )}
                 mode={
-                  view === "Quotes to review"
+                  buyers
+                    ? "buyers"
+                    : view === "Quotes to review"
                     ? "quotes"
                     : view === "Due or overdue"
                       ? "due"

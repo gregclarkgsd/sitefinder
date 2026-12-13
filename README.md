@@ -8,7 +8,9 @@ For the [new signed-in register and fictional demo](mini-crm/README.md),
 use the separate workspace build. The default commands below and Render
 still run the single-company application. Do not point either application
 at the other database. The [Phase 0 release hold](docs/PHASE-0-RELEASE.md)
-applies before any deployment, migration or change to a scheduled job.
+applies before production deployment, migration or changes to scheduled jobs.
+Development continues with synthetic workspaces. The [commercial launch
+checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 
 ## Local development (legacy)
 
