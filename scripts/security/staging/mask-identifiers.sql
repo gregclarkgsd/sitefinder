@@ -30,12 +30,29 @@ with aliases as (
 update pg_temp.recovery_ids r set ambiguous=true from aliases a
 where r.namespace='project' and r.original=a.original and a.spellings>1;
 
-create function pg_temp.mask_id(ns text, raw_id text) returns uuid
+-- Preserve the register's decimal text contract without reusing any source
+-- key or casting the identifier through a JS Number. Encode all UUID bytes.
+create function pg_temp.mask_id(ns text, raw_id text) returns text
 language plpgsql stable strict set search_path='' as $$
 declare replacement uuid;
 begin
   select token into strict replacement from pg_temp.recovery_ids where namespace=ns and original=raw_id;
-  return replacement;
+  if ns='project' then
+    return (select '9'||string_agg(lpad(get_byte(uuid_send(replacement),i)::text,3,'0'),'' order by i)
+      from generate_series(0,15) i);
+  end if;
+  return replacement::text;
+end $$;
+
+do $$ begin
+  if exists(with originals as (
+      select regexp_replace(lower(btrim(original)), '^site', '') as key
+      from pg_temp.recovery_ids where namespace='project'
+    ), replacements as materialized (
+      select pg_temp.mask_id('project',original) as key
+      from pg_temp.recovery_ids where namespace='project'
+    ) select from originals join replacements using(key))
+    then raise exception 'Masked project collides with original identifier'; end if;
 end $$;
 
 -- Only four boolean review signals may travel alongside the projected

@@ -69,6 +69,21 @@ pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
 createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
 restore=(psql -X -q -v ON_ERROR_STOP=1 -d sf_restore)
+if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
+  "${restore[@]}" -At -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js"
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+fi
+result=$("${restore[@]}" -v all_raw=1 -f "$stage/transfer-test.sql")
+[[ "$result" == *'HOLD: zero projects restored'* ]] || exit 1
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'HOLD: 11070 inputs; all 2027 raw projects withheld, 44 lead opt-outs; no prospects in either team'
+if failure=$("${restore[@]}" -v swap_receipts=1 -f "$stage/transfer-test.sql" 2>&1); then
+  echo 'Swapped project decisions were accepted' >&2
+  exit 1
+fi
+[[ "$failure" == *'Receipt decisions differ from original batch'* ]] || { echo "$failure" >&2; exit 1; }
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'Swapped project decisions rejected despite unchanged counts'
 if failure=$("${restore[@]}" -v misclassify_receipt=1 -f "$stage/transfer-test.sql" 2>&1); then
   echo 'Misclassified receipt was accepted' >&2
   exit 1
@@ -84,8 +99,30 @@ for point in transfer receipts; do
   "${restore[@]}" -f "$stage/check-interruption.sql"
   echo "Client disconnected during $point; no partial restore or receipts"
 done
-psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/transfer-test.sql"
-psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/check-receipts.sql"
+# Simulate a caller that retained the pre-commit digest but no acknowledgement.
+# The previous interrupted attempt has the same counts and different IDs.
+previous=$(awk '/^expected-digest /{print $2}' <<<"$result")
+[[ "$previous" =~ ^[0-9a-f]{64}$ ]] || exit 1
+if result=$("${restore[@]}" -v competing_operator=1 -v lose_confirmation=1 -f "$stage/transfer-test.sql" 2>&1); then
+  echo 'Expected the original client to fail after receipt commit' >&2; exit 1
+fi
+[[ "$result" == *'Synthetic confirmation unavailable'* ]] || { echo "$result" >&2; exit 1; }
+[[ "$result" == *'Recovery in progress'* && "$result" == *'competing-operator-stopped'* ]] ||
+  { echo 'Concurrent recovery did not stop at the session guard' >&2; exit 1; }
+echo 'Second operator refused between workspace rollback and receipt commit'
+digest=$(awk '/^expected-digest /{print $2}' <<<"$result")
+[[ "$digest" =~ ^[0-9a-f]{64}$ && "$digest" != "$previous" ]] || exit 1
+if failure=$("${restore[@]}" -v expected_digest="$previous" -f "$stage/check-receipts.sql" 2>&1); then
+  echo 'An earlier attempt was incorrectly confirmed' >&2; exit 1
+fi
+[[ "$failure" == *'Receipt decisions differ from original batch'* ]] || { echo "$failure" >&2; exit 1; }
+"${restore[@]}" -v expected_digest="$digest" -f "$stage/check-receipts.sql"
+if failure=$("${restore[@]}" -f "$stage/transfer-test.sql" 2>&1); then
+  echo 'Repeated restore was accepted' >&2; exit 1
+fi
+[[ "$failure" == *'Recovery receipts already exist'* ]] || { echo "$failure" >&2; exit 1; }
+"${restore[@]}" -v expected_digest="$digest" -f "$stage/check-receipts.sql"
+echo 'Only the committed batch matched on reconnect; duplicate restore refused'
 echo 'Legacy transfer: masking, both contractor views, rollback and restricted receipts verified'
 for db in sf_ci sf_restore; do
   psql -X -q -v ON_ERROR_STOP=1 -d "$db" -1 -f "$stage/workspace.sql"

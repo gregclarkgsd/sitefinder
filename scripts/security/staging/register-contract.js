@@ -1,0 +1,70 @@
+// Consume only the two disposable, RLS-filtered views from transfer-test.sql.
+// No network. Exercise the real workspace projections and MCP tool schemas.
+import assert from 'node:assert/strict';
+import {createInterface} from 'node:readline';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {createSiteFinderMcpServer} from '../../../mcp/sitefinder-mcp.js';
+import {workspaceProjects,workspaceDetail} from '../../../workspace-access.js';
+import {attachProjectHistory} from '../../../workspace-history.js';
+
+globalThis.fetch = () => { throw Error('Offline register only'); };
+const views = [];
+for await (const line of createInterface({input:process.stdin})) {
+  if (line.startsWith('REGISTER_FIXTURE:')) views.push(JSON.parse(line.slice('REGISTER_FIXTURE:'.length)));
+}
+assert.equal(views.length,2);
+const ids = views.map(v => v.ccs_projects[0].project_id);
+assert.notEqual(...ids);
+assert.notEqual(...views.map(v => v.ccs_projects[0].tenant_id));
+for (const [index,view] of views.entries()) {
+  const id = view.ccs_projects[0].tenant_id;
+  for (const [table,rows] of Object.entries(view)) {
+    assert.equal(rows.length,table==='outreach_leads' ? 0 : 1);
+    for (const row of rows) {
+      assert.equal(row.tenant_id,id);
+      if (row.project_id) assert.equal(row.project_id,ids[index]);
+    }
+  }
+  // Stand in only for PostgREST transport, not tenant isolation.
+  const scope={id,db:{from(table) {
+    let data = view[table];
+    return {
+      select(){return this},order(){return this},
+      eq(key,value){data=data.filter(row=>row[key]===value);return this},
+      in(key,values){data=data.filter(row=>values.includes(row[key]));return this},
+      limit(n){return {data:data.slice(0,n),count:data.length}},
+      range(from,to){return {data:data.slice(from,to+1),count:data.length}},
+    };
+  }}};
+  const projects=await workspaceProjects(scope,true);
+  await attachProjectHistory(scope,projects);
+  assert.equal(projects.length,1);
+  const getProject=number=>workspaceDetail(scope,number,true);
+  assert.equal(await getProject(ids[1-index]),null);
+  const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects}),getProject}});
+  const agent=new Client({name:'recovery',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(right);
+    await agent.connect(left);
+    async function call(name,args) {
+      const result=await agent.callTool({name,arguments:args});
+      assert.ok(!result.isError);
+      assert.doesNotMatch(result.content[0].text,/example[.]invalid|canary|@example[.]test/);
+      return JSON.parse(result.content[0].text);
+    }
+    const {projects:[row]}=await call('search_projects',{contact:'contacted'});
+    assert.equal(row.site_id,ids[index]);
+    assert.equal(row.last_contact.label,'Call logged');
+    assert.equal(row.needs_review,true);
+    assert.equal(row.next_action,null);
+    assert.equal(row.project_contact_history,id.endsWith('1')?'Do not contact':'Call logged · Review');
+    assert.equal(Boolean(row.quote_review),id.endsWith('2'));
+    assert.equal((await call('search_projects',{contact:'new_uncontacted'})).total_matches,0);
+    const detail=await call('get_project',{site_id:row.site_id});
+    assert.equal(detail.site_id,row.site_id);
+    assert.equal(detail.site_details_available,false);
+  } finally { await agent.close(); await server.close(); }
+}
+console.log('Restored register and MCP: two isolated projects, prior calls retained, zero new prospects');

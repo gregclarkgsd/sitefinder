@@ -1,0 +1,16 @@
+-- Run under the two caller identities, inside the rollback transaction.
+do $$ begin
+  if current_database()<>'sf_restore' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' or current_user<>'authenticated'
+    or to_regclass('pg_temp.expected_pairs') is null
+    then raise exception 'Requires isolated register rehearsal'; end if;
+end $$;
+select 'REGISTER_FIXTURE:'||jsonb_build_object(
+  'ccs_projects',(select jsonb_agg(p) from (select tenant_id,project_id,is_active,source_data,
+    site_closed,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition from public.ccs_projects) p),
+  'outreach_suppressions',(select jsonb_agg(s) from (select tenant_id,id,email from public.outreach_suppressions) s),
+  'outreach_communications',(select jsonb_agg(c) from (select tenant_id,id,project_id,channel,direction,
+    status,occurred_at from public.outreach_communications) c),
+  'lead_tracking',(select jsonb_agg(t) from (select tenant_id,project_id,stage,next_action_at from public.lead_tracking) t),
+  'outreach_leads',(select coalesce(jsonb_agg(l),'[]') from (select tenant_id,id from public.outreach_leads) l)
+)::text;

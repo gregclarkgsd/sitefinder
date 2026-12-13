@@ -51,6 +51,44 @@ publications, cron or provider settings travel with these records.
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
+### Recovery under load and lost confirmation · 13 December 19:55 UTC
+
+Run `bash scripts/security/hosted/offline.sh` at the repository root on
+Node 22 with local dependencies installed and PostgreSQL 17 tools on PATH.
+Use a fresh private local socket and fictional data only. No hosted access.
+
+- [Volume exercise](../scripts/security/staging/transfer-volume.sql):
+  11,070 inputs. All 2,027 projects had raw payloads. Zero projects,
+  children, leads or handoffs restored; 11,068 holds and two independently
+  reviewed suppressions, one per contractor, before rollback. 44 lead
+  opt-outs included 40 alternate recipients. The 3,502 unattached CRM
+  links stayed private. **HOLD**, not a migration success. Rounded
+  fictional volumes, not a copy or verification of production ownership.
+- [Register contract](../scripts/security/staging/register-contract.js):
+  the initial UUID project token failed the app's CCS validator. Project
+  tokens now encode a fresh UUID as decimal text with collision checks.
+  Never send these pseudonyms to CCS. Each SQL caller's visible rows
+  feed workspace list/detail and history via simulated PostgREST transport
+  and in-memory MCP search/get. Both calls survived; one Do not contact,
+  one quote to review, neither a fresh prospect. These are not HTTP,
+  hosted Auth, browser or real backup results.
+- [Decision receipt](../scripts/security/staging/check-decisions.sql):
+  the client keeps a SHA-256 commitment over ordered random receipt IDs,
+  kinds and hold reasons before rollback. A swap between a held project
+  and an accepted one failed even with identical totals. A second psql
+  client was denied between rollback and audit commit. The original client
+  deliberately failed **after** committing: a fresh read-only transaction
+  rejected a prior attempt's digest and verified only the committed one.
+  Duplicate restore was refused. All eleven source relations, users,
+  memberships and workspaces were empty after rollback. App roles still
+  have no receipt access. No real connection failure at COMMIT, signed
+  audit, crash recovery or persistent rollback system is claimed.
+
+If a confirmation is missing, check the original commitment from a
+separate connection before considering a retry. A missing or mismatched
+digest, other active recovery or existing receipt set means stop and
+reconcile. Never infer success from record counts alone.
+
 ### Restored access and reconciliation · 13 December 18:37 UTC
 
 Counts now come directly from the eleven fictional source relations and

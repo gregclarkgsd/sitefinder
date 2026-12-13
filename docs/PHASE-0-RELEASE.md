@@ -29,6 +29,17 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 19:55 UTC · [Offline recovery](PHASE-0-RECOVERY.md): masked project
+  keys now work in the register and agent. Unconfirmed commit, second
+  operator, decision swap and fresh readback exercised. Separate volume
+  test held all 2,027 raw projects with no prospects visible. Synthetic
+  only; real rehearsal and release still held. No runtime change.
+- 19:47 UTC · [6d7a44a staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcffbaugekts73at731g)
+  matched [all four checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49154781523)
+  and eight assets. Signed-in render-ui --catchup --files passed both
+  admins and both viewer selections. Birch's returned quote was undated,
+  not overdue. No active workers, jobs or sessions after sign-out.
+
 - 19:40 UTC · Quote-review follow-up: package quotes without a team
   outcome now appear even before pipeline updates. See [walkthrough](../mini-crm/README.md).
   158 tests, standard build and isolated signed-in --workspace passed all

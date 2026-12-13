@@ -1,10 +1,9 @@
 -- Reconnect after rollback: receipts persist but no business rows do.
+begin isolation level repeatable read read only;
+set local statement_timeout = '5s';
+\ir check-rollback.sql
 do $$ begin
-  if current_database()<>'sf_restore' or inet_server_addr() is not null
-    or current_setting('listen_addresses')<>'' then raise exception 'Offline restore only'; end if;
-  if exists(select from public.ccs_projects) or exists(select from public.tenants)
-    or exists(select from auth.users)
-    or (select count(*) from recovery_review.receipts)<>70
+  if (select count(*) from recovery_review.receipts)<>70
     or (select count(hold) from recovery_review.receipts)<>56
     or (select count(*) from recovery_review.receipts where kind='link' and hold='requires separate review')<>3
     or (select count(*) from recovery_review.receipts where kind='lead' and hold='lead opt-out')<>4
@@ -18,3 +17,5 @@ do $$ begin
       or has_any_column_privilege(r,'recovery_review.receipts','SELECT,INSERT,UPDATE,REFERENCES'))
     then raise exception 'Recovery receipt reconciliation or privacy failure'; end if;
 end $$;
+\ir check-decisions.sql
+commit;

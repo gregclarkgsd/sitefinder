@@ -338,8 +338,10 @@ approval for upgrades, paid extras, a production restore or a customer rollout.
 
 ## Reproduce on an isolated host
 
-Use the PostgreSQL 17 **network-disabled** step in [CI](../.github/workflows/ci.yml).
-It exercises legacy and membership fixtures, then runs
+Use the [offline PostgreSQL 17 runner](../scripts/security/hosted/offline.sh)
+with local Node 22 dependencies. The current [CI](../.github/workflows/ci.yml)
+runs the Supabase baseline, not this additional rehearsal. The offline
+runner exercises legacy and membership fixtures, then runs
 [rehearse.sh](../scripts/security/staging/rehearse.sh) once on an empty disposable
 cluster. Both fresh and dump/restored copies run the staging overlay followed by
 rollback-only data fixtures. Review new migrations before extending the allowlist.

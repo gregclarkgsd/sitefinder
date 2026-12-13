@@ -1,6 +1,8 @@
 -- Separate audit transaction, after workspace rollback. Only random
 -- references and controlled values may survive this disposable rehearsal.
 begin;
+set local statement_timeout = '5s';
+set local lock_timeout = '3s';
 do $$ begin
   if current_database()<>'sf_restore' or inet_server_addr() is not null
     or current_setting('listen_addresses')<>'' or exists(select from auth.users)
@@ -36,6 +38,7 @@ do $$ begin
     where i.inputs is distinct from coalesce(r.total,0))
     then raise exception 'Receipt reconciliation failed'; end if;
 end $$;
+\ir check-decisions.sql
 \if :{?disconnect_receipts}
   do $$ begin
     if (select count(*) from recovery_review.receipts)<>70 then
@@ -46,3 +49,8 @@ end $$;
   \q
 \endif
 commit;
+\if :{?lose_confirmation}
+  -- Simulate failure of the confirmation step after a durable commit.
+  -- No subsequent unlock or success path should run in this client.
+  do $$ begin raise exception 'Synthetic confirmation unavailable'; end $$;
+\endif

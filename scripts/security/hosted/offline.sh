@@ -11,7 +11,7 @@ trap 'pg_ctl -D "$PGHOST/data" -m fast -w stop' EXIT
 pg=(psql -XqAt -v ON_ERROR_STOP=1)
 "${pg[@]}" -d postgres -v migration=supabase/migrations/20261212190930_harden_legacy_access.sql -f scripts/security/legacy-access-fixture.sql
 "${pg[@]}" -d postgres -v migration=supabase/migrations/20261212192838_add_tenants_and_memberships.sql -f scripts/security/tenant-access-fixture.sql
-bash scripts/security/staging/rehearse.sh "$PGHOST"
+SF_REGISTER_CONTRACT=1 bash scripts/security/staging/rehearse.sh "$PGHOST"
 "${pg[@]}" -d sf_restore -v emit_queue=1 -f scripts/security/staging/isolation.sql | node scripts/security/staging/queue-contract.js
 if [[ -n "${SF_PGTAP_SQL:-}" ]]; then
   createdb sf_tap

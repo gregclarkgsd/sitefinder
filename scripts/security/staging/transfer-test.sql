@@ -4,15 +4,26 @@
 \set ON_ERROR_STOP 1
 begin;
 set local time zone 'UTC';
+set local statement_timeout = '30s';
+set local lock_timeout = '3s';
+-- This disposable restore is single use. A missing acknowledgement is
+-- not permission to begin again over an existing receipt set.
 do $$ begin
   if current_database()<>'sf_restore' or inet_server_addr() is not null
-    or current_setting('listen_addresses')<>'' or exists(select from auth.users)
+    or current_setting('listen_addresses')<>''
+    then raise exception 'Use the empty offline restore only'; end if;
+  -- Check before reading tables locked by a concurrent schema rehearsal.
+  if not pg_try_advisory_lock(82308) then raise exception 'Recovery in progress'; end if;
+  if exists(select from auth.users)
     or exists(select from public.tenants) or exists(select from public.ccs_projects)
     or exists(select from public.saved_projects) or exists(select from public.project_tasks)
     or exists(select from public.outreach_communications) or exists(select from public.outreach_suppressions)
     or exists(select from public.lead_tracking) or exists(select from public.project_notes) or exists(select from public.outreach_leads)
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
     then raise exception 'Use the empty offline restore only'; end if;
+  if to_regnamespace('recovery_review') is not null then
+    raise exception 'Recovery receipts already exist; reconcile before retry';
+  end if;
 end $$;
 savepoint legacy;
 insert into auth.users(id,email_confirmed_at) values
@@ -103,6 +114,11 @@ insert into source_decisions
     ('site44','beta',true),('44','alpha',true),('45','alpha',true),
     ('46','beta',true),('47','alpha',true),('48','alpha',true),('49','beta',true),
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed);
+\if :{?all_raw}
+  -- Every source project has a payload. No exceptions for a reviewed owner.
+  \ir transfer-volume.sql
+  update public.ccs_projects set source_data='{"canary":"private"}';
+\endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
 do $$ begin
@@ -120,7 +136,6 @@ do $$ begin
   end;
   if exists(select from pg_temp.masked_rows where payload::text ~*
       'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
-    or (select count(*) from pg_temp.masked_rows)<>70
     or exists(select from pg_temp.masked_rows m cross join lateral jsonb_each_text(m.payload) x(k,v)
       join pg_temp.recovery_ids r on r.original=x.v where k in
         ('project_id','id','assigned_to','updated_by','created_by','saved_by','outreach_lead_id'))
@@ -134,10 +149,9 @@ do $$ begin
       on t.payload->>'project_id'=h.payload->>'project_id'
       where t.kind='task' and h.kind='tracking' and
         (h.payload->>'next_action_at')::timestamptz - (t.payload->>'due_date')::date=interval '10 hours')
-    or (select count(*) from pg_temp.masked_rows where lead_optout)<>4
     or (select array_agg(payload->>'project_id') from pg_temp.masked_rows where marker_optout)
       is distinct from array[pg_temp.mask_id('project','unsubscribe-marker')::text]
-    or (select count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>8
+    or (select count(*)-count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>1
     or (select payload->>'marker_email' from pg_temp.masked_rows where kind='project'
         and payload->>'project_id'=pg_temp.mask_id('project','one')::text)
       is distinct from pg_temp.mask_address('one@example.test')
@@ -236,6 +250,12 @@ do $$ begin
 end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
+\if :{?all_raw}
+  \ir transfer-all-raw.sql
+  rollback;
+  \echo HOLD: zero projects restored; only independently reviewed opt-outs survived
+  \q
+\endif
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
     or (select count(*) from transfer where hold is not null)<>56
@@ -293,6 +313,11 @@ begin
   end loop;
 end $$;
 \ir transfer-revocation.sql
+\if :{?emit_register}
+  \ir transfer-register.sql
+  rollback;
+  \q
+\endif
 -- Exit the client without issuing ROLLBACK after both views saw their
 -- records. PostgreSQL must unwind the data and schema when the socket closes.
 \if :{?disconnect_transfer}
@@ -300,7 +325,9 @@ end $$;
   \q
 \endif
 -- Preserve the outcome, never the row data, across the simulated undo.
-select jsonb_agg(jsonb_build_object('receipt_id',receipt_id,'kind',kind,'hold',hold)) as receipts
+select jsonb_agg(jsonb_build_object('receipt_id',receipt_id,'kind',kind,'hold',hold)) as receipts,
+  encode(sha256(convert_to(jsonb_agg(jsonb_build_array(receipt_id,kind,hold)
+    order by receipt_id)::text,'UTF8')),'hex') as expected_digest
 from pg_temp.transfer
 \gset
 rollback to transfer_start;
@@ -318,6 +345,29 @@ do $$ begin
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;
+\if :{?competing_operator}
+  -- Between the two transactions, an empty workspace does not mean idle.
+  \! psql -Xq -v ON_ERROR_STOP=1 -d sf_restore -f scripts/security/staging/transfer-test.sql
+  \if :SHELL_ERROR
+    \echo competing-operator-stopped
+  \else
+    do $$ begin raise exception 'Competing recovery proceeded'; end $$;
+  \endif
+\endif
+\if :{?swap_receipts}
+  -- Preserve even the per-kind hold counts; exchange exactly one held
+  -- and one accepted project decision after the source has rolled back.
+  with ranked as (
+    select item,row_number() over(partition by item->>'kind',item->>'hold') rn
+    from jsonb_array_elements(:'receipts'::jsonb) item
+  )
+  select jsonb_agg(case when rn=1 and item->>'kind'='project' and item->>'hold' is null
+      then jsonb_set(item,'{hold}','"raw source pending"')
+    when rn=1 and item->>'kind'='project' and item->>'hold'='raw source pending'
+      then jsonb_set(item,'{hold}','null')
+    else item end) as receipts from ranked
+  \gset
+\endif
 \if :{?misclassify_receipt}
   -- Keep the total fixed but lose one CRM link and invent a lead.
   select jsonb_agg(case when rn=1 and item->>'kind'='link'
@@ -326,5 +376,8 @@ rollback;
     from jsonb_array_elements(:'receipts'::jsonb) item) changed
   \gset
 \endif
+-- The caller can retain this opaque commitment before attempting COMMIT.
+\echo expected-digest :expected_digest
 \ir recovery-receipts.sql
 \unset receipts
+select pg_advisory_unlock(82308);
