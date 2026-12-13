@@ -64,12 +64,21 @@ export function canContactSite(project) {
     project.site_closed === false && project.outreach_disposition === 'open';
 }
 
+// Only for the legacy nightly-ccs-project-sync schedule (see OPERATIONAL-CRON-JOBS).
+// At 02:00 UTC yesterday's run expires even if cron never inserts a new row.
+// Workspace imports have their own receipts and no fixed schedule.
+export function ccsWindowStart(now = Date.now()) {
+  const day = 86_400_000, offset = 2 * 3_600_000;
+  return Math.floor((now - offset) / day) * day + offset;
+}
+
 // Even a recent site check may belong to an earlier import if a later
 // attempt stopped before writing projects. Don't hand it to a provider.
 export function importCoversSite(run, project, now = Date.now()) {
   if (run?.status !== 'completed') return false;
   const seen = Date.parse(project?.last_seen_at), end = Date.parse(run.completed_at);
-  return Date.parse(run.started_at) <= seen && seen <= end && end <= now;
+  const start = Date.parse(run.started_at);
+  return ccsWindowStart(now) <= start && start <= seen && seen <= end && end <= now;
 }
 
 export async function latestImportCovers(db, projects) {

@@ -64,8 +64,14 @@ replayed into Attio, nor should an old queued draft be reused unreviewed.
 The legacy app reads the newest attempt by ID, including failed/running
 attempts. Mark reviewed requires a matching completed catalogue with
 complete detail checks; the device cutoff is the import completion time.
-Provider-bound jobs need a check matching the last observation within 36
-hours and within the newest completed run. Recheck after claiming mail.
+13 December 02:12 UTC, local follow-up: the previous run expires at the
+next [02:00 UTC schedule](OPERATIONAL-CRON-JOBS.md), including when no
+attempt row appears. Review, queueing and initial approval use this cutoff.
+The shared provider check requires a site observation in a completed
+run started in the current window. Recheck after claiming mail. Change
+the legacy cutoff if the schedule changes; it does not apply to workspace
+imports. Build and 11 focused register/sync tests passed, including a
+summer-time boundary, missed night and late recovery. Not deployed.
 This is not a transactional lock: overlapping imports remain a release
 risk. A valid check does not prove recipient identity, permission, feed
 completeness or that a draft is still relevant.

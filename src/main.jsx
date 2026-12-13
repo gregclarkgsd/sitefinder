@@ -15,6 +15,7 @@ import { importWarning, currentEnrichment, newestFirst, recentActivity, hasCurre
 import { supabase } from './supabase';
 import { projectIdFromSearch, projectSearchUrl } from './projectLinks';
 import { requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
+import { ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
 import { ProjectTable, ProjectDrawer, fmtDate, value, timingLabel, programmeLabel } from './ProjectRecords';
 import { ProjectInbox } from './ProjectInbox.jsx';
 import { contactIndex, projectInbox, emptyInbox } from './projectInbox.js';
@@ -107,8 +108,24 @@ function App({session,cloudEnabled}){
     } catch { return 0; }
   });
   const [loadedAt,setLoadedAt]=useState(0);
+  // Expire an open list without reloading an editor or starting an import.
+  const [windowStart, setWindowStart] = useState(() => ccsWindowStart());
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    const update = () => setWindowStart(ccsWindowStart());
+    const timer = window.setTimeout(update, Math.max(0, windowStart + 86_400_000 - Date.now() + 50));
+    document.addEventListener('visibilitychange',update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',update);
+    };
+  }, [cloudEnabled,windowStart]);
   const markReviewed=()=>{
     if(!window.confirm('Mark the full project list as reviewed on this device? This only sets the starting point for “Since last review”.'))return;
+    if(cloudEnabled && importWarning(syncStatus,projects,history)) {
+      setError('Refresh the project list before marking it reviewed.');
+      return;
+    }
     try {
       localStorage.setItem(reviewKey,String(loadedAt));
       setReviewedAt(loadedAt);
@@ -302,12 +319,14 @@ function App({session,cloudEnabled}){
   const createTask=async(p,input)=>{const optimistic={id:crypto.randomUUID(),project_id:p.Id,project_name:p.Name,title:input.title.trim(),assigned_email:input.assigned_email.trim()||null,due_date:input.due_date||null,completed:false,created_at:new Date().toISOString()};if(!optimistic.title)return false;setTasks(current=>[optimistic,...current]);if(cloudEnabled){const {data,error:taskError}=await supabase.from('project_tasks').insert({...optimistic,created_by:session.user.id,updated_by:session.user.id}).select().single();if(taskError){setTasks(current=>current.filter(task=>task.id!==optimistic.id));setError(`Could not create task: ${taskError.message}`);return false}setTasks(current=>current.map(task=>task.id===optimistic.id?data:task))}return true};
   const toggleTask=async task=>{const changes={completed:!task.completed,completed_at:task.completed?null:new Date().toISOString(),updated_at:new Date().toISOString()};setTasks(current=>current.map(item=>item.id===task.id?{...item,...changes}:item));if(cloudEnabled){const {error:taskError}=await supabase.from('project_tasks').update({...changes,updated_by:session.user.id}).eq('id',task.id);if(taskError){setTasks(current=>current.map(item=>item.id===task.id?task:item));setError(`Could not update task: ${taskError.message}`)}}};
   const deleteTask=async task=>{setTasks(current=>current.filter(item=>item.id!==task.id));if(cloudEnabled){const {error:taskError}=await supabase.from('project_tasks').delete().eq('id',task.id);if(taskError){setTasks(current=>[task,...current]);setError(`Could not delete task: ${taskError.message}`)}}};
+  const siteReady = id => !cloudEnabled || (!loading && !feedStale &&
+    history[id]?.checkSite === false && importCoversSite(syncStatus,history[id]));
   const queueOutreach=async(p,record={})=>{
     if(!outreachReady)return false;
     const existing=outreachLeads.find(lead=>lead.project_id===p.Id);
     setOutreachFocusProjectId(p.Id);
     if(existing){goToView('outreach');return true}
-    if(cloudEnabled && history[p.Id]?.checkSite!==false){
+    if(!siteReady(p.Id)){
       setError('Check the imported site details before adding to outreach.');
       return false;
     }
@@ -339,7 +358,7 @@ function App({session,cloudEnabled}){
   };
   const approveAndSendOutreach=async(lead,changes)=>{
     if(!outreachReady||!canSendInitial(lead))return {ok:false,sent:false,approved:false,error:'This outreach status is not eligible for an initial email.'};
-    if(cloudEnabled && history[lead.project_id]?.checkSite!==false)
+    if(!siteReady(lead.project_id))
       return {ok:false,sent:false,approved:false,error:'Check the imported site details before approval.'};
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
@@ -424,11 +443,12 @@ function App({session,cloudEnabled}){
       {activeView==='insights'&&<Insights projects={projects} saved={saved} contractorStats={contractorStats}/>}
       {activeView==='tasks'&&<TaskDashboard tasks={tasks} projects={projects} openProject={open} toggleTask={toggleTask} deleteTask={deleteTask}/>}
       {activeView==='outreach'&&contactNotice}
+      {activeView==='outreach'&&feedNotice}
       {activeView==='outreach'&&outreachReady&&<OutreachPage leads={outreachLeads} communications={communications} suppressions={suppressions} mailboxes={mailboxes} mailboxesLoading={mailboxesLoading} mailboxError={mailboxError} connectMailbox={connectMailbox} updateLead={updateOutreach} approveAndSend={approveAndSendOutreach} focusProjectId={outreachFocusProjectId}/>}
       {activeView==='research'&&<ResearchAgentPage cloudEnabled={cloudEnabled} session={session} projects={projects}/>}
       {activeView==='contractors'&&<Contractors stats={contractorStats} onSelect={name=>{updateDraftFilter('contractor',name);setFilters(x=>({...x,contractor:name}));goToView('projects')}}/>}
     </main>
-    {selected&&<LeadDrawer contactSummary={contacts.get(selected.Id)} contactNotice={contactNotice} detailError={detailError} className={activeView==='map'?'map-drawer':''} selected={selected} detail={detail} close={closeProject} saved={saved.has(selected.Id)} toggleSave={()=>toggleSave(selected)} note={notes[selected.Id]} addNote={()=>addNote(selected)} meta={history[selected.Id]} attioLink={attioLinks[selected.Id]} enrichment={enrichment[selected.Id]} tracking={tracking[selected.Id]} updateTracking={changes=>updateTracking(selected,changes)} tasks={tasks.filter(task=>task.project_id===selected.Id)} createTask={input=>createTask(selected,input)} toggleTask={toggleTask} deleteTask={deleteTask} outreachLead={outreachLeads.find(lead=>lead.project_id===selected.Id)} queueOutreach={()=>queueOutreach(selected,detail||{})} communications={communications.filter(item=>item.project_id===selected.Id)} logCommunication={channel=>logCommunication(selected,channel)}/>}
+    {selected&&<LeadDrawer siteReady={siteReady(selected.Id)} contactSummary={contacts.get(selected.Id)} contactNotice={contactNotice} detailError={detailError} className={activeView==='map'?'map-drawer':''} selected={selected} detail={detail} close={closeProject} saved={saved.has(selected.Id)} toggleSave={()=>toggleSave(selected)} note={notes[selected.Id]} addNote={()=>addNote(selected)} meta={history[selected.Id]} attioLink={attioLinks[selected.Id]} enrichment={enrichment[selected.Id]} tracking={tracking[selected.Id]} updateTracking={changes=>updateTracking(selected,changes)} tasks={tasks.filter(task=>task.project_id===selected.Id)} createTask={input=>createTask(selected,input)} toggleTask={toggleTask} deleteTask={deleteTask} outreachLead={outreachLeads.find(lead=>lead.project_id===selected.Id)} queueOutreach={()=>queueOutreach(selected,detail||{})} communications={communications.filter(item=>item.project_id===selected.Id)} logCommunication={channel=>logCommunication(selected,channel)}/>}
   </div>
 }
 
@@ -502,13 +522,13 @@ function OAuthConsent({session}){
   return <div className="auth-page"><section className="auth-card consent-card"><div className="auth-brand"><Building2/><b>GSD</b> SiteFinder</div><h1>Connect SiteFinder</h1>{error?<output>{error}</output>:!details?<p>Checking the connection request…</p>:<><p><b>{details.client?.name||'An external application'}</b> is requesting read-only access to SiteFinder for <b>{session.user.email}</b>.</p><dl><dt>Requested access</dt><dd>{details.scope?.split(' ').filter(Boolean).join(', ')||'Email identity'}</dd><dt>SiteFinder tools</dt><dd>Search projects, view CCS details, contractors, locations and service status</dd></dl><div className="consent-actions"><button type="button" className="secondary" disabled={working} onClick={()=>decide('deny')}>Deny</button><button type="button" disabled={working} onClick={()=>decide('approve')}>{working?'Connecting…':'Approve connection'}</button></div></>}</section></div>;
 }
 
-function LeadDrawer({contactSummary,contactNotice,detailError,className='',selected,detail,close,saved,toggleSave,note,addNote,meta,attioLink,enrichment={},tracking={},updateTracking,tasks,createTask,toggleTask,deleteTask,outreachLead,queueOutreach,communications,logCommunication}){
+function LeadDrawer({siteReady,contactSummary,contactNotice,detailError,className='',selected,detail,close,saved,toggleSave,note,addNote,meta,attioLink,enrichment={},tracking={},updateTracking,tasks,createTask,toggleTask,deleteTask,outreachLead,queueOutreach,communications,logCommunication}){
   const attioRefreshFailed=attioLink?.sync_status==='error';
   return <ProjectDrawer {...{detailError,className,selected,detail,close,meta,attioLink,enrichment}}>
     <div className="drawer-actions">
       <button onClick={toggleSave}><Star size={16} fill={saved?'currentColor':'none'}/>{saved?'Saved':'Save lead'}</button>
       <button onClick={addNote}><StickyNote size={16}/>{note?'Edit note':'Add note'}</button>
-      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||meta?.checkSite))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
+      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||!siteReady))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
       {attioLink?.attio_web_url&&<a className={`attio-action${attioRefreshFailed?' refresh-failed':''}`} href={attioLink.attio_web_url} target="_blank" rel="noreferrer"><ExternalLink size={16}/>{attioRefreshFailed?'Open last linked Attio record':'Open in Attio'}</a>}
     </div>
     <section className="lead-workflow"><h3>Lead workflow</h3><label>Stage<select value={tracking.stage||'new'} onChange={e=>updateTracking({stage:e.target.value})}>{STAGES.map(stage=><option key={stage} value={stage}>{stage[0].toUpperCase()+stage.slice(1)}</option>)}</select></label><label>Next action<input key={tracking.next_action||''} defaultValue={tracking.next_action||''} placeholder="e.g. Call the site manager" onBlur={e=>updateTracking({next_action:e.target.value})}/></label><label>Follow-up date<input type="date" value={tracking.next_action_at?.slice(0,10)||''} onChange={e=>updateTracking({next_action_at:e.target.value?new Date(`${e.target.value}T09:00:00`).toISOString():null})}/></label></section>

@@ -1,5 +1,5 @@
 import { programmeEstimate } from '../supabase/functions/_shared/programme.js';
-import { importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
+import { ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
 
 // The legacy register joins cached markers to a separately loaded nightly
 // snapshot. Only advance the review cutoff for a complete, matching import.
@@ -9,7 +9,8 @@ export function importWarning(run, projects, history, now = Date.now()) {
   const start = Date.parse(run?.started_at), end = Date.parse(run?.completed_at);
   if (run?.status !== 'completed' || !(start <= end && end <= now))
     return 'Latest CCS import could not be verified.';
-  if (now - end > 36*60*60*1000) return 'Last completed CCS import was more than 36 hours ago.';
+  if (start < ccsWindowStart(now))
+    return 'No completed CCS update since the latest 02:00 UTC schedule. Showing the previous list. Refresh before reviewing or contacting projects.';
   if (run.detail_errors > 0) return `Site checks failed for ${run.detail_errors} of ${run.total_projects} projects. See Needs review.`;
   if (run.detail_errors !== 0 || run.detail_projects !== run.total_projects ||
       projects.length !== run.total_projects || projects.some(({Id}) => {

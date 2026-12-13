@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {currentEnrichment, newestFirst, recentActivity} from './projectStatus.js';
+import {currentEnrichment, importWarning, newestFirst, recentActivity} from './projectStatus.js';
+import {importCoversSite} from '../supabase/functions/_shared/sync-safety.js';
 import {canSendInitial, outreachFolderFor} from './outreachState.js';
 import {outreachRecords} from './projectData.js';
 import {loadProjectFeed} from './projectSession.js';
@@ -8,6 +9,23 @@ import {readPages} from '../supabase/functions/_shared/read-pages.js';
 import {requireNoPriorContact} from '../supabase/functions/_shared/initial-contact.js';
 
 const now = Date.parse('2026-12-12T12:00Z');
+
+test('legacy review and provider handoff expire at the next 02:00 UTC even without a new run', () => {
+  const row = {is_active:true,first_seen_at:'2026-06-01T02:00:06Z',last_seen_at:'2026-06-01T02:00:06Z'};
+  const run = {status:'completed',started_at:'2026-06-01T02:00Z',completed_at:'2026-06-01T02:01Z',
+    total_projects:1,detail_projects:1,detail_errors:0};
+  const due = Date.parse('2026-06-02T03:00:00+01:00');
+  const warning = at => importWarning(run,[{Id:'a'}],{a:row},at);
+  assert.equal(warning(due-1),'');
+  assert.equal(importCoversSite(run,row,due-1),true);
+  assert.match(warning(due),/02:00 UTC/);
+  assert.equal(importCoversSite(run,row,due),false);
+  const late = {...run,started_at:'2026-06-02T02:08Z',completed_at:'2026-06-02T02:09Z'};
+  const fresh = {...row,last_seen_at:'2026-06-02T02:08:06Z'};
+  assert.equal(importCoversSite(late,fresh,due+600000),true);
+  assert.equal(importWarning(late,[{Id:'a'}],{a:fresh},due+600000),'');
+  assert.equal(importCoversSite({...late,started_at:'2026-06-02T01:59Z'},fresh,due+600000),false);
+});
 
 test('newest first uses discovery, not a later edit, and puts unknown dates last', () => {
   const history = {
