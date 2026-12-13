@@ -238,7 +238,11 @@ export function ProjectDrawer({
     <RecordDrawer
       title={title(p)}
       subtitle={
-        "CCS " + p.Id.replace(/^site/, "") + " · " + programme(p, today)
+        workspace.name +
+        " · CCS " +
+        p.Id.replace(/^site/, "") +
+        " · " +
+        programme(p, today)
       }
       open
       onOpenChange={(value) => {

@@ -22,7 +22,13 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { displayDate, type Read, type Review, type Decision } from "./projects";
+import {
+  displayDate,
+  type Read,
+  type Review,
+  type Decision,
+  type Team,
+} from "./projects";
 
 type Candidate = {
   id: string;
@@ -125,13 +131,13 @@ export function Research({
   review,
   preview,
 }: {
-  team: string;
+  team: Team;
   read: Read;
   query: string;
   review?: Review;
   preview?: boolean;
 }) {
-  const { rows, error, refresh, editable } = useResearch(team, read);
+  const { rows, error, refresh, editable } = useResearch(team.id, read);
   if (error)
     return (
       <p role="alert" className="p-5">
@@ -146,6 +152,7 @@ export function Research({
     );
   return (
     <Results
+      workspace={team.name}
       rows={rows}
       query={query}
       refresh={refresh}
@@ -229,12 +236,14 @@ function BuyerList({ team, read, company }: CompanyProps) {
 }
 
 function Results({
+  workspace,
   rows,
   query,
   refresh,
   review,
   preview,
 }: {
+  workspace: string;
   rows: Candidate[];
   query: string;
   refresh: () => void;
@@ -392,7 +401,9 @@ function Results({
             if (!v) open(null);
           }}
           title={selected.name}
-          subtitle={selected.title + " · " + selected.company}
+          subtitle={
+            workspace + " · " + selected.title + " · " + selected.company
+          }
         >
           <div>
             {decision(selected)}
@@ -439,9 +450,7 @@ function Results({
                   refresh={refresh}
                 />
               ) : (
-                <p className="mt-3">
-                  Review is read-only in this session.
-                </p>
+                <p className="mt-3">Review is read-only in this session.</p>
               ))}
           </div>
         </RecordDrawer>

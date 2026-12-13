@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
 import { CompanyResearch } from "./research";
-import type { Read } from "./projects";
+import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
 
 type Entry = {
@@ -94,7 +94,7 @@ export function Directory({
   showProjects,
 }: {
   section: Section;
-  team: string;
+  team: Team;
   read: Read;
   projects: Project[];
   query: string;
@@ -346,6 +346,8 @@ export function Directory({
           }}
           title={selection.name}
           subtitle={
+            team.name +
+            " · " +
             selection.role +
             " · " +
             (selection.confirmedId ? "Grouped by source ID" : "Name match only")
@@ -354,7 +356,7 @@ export function Directory({
           <div>
             <CompanyResearch
               key={selection.key}
-              team={team}
+              team={team.id}
               read={read}
               company={selection.name}
             />

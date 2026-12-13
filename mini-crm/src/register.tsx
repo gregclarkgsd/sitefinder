@@ -736,7 +736,20 @@ function Board({
             ) : (
               <HardHat data-page={section} size={17} />
             )}
-            {section}
+            <div className="min-w-0">
+              {section}
+              <div
+                className="flex items-center gap-1 text-xs text-muted-foreground"
+                aria-label="Current workspace"
+              >
+                <span className="truncate" title={team.name}>
+                  {team.name}
+                </span>
+                {role === "viewer" && (
+                  <span className="shrink-0">· Viewer</span>
+                )}
+              </div>
+            </div>
           </div>
           {section === "Connections" ? (
             <div className="ml-auto" />
@@ -799,7 +812,7 @@ function Board({
             />
           ) : section === "Research" ? (
             <Research
-              team={team.id}
+              team={team}
               read={read}
               query={query}
               review={team.review}
@@ -808,7 +821,7 @@ function Board({
           ) : section !== "Projects" ? (
             <Directory
               key={section}
-              team={team.id}
+              team={team}
               read={read}
               section={section}
               projects={projects}

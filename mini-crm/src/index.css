@@ -241,11 +241,16 @@ header {
   padding: 0 16px 0 10px;
 }
 .page {
+  min-width: 0;
   border-left: 1px solid var(--color-border);
   padding-left: 13px;
 }
+.page > svg {
+  flex-shrink: 0;
+}
 .search {
   margin-left: auto;
+  flex-shrink: 0;
   max-width: 260px;
   width: 190px;
   border-right: 1px solid var(--color-border);
@@ -540,7 +545,7 @@ h1 span {
   }
   .search {
     min-width: 55px;
-    width: auto;
+    width: 35%;
     max-width: 160px;
   }
   .search input {
@@ -556,6 +561,12 @@ h1 span {
   }
 }
 @media (max-width: 460px) {
+  .page {
+    padding-left: 3px;
+  }
+  .page > svg {
+    display: none;
+  }
   .actions button[data-variant="ghost"] svg {
     display: none;
   }

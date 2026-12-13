@@ -110,6 +110,10 @@ In People, choose Quantity surveyor and open a person to inspect their project.
 Find contact gaps returns to projects without a published name; that does not mean
 a named site manager is the buyer. Research lists company-level candidates separately.
 Switch workspace → Birch Roofing to see a different directory and project 42.
+Collapse navigation: the header keeps the active contractor and identifies
+viewers. Open a project, company or research result: the drawer names the
+contractor too. On 13 Dec the offline demo showed both full fixture names
+at 320, 390 and 1280px for Admin and Viewer and in all three drawer types.
 
 On a private Mac, after the build, `node scripts/security/hosted/workspace-app.mjs`
 accepts only the staging publishable key on standard input (one line) and serves the
