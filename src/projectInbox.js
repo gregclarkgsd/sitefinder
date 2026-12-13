@@ -8,6 +8,14 @@ export function londonDay(time) {
   return [parts.year,parts.month,parts.day].join('-');
 }
 export const emptyInbox = {view:'all',period:'',since:'',until:'',includeQueued:true};
+
+// Separate a missing or unverified site record from an inspected record
+// with no published name. Closed sites aren't prospecting tasks.
+export function siteCheckNeeded(project) {
+  return project.SiteClosed !== true &&
+    (project.SiteClosed !== false || !londonDay(project.SiteDetailsCheckedAt) ||
+      Date.parse(project.SiteDetailsCheckedAt)>Date.now());
+}
 export function inboxRange({period,since,until}, today) {
   const ago = n => new Date(Date.parse(today)-n*86400000).toISOString().slice(0,10);
   if (period==='custom') return [since,until];

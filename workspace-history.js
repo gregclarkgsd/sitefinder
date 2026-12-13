@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { contactIndex } from "./src/projectInbox.js";
+import { contactIndex, siteCheckNeeded } from "./src/projectInbox.js";
 
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
@@ -55,7 +55,17 @@ export async function attachProjectHistory({ db, id }, projects) {
   });
   const activity = projectActivity({ tracking, leads, communications });
   for (const project of projects) {
-    const status = contacts.get(project.Id);
+    let status = contacts.get(project.Id);
+    if (
+      status.group !== "review" &&
+      (history[project.Id].site_closed !== false || siteCheckNeeded(project))
+    ) {
+      status = {
+        group: "review",
+        label: "Check site status",
+        contacted: status.group === "contacted" || Boolean(status.contacted),
+      };
+    }
     const record = activity.get(project.Id);
     project.Contact = {
       ...status,

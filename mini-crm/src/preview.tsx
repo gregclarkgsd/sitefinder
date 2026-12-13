@@ -151,10 +151,16 @@ const read: Read = async (id, path, signal, edit) => {
       Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
         i % 3
       ],
-      Contact: contacts[i % contacts.length],
+      Contact:
+        i === 3
+          ? { group: "review", label: "Check site status" }
+          : contacts[i % contacts.length],
       DiscoveredAfterBaseline: i < 10,
       FirstSeenAt: date(i < 2 ? -1 : -i * 3),
-      SiteStartDate: date(i % 4 === 1 ? 15 : -60 - i * 14),
+      SiteClosed: i === 3 ? null : false,
+      SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",
+      SiteStartDate:
+        i === 3 ? undefined : date(i % 4 === 1 ? 15 : -60 - i * 14),
       SiteEndDate:
         i === 3
           ? undefined
@@ -193,7 +199,12 @@ const read: Read = async (id, path, signal, edit) => {
   }
   const project = projects.find((p) => path === "projects/" + p.Id);
   if (!project) return new Response(null, { status: 404 });
+  if (!project.SiteDetailsCheckedAt)
+    return Response.json({ SiteDetailsAvailable: false });
   return Response.json({
+    SiteDetailsAvailable: true,
+    SiteDetailsCheckedAt: project.SiteDetailsCheckedAt,
+    SiteClosed: project.SiteClosed,
     Address: "24 Example Street, " + project.LaId,
     Summary:
       project.Name + " is a phased refurbishment for " + project.Client + ".",

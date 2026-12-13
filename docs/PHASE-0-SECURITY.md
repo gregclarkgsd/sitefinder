@@ -1,5 +1,34 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+## 13 December · 00:13 UTC · site details and contact readiness
+
+The isolated importer now accepts a complete optional Detail object only
+with an explicit site_details licence, matching Id and LaId and a boolean
+SiteClosed. Use ISO calendar dates. The source capture time is the check
+date, not the time a salesperson opened the drawer. Never infer a buyer
+or outreach permission from a published name. A marker-only refresh
+retains a previous snapshot only for unchanged, active, licensed records.
+Unknown status or an absent, invalid or future check date routes nonclosed
+records to Site checks needed, not New, no contact.
+
+Reproduced in the isolated 17 overlay below for Alder / Southwark and
+Birch / Leeds: same site 42, separate names and programme dates. With a
+fresh licence, Detail was denied until site_details was enabled. Both
+rejected a mismatched ID and a different area. A marker-only refresh kept
+the original date and counted zero changes. Closing the site counted one
+change. Changing the contractor without a snapshot cleared the contact,
+programme and confirmation. Detail MarkerEmail and Contact were not stored.
+No live CCS reads or consent to store real individuals.
+
+Preview drawers: for each contractor, one unchecked site and a different
+named contact on site 42. With simulated REST data the API and MCP
+search_projects(site_check_needed=true) returned only the unchecked site;
+new_uncontacted only the checked one. The workspace build and 23 related
+tests passed. The isolated local-expiry.mjs --workspace run with the
+updated register-history.sql passed admin note edits and recovery for both
+teams, both read-only viewer selections, and zero sessions/active workers
+at close. Separate runs, not an end-to-end hosted import. No hosted changes.
+
 ## 13 December · 00:07 UTC · workspace imports (local only)
 
 [Private catalogue command](../scripts/tenancy/import-ccs.sql) for the full

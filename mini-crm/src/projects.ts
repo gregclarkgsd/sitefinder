@@ -38,9 +38,13 @@ export type Project = {
   FirstSeenAt?: string;
   SiteStartDate?: string;
   SiteEndDate?: string;
-  SiteClosed?: boolean;
+  SiteClosed?: boolean | null;
+  SiteDetailsCheckedAt?: string | null;
 };
 export type Detail = {
+  SiteDetailsAvailable?: boolean;
+  SiteDetailsCheckedAt?: string | null;
+  SiteClosed?: boolean | null;
   Summary?: string;
   ContractorText?: string;
   Address?: string;

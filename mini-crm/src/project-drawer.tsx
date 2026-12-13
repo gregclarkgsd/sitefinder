@@ -278,8 +278,23 @@ export function ProjectDrawer({
           <p role="alert">Additional site details unavailable.</p>
         ) : !detail ? (
           <p role="status">Loading site details…</p>
+        ) : detail.SiteDetailsAvailable === false ||
+          !detail.SiteDetailsCheckedAt ? (
+          <p className="muted">
+            Site details not checked. Confirm the programme and site contact
+            before outreach.
+          </p>
+        ) : detail.SiteDetailsCheckedAt !== p.SiteDetailsCheckedAt ? (
+          <p role="status">
+            Site details changed. Close and refresh before using the contact.
+          </p>
         ) : (
           <>
+            {detail.SiteDetailsCheckedAt && (
+              <p className="muted">
+                Site details checked {displayDate(detail.SiteDetailsCheckedAt)}
+              </p>
+            )}
             <p>{detail.Summary || detail.ContractorText}</p>
             <h3>Site contact</h3>
             <div>
@@ -287,6 +302,9 @@ export function ProjectDrawer({
               <small>{detail.SiteManagerJobTitle}</small>
             </div>
             <p>{detail.SiteManagerPhone || "Phone not published"}</p>
+            <small className="muted">
+              A named site contact may not be the buyer for this package.
+            </small>
           </>
         )}
         <TeamNote team={team} project={p.Id} read={read} />

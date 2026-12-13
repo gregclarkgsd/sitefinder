@@ -20,6 +20,7 @@ begin
 end $$;
 
 alter table public.ccs_projects
+  add column detail_last_checked_at timestamptz,
   add column first_seen_at timestamptz,
   add column discovered_after_baseline boolean not null default false,
   add column marker_email text,
@@ -65,6 +66,7 @@ begin
       using (sitefinder_authz.session_current() and sitefinder_authz.is_tenant_member(tenant_id))',relation);
   end loop;
   update public.ccs_projects set
+    detail_last_checked_at=now()-interval '2 hours',
     first_seen_at=now()-case when tenant_id=a then interval '1 day' else interval '20 days' end,
     discovered_after_baseline=true,marker_email=case when tenant_id=a then 'alternate@example.test' else 'site@example.test' end
     where tenant_id in (a,b) and project_id='42';

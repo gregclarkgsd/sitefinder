@@ -88,12 +88,13 @@ function published(record, fields) {
   return result;
 }
 
-export async function workspaceProjects(workspace) {
+export async function workspaceProjects(workspace, includeChecks=false) {
   const rows = [];
   const seen = new Set();
   let cursor, total;
   for (;;) {
     let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed,'+
+      (includeChecks ? 'detail_last_checked_at,' : '')+
       'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle',
       cursor ? {} : {count:'exact'})
       .order('project_id').limit(pageSize);
@@ -109,6 +110,7 @@ export async function workspaceProjects(workspace) {
       seen.add(row.project_id);
       const name=[row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...published(row.source_data,markerFields),Id:row.project_id,
+        ...(includeChecks ? {SiteDetailsCheckedAt:row.detail_last_checked_at ?? null} : {}),
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
@@ -121,11 +123,16 @@ export async function workspaceProjects(workspace) {
   }
 }
 
-export async function workspaceDetail(workspace, number) {
+export async function workspaceDetail(workspace, number, includeChecks=false) {
   if (!/^\d+$/.test(number)) return null;
-  const {data,error} = await projects(workspace,'tenant_id,project_id,detail_data')
+  const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed'+
+    (includeChecks ? ',detail_last_checked_at' : ''))
     .in('project_id',[number,'site'+number]).limit(2);
   if (error) throw new Error('Workspace detail unavailable');
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
-  return data[0].detail_data ? published(data[0].detail_data,detailFields) : null;
+  const row=data[0];
+  if (!row.source_data && !row.detail_data) return null;
+  return {...published(row.detail_data,detailFields),...published(row.source_data,markerFields),
+    SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!row.detail_data,
+    ...(includeChecks ? {SiteDetailsCheckedAt:row.detail_last_checked_at ?? null} : {})};
 }

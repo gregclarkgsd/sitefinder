@@ -139,7 +139,11 @@ export function ProjectGrid({
               <small className="truncate">{person.role}</small>
             </div>
           ) : (
-            <span className="muted">Not listed</span>
+            <span className="muted">
+              {!row.original.SiteDetailsCheckedAt
+                ? "Not checked"
+                : "Not listed"}
+            </span>
           );
         },
       },

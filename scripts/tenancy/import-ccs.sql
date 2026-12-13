@@ -21,6 +21,7 @@ create table sitefinder_authz.ccs_licences (
     and array_position(authorities,null) is null and not (''=any(authorities))),
   expires_at timestamptz not null,
   enabled boolean not null default false,
+  site_details boolean not null default false,
   last_batch uuid,
   refreshed_at timestamptz,
   check ((last_batch is null)=(refreshed_at is null))
@@ -30,7 +31,7 @@ revoke all on sitefinder_authz.ccs_licences from public,anon,authenticated,servi
 
 -- A role gets a dedicated connection, never SET ROLE from a shared pool.
 -- This overlay creates no credentials. A restricted, non-login role owns
--- only the import function; it has no access to notes, people or outreach.
+-- only the import function; it has no access to notes, CRM or outreach.
 -- This cluster-local role must be created once by a trusted operator.
 do $$ begin
   if not exists(select from pg_roles where rolname='sf_catalogue_writer'
@@ -51,6 +52,10 @@ grant select(tenant_id,project_id,payload_hash,last_changed_at,is_active,
     source_data,payload_hash,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline),
   update(project_name,client,main_contractor,local_authority,source_data,payload_hash,
     last_seen_at,last_changed_at,is_active)
+  on public.ccs_projects to sf_catalogue_writer;
+grant select(detail_data,detail_last_checked_at,site_start_date,site_end_date,site_closed),
+  insert(detail_data,detail_last_checked_at,site_start_date,site_end_date,site_closed),
+  update(detail_data,detail_last_checked_at,site_start_date,site_end_date,site_closed)
   on public.ccs_projects to sf_catalogue_writer;
 create policy import_licensed on public.ccs_projects to sf_catalogue_writer
   using (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences)
@@ -125,27 +130,66 @@ begin
       or m ?| array['tenant_id','workspace','project_id'])
     then raise exception 'Invalid or out-of-territory CCS marker'; end if;
 
+  -- Detail is a complete site snapshot, not a patch. The operator must
+  -- have separate rights. Require exact site and territory before joining.
+  if exists(select from jsonb_array_elements(markers) m
+      cross join lateral (select m->'Detail' as d) item
+      where m ? 'Detail' and (
+        not licence.site_details or jsonb_typeof(d) is distinct from 'object'
+        or jsonb_typeof(d->'Id') is distinct from 'string'
+        or regexp_replace(d->>'Id','^site','') is distinct from regexp_replace(m->>'Id','^site','')
+        or (d->>'LaId') is distinct from (m->>'LaId')
+        or d ?| array['tenant_id','workspace','project_id']
+        or jsonb_typeof(d->'SiteClosed') is distinct from 'boolean'
+        or exists(select from jsonb_each(d) entry where
+          (entry.key in ('SiteStartDate','SiteEndDate','LastVisitDate')
+            and entry.value<>'null'::jsonb and d->>entry.key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          or (entry.key in ('Address','Summary','ContractorText','SiteManagerFirstName',
+            'SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone')
+            and jsonb_typeof(entry.value) not in ('null','string')))
+      )) then raise exception 'CCS site details not accepted'; end if;
+
   with projected as (
     select regexp_replace(m->>'Id','^site','') as number,
       jsonb_strip_nulls(jsonb_build_object(
         'Name',btrim(m->>'Name'),'LaId',m->>'LaId','MainContractor',m->>'MainContractor',
         'MainContractorId',m->'MainContractorId','Client',m->>'Client','ClientId',m->'ClientId',
-        'Latitude',m->'Latitude','Longitude',m->'Longitude')) as data
+        'Latitude',m->'Latitude','Longitude',m->'Longitude')) as data,
+      case when m ? 'Detail' then jsonb_strip_nulls(jsonb_build_object(
+        'Address',m->'Detail'->'Address','Summary',m->'Detail'->'Summary',
+        'ContractorText',m->'Detail'->'ContractorText','SiteManagerFirstName',m->'Detail'->'SiteManagerFirstName',
+        'SiteManagerLastName',m->'Detail'->'SiteManagerLastName','SiteManagerJobTitle',m->'Detail'->'SiteManagerJobTitle',
+        'SiteManagerPhone',m->'Detail'->'SiteManagerPhone','SiteClosed',m->'Detail'->'SiteClosed',
+        'SiteStartDate',(m->'Detail'->>'SiteStartDate')::date,'SiteEndDate',(m->'Detail'->>'SiteEndDate')::date,
+        'LastVisitDate',(m->'Detail'->>'LastVisitDate')::date)) end as detail
     from jsonb_array_elements(markers) m
-  ), aligned as materialized (
+  ), resolved as (
     select coalesce(p.project_id,'site'||f.number) as key,f.data,
-      encode(sha256(convert_to(f.data::text,'UTF8')),'hex') as fingerprint,
+      -- An unchanged marker may reuse its last verified snapshot. Never
+      -- carry a previous firm's person over a change of contractor or site.
+      case when f.detail is not null then f.detail
+        when licence.site_details and p.is_active and p.source_data=f.data then p.detail_data end as detail,
+      case when f.detail is not null then captured_at
+        when licence.site_details and p.is_active and p.source_data=f.data then p.detail_last_checked_at end as checked,
       p.project_id is null as fresh,p.payload_hash as previous
     from projected f left join public.ccs_projects p on p.tenant_id=workspace
       and p.project_id ~ '^(site)?[0-9]+$' and regexp_replace(p.project_id,'^site','')=f.number
+  ), aligned as materialized (
+    select *,encode(sha256(convert_to(jsonb_build_array(data,detail)::text,'UTF8')),'hex') as fingerprint
+      from resolved
   ), written as (
     insert into public.ccs_projects as p(tenant_id,project_id,project_name,client,main_contractor,local_authority,
-      source_data,payload_hash,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline)
+      source_data,payload_hash,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline,
+      detail_data,detail_last_checked_at,site_start_date,site_end_date,site_closed)
     select workspace,key,data->>'Name',data->>'Client',data->>'MainContractor',data->>'LaId',
-      data,fingerprint,observed,observed,observed,licence.last_batch is not null from aligned
+      data,fingerprint,observed,observed,observed,licence.last_batch is not null,
+      detail,checked,(detail->>'SiteStartDate')::date,(detail->>'SiteEndDate')::date,
+      (detail->>'SiteClosed')::boolean from aligned
     on conflict (tenant_id,project_id) do update set
       project_name=excluded.project_name,client=excluded.client,main_contractor=excluded.main_contractor,
       local_authority=excluded.local_authority,source_data=excluded.source_data,payload_hash=excluded.payload_hash,
+      detail_data=excluded.detail_data,detail_last_checked_at=excluded.detail_last_checked_at,
+      site_start_date=excluded.site_start_date,site_end_date=excluded.site_end_date,site_closed=excluded.site_closed,
       last_seen_at=observed,last_changed_at=case when p.payload_hash<>excluded.payload_hash
         or not p.is_active then observed else p.last_changed_at end,is_active=true
     returning project_id

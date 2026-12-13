@@ -23,6 +23,12 @@ workspace import receipts and the server has SITEFINDER_WORKSPACE_IMPORTS
 set to enabled. Leave it off on the existing hosted environments. A receipt
 is a successful batch, not proof the entire upstream catalogue was complete.
 Refresh never triggers a download from CCS.
+
+Use **Site checks needed** to find unverified sites, or ask the workspace
+agent for `search_projects` with `site_check_needed: true`. Open a project
+to see when its details were checked. A blank name after a check means no
+name was listed. An unchecked site needs research before prospecting.
+The site contact is not necessarily the person buying your package.
 This entry has no live sign-in or provider calls. It isn't included in the production bundle.
 
 ## UI

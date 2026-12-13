@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { londonDay } from '../src/projectInbox.js';
+import { londonDay, siteCheckNeeded } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -47,6 +47,8 @@ function publicProject(project,workspace) {
       next_action: project.Contact?.next ?? null,
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
+      site_details_checked_at: project.SiteDetailsCheckedAt ?? null,
+      site_check_needed:siteCheckNeeded(project),
     } : {}),
     latitude: Number.isFinite(Number(project.Latitude)) ? Number(project.Latitude) : null,
     longitude: Number.isFinite(Number(project.Longitude)) ? Number(project.Longitude) : null,
@@ -106,7 +108,8 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
-        missing_site_contact: z.boolean().optional().describe('True if no named site contact was published'),
+        missing_site_contact: z.boolean().optional().describe('True if no named site contact is on file, including unverified sites'),
+        site_check_needed: z.boolean().optional().describe('True for sites not marked closed without a confirmed status or check date'),
         site_role: z.string().trim().min(1).max(120).optional().describe('Partial site contact job title'),
       } : {}),
       start_from: z.string().date().optional().describe('Only projects starting on or after this ISO date (YYYY-MM-DD)'),
@@ -127,7 +130,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    seen_from, seen_to, contact, action_due_by, missing_site_contact, site_role,
+    seen_from, seen_to, contact, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -143,6 +146,7 @@ export function createSiteFinderMcpServer(options = {}) {
           const day=londonDay(project.FirstSeenAt);
           if (!inDateRange(day,seen_from,seen_to)) return false;
           if (missing_site_contact!==undefined && missing_site_contact!==!project.SiteContact?.name) return false;
+          if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
@@ -200,7 +204,11 @@ export function createSiteFinderMcpServer(options = {}) {
         site_manager: clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' ')),
         site_manager_job_title: clean(detail.SiteManagerJobTitle),
         telephone: clean(detail.SiteManagerPhone),
-        ...(client.workspace ? {} : {email: clean(detail.MarkerEmail)}),
+        ...(client.workspace ? {
+          site_details_available:detail.SiteDetailsAvailable ?? null,
+          site_details_checked_at:detail.SiteDetailsCheckedAt ?? null,
+          site_closed:detail.SiteClosed ?? null,
+        } : {email: clean(detail.MarkerEmail)}),
         start_date: detail.SiteStartDate || null,
         completion_date: detail.SiteEndDate || null,
         summary: clean(detail.Summary || detail.ContractorText),

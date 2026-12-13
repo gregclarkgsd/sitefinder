@@ -37,7 +37,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
-import { inboxRange } from "../../src/projectInbox.js";
+import { inboxRange, siteCheckNeeded } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
 import { Connections } from "./connections";
@@ -339,6 +339,7 @@ const views = [
   ["New in last 30 days", CalendarClock, "Tasks"],
   ["Finishing in 90 days", CalendarCheck, "People"],
   ["Missing dates", CalendarX, "Opportunities"],
+  ["Site checks needed", Search, "Tasks"],
   ["New, no contact", MailQuestion, "People"],
   ["Contacted", MailCheck, "Tasks"],
   ["Due or overdue", CalendarClock, "Opportunities"],
@@ -470,6 +471,7 @@ function Board({
       "Missing dates": projects.filter(
         (p) => programme(p, today) === "Dates missing",
       ),
+      "Site checks needed": projects.filter(siteCheckNeeded),
     }),
     [projects, today, yesterday, month, until, fresh],
   );
@@ -875,14 +877,21 @@ function Board({
                     },
                   ]}
                 />
-              ) : catchUp || prospects ? (
+              ) : catchUp || prospects || view === "Site checks needed" ? (
                 <Stats
                   hasHydrated
                   stats={[
                     {
-                      label: "New in selection",
-                      icon: CalendarPlus,
-                      value: hasDates ? String(filtered.length) : "—",
+                      label:
+                        view === "Site checks needed"
+                          ? "Unverified sites"
+                          : "New in selection",
+                      icon:
+                        view === "Site checks needed" ? Search : CalendarPlus,
+                      value:
+                        hasDates || view === "Site checks needed"
+                          ? String(filtered.length)
+                          : "—",
                     },
                     {
                       label: "Main contractors",
@@ -935,6 +944,12 @@ function Board({
                     },
                   ]}
                 />
+              )}
+              {view === "Site checks needed" && (
+                <p className="mb-3 muted">
+                  No confirmed site status or check date. Review the source and
+                  buyer before contacting anyone.
+                </p>
               )}
               {!hasDates && projects.length > 0 && (
                 <p className="mb-3 muted">
