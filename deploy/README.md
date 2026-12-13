@@ -14,6 +14,43 @@ with simulated sign-in and data. This is not an authenticated end-to-end
 Render browser pass. For the next approved release use the combined
 [staging walkthrough](../scripts/security/hosted/README.md#combined-render-walkthrough).
 
+### Combined candidate · not deployed
+
+13 December 2026 02:19 UTC · 5c17ff17ad4d70a5443363b7a388250d63b81854
+passed an isolated walkthrough with both opt-ins. The hosted health
+revision at 02:17 was dd4df8e and draft #25 was f938c91. Keep the
+candidate pinned: neither a later documentation commit nor the tip of
+the branch is evidence of the tested version.
+
+* Exported only this commit with git archive. On Node 22.23.2, used the
+  offline lockfile installs below and SF_STANDARD_UI=1. No licensed UI or
+  pre-existing node_modules. JS index-BX66ZE4b.js (643505 bytes, size
+  warning), CSS index-CS2bwu8T.css (45244 bytes). Not a Linux build.
+* In the network-disabled local-expiry stack, after register-history
+  and before worker activation, applied register-catchup.sql. Ran one
+  research workflow per team; used deploy/staging.mjs with local Auth
+  and PostgREST transport and both staging flags set to read-only.
+  Render identity and project origin simulated. Intercepted Edge fetches
+  used the real privateFixture handler with simulated Storage bytes.
+  Direct and API writes to personal reviews were denied.
+* Used the Render API/MCP visit and workspace-walkthrough visit with
+  catchup and files enabled. Admin results: Alder Mill (one new,
+  no logged contact), Birch Hall (zero since review, earlier call).
+  Both viewer selections had no personal review, no edit access and
+  only the selected private file. Each selection recovered from a
+  simulated list outage. Final Auth sessions and live worker bindings: 0.
+  WebSockets were deliberately blocked, so the offline screenshots can
+  show interrupted live updates. No hosted socket or delivery claim.
+
+The combined offline run used a temporary request bridge, not the hosted
+operator. Hosted acceptance still requires the [approved combined
+walkthrough](../scripts/security/hosted/README.md#private-staging-files--optional-not-deployed)
+against the same SHA with live staging Auth, Edge and private Storage.
+Before approval verify the SHA-256 of register-catchup.sql is
+54cf58753daece5b75584584154417f00dcd9707e679fe9600620b75cb3dd678
+and staging-private-file/handler.js is
+8fcb78338413e96c8d4e108ed0acfb5b3ef725b418ad8e5d0986ce392821ee1b.
+
 ### Optional catch-up demonstration · pending approval
 
 13 Dec 02:08 UTC · exact local candidate 52d9eb790257b1abdfad20624d8c76bf32e02b65.
