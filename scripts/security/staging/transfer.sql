@@ -3,6 +3,13 @@ do $$ begin
   if current_database()<>'sf_restore' or inet_server_addr() is not null
     or current_setting('listen_addresses')<>'' or exists(select from public.ccs_projects)
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
+    or exists(select from public.outreach_communications)
+    or exists(select from public.outreach_leads)
+    or exists(select from public.outreach_suppressions)
+    or exists(select from pg_temp.transfer where payload ? 'tenant_id'
+        or btrim(project_id)='' or btrim(source_id)=''
+        or source_id is distinct from (case when kind in ('task','lead','communication','suppression')
+          then payload->>'id' else project_id end))
     or exists(select from pg_temp.transfer where ownership is not null or hold is not null)
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
 end $$;
@@ -22,7 +29,43 @@ where kind='project' and ownership is null and hold is null;
 -- A missing mail history must never look like a fresh opportunity. Do not
 -- partially restore a project when any dependent row is unsafe or unsupported.
 update pg_temp.transfer set hold='requires separate review'
-where kind not in ('project','note','save','task','tracking');
+where kind not in ('project','note','save','task','tracking','communication','suppression');
+
+-- A suppression belongs to a workspace independently of projects, including
+-- when the creator has left. Never infer scope from an email or mailbox.
+with approved as (
+  select source_id,(array_agg(tenant_id))[1] as owner
+  from pg_temp.suppression_decisions group by source_id
+  having count(*)=1 and bool_and(reviewed is true and source_allowed is true)
+)
+update pg_temp.transfer x set ownership=t.id
+from approved d join public.tenants t on t.id=d.owner
+where x.kind='suppression' and x.source_id=d.source_id and x.project_id is null
+  and x.payload->>'email' ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+  and (x.payload->>'created_by' is null or exists(
+    select from public.tenant_members m where m.tenant_id=t.id
+      and m.user_id::text=x.payload->>'created_by' and sitefinder_authz.active_account(m.user_id)));
+update pg_temp.transfer set hold='suppression review required'
+where kind='suppression' and ownership is null;
+-- A disputed opt-out cannot be disclosed to either team, and a matching
+-- project must not be presented as a new prospect during reconciliation.
+update pg_temp.transfer p set hold='unresolved opt-out',ownership=null
+where p.kind='project' and p.ownership is not null and exists(
+  select from pg_temp.transfer s where s.kind='suppression' and s.hold is not null
+    and lower(btrim(s.payload->>'email'))=lower(btrim(p.payload->>'marker_email'))
+);
+-- Only completed, project-local manual calls with a verified author can
+-- travel with a project. Mail, delivery state and provider links never do.
+update pg_temp.transfer set hold='communication review required'
+where kind='communication' and (
+  project_id is null or payload->>'channel' is distinct from 'phone'
+  or payload->>'status' is distinct from 'logged'
+  or (payload->>'direction' in ('internal','outbound','inbound')) is not true
+  or payload->>'outreach_lead_id' is not null
+  or payload->>'provider' is not null or payload->>'provider_message_id' is not null
+  or payload->>'sender_email' is not null or payload->>'recipient_email' is not null
+  or payload->>'occurred_at' is null or (payload->>'occurred_at')::timestamptz > now()
+);
 update pg_temp.transfer p set hold='dependent history pending',ownership=null
 where p.kind='project' and p.ownership is not null and exists(
   select from pg_temp.transfer c where c.project_id=p.source_id and c.hold is not null
@@ -40,9 +83,10 @@ with members as materialized (
     case c.kind
       when 'save' then array[c.payload->>'saved_by']
       when 'task' then array[c.payload->>'created_by',c.payload->>'updated_by']
+      when 'communication' then array[c.payload->>'created_by']
       else array[c.payload->>'updated_by'] end as authors
   from pg_temp.transfer c join pg_temp.transfer p on p.source_id=c.project_id and p.kind='project'
-  where p.ownership is not null and c.kind in ('note','save','task','tracking')
+  where p.ownership is not null and c.kind in ('note','save','task','tracking','communication')
 ), invalid as (
   select c.project_id from children c where
     exists(select from unnest(c.authors) a where not exists(
@@ -57,7 +101,7 @@ update pg_temp.transfer set hold='actor mismatch',ownership=null
 where kind='project' and source_id in (select project_id from invalid);
 
 update pg_temp.transfer c set ownership=p.ownership from pg_temp.transfer p
-where c.kind<>'project' and c.hold is null and p.kind='project' and p.source_id=c.project_id;
+where c.kind not in ('project','suppression') and c.hold is null and p.kind='project' and p.source_id=c.project_id;
 update pg_temp.transfer set hold='unresolved parent' where hold is null and ownership is null;
 
 -- Static allowlist. Never copy credentials, mail queues, jobs or triggers.
@@ -65,7 +109,8 @@ do $$ declare k text; target text;
 begin
   for k,target in select kind,table_name from (values
     (1,'project','ccs_projects'),(2,'note','project_notes'),(3,'save','saved_projects'),
-    (4,'task','project_tasks'),(5,'tracking','lead_tracking')
+    (4,'task','project_tasks'),(5,'tracking','lead_tracking'),
+    (6,'communication','outreach_communications'),(7,'suppression','outreach_suppressions')
   ) as map(pos,kind,table_name) order by pos loop
     execute format('insert into public.%1$I
       select (jsonb_populate_record(null::public.%1$I,payload||jsonb_build_object(''tenant_id'',ownership))).*

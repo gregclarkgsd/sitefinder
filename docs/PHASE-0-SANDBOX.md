@@ -1,5 +1,9 @@
 # SiteFinder · Phase 0 provider rehearsal
 
+**13 December 2026:** Greg confirmed neither pair has been provisioned.
+Both providers remain disconnected. Consent to run synthetic staging tests
+does not authorise creating these accounts or connecting existing GSD ones.
+
 **Plan, not permission.** Existing hosted staging is for synthetic data only.
 No live account, paid seat, provider write, public endpoint or mail delivery
 is authorised by this checklist. Stop before accepting a charge or authorising

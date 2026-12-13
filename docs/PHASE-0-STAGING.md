@@ -507,13 +507,20 @@ require a single reviewed owner and explicit source permission. Missing or
 inactive authors, conflicting assignments and unsupported dependent history
 hold the whole project rather than making past activity look like a new lead.
 
-13 Dec: `bash scripts/security/hosted/offline.sh` restored 10 of 26 inputs.
-Each contractor saw only their own project, note, saved job, task and
-pipeline record (contacted vs quoting, with dated callbacks). Full-row
-comparison in both directions passed. The private temporary hold retained
-eight projects, five notes, one task, one tracking entry and one queued lead.
-No target lead or handoff was created. Rollback returned all 26 synthetic
-inputs to undecided status.
+13 Dec, 12:21 UTC: `bash scripts/security/hosted/offline.sh` expanded the
+earlier 26-row rehearsal to 42 inputs. Each contractor saw exactly their own
+project, note, save, task, pipeline record, logged phone call and opt-out.
+Full-row comparison in both directions passed: 14 restored, 28 held for
+review, no lead or handoff created. Rollback reset all 42 decisions.
+
+Only logged, project-linked phone history with a verified team author
+and no provider, lead or sender/recipient link was eligible. A suppression
+needs its own reviewed ownership and source permission, even if its creator
+is no longer recorded. Four disputed or unapproved suppressions stayed
+private. A matching project was held despite having an approved owner.
+This comparison covers only the project marker email, not every possible
+contact, alias or domain; it is not clearance to contact anyone.
+
 This is **not** a migration tool: no production snapshot, persistent quarantine,
 all-table mapping or business sign-off. Those remain release gates.
 

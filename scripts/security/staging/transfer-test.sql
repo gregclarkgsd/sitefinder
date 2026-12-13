@@ -8,6 +8,7 @@ do $$ begin
     or current_setting('listen_addresses')<>'' or exists(select from auth.users)
     or exists(select from public.tenants) or exists(select from public.ccs_projects)
     or exists(select from public.saved_projects) or exists(select from public.project_tasks)
+    or exists(select from public.outreach_communications) or exists(select from public.outreach_suppressions)
     or exists(select from public.lead_tracking) or exists(select from public.project_notes) or exists(select from public.outreach_leads)
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
     then raise exception 'Use the empty offline restore only'; end if;
@@ -17,7 +18,11 @@ insert into auth.users(id,email_confirmed_at) values
   ('10000000-0000-4000-8000-000000000001',now()),('10000000-0000-4000-8000-000000000002',now());
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['one','two','unknown','conflicting','unverified','wrong-actor',
-    'wrong-task','wrong-assignee','no-rights','mail-pending']) p;
+    'wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending']) p;
+update public.ccs_projects set marker_email=' Mixed@Example.Test ' where project_id='optout-pending';
+insert into public.outreach_suppressions(email,reason,created_by)
+  select p||'@example.test','test opt-out',('10000000-0000-4000-8000-00000000000'||actor)::uuid
+  from (values ('one',1),('two',null),('mixed',null),('no-owner',1),('wrong',2),('no-permission',1)) f(p,actor);
 insert into public.project_notes(project_id,project_name,note,updated_by)
   select p,p,'private note '||p,('10000000-0000-4000-8000-00000000000'||n)::uuid
   from (values ('one',1),('two',2),('unknown',1),('conflicting',2),('unverified',2),
@@ -35,11 +40,18 @@ insert into public.lead_tracking(project_id,stage,assigned_to,assigned_email,nex
   join public.saved_projects on actor=project_id;
 insert into public.outreach_leads(project_id,project_name,recipient_email,status)
   values('mail-pending','mail-pending','nobody@example.test','queued');
+insert into public.outreach_communications(project_id,direction,channel,status,created_by,occurred_at,body)
+  select p,'internal',channel,'logged',('10000000-0000-4000-8000-00000000000'||actor)::uuid,
+    now()-interval '1 day', 'synthetic history '||p
+  from (values ('one',1,'phone'),('two',2,'phone'),('wrong-caller',2,'phone'),
+    ('mail-only',1,'email'),('unknown-caller',null,'phone'),(null,1,'phone')) f(p,actor,channel);
 select (select jsonb_agg(to_jsonb(p)) from public.ccs_projects p) as projects,
   (select jsonb_agg(to_jsonb(n)) from public.project_notes n) as notes,
   (select jsonb_agg(to_jsonb(s)) from public.saved_projects s) as saves,
   (select jsonb_agg(to_jsonb(t)) from public.project_tasks t) as tasks,
   (select jsonb_agg(to_jsonb(h)) from public.lead_tracking h) as tracking,
+  (select jsonb_agg(to_jsonb(c)) from public.outreach_communications c) as communications,
+  (select jsonb_agg(to_jsonb(s)) from public.outreach_suppressions s) as suppressions,
   (select jsonb_agg(to_jsonb(l)) from public.outreach_leads l) as leads
 \gset legacy_
 rollback to legacy;
@@ -65,13 +77,23 @@ insert into decisions
   select p,t.id,reviewed,p<>'no-rights' from (values ('one','alpha',true),('two','beta',true),
     ('conflicting','alpha',true),('conflicting','beta',true),('unverified','beta',false),
     ('wrong-actor','alpha',true),('orphan','alpha',true),('no-rights','alpha',true),
+    ('wrong-caller','alpha',true),('mail-only','alpha',true),('unknown-caller','beta',true),
+    ('optout-pending','alpha',true),
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed) join public.tenants t using(slug);
 create temp table transfer (
   kind text not null, source_id text not null, payload jsonb not null,
-  project_id text generated always as (payload->>'project_id') stored not null,
+  project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
 ) on commit drop;
 create index on transfer(project_id);
+create temp table suppression_decisions(source_id text,tenant_id uuid,reviewed boolean,source_allowed boolean) on commit drop;
+revoke all on suppression_decisions from public,anon,authenticated,service_role;
+insert into suppression_decisions
+  select s->>'id',t.id,true,p<>'no-permission'
+  from jsonb_array_elements(:'legacy_suppressions'::jsonb) s
+  join (values ('one','alpha'),('two','beta'),('mixed','alpha'),('mixed','beta'),
+       ('wrong','alpha'),('no-permission','alpha')) f(p,slug) on s->>'email'=p||'@example.test'
+  join public.tenants t using(slug);
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
 insert into transfer(kind,source_id,payload)
   select 'project',p->>'project_id',p from jsonb_array_elements(:'legacy_projects'::jsonb) p union all
@@ -79,6 +101,8 @@ insert into transfer(kind,source_id,payload)
   select 'save',s->>'project_id',s from jsonb_array_elements(:'legacy_saves'::jsonb) s union all
   select 'task',t->>'id',t from jsonb_array_elements(:'legacy_tasks'::jsonb) t union all
   select 'tracking',h->>'project_id',h from jsonb_array_elements(:'legacy_tracking'::jsonb) h union all
+  select 'communication',c->>'id',c from jsonb_array_elements(:'legacy_communications'::jsonb) c union all
+  select 'suppression',s->>'id',s from jsonb_array_elements(:'legacy_suppressions'::jsonb) s union all
   select 'lead',l->>'id',l from jsonb_array_elements(:'legacy_leads'::jsonb) l;
 
 savepoint transfer_start;
@@ -87,10 +111,13 @@ select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>16
-    or (select count(*) from transfer where hold='actor mismatch')<>3
+    or (select count(*) from transfer where hold is not null)<>28
+    or (select count(*) from transfer where hold='suppression review required')<>4
+    or (select count(*) from transfer where hold='unresolved opt-out')<>1
+    or (select count(*) from transfer where hold='actor mismatch')<>5
+    or (select count(*) from transfer where hold='communication review required')<>2
     or (select count(*) from transfer where hold='source rights not confirmed')<>1
-    or (select count(*) from transfer where hold='dependent history pending')<>1
+    or (select count(*) from transfer where hold='dependent history pending')<>2
     or exists(select from public.outreach_leads)
     or exists(select from sitefinder_authz.handoffs)
     then raise exception 'Incomplete quarantine or outreach reactivated'; end if;
@@ -101,6 +128,8 @@ do $$ begin
       select 'note',tenant_id,to_jsonb(n)-'tenant_id' from public.project_notes n union all
       select 'save',tenant_id,to_jsonb(s)-'tenant_id' from public.saved_projects s union all
       select 'task',tenant_id,to_jsonb(t)-'tenant_id' from public.project_tasks t union all
+      select 'communication',tenant_id,to_jsonb(c)-'tenant_id' from public.outreach_communications c union all
+      select 'suppression',tenant_id,to_jsonb(s)-'tenant_id' from public.outreach_suppressions s union all
       select 'tracking',tenant_id,to_jsonb(h)-'tenant_id' from public.lead_tracking h
     )
     (table expected except all table actual) union all (table actual except all table expected))
@@ -117,6 +146,9 @@ begin
       or (select array_agg(project_id) from public.saved_projects) is distinct from array[expected]
       or (select array_agg(project_id) from public.project_tasks) is distinct from array[expected]
       or (select array_agg(project_id) from public.lead_tracking) is distinct from array[expected]
+      or (select array_agg(project_id) from public.outreach_communications) is distinct from array[expected]
+      or (select array_agg(email) from public.outreach_suppressions) is distinct from array[expected||'@example.test']
+      or has_table_privilege('pg_temp.suppression_decisions','SELECT')
       or exists(select from public.outreach_leads) or has_table_privilege('pg_temp.transfer','SELECT')
       then raise exception 'Transfer visibility failed'; end if;
   end loop;
@@ -127,7 +159,9 @@ do $$ begin
   if exists(select from public.ccs_projects) or exists(select from public.project_notes)
     or exists(select from public.lead_tracking) or exists(select from public.project_tasks)
     or exists(select from public.saved_projects)
-    or (select count(*) from transfer where hold is null and ownership is null)<>26
+    or exists(select from public.outreach_communications)
+    or exists(select from public.outreach_suppressions)
+    or (select count(*) from transfer where hold is null and ownership is null)<>42
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;

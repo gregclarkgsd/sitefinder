@@ -1,5 +1,13 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 12:21 UTC · synthetic transfer only
+
+The [offline rehearsal](PHASE-0-STAGING.md#synthetic-legacy-transfer-rehearsal)
+preserved verified phone history and independently approved opt-outs for
+both teams. Of 42 inputs, 14 were restored and 28 held, then rolled back.
+No hosted data moved. The [Render test operator checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49108628629)
+passed CI on 351d9da; the running application is still ace4abb.
+
 ## 13 December 2026, 12:18 UTC · Render verified, synthetic only
 
 The [deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf8da6tlv9c73cntk60)
@@ -588,7 +596,7 @@ request bodies, environment values or tokens. No handler invoked.
    only on separately approved accounts. Test wrong account, stale callback,
    duplicate claim, revoked access, suppression and uncertain delivery.
 5. **Engineering:** hosted read-only acceptance above passed. Combined
-   isolation and cleanup passed on 13 Dec at 11:19 UTC (scope above).
+   isolation and cleanup passed on 13 Dec at 12:18 UTC (scope above).
    Repeat the signed-in Render walkthrough on the candidate revision.
    Require green CI at the exact proposed
    head and separate approval for production. Start with reads, then the
