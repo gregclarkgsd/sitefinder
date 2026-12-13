@@ -33,7 +33,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport } from './workspace-access.js';
-import { loadConnections } from './workspace-connections.js';
+import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
@@ -52,6 +52,7 @@ let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
 let scheduleRefresh = null;
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
+const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
   ? process.env.SITEFINDER_STAGING_REVISION : undefined;
@@ -63,6 +64,10 @@ const researchIngestTokenHash = process.env.RESEARCH_AGENT_INGEST_TOKEN_SHA256;
 const legacyOrigin = 'https://gsd-sitefinder.onrender.com';
 const localOrigin = 'http://127.0.0.1:' + PORT;
 const siteFinderOrigin = String(process.env.SITEFINDER_URL || (useWorkspaces ? localOrigin : legacyOrigin)).replace(/\/+$/, '');
+const pairingForGoogle=serveRegister && siteFinderOrigin.startsWith('https://') &&
+  process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
+const attioPairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
+  process.env.SITEFINDER_SANDBOX_ATTIO==='enabled' ? connections?.attioPairing : undefined;
 if (serveRegister && (process.env.SITEFINDER_LOOPBACK === 'enabled'
   ? siteFinderOrigin !== localOrigin
   : !siteFinderOrigin.startsWith('https://') || new URL(siteFinderOrigin).origin !== siteFinderOrigin || siteFinderOrigin === legacyOrigin)) {
@@ -179,6 +184,13 @@ async function requireSiteFinderAuth(req, res, next) {
         url: supabaseUrl, key: supabaseKey, token, user: data.user,
         requested: req.get('X-SiteFinder-Workspace'),
       });
+      if (connections) {
+        req.pairingActor = pairingSession(token, data.user.id);
+        if (req.workspace?.role !== 'admin') {
+          const tenant = req.workspace?.id ?? req.get('X-SiteFinder-Workspace')?.toLowerCase();
+          connections.release(tenant, req.pairingActor);
+        }
+      }
       if (!req.workspace) return res.status(403).json({error: 'A single authorised workspace is required'});
     }
     req.siteFinderAuth = { type: 'user', email, userId: data.user.id };
@@ -295,12 +307,23 @@ async function enrichedMarkers() {
 // Preview only. Never use a privileged client, infer a workspace from a
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
-  const connections=loadConnections(supabaseUrl);
   if (fileReader) app.get('/api/workspace/file',requireSiteFinderAuth,fileReader);
-  const pairingForGoogle=serveRegister && siteFinderOrigin.startsWith('https://') &&
-    process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
-  const attioPairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
-    process.env.SITEFINDER_SANDBOX_ATTIO==='enabled' ? connections?.attioPairing : undefined;
+  // A multi-workspace admin may sign out from the picker. Only discard
+  // this authenticated session's own temporary grants; no provider calls.
+  if (pairingForGoogle || attioPairing) app.post('/api/workspace/connections/release',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const token=bearerToken(req);
+    if (!token || !authClient || req.get('origin')!==siteFinderOrigin) return res.sendStatus(403);
+    try {
+      const {data,error}=await authClient.auth.getUser(token);
+      const actor=!error && data.user?.id && pairingSession(token,data.user.id);
+      if (!actor) return res.sendStatus(401);
+      connections.releaseSession(actor);
+      return res.status(204).end();
+    } catch {
+      return res.sendStatus(503);
+    }
+  });
   for(const [provider,path,pairing] of [['gmail','google',pairingForGoogle],['attio','attio',attioPairing]]){
     if(!pairing)continue;
     const base='/workspace/'+path;
@@ -329,7 +352,8 @@ if (useWorkspaces) {
     app.post('/api/workspace/connections/'+provider+'/pair/:action',requireSiteFinderAuth,async(req,res)=>{
       const {id,role}=req.workspace;
       if(role!=='admin'||req.get('origin')!==siteFinderOrigin||req.get('X-SiteFinder-Workspace')!==id)return res.sendStatus(403);
-      const token=req.siteFinderToken;
+      const token=req.pairingActor;
+      if (!token) return res.sendStatus(403);
       switch(req.params.action){
         case 'start': {
           const result=pairing.start(id,token,siteFinderOrigin);
@@ -340,16 +364,16 @@ if (useWorkspaces) {
         }
         case 'cancel':return res.status(pairing.cancel(id,token)?204:409).end();
         case 'finish':return res.status(await pairing.finish(id,token,()=>stillAdmin(req.workspace))?204:409).end();
-        case 'disconnect':return res.status(pairing.disconnect(id)?204:409).end();
+        case 'disconnect':return res.status(pairing.disconnect(id,token)?204:409).end();
         default:return res.sendStatus(404);
       }
     });
   }
   app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
     const {id,role}=req.workspace;
-    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id)??[] : [],
-      attioPairing:role==='admin' ? attioPairing?.status(id,req.siteFinderToken) : undefined,
-      gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.siteFinderToken) : undefined});
+    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id,req.pairingActor)??[] : [],
+      attioPairing:role==='admin' ? attioPairing?.status(id,req.pairingActor) : undefined,
+      gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.pairingActor) : undefined});
   });
   app.post('/api/workspace/connections/:provider/verify',requireSiteFinderAuth,async(req,res)=>{
     if(req.get('origin')!==siteFinderOrigin || req.workspace.role!=='admin' ||
@@ -357,8 +381,11 @@ if (useWorkspaces) {
       return res.sendStatus(403);
     }
     try {
-      const result=await connections.verify(req.workspace.id,req.params.provider);
-      if(!await stillAdmin(req.workspace))return res.sendStatus(403);
+      const result=await connections.verify(req.workspace.id,req.params.provider,req.pairingActor);
+      if(!await stillAdmin(req.workspace)){
+        connections.release(req.workspace.id,req.pairingActor);
+        return res.sendStatus(403);
+      }
       if(!result)return res.sendStatus(409);
       res.json(result);
     } catch {
@@ -747,7 +774,8 @@ if (useWorkspaces) {
       next();
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,
-      syntheticFile:Boolean(fileReader), stagingRevision}));
+      syntheticFile:Boolean(fileReader), stagingRevision,
+      temporaryConnections:Boolean(pairingForGoogle || attioPairing)}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));
     app.use('/workspace',workspace);

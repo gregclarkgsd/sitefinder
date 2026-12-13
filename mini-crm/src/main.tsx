@@ -12,6 +12,7 @@ import { Register, type Team, type Subscribe } from "./register";
 import "./index.css";
 let syntheticFile = false;
 let stagingLabel = "";
+let temporaryConnections = false;
 
 function SignIn({
   db,
@@ -95,17 +96,39 @@ function SignIn({
 
 function App({ db }: { db: SupabaseClient }) {
   const signedOut = useRef(true);
+  const sessionToken = useRef("");
   const [session, setSession] = useState<Session | null>(null);
   const [notice, setNotice] = useState("");
   const [closing, setClosing] = useState(false);
   const end = useCallback(
-    async (message: string) => {
+    async (message: string, explicitLogout = false) => {
       if (signedOut.current) return;
       signedOut.current = true;
+      const token = sessionToken.current;
+      sessionToken.current = "";
       setSession(null);
       setNotice(message);
       setClosing(true);
+      const release =
+        temporaryConnections && token
+          ? fetch("/api/workspace/connections/release", {
+              method: "POST",
+              headers: { Authorization: "Bearer " + token },
+              keepalive: true,
+              redirect: "error",
+              cache: "no-store",
+              signal: AbortSignal.timeout(3000),
+            })
+              .then((response) => response.status === 204)
+              .catch(() => false)
+          : null;
       try {
+        // Do not delay Auth sign-out behind a network call during navigation.
+        if (explicitLogout && release && !(await release))
+          setNotice(
+            message +
+              " Temporary connection cleanup was not confirmed. Revoke any grants at the provider.",
+          );
         const { error } = await db.auth.signOut({ scope: "local" });
         if (error) throw error;
       } catch {
@@ -122,13 +145,16 @@ function App({ db }: { db: SupabaseClient }) {
     const { data } = db.auth.onAuthStateChange((event, next) => {
       if (event === "SIGNED_OUT") {
         signedOut.current = true;
+        sessionToken.current = "";
         setSession(null);
       } else if (
         !signedOut.current &&
         next?.expires_at &&
         next.expires_at * 1000 > Date.now()
-      )
+      ) {
+        sessionToken.current = next.access_token;
         setSession(next);
+      }
     });
     const hide = () => void end("Session closed. Sign in again.");
     window.addEventListener("pagehide", hide);
@@ -172,7 +198,7 @@ function Workspace({
 }: {
   db: SupabaseClient;
   session: Session;
-  end: (s: string) => Promise<void>;
+  end: (s: string, explicitLogout?: boolean) => Promise<void>;
 }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [deniedTeam, setDeniedTeam] = useState("");
@@ -325,7 +351,7 @@ function Workspace({
     },
     [token, teams, handleAccess],
   );
-  const logout = () => void end("Signed out.");
+  const logout = () => void end("Signed out.", true);
   if (!teams?.length)
     return (
       <main className="p-8 space-y-4">
@@ -376,8 +402,11 @@ async function start() {
     url,
     key,
     syntheticFile: allowFile,
+    temporaryConnections: allowPairing,
     stagingRevision,
   } = await config.json();
+  temporaryConnections =
+    allowPairing === true && location.protocol === "https:";
   if (url === "https://ezkqrrufvstfvbtrdjao.supabase.co") {
     stagingLabel = "Staging · Synthetic data";
     if (

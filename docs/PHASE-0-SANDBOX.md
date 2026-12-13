@@ -66,7 +66,7 @@ refreshToken. Independently confirm both Google IDs before setup.
 1. As the correct contractor admin, choose Connections → Connect test mailbox
    → Continue to Google. Use the matching test identity. Return to SiteFinder
    within five minutes and reload status if needed. Finish connection in the
-   same signed-in session. Access renewal or restart can require starting over.
+   same signed-in session. A new login or process restart requires starting over.
 2. The [Google code exchange](https://developers.google.com/identity/protocols/oauth2/web-server)
    uses a one-use return, browser cookie and S256 verifier. The server verifies
    scopes, subject, verified address and Gmail profile at exchange and refresh.
@@ -107,3 +107,29 @@ identify and remove passed. Swapped workspace, replay, wrong team, viewer,
 missing browser binding and write permissions rejected. Same redirect
 simulation limitation as Google. No real credentials used; provider tests
 and any deployment still require separate sign-off.
+
+## Temporary grant ownership · 13 December, 00:32 UTC
+
+The temporary Attio and Gmail grants are per contractor, provider and
+authenticated user/session. Refresh within that session keeps ownership.
+Another admin sees In use and cannot verify or disconnect that connection.
+This does not change separately provisioned workspace credentials.
+
+Explicit sign-out (including from the picker) asks the server to clear
+both pending and completed temporary grants for that session across the
+two test workspaces before Auth logout. Loss of admin rights clears the
+session's grants for the affected workspace when observed on a request.
+Cleanup on page exit is best effort. Pending requests expire in 5 minutes,
+completed grants in 30. Clearing a grant cannot recall a request already
+sent. Always revoke provider consent separately.
+
+Reproduce with synthetic responses only: start both pairings in one tab.
+Sign out from the picker; expect release 204 then Auth logout, both ready
+in a new session. Repeat with each provider, finish after token renewal,
+then try to verify and disconnect from a second login to the same account.
+Expect both denied, original still usable. Change admin to viewer, request
+status, restore admin and expect no temporary credentials. Pair once more,
+release and check no grant remains. Both contractors passed with intercepted
+Auth and provider responses, including rejection of a return after release.
+The browser covered picker logout, the API covered the grant lifecycle.
+No real consent, externally hosted callback or provider revocation tested.

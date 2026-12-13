@@ -7,6 +7,23 @@ const digest = (value) =>
   createHash("sha256").update(value).digest("base64url");
 const lifetime = 5 * 60_000;
 
+// Only after getUser. This is a cache partition, not authorisation.
+// Using a grant also requires current admin membership; release can only
+// discard the caller's own grants and does not contact either provider.
+export function pairingSession(token, userId) {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return;
+    const { sub, session_id } = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString(),
+    );
+    if (sub === userId && z.guid().safeParse(session_id).success)
+      return digest(userId + ":" + session_id);
+  } catch {
+    /* A missing session cannot use a temporary connection. */
+  }
+}
+
 // Two fixed synthetic contractors, one short-lived enrolment each. A
 // redirect only records the code; a fresh authorised request must finish it.
 // Keep neither the incoming SiteFinder bearer nor a code in a browser store.
@@ -28,7 +45,7 @@ function temporaryPairing(accounts, busy, send, provider) {
     pending.get(id) === attempt && attempt.expires > Date.now();
   const owned = (id, token) => {
     const item = pending.get(id);
-    return item && active(id, item) && item.actor === digest(token)
+    return token && item && active(id, item) && item.actor === token
       ? item
       : undefined;
   };
@@ -38,24 +55,50 @@ function temporaryPairing(accounts, busy, send, provider) {
       pending.delete(id);
     }
   }
-  function disconnect(id) {
-    if (!paired.has(id)) return false;
-    clearTimeout(paired.get(id));
+  function disconnect(id, actor) {
+    const grant = paired.get(id);
+    if (!actor || grant?.actor !== actor) return false;
+    clearTimeout(grant.timer);
     paired.delete(id);
     delete accounts[id][provider][field];
     return true;
   }
+  function current(id) {
+    const grant = paired.get(id);
+    if (grant && grant.expires <= Date.now()) {
+      disconnect(id, grant.actor);
+      return;
+    }
+    return grant;
+  }
   return {
+    permits(id, actor) {
+      return (
+        !eligible.has(id) || Boolean(actor && current(id)?.actor === actor)
+      );
+    },
+    release(id, actor) {
+      clear(id, owned(id, actor));
+      disconnect(id, actor);
+    },
     status(id, token) {
-      if (!eligible.has(id)) return;
-      if (paired.has(id)) return "paired";
+      if (!eligible.has(id) || !token) return;
+      const grant = current(id);
+      if (grant) return grant.actor === token ? "paired" : "busy";
       const item = owned(id, token);
+      if (!item && pending.has(id) && active(id, pending.get(id)))
+        return "busy";
       if (!item) return "ready";
       if (item.denied) return "denied";
       return item.code ? "returned" : "waiting";
     },
     start(id, token, origin) {
-      if (!eligible.has(id) || paired.has(id) || busy.has(id + ":" + provider))
+      if (
+        !token ||
+        !eligible.has(id) ||
+        current(id) ||
+        busy.has(id + ":" + provider)
+      )
         return;
       const existing = pending.get(id);
       if (existing && active(id, existing) && !owned(id, token)) return;
@@ -65,7 +108,7 @@ function temporaryPairing(accounts, busy, send, provider) {
       const state = nonce();
       const redirect = origin + "/workspace/" + path + "/callback";
       const item = {
-        actor: digest(token),
+        actor: token,
         binding: digest(cookie),
         state,
         verifier,
@@ -140,9 +183,13 @@ function temporaryPairing(accounts, busy, send, provider) {
       if (!item?.code || busy.has(key) || paired.has(id)) return false;
       busy.add(key);
       try {
+        const exchange = (url, options) => {
+          ensure(active(id, item));
+          return send(url, options);
+        };
         const account = accounts[id][provider];
         const grant = await request(
-          send,
+          exchange,
           mail
             ? "https://oauth2.googleapis.com/token"
             : "https://app.attio.com/oauth/token",
@@ -163,19 +210,25 @@ function temporaryPairing(accounts, busy, send, provider) {
         );
         ensure(!used(credential));
         if (mail) {
-          await matchMailbox(send, account, grant);
+          await matchMailbox(exchange, account, grant);
           await identifyGoogle(
-            send,
+            exchange,
             { ...account, refreshToken: credential },
             client,
           );
         } else {
-          await identifyAttio(send, { ...account, token: credential });
+          await identifyAttio(exchange, { ...account, token: credential });
         }
         if (!(await authorised()) || !active(id, item) || used(credential))
           return false;
         account[field] = credential;
-        paired.set(id, setTimeout(() => disconnect(id), 30 * 60_000).unref());
+        const duration = 30 * 60_000;
+        const actor = item.actor;
+        paired.set(id, {
+          actor,
+          expires: Date.now() + duration,
+          timer: setTimeout(() => disconnect(id, actor), duration).unref(),
+        });
         return true;
       } catch {
         return false;
@@ -191,39 +244,58 @@ export function sandboxConnections(url, config, send = fetch) {
   const accounts = validate(config);
   const busy = new Set();
   const pairing = temporaryPairing(accounts, busy, send, "gmail");
+  const attioPairing = temporaryPairing(accounts, busy, send, "attio");
+  const access = { gmail: pairing, attio: attioPairing };
   return {
     pairing,
-    attioPairing: temporaryPairing(accounts, busy, send, "attio"),
-    available(id) {
+    attioPairing,
+    release(id, actor) {
+      if (!actor || !teams.includes(id)) return;
+      for (const service of Object.values(access)) service.release(id, actor);
+    },
+    releaseSession(actor) {
+      if (!actor) return;
+      for (const id of teams)
+        for (const service of Object.values(access)) service.release(id, actor);
+    },
+    available(id, actor) {
       if (!teams.includes(id)) return [];
-      return Object.keys(accounts[id]).filter((provider) =>
-        provider === "attio"
-          ? accounts[id].attio.token
-          : accounts[id].gmail.refreshToken,
+      return Object.keys(accounts[id]).filter(
+        (provider) =>
+          access[provider].permits(id, actor) &&
+          (provider === "attio"
+            ? accounts[id].attio.token
+            : accounts[id].gmail.refreshToken),
       );
     },
-    async verify(id, provider) {
+    async verify(id, provider, actor) {
       if (!teams.includes(id) || !["attio", "gmail"].includes(provider))
         return null;
       const key = id + ":" + provider;
       const account = accounts[id][provider];
       if (
         !account ||
+        !access[provider].permits(id, actor) ||
         busy.has(key) ||
         (provider === "gmail" ? !account.refreshToken : !account.token)
       )
         return null;
       busy.add(key);
       try {
+        const verifyRequest = (url, options) => {
+          ensure(access[provider].permits(id, actor));
+          return send(url, options);
+        };
         if (provider === "attio") {
           const original = account.token;
-          await identifyAttio(send, account);
+          await identifyAttio(verifyRequest, account);
           ensure(account.token === original);
         } else {
           const original = account.refreshToken;
-          await identifyGoogle(send, account, accounts.google);
+          await identifyGoogle(verifyRequest, account, accounts.google);
           ensure(account.refreshToken === original);
         }
+        ensure(access[provider].permits(id, actor));
         return { provider, verified: true, at: new Date().toISOString() };
       } catch {
         // Never propagate upstream errors, bodies, identifiers or credentials.

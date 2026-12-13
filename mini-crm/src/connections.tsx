@@ -20,7 +20,8 @@ const providers = {
   },
 };
 type Provider = keyof typeof providers;
-type PairState = "ready" | "waiting" | "denied" | "returned" | "paired";
+type PairState =
+  "ready" | "waiting" | "denied" | "returned" | "paired" | "busy";
 type State = {
   admin: boolean;
   available: Provider[];
@@ -82,10 +83,15 @@ function AccountPairing({
   }
   return (
     <div className="space-y-3 border-t pt-3">
-      {state === "paired" ? (
+      {state === "busy" ? (
+        <p>
+          Another sign-in is using this test connection. Wait for it to
+          disconnect or expire, then reload status.
+        </p>
+      ) : state === "paired" ? (
         <>
           <p className="muted">
-            Temporary connection, up to 30 minutes. Disconnect removes access
+            Only for this sign-in, up to 30 minutes. Disconnect removes access
             from this server. Revoke the grant separately in {brand}.
           </p>
           <Button
@@ -215,7 +221,11 @@ function Connection({
         <Icon size={18} className="blue" />
         <h2 className="font-semibold">{label}</h2>
         <span className="ml-auto text-xs muted">
-          {enabled ? "Configured" : "Not configured"}
+          {enabled
+            ? "Configured"
+            : pairing === "busy"
+              ? "In use"
+              : "Not configured"}
         </span>
       </div>
       <p>{detail}</p>
