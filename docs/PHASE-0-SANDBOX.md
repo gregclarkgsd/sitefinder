@@ -4,6 +4,46 @@
 Both providers remain disconnected. Consent to run synthetic staging tests
 does not authorise creating these accounts or connecting existing GSD ones.
 
+## Operator HTTPS option · 13 December 2026
+
+The [dedicated Render entry point](../deploy/staging.mjs) deliberately
+discards all provider configuration. Do not add keys there. The separate
+[launcher](../scripts/security/hosted/provider-ui.mjs) runs only on the
+operator's computer, IPv4 loopback, one provider at a time. It exposes the
+workspace UI, synthetic reads and temporary pairing/identity routes only.
+No proxy, MCP, comparison, CRM writes, watches, outbound mail or workers.
+
+After account and app approval, confirm the provider accepts the exact test
+redirect before continuing. Do not change production registrations:
+
+- Google: `https://localhost:5243/workspace/google/callback`
+- Attio: `https://localhost:5243/workspace/attio/callback`
+
+Use the standard workspace build and a fresh browser profile without
+extensions or sync. Require a browser-trusted certificate for localhost;
+do not click through certificate errors, enable debug logs, expose a tunnel
+or install a trust root for this exercise. Via a private pipe from the
+approved secret store, supply a single JSON object to
+`node scripts/security/hosted/provider-ui.mjs` and close stdin. No terminal
+input or file in the checkout. Fields:
+
+* provider (gmail or attio), staging publishableKey, cert and key (PEM),
+  client {clientId, clientSecret} of a dedicated test app.
+* alder and birch, each {workspace} for Attio or {address, subject} for
+  Google. Verify identifiers independently. No existing access/refresh tokens.
+
+Open `https://localhost:5243/workspace/` on the same computer. Follow the
+temporary pairing steps below. Disconnect both, sign out, stop the launcher,
+revoke provider-side grants and close the disposable profile before switching.
+
+13 Dec rehearsal: a Node 22 HTTPS client trusted a one-use certificate only
+for the fixture. Intercepted Auth, membership and provider responses; both
+contractors on both providers passed start, cookie-bound callback, 303
+return, finish, verify, disconnect and denial after disconnect. Swapped
+accounts, repeated returns, duplicate bindings, preloaded tokens, wrong
+host and inactive provider routes were rejected. No real consent, hosted
+session, provider registration or browser certificate trust established.
+
 **Plan, not permission.** Existing hosted staging is for synthetic data only.
 No live account, paid seat, provider write, public endpoint or mail delivery
 is authorised by this checklist. Stop before accepting a charge or authorising

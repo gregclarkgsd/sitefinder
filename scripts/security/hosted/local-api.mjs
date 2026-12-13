@@ -12,27 +12,40 @@ export function startExpiryApi(key,history=false) {
   return listen('http://127.0.0.1:57981',key,undefined,false,false,history);
 }
 
-async function listen(url,key,setup,files,workspaceUI=false,history=false) {
-  let server;
-  // Use the same route stack as production, bound to loopback only.
+// One operator process, one route stack. The caller owns the listener.
+export async function loadRoutes(settings) {
   const original=express.application.listen;
   const env=process.env;
   let app;
   try {
     express.application.listen=function(){app=this;};
+    process.env=settings;
+    await import('../../../server.js');
+    if(!app)throw Error('Expected a fresh workspace process');
+    return app;
+  } finally {
+    express.application.listen=original;
+    process.env=env;
+  }
+}
+
+async function listen(url,key,setup,files,workspaceUI=false,history=false) {
+  let server;
+  // Use the same route stack as production, bound to loopback only.
+  try {
     server=createServer();
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
     const port=server.address().port;
-    process.env={SITEFINDER_ACCESS_MODE:'workspace',VITE_SUPABASE_URL:url,
+    const settings={SITEFINDER_ACCESS_MODE:'workspace',VITE_SUPABASE_URL:url,
       VITE_SUPABASE_PUBLISHABLE_KEY:key,PORT:String(port)};
-    if(files) Object.assign(process.env,{SITEFINDER_WORKSPACE_FILES:'synthetic',SITEFINDER_LOOPBACK:'enabled'});
-    if(workspaceUI) Object.assign(process.env, {
+    if(files) Object.assign(settings,{SITEFINDER_WORKSPACE_FILES:'synthetic',SITEFINDER_LOOPBACK:'enabled'});
+    if(workspaceUI) Object.assign(settings, {
       SITEFINDER_WORKSPACE_UI:'enabled',SITEFINDER_LOOPBACK:'enabled',SITEFINDER_URL:'http://127.0.0.1:'+port
     });
-    if(history)process.env.SITEFINDER_WORKSPACE_HISTORY='enabled';
-    if(history&&!files)process.env.SITEFINDER_WORKSPACE_NOTES='enabled';
-    await import('../../../server.js');
+    if(history)settings.SITEFINDER_WORKSPACE_HISTORY='enabled';
+    if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
+    const app=await loadRoutes(settings);
     const base='http://127.0.0.1:'+port;
     const wrapper=express();
     wrapper.disable('x-powered-by');
@@ -46,8 +59,5 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false) {
   } catch (error) {
     server?.close();
     throw error;
-  } finally {
-    express.application.listen=original;
-    process.env=env;
   }
 }
