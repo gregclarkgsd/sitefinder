@@ -1,9 +1,9 @@
-// Disposable fixture only. No project link, SQL migration replay, external
-// backup, hosted database, caller-provided connection or real statements.
+// Disposable fixture only. No project link, external backup, hosted database,
+// caller-provided connection or real ledger statements.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -18,7 +18,7 @@ const cwd = mkdtempSync('/tmp/sf-ledger-');
 const migrations = join(cwd, 'supabase/migrations');
 const env = {PATH:process.env.PATH, DO_NOT_TRACK:'1', LC_ALL:'C'};
 const run = (cmd, args, input) => execFileSync(cmd, args, {
-  cwd, env, encoding:'utf8', input, timeout:30000,
+  cwd, env, encoding:'utf8', input, timeout:30000, stdio:'pipe',
 });
 assert.equal(run(cli, ['--version']).trim(), '2.110.0');
 assert.match(run('initdb', ['--version']), /PostgreSQL\) 17\./);
@@ -38,13 +38,17 @@ verifyBaselineBytes(migrations);
 const cluster = join(cwd,'data');
 const role = 'fixture_' + randomBytes(12).toString('hex');
 run('initdb',['-D',cluster,'-U',role,'--auth-local=trust','--auth-host=reject','--locale=C','--encoding=UTF8']);
-run('pg_ctl',['-D',cluster,'-l',join(cwd,'postgres.log'),'-o',"-k "+cwd+" -c listen_addresses=''","-w","start"]);
+run('pg_ctl',['-D',cluster,'-l',join(cwd,'postgres.log'),'-o',"-k "+cwd+" -c listen_addresses='' -c wal_level=logical","-w","start"]);
 try {
-  const sql = input => run('psql',['-XqAt','-v','ON_ERROR_STOP=1','-h',cwd,'-U',role,'-d','postgres'],input).trim();
+  const connection = ['-h',cwd,'-U',role];
+  const database = 'sf_ci';
+  run('createdb',[...connection,database]);
+  const psql = db => ['-XqAt','-v','ON_ERROR_STOP=1',...connection,'-d',db];
+  const sql = (input,db=database) => run('psql',psql(db),input).trim();
   assert.equal(sql("select current_setting('data_directory') where inet_server_addr() is null and current_setting('listen_addresses')=''"),cluster);
   // CLI 2.110 requires a non-empty authority. pgx uses the Unix socket
   // from the query; even a fallback must not select a real database role.
-  const address='postgresql://'+role+'@127.0.0.1:1/postgres?host='+encodeURIComponent(cwd)+'&port=5432&sslmode=disable';
+  const address='postgresql://'+role+'@127.0.0.1:1/'+database+'?host='+encodeURIComponent(cwd)+'&port=5432&sslmode=disable';
   const migration = (...args) => run(cli,['migration',...args,'--db-url',address]);
   const verify = state => {
     verifyBaselineBytes(migrations);
@@ -60,7 +64,7 @@ try {
       select * from fixture.original where version in ('${retained.join("','")}')
       except all table supabase_migrations.schema_migrations)`),'t',
       'An original migration name or statement array changed during ' + state);
-    assert.equal(sql("select count(*) from pg_class where relnamespace='public'::regnamespace"),'0');
+    assert.deepEqual(application(database),baseline,'Application changed at '+state);
     console.log('PASS',state,report.remoteCount,'synthetic ledger rows');
   };
   sql(`create schema supabase_migrations;
@@ -70,11 +74,45 @@ try {
     from unnest(array['${original.join("','")}']) v;
     create schema fixture;
     create table fixture.original as table supabase_migrations.schema_migrations;`);
-  const originalMatches = () => sql(`select not exists(
+  const comparison = `select not exists(
     (table fixture.original except all table supabase_migrations.schema_migrations)
-    union all (table supabase_migrations.schema_migrations except all table fixture.original))`);
+    union all (table supabase_migrations.schema_migrations except all table fixture.original))`;
+  const originalMatches = db => sql(comparison,db);
   const add = () => migration('repair','--status','applied',...repaired.map(version));
   const revert = versions => migration('repair','--status','reverted',...versions);
+  const stage = join(root,'scripts/security/staging');
+  const schema = local.filter(name=>name!=='20260716155451_enable_nightly_ccs_sync').sort();
+  assert.equal(schema.length,29);
+  run('psql',[...psql(database),'-1','-c','set client_min_messages=warning',
+    '-f',join(stage,'bootstrap.sql'),...schema.flatMap(name=>['-f',join(migrations,name+'.sql')]),
+    '-f',join(stage,'ledger-business.sql')]);
+  // Stable only within this isolated run, so pg_dump's random psql guard
+  // doesn't mask a change to a note, a grant or a policy.
+  const dumpKey = randomBytes(32).toString('hex');
+  const application = db => {
+    const dump = run('pg_dump',[...connection,'-d',db,'-N','fixture','-N','supabase_migrations',
+      '--restrict-key',dumpKey]);
+    return {hash:createHash('sha256').update(dump).digest('hex'),
+      access:run('psql',[...psql(db),'-f',join(stage,'ledger-access.sql')]).trim().split('\n')};
+  };
+  const baseline = application(database);
+  // Anonymous schedules; non-staff projects/notes; legacy staff
+  // projects, notes, leads, suppressions and communications.
+  assert.deepEqual(baseline.access,['2','0','0','2','1','2','1','1']);
+  const archive = join(cwd,'before.dump');
+  run('pg_dump',[...connection,'-Fc','-d',database,'-f',archive]);
+  run('createdb',[...connection,'sf_recovery']);
+  run('pg_restore',[...connection,'-d','sf_recovery','-1','-e',archive]);
+  assert.deepEqual(application('sf_recovery'),baseline,'Backup changed the application');
+  assert.equal(originalMatches('sf_recovery'),'t');
+  console.log('PASS fresh database restore, grants, RLS and publication');
+  sql("update public.project_notes set note='changed' where project_id='site42'",'sf_recovery');
+  assert.notEqual(application('sf_recovery').hash,baseline.hash);
+  sql('revoke update on public.ccs_project_schedule from service_role','sf_recovery');
+  assert.throws(()=>application('sf_recovery'),/Importer access incomplete/);
+  console.log('PASS detected changed note and missing importer grant in disposable copy');
+  const restore = run('pg_restore',['-a','-n','supabase_migrations','-t','schema_migrations','-f','-',archive]);
+  assert.match(restore,/^COPY supabase_migrations\.schema_migrations \(version, name, statements\) FROM stdin;$/m);
   verify('before');
   add();
   verify('intermediate');
@@ -87,11 +125,24 @@ try {
   verify('after');
   // Only inside this new disposable cluster. Never take an external dump
   // or substitute this fixture for a production incident procedure.
-  sql(`begin;
+  const restoreLedger = rows => sql(`begin;
     lock table supabase_migrations.schema_migrations in access exclusive mode;
     delete from supabase_migrations.schema_migrations;
-    insert into supabase_migrations.schema_migrations select * from fixture.original;
+    ${rows}
+    do $$ begin
+      if not (${comparison}) then raise exception 'Incomplete ledger restore'; end if;
+    end $$;
     commit;`);
+  // A valid COPY missing a row must fail before commit, even though
+  // PostgreSQL accepts the archive syntax and the other 28 versions.
+  const incomplete = restore.split('\n').filter(line=>!line.startsWith(original[0]+'\t')).join('\n');
+  assert.notEqual(incomplete,restore);
+  const snapshot = 'select row_to_json(m) from supabase_migrations.schema_migrations m order by version';
+  const after = sql(snapshot);
+  assert.throws(()=>restoreLedger(incomplete),/Incomplete ledger restore/);
+  assert.equal(sql(snapshot),after,'Failed recovery did not roll back');
+  console.log('PASS incomplete recovery rejected; repaired ledger unchanged');
+  restoreLedger(restore);
   verify('before');
   assert.equal(originalMatches(),'t');
   console.log('PASS both recoveries matched original versions, names and statement arrays');

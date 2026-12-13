@@ -29,6 +29,13 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:12 UTC · [Populated legacy repair rehearsal](SUPABASE-MIGRATION-REPAIR.md#disposable-ledger-rehearsal--13-december-2026)
+  passed offline with 26 drift tests. Both repair paths preserved the
+  application dump and effective access checks. A fresh database restored
+  from the synthetic archive matched, and the partial ledger recovery
+  rolled back. These are local results, not evidence of an actual GSD
+  backup, verified ownership or authorisation for hosted repair.
+
 - 22:03 UTC · [da9c7e1 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49169573810)
   passed four checks. Separately, the workspace [simulation](../scripts/security/staging/handoffs.sql)
   now requires a positive per-tenant mailbox allowance before a Gmail claim.

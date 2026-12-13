@@ -136,10 +136,11 @@ those 9.
 ## Disposable ledger rehearsal · 13 December 2026
 
 Run `node scripts/security/rehearse-ledger.mjs` with Node 22, local PostgreSQL
-17 tools and the locked Supabase CLI 2.110.0. The fixture takes no arguments,
+17 tools (including pg_dump with --restrict-key) and the locked Supabase
+CLI 2.110.0. The fixture takes no arguments,
 uses a new private socket and random database role, disables TCP and
-passes no Supabase credentials or linked project. The CLI prints “remote
-database” for an explicit connection URL even though the database is local.
+passes no Supabase credentials or linked project. The CLI uses only a
+database URL for this ephemeral database, never a hosted project.
 It uses only copies of the 30 named, hash-checked files. Neither pending
 migration is included. The 03f0057 checkout itself contains 32 files; do
 not use that checkout for a hosted repair.
@@ -155,10 +156,22 @@ The real CLI produced these results on a fictional ledger:
 | Path | Checked ledger rows | Recovery evidence |
 | --- | --- | --- |
 | Stop after adding the 21 versions | 29 → 50 → 29 | Reverting only the additions restored every original row. |
-| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | Restoring the private fixture snapshot in one transaction matched the original in both directions. |
+| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | A 28-row restore failed before commit, leaving all 30 repaired rows intact. Restoring ledger data from the archive in one transaction matched the original in both directions. |
 
-Each observation checks CLI JSON against the expected version topology,
-hashes the copied SQL and requires an empty public schema. A separate psql
+The local bootstrap executes 29 frozen files, skipping the nightly pg_cron /
+pg_net installer. No jobs are installed. A trigger queues a fictional new
+site alongside an older suppressed lead with a prior send, a note and two
+site schedules. A custom-format backup restores into a fresh database on
+the same cluster (shared roles). The fixture detects a changed note with
+unchanged counts and a missing importer UPDATE grant on that copy.
+
+Each checkpoint checks CLI JSON against the expected version topology,
+hashes the copied SQL and compares a SHA-256 of the application dump
+(excluding the ledger and fixture schemas) to the pre-repair baseline.
+[Access probes](../scripts/security/staging/ledger-access.sql) recheck
+RLS, public schedule visibility, legacy non-staff and staff reads, importer
+grants and the four published research tables. These are mocked claims,
+not hosted authentication or a two-tenant test. A separate psql
 read verifies the exact versions and retained metadata at each step. Both restores
 compare versions, names and statement arrays, including duplicates, not
 only row counts. The original statements and names are synthetic. This
