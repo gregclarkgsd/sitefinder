@@ -32,7 +32,7 @@ import {
   quoteTiming,
   siteDate,
 } from "../../src/projectInbox.js";
-import type { RelatedActivity } from "./projects";
+import type { PackagePreview, RelatedActivity } from "./projects";
 
 export function heading<T = Project>(label: string, Icon: LucideIcon) {
   return ({ column }: HeaderContext<T, unknown>) => {
@@ -64,10 +64,12 @@ export function ProjectGrid({
   open,
   company,
   mode,
+  packages,
   caughtUp = false,
 }: {
   caughtUp?: boolean;
   mode: "register" | "due" | "prospects" | "quotes" | "buyers";
+  packages?: Map<string, PackagePreview>;
   data: Project[];
   today: string;
   open: (p: Project) => void;
@@ -92,13 +94,18 @@ export function ProjectGrid({
         size: 240,
         header: heading("Project", HardHat),
         cell: ({ row }) => (
-          <button
-            className="name"
-            title={title(row.original)}
-            onClick={() => open(row.original)}
-          >
-            <span>{title(row.original)}</span>
-          </button>
+          <div>
+            <button
+              className="name"
+              title={title(row.original)}
+              onClick={() => open(row.original)}
+            >
+              <span>{title(row.original)}</span>
+            </button>
+            {row.original.Contact?.label === "Do not contact" && (
+              <small className="bad">Do not contact</small>
+            )}
+          </div>
         ),
       },
       {
@@ -115,7 +122,7 @@ export function ProjectGrid({
       {
         accessorKey: "MainContractor",
         size: 195,
-        header: heading("Main contractor", Building2),
+        header: heading(packages ? "CCS contractor" : "Main contractor", Building2),
         cell: ({ row }) => {
           const name = row.original.MainContractor;
           const other = related.get(row.original.Id);
@@ -207,6 +214,33 @@ export function ProjectGrid({
           );
         },
       },
+      ...(packages ? [
+        {
+          id: "award",
+          header: heading("Main contract", Building2),
+          accessorFn: p => packages.get(p.Id)?.stage,
+          sortUndefined: "last",
+          cell: ({ row }) => {
+            const item = packages.get(row.original.Id);
+            if (!item) return "Unknown";
+            return (
+              <div>
+                <span className={"status " + (item.stage === "Tender" ? "tone1" : "tone2")}>{item.stage}</span>
+                <small className={item.checkContractor ? "amber" : "muted"}>
+                  {item.award || "No award recorded"}{item.checkContractor && " · Check contractor"}
+                </small>
+              </div>
+            );
+          },
+        },
+        {
+          id: "packageStart",
+          header: heading("Trade start", CalendarDays),
+          accessorFn: p => packages.get(p.Id)?.start,
+          sortUndefined: "last",
+          cell: ({ getValue }) => String(getValue() || "Unknown"),
+        },
+      ] satisfies ColumnDef<Project>[] : []),
       ...(["last", "next"] as const).map((key): ColumnDef<Project> => ({
         id: key,
         header: heading(
@@ -295,7 +329,7 @@ export function ProjectGrid({
         cell: () => <ChevronRight className="mx-auto muted" size={15} />,
       },
     ],
-    [today, open, company, related, mode],
+    [today, open, company, related, mode, packages],
   );
   const table = useReactTable({
     columns,
@@ -314,11 +348,12 @@ export function ProjectGrid({
         ? [
             "mark",
             "Name",
+            ...(packages ? ["award", "packageStart"] : []),
             "next",
+            "contact",
             "MainContractor",
             "person",
             "last",
-            "contact",
             "LaId",
             "seen",
             "schedule",

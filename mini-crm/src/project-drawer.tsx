@@ -239,6 +239,7 @@ export function ProjectDrawer({
   const category = buyerResearch(p);
   const finish = !pendingUpdate && finishLabel(p);
   const buyer = category && buyerActions[category];
+  const packageReview = pendingUpdate ? undefined : workspace.previewPackage?.(p);
   return (
     <RecordDrawer
       title={title(p)}
@@ -261,11 +262,14 @@ export function ProjectDrawer({
             project. The list will refresh when you close it.
           </p>
         )}
-        {!pendingUpdate && workspace.previewPackage?.(p)}
+        {p.Contact?.label === "Do not contact" && (
+          <p className="bad font-semibold">Do not contact</p>
+        )}
+        {packageReview?.panel}
         <h3>Project</h3>
         <dl>
           <div>
-            <dt>Main contractor</dt>
+            <dt>{packageReview ? "CCS contractor" : "Main contractor"}</dt>
             <dd>{p.MainContractor || "—"}</dd>
           </div>
           <div>
@@ -370,7 +374,9 @@ export function ProjectDrawer({
           </div>
         )}
         <h3>Outreach</h3>
-        <p>{p.Contact?.label || "Contact history unavailable"}</p>
+        {p.Contact?.label !== "Do not contact" && (
+          <p>{p.Contact?.label || "Contact history unavailable"}</p>
+        )}
         {(p.Contact?.last || p.Contact?.next) && (
           <dl>
             {p.Contact.last && (
@@ -394,7 +400,7 @@ export function ProjectDrawer({
         {related && (
           <div className="my-3 rounded-lg border p-3 text-sm">
             <strong>
-              Same main contractor · {related.count} other{" "}
+              {packageReview ? "Same CCS contractor" : "Same main contractor"} · {related.count} other{" "}
               {related.count === 1 ? "job" : "jobs"} with contact
             </strong>
             {related.latest && (
@@ -422,7 +428,9 @@ export function ProjectDrawer({
         />
         {p.MainContractor && (
           <Button className="mt-6 w-full" onClick={() => company(p)}>
-            {contractorId(p)
+            {packageReview?.checkContractor
+              ? "View CCS projects for " + p.MainContractor
+              : contractorId(p)
               ? "View all projects for this contractor"
               : "View projects matching this name"}
           </Button>

@@ -68,6 +68,7 @@ import {
   type Team,
   type Read,
   type Project,
+  type PackagePreview,
   type RelatedActivity,
 } from "./projects";
 export type { Team } from "./projects";
@@ -311,6 +312,7 @@ function useFilters() {
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
   const [finish, setFinish] = useState("");
+  const [awardFilter, setAwardFilter] = useState("");
   const clear = useCallback(() => {
     scope(null);
     navigate("Projects");
@@ -324,6 +326,7 @@ function useFilters() {
     setFirm("");
     setLocation("");
     setFinish("");
+    setAwardFilter("");
     select("All projects");
   }, []);
   return {
@@ -353,6 +356,8 @@ function useFilters() {
     setLocation,
     finish,
     setFinish,
+    awardFilter,
+    setAwardFilter,
     clear,
   };
 }
@@ -618,6 +623,8 @@ function Board({
     setLocation,
     finish,
     setFinish,
+    awardFilter,
+    setAwardFilter,
     clear,
   } = filters;
   const [chosen, choose] = useState<Project | null>(null);
@@ -720,6 +727,15 @@ function Board({
     () => distinct(projects.map((p) => siteFinishQuarter(p) ?? undefined)),
     [projects],
   );
+  const packages = useMemo(() => {
+    if (!preview || !team.previewPackage || view !== "Quotes to review") return;
+    const result = new Map<string, PackagePreview>();
+    for (const p of groups[view]) {
+      const item = team.previewPackage(p);
+      if (item) result.set(p.Id, item);
+    }
+    return result;
+  }, [preview, team, view, groups]);
   const selection = useMemo(
     () =>
       groups[view].filter(
@@ -731,9 +747,13 @@ function Board({
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
           matchesSiteFinish(p, finish) &&
-          projectSearchText(p).includes(query.trim().toLowerCase()),
+          (!packages || !awardFilter || (awardFilter === "check"
+            ? packages.get(p.Id)?.checkContractor
+            : (packages.get(p.Id)?.stage ?? "Unknown") === awardFilter)) &&
+          (projectSearchText(p).includes(query.trim().toLowerCase()) ||
+            Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, query, since, untilSeen, subset, finish],
+    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -999,7 +1019,7 @@ function Board({
                     value={firm}
                     onChange={(e) => setFirm(e.target.value)}
                   >
-                    <option value="">All contractors</option>
+                    <option value="">{packages ? "All CCS contractors" : "All contractors"}</option>
                     {companies.map((name) => (
                       <option key={name}>{name}</option>
                     ))}
@@ -1280,6 +1300,18 @@ function Board({
                         : "—",
                     }))}
                   />
+                  {packages && (
+                    <label className="mb-3 flex items-center gap-2 text-sm">
+                      Main contract
+                      <select className="field" value={awardFilter} onChange={e => setAwardFilter(e.target.value)}>
+                        <option value="">All stages</option>
+                        <option>Tender</option>
+                        <option>Live</option>
+                        <option>Unknown</option>
+                        <option value="check">Check contractor</option>
+                      </select>
+                    </label>
+                  )}
                   <p className="mb-3 muted">
                     Jobs marked quoting. Check the tender board before following
                     up. These are internal review dates, not permission to
@@ -1431,6 +1463,7 @@ function Board({
                         : "register"
                 }
                 data={filtered}
+                packages={packages}
                 related={related}
                 today={today}
                 open={open}

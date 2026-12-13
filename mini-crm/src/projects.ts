@@ -9,7 +9,7 @@ export type Review = (
 export type Team = {
   id: string;
   name: string;
-  previewPackage?: (project: Project) => React.ReactNode;
+  previewPackage?: (project: Project) => PackagePreview | undefined;
   syntheticFile?: boolean;
   review?: Review;
   markReviewed?: (capturedAt: string, signal: AbortSignal) => Promise<Response>;
@@ -21,6 +21,13 @@ export type Team = {
   };
 };
 export type Enquiry = { subject: string; body: string };
+export type PackagePreview = {
+  stage: "Tender" | "Live";
+  award?: string;
+  checkContractor: boolean;
+  start?: string;
+  panel: React.ReactNode;
+};
 export type RelatedActivity = { count: number; latest?: Project };
 export const buyerActions = {
   possible: {

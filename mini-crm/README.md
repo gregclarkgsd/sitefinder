@@ -141,16 +141,24 @@ list through workspace MCP use `search_projects` with `quote_review` set
 to `all`, `due` (today and overdue in London) or `undated`. Use this instead
 of `action_due_by`, which excludes held records.
 
-**Offline drawer mockups only** (no live tender integration): in Quotes
+**Offline table and drawer mockups only** (no live tender integration): in Quotes
 to review, compare Alder's New Wharf Studios (still pricing) and Old
 Library (quoted Phoenix; Westmere won the main contract). Switch to
 Birch and open Civic Exchange (a separate roofing programme and named
-buyer). New Wharf Studios and Civic Exchange both have project ID 46,
+buyer). Filter Main contract by Tender, Live, Unknown or Check contractor.
+Search Westmere to find the award notice; the CCS contractor filter and
+company link still refer to Phoenix. A different name prompts review,
+never an automatic relink or proof that our package was lost.
+New Wharf Studios and Civic Exchange both have project ID 46,
 but the examples are scoped by workspace. No start quarter is guessed
 from site dates. The card is illustrative, not a saved decision;
 it does not edit the register, populate agent results or authorise contact.
 After building the demo, run `node scripts/security/hosted/package-preview.mjs`
 with the same browser prerequisites as the finish preview.
+
+Across the register a recorded Do not contact warning also appears under
+the project name and above the details in the drawer. This repeats the
+existing project history status without enabling any outbound action.
 
 Offline walkthrough, 13 Dec: as Admin and Viewer, open Quotes to review.
 Alder shows Old Library overdue, New Wharf Studios today, Market Yard
