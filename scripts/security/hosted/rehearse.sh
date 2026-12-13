@@ -43,6 +43,7 @@ render expand | "${pg[@]}"
 "${pg[@]}" -f "$stage/session-test.sql"
 "${pg[@]}" -f "$stage/bind.sql"
 "${pg[@]}" -f "$stage/evidence-revocation.sql"
+render rehearse-claims | "${pg[@]}"
 "${pg[@]}" -f "$stage/close.sql"
 "${pg[@]}" -c 'select 1/(count(*)=0)::int from public.research_workers where expires_at>now()'
 echo 'Staging contract: synthetic isolation, role restrictions and revocation passed'

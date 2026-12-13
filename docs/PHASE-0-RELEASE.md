@@ -29,6 +29,15 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 19:21 UTC · [dc8a8b0](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfev3i9lscs738nbsu0)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49151941092)
+  and eight assets. After synthetic_project_package_evidence, hosted
+  render-ui --catchup --files passed direct access, API, MCP filters,
+  private files, research, recovery, package drawers and logout in both
+  admin and viewer selections. Two records, four memberships, 42 retained
+  runs, zero active workers, sessions or outstanding jobs. No production
+  or external provider changes.
+
 - 19:14 UTC · Synthetic package pilot: see [replay instructions](../scripts/security/hosted/README.md#package-evidence).
   156 Node tests, signed-in local workspace (four selections) and offline
   Admin desktop / Viewer phone passed. This checks a read-only projection,

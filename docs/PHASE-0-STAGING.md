@@ -414,8 +414,11 @@ insert-only: raw duplicate inserts fail closed. The separate
 exact retry handling to the workspace API for synthetic sites. It is not
 installed by the baseline overlay. Do not roll out the API without it.
 The database stores the binding ID and claim time, not the legacy workerClaim
-JSON. Rotation cannot transfer in-flight work. Add crash recovery, an audit
-trail and explicit reauthorisation before recovering abandoned jobs.
+JSON. Rotation cannot transfer in-flight work. The synthetic
+[retirement procedure](../scripts/security/hosted/README.md#unfinished-research)
+preserves partial evidence and requires a separately approved new queue.
+Do not enable production recovery without an identified operator audit
+trail, explicit authorisation and a reviewed account lifecycle.
 
 [Human commands](../scripts/security/staging/research-actions.sql) run in one
 transaction through an invoker RPC and a private, membership-checked command.

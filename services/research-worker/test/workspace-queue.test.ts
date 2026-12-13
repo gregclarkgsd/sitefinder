@@ -59,6 +59,17 @@ test("real CLI checks queue and cleanup workspace before a claim, even for ident
   const server = createServer(async (req,res) => {
     calls.push([req.method, req.url, req.headers["x-sitefinder-workspace"]]);
     res.setHeader("Content-Type", "application/json");
+    if (req.url === "/api/research/ingest") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const message = JSON.parse(body);
+      assert.equal(message.type, "run.status");
+      assert.equal(message.run.status, "failed");
+      assert.equal(message.run.id, "1ad1603c-5a3f-4bf5-8e23-8b18d1414287");
+      res.statusCode = 202;
+      res.end(JSON.stringify({accepted:true,type:message.type}));
+      return;
+    }
     if (changeApproval && req.url === "/api/research/worker/claim") {
       await changeApproval();
       res.end(JSON.stringify({

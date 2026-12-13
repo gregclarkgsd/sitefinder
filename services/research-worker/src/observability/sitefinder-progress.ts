@@ -255,6 +255,7 @@ export class SiteFinderProgressPublisher {
   private pagesInspected = 0;
   private peopleFound = 0;
   private failures = 0;
+  private terminalAttempted = false;
   private lastControlStatus: RunControlStatus = "running";
 
   constructor(options: PublisherOptions) {
@@ -280,7 +281,8 @@ export class SiteFinderProgressPublisher {
 
   private async send(message: { type: string; [key: string]: unknown }): Promise<void> {
     const body = JSON.stringify(message);
-    const evidence = message.type === "candidate.upsert" || message.type === "event.append";
+    const requiresReceipt = message.type === "candidate.upsert" || message.type === "event.append" ||
+      message.type === "run.status";
     let lastStatus = 0;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await this.assertEndpointHostIsPublic();
@@ -298,7 +300,7 @@ export class SiteFinderProgressPublisher {
         });
         lastStatus = response.status;
         if (response.ok) {
-          if (!evidence || !this.headers["X-SiteFinder-Workspace"]) return;
+          if (!requiresReceipt || !this.headers["X-SiteFinder-Workspace"]) return;
           const ack = await response.json() as {accepted?: unknown; type?: unknown};
           if (response.status === 202 && ack?.accepted === true && ack.type === message.type) return;
           lastStatus = 0;
@@ -685,12 +687,13 @@ export class SiteFinderProgressPublisher {
     });
   }
 
-  async complete(run: EnrichmentRun): Promise<void> {
+  async complete(run: Pick<EnrichmentRun, "status" | "completedAt">): Promise<void> {
     const controlStatus = await this.controlStatus();
     const stopped =
       controlStatus === "stopping" ||
       controlStatus === "cancelled" ||
       run.status === "cancelled";
+    this.terminalAttempted = true;
     await this.send({
       type: "run.status",
       run: {
@@ -711,6 +714,10 @@ export class SiteFinderProgressPublisher {
 
   async fail(error: unknown): Promise<void> {
     void error;
+    // The CLI catches both missing confirmations and local manifest failures.
+    // Neither authorises a new, contradictory outcome for the same claim.
+    if (this.headers["X-SiteFinder-Workspace"] && this.terminalAttempted) return;
+    this.terminalAttempted = true;
     await this.bestEffort({
       type: "run.status",
       run: {

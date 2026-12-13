@@ -55,6 +55,40 @@ separate Chromium walkthrough. The operator resumed after the scheduled
 deadline. Readback: zero sessions, active workers or pending runs; four
 memberships intact. Do not repeat without approval.
 
+### Unfinished research
+
+Each synthetic bind.sql window requires no sessions, no active worker
+bindings and **no** queued, running, paused or stopping jobs. Both worker
+accounts get new binding IDs. Prior runs remain visible to their teams
+but not to replacement workers. close.sql also rejects nonterminal jobs.
+
+The API accepts an exact repeat of a workspace final run.status with a
+completion timestamp (up to six fractional digits). After a conditional
+update affects no row, re-read only the selected bound worker's matching
+immutable result under RLS. Compare outcome, timestamp, every count and
+failure text, never update the completed row. A conflict is not success.
+On ambiguous delivery, inspect the saved outcome and the private run
+files separately; do not report the job failed solely because a reply
+or local completion manifest is missing.
+
+If interrupted, stop the operator and check the selected tenant, run,
+binding, status, task progress, evidence, expiry and sessions. Do not
+renew an existing claim. Only on the dedicated synthetic project, after
+all sessions close and the assignment expires, an authorised operator can
+retire **one inspected** claim using retire-claim.sql. In the same
+transaction set LOCAL sf_retire.tenant, sf_retire.run, sf_retire.binding
+to the exact UUIDs and sf_retire.status to its observed running, paused
+or stopping state. Record the operator and reason privately. A mismatch
+must abort; inspect again instead of relaxing the checks. Confirm the
+failed run, preserved partial evidence, closed unfinished tasks and
+operator event before reopening the window. No automatic retry or
+provider activity. A new job requires a fresh authorised queue action.
+Unclaimed jobs require the existing human stop action, not this script.
+
+Run bash scripts/security/hosted/ci.sh for the disposable, rollback-only
+rehearsal; it uses the actual scripts including mismatches and repeat
+closure. Never run the rehearsal against hosted infrastructure.
+
 ### Worker evidence receipts
 
 After token-expiry.sql and before enabling either synthetic worker, apply

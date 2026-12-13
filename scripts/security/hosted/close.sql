@@ -3,7 +3,7 @@ do $$
 begin
   if exists(select from auth.sessions) or (select count(*) from auth.users)<>5
     or (select count(*) from public.research_workers)<>2
-    or exists(select from public.research_runs where status in ('running','queued'))
+    or exists(select from public.research_runs where status not in ('completed','failed','cancelled'))
     or (select count(*) from public.research_workers w
       join auth.users u on w.user_id=u.id join public.tenants t on w.tenant_id=t.id
       where u.email ~ '^sf-(botone|bottwo)-[a-f0-9]+@example\.test$'

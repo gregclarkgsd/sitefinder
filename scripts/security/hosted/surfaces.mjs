@@ -154,6 +154,9 @@ export async function research(clients,teams,request,mark){
     const tenant=teams[i];
     const bot=clients[3+i];
     assert.deepEqual((await bot.from('ccs_projects').select('project_id')).data,[]);
+    // A later binding must not inherit historical research, even for the
+    // identical synthetic account, requester, company ID and domain.
+    assert.deepEqual((await bot.from('research_runs').select('id').limit(1)).data,[]);
     assert.deepEqual((await clients[i].from('research_workers').select('user_id')).data,[]);
     await request(2,tenant,'/api/research/runs',403,queue(i));
     await request(i,tenant,'/api/research/runs',409,queue(1-i));
@@ -206,8 +209,25 @@ export async function research(clients,teams,request,mark){
     await submit({...evidence,candidate:{...candidate,confidence:0.9001}},409);
     await submit({...evidence,candidate:{...candidate,name:'Changed'}},409);
     assert.deepEqual((await reviewed()).data,before.data);
-    await request(worker,tenant,'/api/research/ingest',202,{type:'run.status',run:{
-      id:runId,status:'completed',companiesChecked:1,pagesInspected:1,peopleFound:1,completedAt:new Date().toISOString()}});
+    mark('terminal receipt '+i);
+    const run={id:runId,status:'completed',companiesChecked:1,pagesInspected:1,peopleFound:1,
+      completedAt:new Date().toISOString().replace('Z','123Z')};
+    const finish={type:'run.status',run};
+    const replies=await Promise.all([submit(finish),submit(finish)]);
+    for(const reply of replies) assert.deepEqual(reply,{accepted:true,type:'run.status'});
+    const readRun=async()=>{
+      const result=await clients[i].from('research_runs').select('*').eq('id',runId).single();
+      assert.equal(result.data?.status,'completed');
+      return result.data;
+    };
+    const saved=await readRun();
+    await submit(finish);
+    for(const change of [{status:'failed'},{companiesChecked:0},{pagesInspected:2},{peopleFound:0},
+        {failureMessage:'Changed'},{completedAt:run.completedAt.slice(0,-4)+'124Z'},{completedAt:undefined}])
+      await submit({...finish,run:{...run,...change}},409);
+    await request(4-i,teams[1-i],'/api/research/ingest',409,finish);
+    await request(i,tenant,'/api/research/ingest',403,finish);
+    assert.deepEqual(await readRun(),saved);
     await submit(evidence,409);
     await submit(log,409);
     const after=await clients[i].from('research_candidates').select('review_status').eq('id',id);

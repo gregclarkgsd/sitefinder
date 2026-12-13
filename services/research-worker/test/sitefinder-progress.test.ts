@@ -566,6 +566,34 @@ test("sends workspace on claim, control and progress even when retrying", async 
   assert.ok(calls.filter(path => path === "ingest").length >= 4);
 });
 
+test("terminal retries need a matching receipt and never fall back to reporting failure", async () => {
+  for (const outcome of ["lost", "conflict", "wrong acknowledgement"] as const) {
+    const attempts: string[] = [];
+    const publisher = new SiteFinderProgressPublisher({
+      endpoint: "https://sitefinder.example/api/research/ingest",
+      token: "fixture",
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      lookup: publicLookup,
+      fetchImpl: async (_, init) => {
+        if (init?.method === "GET") return Response.json({status:"running"});
+        attempts.push(String(init?.body));
+        if (outcome === "conflict") return new Response(null,{status:409});
+        if (outcome === "wrong acknowledgement")
+          return Response.json({accepted:true,type:"event.append"},{status:202});
+        if (attempts.length === 1) throw new Error("Response lost after commit");
+        return Response.json({accepted:true,type:"run.status"},{status:202});
+      },
+    });
+    const finish = publisher.complete({status:"completed",completedAt:"2026-12-13T12:34:56.123Z"});
+    if (outcome === "lost") await finish;
+    else await assert.rejects(finish);
+    await publisher.fail(new Error("CLI failure after attempting completion"));
+    assert.equal(attempts.length, outcome === "lost" ? 2 : outcome === "conflict" ? 1 : 3);
+    assert.equal(new Set(attempts).size, 1);
+    assert.equal(JSON.parse(attempts[0]!).run.status, "completed");
+  }
+});
+
 test("workspace evidence retries reuse the original payload and never announce an unconfirmed save", async () => {
   for (const outcome of ["lost", "conflict", "wrong acknowledgement"] as const) {
     const attempts: string[] = [];
