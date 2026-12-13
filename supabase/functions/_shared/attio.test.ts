@@ -29,6 +29,81 @@ Deno.test('existing people require a current email, stable link and one matching
   }
 });
 
+Deno.test('both Attio sync paths hold conflicts before creating companies or saving links', async () => {
+  const runtime = globalThis.Deno;
+  const original = globalThis.fetch;
+  const attio = new AttioClient('fixture');
+  const writes: string[] = [];
+  let saved: string | null = null;
+  const db = {from: () => ({
+    select() { return this; },
+    eq() { return this; },
+    maybeSingle: () => ({data:saved ? {attio_record_id:saved} : null}),
+    upsert: () => { writes.push('link'); return {}; },
+  })};
+  try {
+    Object.defineProperty(globalThis, 'Deno', {configurable:true,
+      value:Object.create(runtime, {serve:{value:() => {}}})});
+    const {resolveLeadContacts} = await import('../sync-approved-leads-to-attio/index.ts');
+    const {resolveProjectContacts} = await import('../sync-ccs-projects-to-attio/index.ts');
+    const email = 'buyer@example.test';
+    for (const [own, other] of [['Alder','Birch'], ['Birch','Alder']]) {
+      const project = {project_id:'site42', marker_email:email, main_contractor:own,
+        client:own, source_data:{}} as Parameters<typeof resolveProjectContacts>[2];
+      const lead = () => resolveLeadContacts(attio, own, 'Test', email);
+      const sync = () => resolveProjectContacts(db, attio, project);
+      const company = {id:{record_id:own}, values:{
+        name:[{value:own, active_until:null}], domains:[{domain:'example.test', active_until:null}],
+      }};
+      const person = {id:{record_id:'buyer'}, values:{
+        email_addresses:[{email_address:email, active_until:null}],
+        company:[{target_object:'companies', target_record_id:other, active_until:null}],
+      }};
+      let companies: unknown[] = [];
+      let people = [person];
+      globalThis.fetch = (url) => {
+        const object = String(url).includes('/companies/') ? 'companies' : 'people';
+        if (String(url).endsWith('/query'))
+          return Promise.resolve(Response.json({data:object === 'companies' ? companies : people}));
+        writes.push(object);
+        return Promise.resolve(Response.json({data:object === 'companies' ? company : person}));
+      };
+      for (const records of [[], [company]]) {
+        companies = records;
+        await rejected(lead);
+        await rejected(sync);
+      }
+      person.values.company[0].target_record_id = own;
+      saved = other;
+      await rejected(sync);
+      saved = null;
+      await rejected(() => resolveProjectContacts(db, attio, {...project,
+        source_data:{MainContractorId:1, ClientId:2}}));
+      await rejected(() => resolveLeadContacts(attio, own, 'Test', email, other));
+      await rejected(() => resolveLeadContacts(attio, own, 'Test', email, own, 'stale'));
+      companies = [{...company, values:{name:[], domains:[]}}];
+      await rejected(sync);
+      await rejected(lead);
+      check(writes.length === 0);
+      companies = [company];
+      check(!(await lead()).personResult.created);
+      check((await sync()).person?.attio_record_id === 'buyer');
+      check(writes.join() === 'link,link');
+      writes.length = 0;
+      companies = [];
+      people = [];
+      await rejected(() => resolveLeadContacts(attio, own, 'Test', email, null, 'stale'));
+      check((await lead()).companyResult.created);
+      await sync();
+      check(writes.join() === 'companies,people,companies,link,people,link');
+      writes.length = 0;
+    }
+  } finally {
+    globalThis.fetch = original;
+    Object.defineProperty(globalThis, 'Deno', {value:runtime, configurable:true});
+  }
+});
+
 Deno.test('Attio lookup rejects ambiguous projects, companies and stale links before use', async () => {
   const original = globalThis.fetch;
   const client = new AttioClient('fixture');

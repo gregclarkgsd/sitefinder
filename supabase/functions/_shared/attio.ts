@@ -139,6 +139,30 @@ export class AttioClient {
     return body.data.length ? confirmedRecord(body.data[0]) : null;
   }
 
+  async existingPerson(email: string, companyId: string | null, mappedId?: string | null) {
+    const person = email
+      ? await this.uniqueRecord('people', {email_addresses:{email_address:{$eq:email}}})
+      : null;
+    if (person) return verifyPersonMatch(person, email, companyId, mappedId);
+    if (mappedId) throw new Error('Saved person link no longer matches the email.');
+    return null;
+  }
+
+  async existingCompany(key: 'name' | 'domain', value: string, mappedId?: string | null) {
+    const record = await this.uniqueRecord('companies', key === 'name'
+      ? { name: value } : { domains: { domain: { $eq: value } } });
+    if (mappedId && mappedId !== record?.id.record_id)
+      throw new Error('Saved company link no longer matches. Review before syncing.');
+    if (!record) return null;
+    const normalise = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const evidence = currentValues(record.values?.[key === 'name' ? 'name' : 'domains']);
+    const field = key === 'name' ? 'value' : 'domain';
+    if ((key === 'name' && evidence.length !== 1) || !evidence.some(item =>
+      typeof item[field] === 'string' && normalise(item[field]) === normalise(value)))
+      throw new Error('Attio company does not match the current ' + key + '.');
+    return record;
+  }
+
   async projectRecordId(
     object: string, attribute: Pick<AttioAttribute, 'type' | 'api_slug'>,
     number: string, mapped?: string | null,

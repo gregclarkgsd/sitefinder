@@ -11,7 +11,7 @@ import {
   normaliseSlug,
   optionalValues,
   recordReference,
-  verifyPersonMatch,
+  type AttioRecord,
 } from '../_shared/attio.ts';
 import {
   classifyCcsProject,
@@ -687,10 +687,9 @@ async function saveLink(
   if (error) throw error;
 }
 
-async function resolveCompany(
+async function lookupCompany(
   db: DbClient,
   attio: AttioClient,
-  project: ProjectRow,
   name: string | null,
   sourceId: unknown,
 ) {
@@ -700,9 +699,17 @@ async function resolveCompany(
     ? `ccs-company:${String(sourceId)}`
     : `company-name:${normaliseSlug(cleanName)}`;
   const mapped = await findLink(db, 'company', sourceKey);
-  if (mapped?.attio_record_id) return mapped;
+  const existing = await attio.existingCompany('name', cleanName, mapped?.attio_record_id);
+  return {cleanName, sourceKey, mapped, existing};
+}
 
-  const existing = await attio.uniqueRecord('companies', { name: cleanName });
+async function resolveCompany(
+  db: DbClient, attio: AttioClient, project: ProjectRow,
+  lookup: Awaited<ReturnType<typeof lookupCompany>>,
+) {
+  if (!lookup) return null;
+  const {cleanName, sourceKey, mapped, existing} = lookup;
+  if (mapped?.attio_record_id) return mapped;
   const record = existing ?? await attio.createRecord('companies', { name: cleanName });
   await saveLink(db, {
     entityType: 'company',
@@ -718,29 +725,23 @@ async function resolveCompany(
   return { attio_record_id: record.id.record_id, attio_web_url: record.web_url || null };
 }
 
-async function resolvePerson(
+async function savePerson(
   db: DbClient,
   attio: AttioClient,
   project: ProjectRow,
   companyRecordId: string | null,
+  email: string,
+  existing: AttioRecord | null,
 ) {
-  const email = String(project.marker_email || '').trim().toLowerCase();
   if (!email) return null;
   const sourceKey = `email:${email}`;
-  const mapped = await findLink(db, 'person', sourceKey);
-  const existing = await attio.uniqueRecord('people', {email_addresses:{email_address:{$eq:email}}});
-  if (mapped?.attio_record_id && !existing)
-    throw new Error('Saved person link no longer matches the site email.');
 
   const personValues: Record<string, unknown> = { email_addresses: [email] };
   const name = splitName(project.site_manager_name);
   if (name) personValues.name = name;
   if (companyRecordId) personValues.company = recordReference('companies', companyRecordId);
 
-  const record = existing
-    ? verifyPersonMatch(existing, email, companyRecordId, mapped?.attio_record_id)
-    : await attio.createRecord('people', personValues);
-  if (mapped?.attio_record_id) return mapped;
+  const record = existing ?? await attio.createRecord('people', personValues);
   await saveLink(db, {
     entityType: 'person',
     sourceKey,
@@ -865,6 +866,28 @@ async function upsertProjectRecord(
     : await attio.createRecord(object, optionalValues(values));
 }
 
+export async function resolveProjectContacts(db: DbClient, attio: AttioClient, project: ProjectRow) {
+  const main = await lookupCompany(db, attio, project.main_contractor, project.source_data?.MainContractorId);
+  const buyer = await lookupCompany(db, attio, project.client, project.source_data?.ClientId);
+  const sameSource = main && buyer && main.sourceKey === buyer.sourceKey;
+  if (main && buyer) {
+    const normalise = (name: string) => name.toLowerCase().replace(/\s+/g, ' ');
+    const sameName = normalise(main.cleanName) === normalise(buyer.cleanName);
+    if (Boolean(sameSource) !== sameName ||
+        (sameSource && main.existing?.id.record_id !== buyer.existing?.id.record_id))
+      throw new Error('Conflicting contractor and client details. Review before linking.');
+  }
+  const email = String(project.marker_email || '').trim().toLowerCase();
+  const mapped = email ? await findLink(db, 'person', `email:${email}`) : null;
+  const existing = await attio.existingPerson(email, main?.existing?.id.record_id ?? null, mapped?.attio_record_id);
+
+  const contractor = await resolveCompany(db, attio, project, main);
+  const client = sameSource ? contractor : await resolveCompany(db, attio, project, buyer);
+  const person = mapped?.attio_record_id ? mapped :
+    await savePerson(db, attio, project, contractor?.attio_record_id ?? null, email, existing);
+  return {contractor, client, person};
+}
+
 async function syncProject(
   db: DbClient,
   attio: AttioClient,
@@ -880,26 +903,7 @@ async function syncProject(
   const existingId = await attio.projectRecordId(
     projectObject, idAttribute, ccsNumber(project.project_id), projectLink?.attio_record_id,
   );
-  const contractor = await resolveCompany(
-    db,
-    attio,
-    project,
-    project.main_contractor,
-    project.source_data?.MainContractorId,
-  );
-  const client = await resolveCompany(
-    db,
-    attio,
-    project,
-    project.client,
-    project.source_data?.ClientId,
-  );
-  const person = await resolvePerson(
-    db,
-    attio,
-    project,
-    contractor?.attio_record_id || null,
-  );
+  const {contractor, client, person} = await resolveProjectContacts(db, attio, project);
 
   const sourceHash = await digest({
     project: {

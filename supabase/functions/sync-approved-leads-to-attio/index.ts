@@ -1,5 +1,5 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
-import { verifyPersonMatch } from '../_shared/attio.ts';
+import { AttioClient, recordReference } from '../_shared/attio.ts';
 import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -60,97 +60,52 @@ async function attioFetch(token: string, path: string, init: RequestInit = {}) {
   return body;
 }
 
-async function queryRecords(token: string, object: string, filter: Record<string, unknown>) {
-  const body = await attioFetch(token, `/objects/${object}/records/query`, {
-    method: 'POST',
-    body: JSON.stringify({ filter, limit: 10 }),
-  });
-  if (!Array.isArray(body?.data) || body.data.length > 1 ||
-      body.data.some((row: unknown) => !recordId(row))) {
-    throw new Error('Attio search was incomplete or ambiguous. Review the match before creating a record.');
-  }
-  return body.data;
-}
-
-async function createRecord(token: string, object: string, values: Record<string, unknown>) {
-  const body = await attioFetch(token, `/objects/${object}/records`, {
-    method: 'POST',
-    body: JSON.stringify({ data: { values } }),
-  });
-  if (!recordId(body?.data)) throw new Error('Attio did not confirm the new record');
-  return body.data;
-}
-
-async function findOrCreateCompany(token: string, companyName: string, email: string) {
-  const domain = email.split('@')[1] || '';
+export async function resolveLeadContacts(
+  attio: AttioClient, companyName: string, personName: string, email: string,
+  mappedCompany?: string | null, mappedPerson?: string | null,
+) {
+  if (!email) throw new Error('Review the recipient email before syncing.');
+  const domain = email.split('@')[1];
   const trustedDomain = domain && !GENERIC_EMAIL_DOMAINS.has(domain) ? domain : '';
-
-  if (trustedDomain) {
-    const matches = await queryRecords(token, 'companies', {
-      domains: { domain: { $eq: trustedDomain } },
-    });
-    if (matches.length) return { record: matches[0], created: false, matched_by: 'domain' };
+  const by = trustedDomain ? 'domain' : 'name';
+  const key = trustedDomain || companyName;
+  if (!key && mappedCompany) throw new Error('Cannot verify the saved company.');
+  let company = key ? await attio.existingCompany(by, key, mappedCompany) : null;
+  // Never create a company to fit an existing person or a stale saved link.
+  let person = await attio.existingPerson(email, company?.id.record_id ?? null, mappedPerson);
+  let companyCreated = false;
+  let personCreated = false;
+  if (!company && trustedDomain) {
     try {
-      const record = await createRecord(token, 'companies', optionalValues({
-        domains: [trustedDomain],
-        name: companyName,
+      company = await attio.createRecord('companies', optionalValues({
+        domains: [trustedDomain], name: companyName,
       }));
-      return { record, created: true, matched_by: 'domain' };
+      companyCreated = true;
     } catch (error) {
-      // A concurrent sync may have created the unique domain after our query.
-      const retry = await queryRecords(token, 'companies', {
-        domains: { domain: { $eq: trustedDomain } },
-      });
-      if (retry.length) return { record: retry[0], created: false, matched_by: 'domain' };
-      throw error;
+      company = await attio.existingCompany('domain', trustedDomain);
+      if (!company) throw error;
     }
   }
-
-  if (!companyName) return { record: null, created: false, matched_by: null };
-  const matches = await queryRecords(token, 'companies', { name: companyName });
-  const exact = matches.filter((record: any) => {
-    const names = Array.isArray(record?.values?.name) ? record.values.name : [];
-    return names.some((value: any) => normaliseName(value?.value).toLowerCase() === companyName.toLowerCase());
-  });
-  // A name without a domain is not safe enough to create automatically.
-  return exact.length === 1
-    ? { record: exact[0], created: false, matched_by: 'exact_name' }
-    : { record: null, created: false, matched_by: null };
-}
-
-async function findOrCreatePerson(
-  token: string,
-  personName: string,
-  email: string,
-  companyRecordId: string,
-) {
-  if (!email) return { record: null, created: false, matched_by: null };
-  const matches = await queryRecords(token, 'people', {
-    email_addresses: { email_address: { $eq: email } },
-  });
-  if (matches.length) return { record: verifyPersonMatch(matches[0], email, companyRecordId), created: false, matched_by: 'email' };
-
-  const names = personName.split(' ').filter(Boolean);
-  const firstName = names.shift() || '';
-  const lastName = names.join(' ');
-  const values = optionalValues({
-    email_addresses: [email],
-    name: personName ? [{ first_name: firstName, last_name: lastName, full_name: personName }] : null,
-    company: companyRecordId ? [{
-      target_object: 'companies',
-      target_record_id: companyRecordId,
-    }] : null,
-  });
-  try {
-    const record = await createRecord(token, 'people', values);
-    return { record, created: true, matched_by: 'email' };
-  } catch (error) {
-    const retry = await queryRecords(token, 'people', {
-      email_addresses: { email_address: { $eq: email } },
+  if (!person) {
+    const names = personName.split(' ').filter(Boolean);
+    const firstName = names.shift() || '';
+    const values = optionalValues({
+      email_addresses: [email],
+      name: personName ? [{ first_name: firstName, last_name: names.join(' '), full_name: personName }] : null,
+      company: company ? recordReference('companies', company.id.record_id) : null,
     });
-    if (retry.length) return { record: verifyPersonMatch(retry[0], email, companyRecordId), created: false, matched_by: 'email' };
-    throw error;
+    try {
+      person = await attio.createRecord('people', values);
+      personCreated = true;
+    } catch (error) {
+      person = await attio.existingPerson(email, company?.id.record_id ?? null);
+      if (!person) throw error;
+    }
   }
+  return {
+    companyResult: {record: company, created: companyCreated, matched_by: trustedDomain ? 'domain' : company ? 'exact_name' : null},
+    personResult: {record: person, created: personCreated, matched_by: 'email'},
+  };
 }
 
 async function projectAttributes(token: string) {
@@ -222,6 +177,7 @@ Deno.serve(async (req: Request) => {
     .from('outreach_leads')
     .select(`
       id, project_id, project_name, recipient_email, recipient_name,
+      attio_company_record_id, attio_person_record_id,
       company_name, status, approved_at, approved_by, updated_at,
       sender_email, email_subject, email_body, follow_up_enabled, follow_up_step,
       gmail_message_id, gmail_thread_id, gmail_rfc_message_id, sent_at, next_follow_up_at,
@@ -259,9 +215,11 @@ Deno.serve(async (req: Request) => {
     const personName = normaliseName(lead.recipient_name || project?.site_manager_name);
     const companyName = normaliseName(lead.company_name || project?.main_contractor);
 
-    const companyResult = await findOrCreateCompany(attioToken, companyName, email);
+    const {companyResult, personResult} = await resolveLeadContacts(
+      new AttioClient(attioToken), companyName, personName, email,
+      lead.attio_company_record_id, lead.attio_person_record_id,
+    );
     const companyId = recordId(companyResult.record);
-    const personResult = await findOrCreatePerson(attioToken, personName, email, companyId);
     const personId = recordId(personResult.record);
 
     const attributes = await projectAttributes(attioToken);

@@ -1,5 +1,20 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 09:57 UTC · Attio preflight, local only
+
+Both legacy sync paths check the current company and contact before
+creating either or saving their links. Mismatched saved IDs, an existing
+person without a matching contractor, and conflicting client/contractor
+identities stop the handoff. The project sync reuses a shared company
+when both roles identify the same source. Supersedes the 09:09 ordering
+limitation below. Name matches alone are still not proof of legal identity.
+
+Run `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+with Deno 2.8.1. Seven passed, including both contractors in both sync
+paths with simulated provider responses. Conflicts produced no company,
+person or link writes. Error reporting and earlier schema setup are separate;
+provider writes are not transactional. No deployed Edge change or provider access.
+
 ## 13 December 2026, 09:49 UTC · staging accepted for synthetic reads
 
 Deployed and verified **008633b** only. The [hosted walkthrough](../scripts/security/hosted/README.md#natural-expiry-during-the-combined-walkthrough)
