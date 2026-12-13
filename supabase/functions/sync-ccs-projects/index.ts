@@ -300,7 +300,7 @@ Deno.serve(async request => {
       attioSyncedProjects,
       attioSyncErrors,
       attioSyncSkippedReason: !attioAutoSyncEnabled && projectsEligibleForAttio.length
-        ? 'automatic Attio sync is disabled; approved-lead handoff remains available'
+        ? 'automatic Attio sync is disabled'
         : null,
     });
   } catch (error) {

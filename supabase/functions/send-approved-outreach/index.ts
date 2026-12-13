@@ -230,6 +230,8 @@ Deno.serve(async req => {
   const isCron = Boolean(cronSecret && cronSecret === jobKey('delivery'));
   if (req.headers.has('x-sitefinder-cron-secret') && !isCron)
     return json({ error: 'Unauthorised' }, 401);
+  if (isCron && Deno.env.get('SITEFINDER_LEGACY_FOLLOWUPS') !== 'enabled')
+    return json({ error: 'Follow-ups disabled' }, 503);
   let requestBody;
   try {
     requestBody = await req.json();

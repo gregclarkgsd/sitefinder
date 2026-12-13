@@ -14,6 +14,7 @@ Deno.serve(async req => {
   const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
   if (req.method !== 'POST') return reply({error:'Method not allowed'}, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_WATCH') !== 'enabled') return reply({error:'Watch disabled'}, 503);
   const secret = jobKey('watch');
   if (!secret || req.headers.get('x-sitefinder-cron-secret') !== secret)
     return reply({error:'Unauthorised'}, 401);

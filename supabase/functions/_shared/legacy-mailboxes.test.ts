@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+
+Deno.test('Gmail setup binds a single callback to the configured site, current operator and owned mailbox', async () => {
+  const original = globalThis.Deno;
+  const originalFetch = globalThis.fetch;
+  const site = 'https://app.invalid';
+  const endpoint = 'https://fixture.invalid/functions/v1/gmail-mailboxes';
+  const user = {id:'ab50ae70-05c0-44fe-8a61-48b86b28e512', email:'fixture@gsdecorating.com',
+    is_anonymous:false, email_confirmed_at:'2026-01-01T00:00:00Z'};
+  const other = 'someoneelse@gsdecorating.com';
+  const env: Record<string,string> = {
+    SITEFINDER_ACCESS_MODE:'legacy', SUPABASE_URL:'https://fixture.invalid',
+    SUPABASE_ANON_KEY:'public', SUPABASE_SERVICE_ROLE_KEY:'server',
+    GMAIL_CLIENT_ID:'client', GMAIL_CLIENT_SECRET:'secret', GMAIL_PUBSUB_TOPIC:'topic',
+    MAILBOX_ENCRYPTION_KEY:'fixture-only'.repeat(4), SITEFINDER_URL:site,
+  };
+  type Handler = (req:Request) => Promise<Response>;
+  const handlers: Handler[] = [];
+  let pending: Record<string,string> = {};
+  let current: object = user;
+  let googleEmail = user.email;
+  let prior: object | null = null;
+  const writes: Record<string,string>[] = [];
+  const calls: string[] = [];
+  const unexpected: string[] = [];
+  try {
+    Object.defineProperty(globalThis,'Deno',{configurable:true,value:Object.create(original,{
+      serve:{value:(handler:Handler)=>handlers.push(handler)},env:{value:{get:(k:string)=>env[k]}},
+    })});
+    globalThis.fetch = async (input,init) => {
+      const req = new Request(input,init);
+      const {hostname,pathname,searchParams:q} = new URL(req.url);
+      const row = (v:unknown) => Response.json(req.headers.get('accept') === 'application/json' ? [v] : v);
+      if (hostname === 'fixture.invalid') {
+        if (pathname === '/auth/v1/user') return Response.json(user);
+        if (pathname === '/auth/v1/admin/users/'+user.id) {
+          calls.push('operator');
+          return Response.json(current);
+        }
+        if (pathname === '/rest/v1/outreach_oauth_states') {
+          if (req.method === 'POST') {
+            pending = await req.json();
+            return new Response(null,{status:201});
+          }
+          if (req.method === 'DELETE' && q.get('expires_at')?.startsWith('lt.')) return new Response(null,{status:204});
+          if (req.method === 'DELETE' && q.get('expires_at')?.startsWith('gt.')) {
+            if (!pending.state_hash || q.get('state_hash') !== 'eq.'+pending.state_hash) return Response.json([]);
+            const result = pending;
+            pending = {};
+            return row(result);
+          }
+        }
+        if (pathname === '/rest/v1/outreach_mailbox_state') {
+          if (req.method === 'GET') return Response.json(prior ? [prior] : []);
+          if (req.method === 'POST' || (req.method === 'PATCH' && q.get('connected_by') === 'eq.'+user.id)) {
+            writes.push(await req.json());
+            return req.method === 'PATCH' ? row({mailbox_email:user.email}) : new Response(null,{status:201});
+          }
+        }
+      }
+      if (hostname === 'oauth2.googleapis.com' && pathname === '/token') {
+        calls.push('token');
+        return Response.json({token_type:'Bearer',access_token:'access',refresh_token:'private-fixture'});
+      }
+      if (hostname === 'www.googleapis.com' && pathname.endsWith('/userinfo')) {
+        calls.push('identity');
+        return Response.json({email:googleEmail,verified_email:true});
+      }
+      if (hostname === 'gmail.googleapis.com') {
+        if (pathname.endsWith('/profile')) {
+          calls.push('profile');
+          return Response.json({emailAddress:googleEmail});
+        }
+        if (pathname.endsWith('/watch')) {
+          calls.push('watch');
+          return Response.json({expiration:String(Date.now()+3600000),historyId:'123'});
+        }
+      }
+      unexpected.push(pathname);
+      throw Error('Unexpected fixture request');
+    };
+    await import('../gmail-mailboxes/index.ts');
+    await import('../connect-gmail-watch/index.ts');
+    const post = (action:string,mailbox_email=user.email,handler=handlers[0]) => handler(new Request(endpoint,{
+      method:'POST',headers:{Authorization:'Bearer fixture'},body:JSON.stringify({action,mailbox_email}),
+    }));
+    const begin = async () => {
+      const response = await post('begin');
+      assert.equal(response.status,200);
+      const state = new URL((await response.json()).auth_url).searchParams.get('state');
+      assert.ok(state && pending.state_hash.length === 64 && pending.state_hash !== state);
+      assert.equal(pending.requested_by,user.id);
+      return endpoint+'?code=fiction&state='+state;
+    };
+    const callback = (url:string) => handlers[0](new Request(url));
+    const result = (response:Response,status='error') => {
+      assert.equal(response.status,302);
+      assert.equal(response.headers.get('location'),site+'/?view=outreach&gmail='+status);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    };
+    assert.equal((await post('begin')).status,503);
+    env.SITEFINDER_LEGACY_MAILBOX_SETUP = 'enabled';
+    assert.equal((await post('begin')).status,503);
+    env.SITEFINDER_LEGACY_WATCH = 'enabled';
+    for (const invalid of ['', 'http://app.invalid', site+'/path', site+'?q', 'https://user@app.invalid']) {
+      env.SITEFINDER_URL = invalid;
+      assert.equal((await post('begin')).status,503);
+    }
+    env.SITEFINDER_URL = site+'/';
+    const first = await begin();
+    delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
+    assert.equal((await callback(first)).status,503);
+    env.SITEFINDER_LEGACY_MAILBOX_SETUP = 'enabled';
+    for (const suffix of ['&code=duplicate','&state=duplicate','&error=denied'])
+      assert.equal((await callback(first+suffix)).status,400);
+    pending.return_to = 'https://elsewhere.invalid/';
+    result(await callback(first));
+    assert.equal((await callback(first)).status,400);
+    assert.deepEqual(calls,[]);
+    for (current of [{...user,id:'other'}, {...user,deleted_at:'2026-01-02'},
+      {...user,banned_until:'2099-01-01'}, {...user,email_confirmed_at:null}]) {
+      result(await callback(await begin()));
+      assert.deepEqual(calls.splice(0),['operator']);
+    }
+    current = user;
+    googleEmail = other;
+    result(await callback(await begin()));
+    assert.deepEqual(calls.splice(0),['operator','token','identity']);
+    googleEmail = user.email;
+    prior = {connected_by:null};
+    result(await callback(await begin()));
+    assert.deepEqual(calls.splice(0),['operator','token','identity','profile']);
+    assert.equal((await post('disconnect',other)).status,403);
+    assert.equal((await post('watch',other,handlers[1])).status,403);
+    assert.equal(writes.length,0);
+    prior = null;
+    const link = await begin();
+    result(await callback(link),'connected');
+    assert.equal((await callback(link)).status,400);
+    assert.deepEqual(calls.splice(0),['operator','token','identity','profile','watch']);
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].connected_by,user.id);
+    assert.ok(writes[0].refresh_token_ciphertext && !JSON.stringify(writes).includes('private-fixture'));
+    prior = {...writes[0],gmail_history_id:'99'};
+    result(await callback(await begin()),'connected');
+    assert.equal(writes[1].gmail_history_id,undefined);
+    delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
+    assert.equal((await post('disconnect')).status,200);
+    assert.equal(writes[2].refresh_token_ciphertext,null);
+    assert.deepEqual(unexpected,[]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(globalThis,'Deno',{value:original,configurable:true});
+  }
+});

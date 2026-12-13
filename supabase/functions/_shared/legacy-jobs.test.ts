@@ -34,6 +34,15 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
         method:'POST', body:JSON.stringify(body),
         headers:{Authorization:'Bearer fixture',[i < 4 ? 'x-sitefinder-cron-secret' : 'x-sync-token']:key},
       }));
+    for (const value of ['', 'true', 'Enabled']) {
+      env.SITEFINDER_LEGACY_FOLLOWUPS = env.SITEFINDER_LEGACY_WATCH = env.SITEFINDER_LEGACY_PROJECT_SYNC = value;
+      for (const i of [0,1,2,3]) assert.equal((await post(i,expected[i])).status,503);
+      const manual = await handlers[5](new Request('https://fixture.invalid/', {
+        method:'POST', headers:{Authorization:'Bearer fixture'}, body:JSON.stringify({action:'inspect'}),
+      }));
+      assert.equal(manual.status,503);
+    }
+    env.SITEFINDER_LEGACY_FOLLOWUPS = env.SITEFINDER_LEGACY_WATCH = 'enabled';
     for (const [i, correct] of expected.entries()) {
       for (const key of new Set([...expected, 'retired', '', 'public', 'crm'])) {
         if (key !== correct) assert.equal((await post(i,key)).status,401);

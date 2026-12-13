@@ -32,6 +32,24 @@ The table above is historical, not instructions for configuring this branch.
 The old shared `OUTREACH_CRON_SECRET` is not accepted by the candidate.
 Do **not** apply these changes to the live schedules or to workspace staging.
 
+In a single-company cutover rehearsal, leave these switches **unset**.
+Each accepts only the literal `enabled`, in addition to normal authentication:
+
+| Switch | Candidate operation |
+| --- | --- |
+| SITEFINDER_LEGACY_WATCH | Manual and scheduled watch renewal |
+| SITEFINDER_LEGACY_MAILBOX_SETUP | Gmail begin and callback; also requires WATCH and a canonical HTTPS SITEFINDER_URL origin |
+| SITEFINDER_LEGACY_PROJECT_SYNC | Manual Attio project operations, including inspection |
+| SITEFINDER_LEGACY_LEAD_SYNC | Approved-lead handoff |
+| SITEFINDER_LEGACY_DELIVERY | Approved initial send and prerequisite for follow-ups |
+| SITEFINDER_LEGACY_FOLLOWUPS | Follow-up scheduler **and** dispatcher; also requires DELIVERY |
+
+These controls do not pause inbound reply/opt-out handling, cancel an existing
+Google watch or unschedule jobs. Keep the separate `CCS_ATTIO_AUTO_SYNC_ENABLED`
+off and the importer unscheduled. Do not enable sends without working reply
+tracking. Setup and manual watch/disconnect are owner-only; shared or
+unattributed mailbox connections need separate review before cutover.
+
 | Caller → recipient | Required separate server setting | Scope |
 | --- | --- | --- |
 | Nightly job → CCS importer | CCS_SYNC_TOKEN | POST, x-sync-token; never forwarded to the CRM |

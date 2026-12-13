@@ -24,7 +24,8 @@ Deno.serve(async req => {
   if (blocked) return blocked;
   const startedAt = Date.now();
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled')
+  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled' ||
+      Deno.env.get('SITEFINDER_LEGACY_FOLLOWUPS') !== 'enabled')
     return json({ error: 'Legacy email delivery is disabled' }, 503);
   const cronSecret = jobKey('followups');
   if (!cronSecret || req.headers.get('x-sitefinder-cron-secret') !== cronSecret) {

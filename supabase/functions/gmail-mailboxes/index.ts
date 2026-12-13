@@ -13,7 +13,7 @@ const corsHeaders = {
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
 }
 
@@ -57,6 +57,23 @@ async function authorisedUser(req: Request, supabaseUrl: string, anonKey: string
   return error ? null : legacyOperator(data.user);
 }
 
+function setupReturn() {
+  const site = Deno.env.get('SITEFINDER_URL');
+  if (Deno.env.get('SITEFINDER_LEGACY_MAILBOX_SETUP') !== 'enabled' ||
+      Deno.env.get('SITEFINDER_LEGACY_WATCH') !== 'enabled' || !site || !URL.canParse(site)) return null;
+  const url = new URL(site);
+  if (url.protocol !== 'https:' || (site !== url.origin && site !== url.origin + '/')) return null;
+  return url.origin + '/?view=outreach';
+}
+
+function setupResult(destination: string, status: 'connected' | 'error') {
+  const url = new URL(destination);
+  url.searchParams.set('gmail', status);
+  return new Response(null, {status: 302, headers: {
+    Location: url.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+  }});
+}
+
 Deno.serve(async req => {
   const blocked = legacyBoundary(req, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
@@ -67,16 +84,19 @@ Deno.serve(async req => {
   const clientId = Deno.env.get('GMAIL_CLIENT_ID');
   const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
   const topicName = Deno.env.get('GMAIL_PUBSUB_TOPIC');
-  const sitefinderUrl = Deno.env.get('SITEFINDER_URL') || 'https://gsd-sitefinder.onrender.com';
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: 'Mailbox service is not configured' }, 503);
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const redirectUri = `${supabaseUrl}/functions/v1/gmail-mailboxes`;
 
   if (req.method === 'GET') {
+    const destination = setupReturn();
+    if (!destination) return json({ error: 'Mailbox setup unavailable' }, 503);
     const url = new URL(req.url);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
-    if (!code || !state || !clientId || !clientSecret || !topicName) {
+    if (!code || !state || !/^[\w-]{43}$/.test(state) || url.searchParams.has('error') ||
+        url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
+        !clientId || !clientSecret || !topicName) {
       return new Response('Invalid Gmail OAuth callback', { status: 400 });
     }
     const stateHash = await digest(state);
@@ -93,6 +113,10 @@ Deno.serve(async req => {
     if (!oauthState) return new Response('This Gmail connection link has expired or was already used.', { status: 400 });
 
     try {
+      if (oauthState.return_to !== destination || !oauthState.requested_by) return setupResult(destination, 'error');
+      const {data, error} = await db.auth.admin.getUserById(oauthState.requested_by);
+      const operator = error ? null : legacyOperator(data.user);
+      if (!operator || operator.id !== oauthState.requested_by) return setupResult(destination, 'error');
       const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
         redirect: 'error',
         method: 'POST',
@@ -119,17 +143,18 @@ Deno.serve(async req => {
       });
       const profile = await profileResponse.json().catch(() => ({}));
       const mailboxEmail = typeof profile?.email === 'string' ? profile.email.toLowerCase() : '';
-      if (!profileResponse.ok || profile?.verified_email !== true || !mailboxEmail.endsWith('@gsdecorating.com')) {
-        throw new Error('Only a @gsdecorating.com mailbox can be connected');
+      if (!profileResponse.ok || profile?.verified_email !== true || mailboxEmail !== operator.email) {
+        throw new Error('Operator mailbox required');
       }
       await verifyGmailAddress(tokens.access_token, mailboxEmail);
       // Reauthorising a connected mailbox must not acknowledge unread replies.
       // Snapshot its generation before the watch call, not after it.
       const {data: prior, error: lookupError} = await db.from('outreach_mailbox_state')
-        .select('is_active,connected_at,gmail_history_id')
+        .select('is_active,connected_at,gmail_history_id,connected_by')
         .eq('mailbox_email', mailboxEmail)
         .maybeSingle();
       if (lookupError) throw new Error('Could not verify the previous mailbox connection');
+      if (prior && prior.connected_by !== operator.id) throw new Error('Mailbox owner mismatch');
       if (prior?.is_active) latestHistoryCursor(prior.gmail_history_id);
       const encrypted = await encryptRefreshToken(String(tokens.refresh_token));
       const watchResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
@@ -161,6 +186,7 @@ Deno.serve(async req => {
       const table = db.from('outreach_mailbox_state');
       if (prior) {
         const update = table.update(connection)
+          .eq('connected_by', operator.id)
           .eq('mailbox_email', mailboxEmail)
           .eq('is_active', prior.is_active);
         const guarded = prior.connected_at == null
@@ -172,10 +198,9 @@ Deno.serve(async req => {
         const {error} = await table.insert(connection);
         if (error) throw new Error('Could not confirm the new mailbox. Check its status before reconnecting.');
       }
-      return Response.redirect(`${oauthState.return_to}?gmail=connected&mailbox=${encodeURIComponent(mailboxEmail)}`, 302);
-    } catch (error) {
-      const message = String(error instanceof Error ? error.message : error).slice(0, 500);
-      return Response.redirect(`${oauthState.return_to}?gmail=error&message=${encodeURIComponent(message)}`, 302);
+      return setupResult(destination, 'connected');
+    } catch {
+      return setupResult(destination, 'error');
     }
   }
 
@@ -196,6 +221,8 @@ Deno.serve(async req => {
   }
 
   if (action === 'begin') {
+    const destination = setupReturn();
+    if (!destination) return json({ error: 'Mailbox setup unavailable' }, 503);
     if (!clientId || !clientSecret || !topicName) return json({ error: 'Google OAuth is not configured yet' }, 503);
     await encryptionKey();
     const state = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
@@ -208,7 +235,7 @@ Deno.serve(async req => {
     const { error } = await db.from('outreach_oauth_states').insert({
       state_hash: await digest(state),
       requested_by: user.id,
-      return_to: `${sitefinderUrl}/?view=outreach`,
+      return_to: destination,
       expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     });
     if (error) return json({ error: error.message }, 502);
@@ -234,7 +261,7 @@ Deno.serve(async req => {
 
   if (action === 'disconnect') {
     const mailboxEmail = String(requestBody.mailbox_email || '').trim().toLowerCase();
-    if (!mailboxEmail.endsWith('@gsdecorating.com')) return json({ error: 'Valid GSD mailbox required' }, 400);
+    if (mailboxEmail !== user.email) return json({ error: 'Operator mailbox required' }, 403);
     const { data, error } = await db.from('outreach_mailbox_state').update({
       is_active: false,
       refresh_token_ciphertext: null,
@@ -243,6 +270,7 @@ Deno.serve(async req => {
       watch_expiration: null,
       updated_at: new Date().toISOString(),
     }).eq('mailbox_email', mailboxEmail)
+      .eq('connected_by', user.id)
       .eq('is_active', true)
       .select('mailbox_email')
       .maybeSingle();

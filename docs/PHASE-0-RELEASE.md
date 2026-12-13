@@ -29,6 +29,14 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 20:15 UTC · [Legacy provider controls](OPERATIONAL-CRON-JOBS.md#candidate-only)
+  tested offline with intercepted requests: 159 Node tests and 10 Deno tests
+  (`deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`).
+  One-use state, current operator, exact mailbox, fixed return origin, active
+  cursor preservation, disconnect and independent pause switches covered.
+  No Edge deployment. Recovery readback matched all 22 source files across
+  ten functions; the historical SDK version of renew-gmail-watches remains
+  unproved. This is **not** a verified rollback or live integration test.
 - 19:55 UTC · [Offline recovery](PHASE-0-RECOVERY.md): masked project
   keys now work in the register and agent. Unconfirmed commit, second
   operator, decision swap and fresh readback exercised. Separate volume

@@ -1022,6 +1022,9 @@ Deno.serve(async (req: Request) => {
   if (blocked) return blocked;
   if (req.method === 'OPTIONS') return json({ ok: true });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const internalRequest = req.headers.has('x-sync-token');
+  if (!internalRequest && Deno.env.get('SITEFINDER_LEGACY_PROJECT_SYNC') !== 'enabled')
+    return json({ error: 'Manual project sync disabled' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -1031,7 +1034,6 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'SiteFinder Attio sync is not fully configured' }, 503);
   }
 
-  const internalRequest = req.headers.has('x-sync-token');
   if (internalRequest && (!isExplicitlyEnabled(Deno.env.get('CCS_ATTIO_AUTO_SYNC_ENABLED')) ||
       req.headers.get('x-sync-token') !== jobKey('mirror'))) {
     return json({ error: 'Unauthorised' }, 401);

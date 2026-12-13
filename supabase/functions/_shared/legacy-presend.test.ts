@@ -26,6 +26,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
     refresh_token_iv:btoa(String.fromCharCode(...iv)),
     refresh_token_ciphertext:btoa(String.fromCharCode(...new Uint8Array(encrypted)))};
   const env:Record<string,string> = {SITEFINDER_ACCESS_MODE:'legacy',SITEFINDER_LEGACY_DELIVERY:'enabled',
+    SITEFINDER_LEGACY_FOLLOWUPS:'enabled',
     SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'fixture',SUPABASE_SERVICE_ROLE_KEY:'fixture',
     FOLLOWUP_DISPATCH_SECRET:'dispatch-only',MAILBOX_ENCRYPTION_KEY:secret,GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture'};
   type Handler = (req:Request)=>Promise<Response>;

@@ -17,6 +17,7 @@ Deno.serve(async req => {
   if (blocked) return blocked;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_WATCH') !== 'enabled') return json({error: 'Watch disabled'}, 503);
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -28,13 +29,15 @@ Deno.serve(async req => {
   const suppliedCronSecret = req.headers.get('x-sitefinder-cron-secret');
   const isCron = Boolean(suppliedCronSecret && suppliedCronSecret === jobKey('watch'));
   if (suppliedCronSecret !== null && !isCron) return json({ error: 'Unauthorised' }, 401);
+  let operator: ReturnType<typeof legacyOperator> = null;
   if (!isCron) {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !legacyOperator(userData.user)) {
+    operator = userError ? null : legacyOperator(userData.user);
+    if (!operator) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
   }
@@ -47,13 +50,14 @@ Deno.serve(async req => {
       mailboxes = await activeMailboxes(db);
     } else {
       const mailboxEmail = String(requestBody.mailbox_email || '').trim().toLowerCase();
-      if (!mailboxEmail.endsWith('@gsdecorating.com')) {
-        return json({ error: 'Valid GSD mailbox required' }, 400);
+      if (!operator || mailboxEmail !== operator.email) {
+        return json({ error: 'Operator mailbox required' }, 403);
       }
       const { data, error } = await db
         .from('outreach_mailbox_state')
         .select('*')
         .eq('mailbox_email', mailboxEmail)
+        .eq('connected_by', operator.id)
         .eq('is_active', true)
         .maybeSingle();
       if (error) return json({ error: `Could not load connected Gmail mailbox: ${error.message}` }, 502);
