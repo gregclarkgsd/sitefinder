@@ -1,4 +1,9 @@
 import {hasPriorContact} from '../supabase/functions/_shared/initial-contact.js';
+import {authorHold} from '../supabase/functions/_shared/gmail-author.js';
+
+export function needsSenderReview(lead) {
+  return lead?.status === 'reconciliation_required' && lead.send_error === authorHold;
+}
 
 const INITIAL_SEND_STATUSES = new Set(['queued', 'approved', 'failed']);
 
@@ -70,6 +75,8 @@ export function outreachTimelineFor(lead = {}) {
   let email = step('email', 'Email sent', 'pending', outreachStatusLabel(lead.status));
   if (lead.status === 'failed') {
     email = step('email', 'Email sent', 'error', 'Send failed');
+  } else if (needsSenderReview(lead)) {
+    email = step('email', 'Check sender', 'error', 'Follow-up paused');
   } else if (lead.status === 'reconciliation_required') {
     email = step('email', 'Email status', 'error', 'Check Gmail before taking any further action');
   } else if (lead.status === 'bounced') {

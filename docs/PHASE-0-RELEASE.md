@@ -131,6 +131,36 @@ proof of tenant isolation. A matching address does not prove stable Google
 subject, operator rights or inbound author identity. Disconnect is not
 atomic with provider operations. Existing production functions unchanged.
 
+### Forwarded threads · 13 December 01:39 UTC · local only
+
+The legacy reader no longer treats a matching thread as a buyer identity.
+One clear From address must match the original recipient. No alias guessing.
+Skip [sent and draft messages](https://developers.google.com/workspace/gmail/api/guides/labels).
+Use the [message timestamp](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages)
+instead of processing time. Unmatched messages and possible delivery reports
+hold the checkpoint. Eligible leads go to **Needs review → Check sender**,
+with follow-ups off. Preserve previous suppression and unresolved sends.
+Do not replay held history unattended or manually advance the cursor.
+
+Reproduce with the intercepted legacy handler above. Use one sent lead per
+fictional mailbox with the same buyer and thread. Return a message added
+after the initial send. In both cases:
+
+- Direct reply and opt-out replay: match the prior receipt and confirm
+  opt-out suppression; no second lead update. Older reply kept newer date.
+- Different author, two addresses, duplicate From, alias, self without
+  SENT label and delivery-failure subject: no buyer reply or suppression.
+  Follow-up paused, cursor unchanged. A subsequent opt-out from the exact
+  buyer still blocked the address without clearing the hold.
+- SENT and DRAFT ignored. Conflicting receipt, existing reconciliation
+  or no row updated: no cursor advance. Build, 13 existing Node cases and
+  the workspace denial test passed.
+
+Still a release hold. Conservative header parsing is not author verification.
+Snippet matching can miss or misinterpret intent. A held thread can delay the
+whole mailbox. Need authenticated ingress, durable per-message resolution,
+atomic recording and provider sandbox proof. No automatic deal creation.
+
 ## Manual first contact · 13 December 01:25 UTC · local candidate only
 
 **Do not deploy over v17.** #11 at f257417c matches the historical

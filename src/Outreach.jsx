@@ -18,6 +18,7 @@ import {
 import './outreach.css';
 import {
   canSendInitial,
+  needsSenderReview,
   outreachFolderFor,
   outreachStatusGuidance,
   outreachStatusLabel,
@@ -236,7 +237,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
             ? <p>No projects in this folder.</p>
             : visible.map(lead => <button key={lead.id} disabled={saving || draftSaving} aria-current={selected?.id === lead.id ? 'true' : undefined} className={selected?.id === lead.id ? 'active' : ''} onClick={() => setSelectedId(lead.id)}>
               <i/>
-              <span><strong>{lead.company_name || lead.project_name}</strong><small>{lead.project_name}</small></span>
+              <span><strong>{lead.company_name || lead.project_name}</strong><small>{needsSenderReview(lead) ? 'Check sender · ' : ''}{lead.project_name}</small></span>
               <time>{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(lead.updated_at || lead.created_at))}</time>
             </button>)}
         </div>
@@ -304,14 +305,18 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
                 </section>
               : <section className={`outreach-status-guidance status-${selected.status}`} role="status">
                   <ShieldCheck size={17}/>
-                  <div><strong>{outreachStatusLabel(selected.status)}</strong><span>{outreachStatusGuidance(selected.status)}</span></div>
+                  {needsSenderReview(selected)
+                    ? <div><strong>Check the sender in Gmail</strong><span>Follow-up paused. Check who wrote the message and any opt-out before contacting anyone. This message has not been counted as a buyer reply.</span></div>
+                    : <div><strong>{outreachStatusLabel(selected.status)}</strong><span>{outreachStatusGuidance(selected.status)}</span></div>}
                 </section>}
 
             {notice && <div role={noticeKind === 'error' ? 'alert' : 'status'} className={`outreach-success ${noticeKind === 'error' ? 'error' : ''}`}>{noticeKind === 'error' ? <ShieldX size={17}/> : <Check size={17}/>}<span>{notice}</span></div>}
 
             <div className="next-step">
               <strong>What you need to do next:</strong>
-              <span>{initialSendEligible
+              <span>{needsSenderReview(selected)
+                ? 'Open the original thread in the sending mailbox. Ask the mailbox administrator to reconcile the message before resuming.'
+                : initialSendEligible
                 ? 'Review the email above. If you are happy, approve it. Replies and follow-ups will be recorded in SiteFinder.'
                 : 'Use the status above to decide the next sales action. SiteFinder keeps the Gmail communication history with this project.'}</span>
             </div>
