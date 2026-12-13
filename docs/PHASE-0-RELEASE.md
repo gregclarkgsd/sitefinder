@@ -1,5 +1,40 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 08:32 UTC · deployment 008633b
+
+[CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49087243084)
+passed all four jobs. [Staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf5fiom7kps73d9hda0)
+served 008633b6e77299a6a38b81f7c406282dce549426 with the workspace UI ready.
+Initial state: five synthetic users, four memberships, two jobs and no
+sessions, active workers or pending runs. Rotated the three human passwords
+once; render-ui --catchup --files --expiry passed initial admin and
+dual-viewer checks (eight research rows per company, correct notes, file,
+contact history, personal cutoffs and MCP). Natural expiry due 09:32:47 UTC.
+Renewal, logout, Chromium and cleanup are not established by these reads.
+
+## 13 December 2026, 08:31 UTC · production feed readback
+
+Read-only. Latest completed run 02:00:05–02:00:34 UTC: 1,445 projects,
+1,445 details, zero detail errors, zero new, one changed. Active projects
+and schedules both numbered 1,445; no active detail errors, unchecked
+rows from before the run or null site_closed values. No sync triggered.
+
+The legacy health endpoint initially reported stale markers (07:41:15).
+Opening the signed-in register normally displayed 1,444 active projects
+and health returned ready at 08:30:14 (3,004 markers, 1,445 schedules,
+no cache errors). This is recovery after a read, not proof of a reliable
+background refresh. The public marker file was last modified 03:00:01,
+after import. Using the server's authority rule, 1,444 current IDs matched
+the database, zero live-only and one database-only. No project names,
+IDs or contacts retained here. Do not infer closure from absence.
+
+To repeat: compare the latest ccs_sync_runs counts to active ccs_projects
+and ccs_project_schedule, inspect /health before and after a signed-in
+Projects read, then compare canonical IDs of the current filtered marker
+feed to the active IDs using a full outer join with aggregate counts only.
+Keep the two timestamps distinct. A later source may have different jobs.
+No production configuration, schedule, data or outbound jobs changed.
+
 ## 13 December 2026, 07:37 UTC · hosted workspace passed, production on hold
 
 [Render deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf4lftg1s2s739eed6g)
@@ -23,7 +58,7 @@ This covers synthetic read paths; not writable reviews, a fresh worker or
 token-expiry rehearsal, legacy production, or any external provider.
 See [release order](#release-order-and-stop-conditions) before any rollout.
 
-### Follow-up in the local worktree · not in the hosted release
+### Follow-up to 5c17ff1 · included in 008633b
 
 On Realtime rejoin with a project drawer open, recheck access immediately
 instead of waiting for the periodic check or closing the draft. Standard
@@ -34,7 +69,7 @@ hidden while waiting, the same role retained the draft, and a second
 reconnect as viewer removed the editor. The reopened note was read-only.
 These were simulated connection events and roles, not hosted revocation.
 
-### Contact projection · local only, 07:46 UTC
+### Contact projection · 07:46 UTC, included in 008633b
 
 The workspace list and detail API now withhold structured site contacts
 for closed, unchecked, future-dated or conflicting site status. A closed
@@ -420,8 +455,8 @@ request bodies, environment values or tokens. No handler invoked.
 
 ## Release order and stop conditions
 
-1. **Operations:** scheduled import confirmed above. Verify remaining
-   feed errors, cache timestamp and signed-in reads. Do not invoke a
+1. **Operations:** scheduled import, feed errors, cache and signed-in
+   list checked above. Repeat on any release. Do not invoke a
    sync manually. If stale, isolate importer, schedule and cache failures
    before any rollout; preserve the last good data.
 2. **Database owner:** confirm source rights and historical ownership,
