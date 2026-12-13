@@ -23,6 +23,17 @@ This covers synthetic read paths; not writable reviews, a fresh worker or
 token-expiry rehearsal, legacy production, or any external provider.
 See [release order](#release-order-and-stop-conditions) before any rollout.
 
+### Follow-up in the local worktree · not in the hosted release
+
+On Realtime rejoin with a project drawer open, recheck access immediately
+instead of waiting for the periodic check or closing the draft. Standard
+workspace build passed. In Chromium with the fictional preview, open
+project 42 as each admin and edit a note. Simulate interruption, reconnect
+and invalidation with a delayed access read. The board and draft were
+hidden while waiting, the same role retained the draft, and a second
+reconnect as viewer removed the editor. The reopened note was read-only.
+These were simulated connection events and roles, not hosted revocation.
+
 ## Earlier evidence · superseded where the hosted run above applies
 
 13 December 2026 02:16 UTC · [Staging-only private file bridge](../deploy/README.md#private-file-bridge)

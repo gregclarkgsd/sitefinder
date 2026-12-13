@@ -362,10 +362,11 @@ function Selected({
   const [connection, setConnection] = useState<Connection>("connecting");
   const [pendingUpdate, setPendingUpdate] = useState(false);
   const drawerOpen = useRef(false);
-  // A routine credential renewal should not unmount a valid editor. Check
-  // the role now instead of waiting for the next register heartbeat.
-  const [verified, confirm] = useState(renewal);
-  const checking = verified !== renewal;
+  // Activity may have been missed while disconnected. An open drawer
+  // defers list refreshes, but must never defer the access check.
+  const [rejoin, recheck] = useState(0);
+  const [verified, confirm] = useState({ renewal, rejoin });
+  const checking = verified.renewal !== renewal || verified.rejoin !== rejoin;
   useEffect(() => {
     if (!checking) return;
     const controller = new AbortController();
@@ -379,16 +380,16 @@ function Selected({
       const current = await response.json();
       if (current.workspace !== team.id || current.role !== lastRole.current)
         throw Error();
-      if (!controller.signal.aborted) confirm(renewal);
+      if (!controller.signal.aborted) confirm({ renewal, rejoin });
     }
     verify().catch(() => {
       if (controller.signal.aborted) return;
       show(null);
-      confirm(renewal);
+      confirm({ renewal, rejoin });
       refresh((n) => n + 1);
     });
     return () => controller.abort();
-  }, [checking, team.id, read, renewal]);
+  }, [checking, team.id, read, renewal, rejoin]);
   const updateDrawer = useCallback(
     (open: boolean) => {
       drawerOpen.current = open;
@@ -420,6 +421,8 @@ function Selected({
       (status) => {
         window.clearTimeout(handshake);
         setConnection(status);
+        if (status === "connected" && drawerOpen.current)
+          recheck((n) => n + 1);
       },
     );
     return () => {

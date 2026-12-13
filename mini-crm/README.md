@@ -156,7 +156,8 @@ legacy Render URL. No service key, provider credentials or legacy
 client required. Do not point this at the single-company database. No persistent browser
 login: reload requires signing in again. Access is rechecked on tab return.
 
-When a token renews in the foreground the board and drawers are hidden
+When a token renews or live updates reconnect with a project drawer open,
+the board and drawers are hidden
 during the role check. Same session, same role: continue editing the note.
 If access changes, reopen the record under the new permissions. Never rely
 on unsaved notes surviving a tab switch, reload, logout or connection loss.
