@@ -791,7 +791,12 @@ function Board({
             </div>
           )}
           {section === "Connections" ? (
-            <Connections team={team} read={read} preview={preview} />
+            <Connections
+              team={team}
+              read={read}
+              preview={preview}
+              rehearsal={role === "admin" && Boolean(preview || stagingLabel)}
+            />
           ) : section === "Research" ? (
             <Research
               team={team.id}

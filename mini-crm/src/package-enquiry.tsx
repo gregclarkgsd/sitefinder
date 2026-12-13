@@ -55,17 +55,13 @@ function hold({ project: p, detail, today, pendingUpdate }: Context) {
     return "Confirm the programme dates first.";
 }
 
-export function PackageEnquiry(props: Context) {
-  const { workspace, project } = props;
-  const sample = workspace.sample;
-  const [trade, setTrade] = useState(sample?.trade ?? "");
-  const [timing, setTiming] = useState(false);
-  const [captured, setCaptured] = useState(() => sample?.captured(project.Id));
-  const [expanded, toggle] = useState(Boolean(captured));
-  const reason = hold(props);
-  if (reason) return <small className="muted">{reason}</small>;
-  const scope = trade.trim();
-  const draft = captured ?? {
+export function packageDraft(
+  sender: string,
+  project: Pick<Project, "Name" | "MainContractor" | "LaId">,
+  scope: string,
+  timing: boolean,
+) {
+  return {
     subject:
       project.Name + " · " + scope + (timing ? " programme" : " enquiry"),
     body: [
@@ -80,9 +76,23 @@ export function PackageEnquiry(props: Context) {
       timing
         ? "When do you expect this work to start on site? Is there a good time to call before you choose a subcontractor?"
         : "We’d like to quote. Are you still inviting prices? If so, when are they due and when do you expect the work to start on site?",
-      "Many thanks,\n" + workspace.name,
+      "Many thanks,\n" + sender,
     ].join("\n\n"),
   };
+}
+
+export function PackageEnquiry(props: Context) {
+  const { workspace, project } = props;
+  const sample = workspace.sample;
+  const [trade, setTrade] = useState(sample?.trade ?? "");
+  const [timing, setTiming] = useState(false);
+  const [captured, setCaptured] = useState(() => sample?.captured(project.Id));
+  const [expanded, toggle] = useState(Boolean(captured));
+  const reason = hold(props);
+  if (reason) return <small className="muted">{reason}</small>;
+  const scope = trade.trim();
+  const draft =
+    captured ?? packageDraft(workspace.name, project, scope, timing);
   if (!expanded)
     return (
       <Button

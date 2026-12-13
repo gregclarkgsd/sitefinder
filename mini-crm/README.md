@@ -26,6 +26,11 @@ email and domain as each admin. Alder shows the employer link; Birch requires
 manual review. A viewer has no comparison action. This offline demo makes
 no provider requests. [Sandbox limits](../docs/PHASE-0-SANDBOX.md#test-contact-comparison).
 
+In **Connections → Test inbox**, choose a package question, save it,
+then simulate a reply and an opt-out. The example uses one buyer across
+two fictional jobs. Leaving Connections clears it. This is independent
+of project drafts, the real mailbox and the contact history in the table.
+
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
 are examples in the preview. In **New yesterday** or **New in last 30 days**,

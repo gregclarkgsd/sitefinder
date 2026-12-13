@@ -3,6 +3,7 @@ import { Building2, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Read, Team } from "./projects";
 import { AttioCheck } from "./attio-check";
+import { TestInbox } from "./test-inbox";
 
 const providers = {
   attio: {
@@ -321,10 +322,12 @@ export function Connections({
   team,
   read,
   preview,
+  rehearsal,
 }: {
   team: Team;
   read: Read;
   preview?: boolean;
+  rehearsal: boolean;
 }) {
   const [state, set] = useState<State | null>();
   const [attempt, retry] = useState(0);
@@ -400,6 +403,7 @@ export function Connections({
             ))}
           </div>
         )}
+        {state?.admin && rehearsal && <TestInbox key={team.id} team={team} />}
         {state && team.syntheticFile && (
           <WorkspaceFile team={team} read={read} />
         )}

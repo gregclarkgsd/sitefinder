@@ -78,6 +78,25 @@ This inbox is in tab memory only; reload clears it. No delivery address,
 provider or send path. The signed-in UI can preview a typed trade on
 eligible projects but has no inbox. Build passed; hosted run pending.
 
+## Test inbox · 13 December, 01:32 UTC
+
+In the local candidate, open **Connections → Test inbox** as either
+synthetic admin. The two example jobs are separate from the project
+drawer and live only on that screen. The hosted fixture jobs have
+incomplete dates and Birch already has a call. Do not bypass their holds.
+
+1. Select timing, save one draft. Both jobs still show No contact logged.
+2. Simulate a buyer reply. Only the first job shows Reply received.
+3. Simulate an opt-out. Both jobs show Do not contact for the shared
+   address. The first still counts as contacted.
+4. Reset, save and opt out directly: no prior reply. Leave Connections
+   and return: no draft. A viewer has no test inbox.
+
+Both admin and viewer paths passed offline and in the compiled signed-in
+UI with intercepted Auth and workspace responses. No API mutation,
+mailbox, Attio or register change. This exercises draft text and the
+register classifier, not provider events or delivery. Not deployed.
+
 ## Temporary Gmail pairing · 12 December, 23:48 UTC
 
 An alternative to importing a refresh token. Code only, disabled by default.
