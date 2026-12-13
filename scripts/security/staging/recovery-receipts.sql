@@ -17,7 +17,7 @@ create table recovery_review.receipts (
   hold text check(hold in ('source rights not confirmed','no single reviewed owner',
     'ambiguous project key','raw source pending','requires separate review',
     'suppression review required','unresolved opt-out','communication review required',
-    'dependent history pending','actor mismatch','unresolved parent')),
+    'dependent history pending','actor mismatch','unresolved parent','lead opt-out')),
   rolled_back_at timestamptz not null default transaction_timestamp()
 );
 alter table recovery_review.receipts enable row level security;

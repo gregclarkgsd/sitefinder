@@ -77,7 +77,7 @@ begin
   return result;
 end $$;
 
-create temp table masked_rows(kind text not null,payload jsonb not null) on commit drop;
+create temp table masked_rows(kind text not null,payload jsonb not null,lead_optout boolean) on commit drop;
 revoke all on masked_rows from public,anon,authenticated,service_role;
 do $$ declare p record;
 begin
@@ -85,7 +85,7 @@ begin
     -- Keep the raw values in the source query only. Presence of unsafe
     -- content still needs to veto a transfer (including an empty string).
     execute format($sql$
-      insert into pg_temp.masked_rows
+      insert into pg_temp.masked_rows(kind,payload)
       select $1, (select jsonb_object_agg(k,case
           when k=any($2) then v
           when v='null'::jsonb then v
@@ -100,3 +100,14 @@ begin
     $sql$,p.relation) using p.kind,p.keep_fields,p.mask_fields,p.reference_only;
   end loop;
 end $$;
+
+-- Check every lead, not just the site's marker. Preserve the hold even
+-- when the project already has a different reason for quarantine. Keep
+-- the recipient, matching address and suppression ID out of the snapshot.
+update pg_temp.masked_rows m set lead_optout=exists(
+  select from public.outreach_suppressions s
+  where lower(btrim(s.email))=lower(btrim(l.recipient_email))
+)
+from public.outreach_leads l
+where m.kind='lead' and m.payload->>'id'=l.id::text;
+alter table pg_temp.masked_rows add check ((kind='lead')=(lead_optout is not null));

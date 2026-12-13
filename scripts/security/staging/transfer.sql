@@ -11,7 +11,8 @@ do $$ begin
         or btrim(project_id)='' or btrim(source_id)=''
         or source_id is distinct from (case when kind in ('task','lead','communication','suppression','link','reply')
           then payload->>'id' else project_id end))
-    or exists(select from pg_temp.transfer where ownership is not null or hold is not null)
+    or exists(select from pg_temp.transfer where ownership is not null or hold is not null
+      or (kind='lead')<>(lead_optout is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
 end $$;
 
@@ -52,7 +53,7 @@ where kind='project' and ownership is not null and (
 
 -- A missing mail history must never look like a fresh opportunity. Do not
 -- partially restore a project when any dependent row is unsafe or unsupported.
-update pg_temp.transfer set hold='requires separate review'
+update pg_temp.transfer set hold=case when lead_optout then 'lead opt-out' else 'requires separate review' end
 where kind not in ('project','note','save','task','tracking','communication','suppression');
 
 -- A suppression belongs to a workspace independently of projects, including

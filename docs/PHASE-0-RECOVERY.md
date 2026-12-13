@@ -46,12 +46,12 @@ publications, cron or provider settings travel with these records.
 4. The [offline exercise](../scripts/security/staging/transfer-test.sql)
    uses **fictional data only** in an empty isolated PostgreSQL 17 cluster.
    Run `bash scripts/security/hosted/offline.sh` with Node 22 and the PostgreSQL
-   tools on PATH. Eleven input types: 59 synthetic rows, 14 accepted across
-   seven tables, 45 held. Both authenticated users saw only their own seven
+   tools on PATH. Eleven input types: 61 synthetic rows, 14 accepted across
+   seven tables, 47 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
-### Masking and rollback evidence · 13 December 16:24 UTC
+### Masking and rollback evidence · 13 December 16:54 UTC
 
 The [source projection](../scripts/security/staging/mask-source.sql) checks
 column names for all eleven relations before emitting a snapshot. An extra
@@ -64,10 +64,17 @@ in addition to the four previously disputed entries.
 
 After rolling back the workspace, a separate transaction records only
 random receipt IDs, kind, hold reason and rollback time. A [new connection](../scripts/security/staging/check-receipts.sql)
-verified 59 receipts including 45 holds, no publication or app-role access
+verified 61 receipts including 47 holds, no publication or app-role access
 and no restored contractors, users or projects. The original dataset,
 address map and receipt-to-input mapping do not survive the exercise.
 These receipts cannot locate real records or recover an interrupted run.
+
+The source also checks each lead's recipient against the normalised
+suppression list. The snapshot carries a required boolean on lead rows,
+not a recipient, address token or matching suppression ID. Two lead-only
+matches stayed flagged in the receipts, even with another recipient on
+the project or a raw-data hold. This is a hold signal, not a claim about
+ownership, consent or outreach eligibility. All lead history remains private.
 
 This is a synthetic control, not anonymisation of production data. Keys,
 actor UUIDs and dates are fictional here. A real exercise still needs

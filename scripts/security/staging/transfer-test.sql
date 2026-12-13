@@ -52,6 +52,11 @@ insert into public.outreach_leads(project_id,project_name,recipient_email,status
   values('mail-pending','mail-pending','nobody@example.test','queued');
 insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_message_id,outcome,confidence,evidence)
   select id,project_id,'fixture','manual_review',0,'synthetic' from public.outreach_leads;
+-- Alternate recipients match an opt-out even with no matching marker,
+-- multiple leads or a project that is already held for raw data.
+insert into public.outreach_leads(project_id,project_name,recipient_email,status) values
+  ('mail-pending','canary',' Mixed@Example.Test ','suppressed'),
+  ('46','canary',' TWO@EXAMPLE.TEST ','suppressed');
 insert into public.outreach_communications(project_id,direction,channel,status,created_by,occurred_at,body)
   select p,'internal',channel,'logged',('10000000-0000-4000-8000-00000000000'||actor)::uuid,
     now()-interval '1 day', 'synthetic history '||p
@@ -80,7 +85,8 @@ do $$ begin
   end;
   if exists(select from pg_temp.masked_rows where payload::text ~*
       'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
-    or (select count(*) from pg_temp.masked_rows)<>59
+    or (select count(*) from pg_temp.masked_rows)<>61
+    or (select count(*) from pg_temp.masked_rows where lead_optout)<>2
     or (select count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>8
     or (select payload->>'marker_email' from pg_temp.masked_rows where kind='project' and payload->>'project_id'='one')
       is distinct from pg_temp.mask_address('one@example.test')
@@ -126,6 +132,7 @@ insert into decisions
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed) join public.tenants t using(slug);
 create temp table transfer (
   receipt_id uuid unique not null default gen_random_uuid(),
+  lead_optout boolean,
   kind text not null, source_id text not null, payload jsonb not null,
   project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
@@ -138,9 +145,9 @@ insert into suppression_decisions
   from jsonb_array_elements(:'legacy_reviews'::jsonb) s
   join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
-insert into transfer(kind,source_id,payload)
-  select kind,coalesce(payload->>'id',payload->>'project_id'),payload
-  from jsonb_to_recordset(:'legacy_batch'::jsonb) m(kind text,payload jsonb);
+insert into transfer(kind,source_id,payload,lead_optout)
+  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout
+  from jsonb_to_recordset(:'legacy_batch'::jsonb) m(kind text,payload jsonb,lead_optout boolean);
 \unset legacy_batch
 \unset legacy_reviews
 \unset legacy_actors
@@ -151,7 +158,9 @@ select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>45
+    or (select count(*) from transfer where hold is not null)<>47
+    or (select array_agg(project_id order by project_id) from transfer where kind='lead' and hold='lead opt-out')
+       is distinct from array['46','mail-pending']
     or (select count(*) from transfer where hold='requires separate review')<>4
     or (select count(*) from transfer where hold='ambiguous project key')<>4
     or (select count(*) from transfer where hold='raw source pending')<>3
@@ -217,7 +226,7 @@ do $$ begin
     or exists(select from public.outreach_suppressions)
     or exists(select from pg_temp.transfer t full join pg_temp.results r using(receipt_id,kind)
       where t.receipt_id is null or r.receipt_id is null)
-    or (select count(*) from transfer where hold is null and ownership is null)<>59
+    or (select count(*) from transfer where hold is null and ownership is null)<>61
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;

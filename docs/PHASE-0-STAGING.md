@@ -499,7 +499,11 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
-13 Dec, 16:24 UTC: [masked recovery](PHASE-0-RECOVERY.md), 59 rows.
+13 Dec, 16:54 UTC: [masked recovery](PHASE-0-RECOVERY.md), 61 rows.
+14 restored, 47 held. Alternate-recipient opt-outs now survive as private
+hold reasons, without copying the address into the lead snapshot.
+
+13 Dec, 16:24 UTC: earlier exercise, 59 rows.
 14 restored, 45 held, including duplicate and invalid opt-outs. After
 rollback a fresh connection verified restricted receipts without payloads.
 
@@ -529,8 +533,8 @@ and no provider, lead or sender/recipient link was eligible. A suppression
 needs its own reviewed ownership and source permission, even if its creator
 is no longer recorded. Four disputed or unapproved suppressions stayed
 private. A matching project was held despite having an approved owner.
-This comparison covers only the project marker email, not every possible
-contact, alias or domain; it is not clearance to contact anyone.
+That earlier comparison covered only the project marker email. Neither
+comparison covers every possible contact, alias or domain or clears outreach.
 
 This is **not** a migration tool: no production snapshot, persistent quarantine,
 all-table mapping or business sign-off. Those remain release gates.
