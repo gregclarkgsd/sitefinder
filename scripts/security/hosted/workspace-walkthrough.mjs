@@ -163,6 +163,15 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const domains=['alder.test','birch.test'];
           await p.locator('tbody').getByText(domains[t],{exact:true}).first().waitFor();
           assert.equal(await p.locator('tbody').getByText(domains[1-t],{exact:true}).count(),0);
+          if(renderRevision && catchup){
+            mark('buying role '+i+':'+t);
+            const role=p.getByRole('combobox',{name:'Buying role'});
+            await role.selectOption('qs');
+            await p.getByText('No matching results.',{exact:true}).waitFor();
+            await role.selectOption('procurement');
+            await p.locator('tbody').getByText('Buyer',{exact:true}).first().waitFor();
+            assert.equal(await p.locator('tbody').getByText(domains[1-t],{exact:true}).count(),0);
+          }
           await p.locator('tbody button.name').first().click();
           await p.getByRole('dialog').getByText('Approved',{exact:true}).waitFor();
           if(renderRevision) assert.equal(await p.getByRole('button',{name:/^(Approve|Reject|Investigate)$/}).count(),0);

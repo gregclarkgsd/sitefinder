@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { buyerRole, buyerResearch } from './src/projectInbox.js';
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
@@ -11,6 +12,21 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 const a = '20000000-0000-0000-0000-000000000001';
 const b = '20000000-0000-0000-0000-000000000002';
 const userId = '10000000-0000-0000-0000-000000000001';
+
+test('company and site lists use consistent buyer titles without promoting generic surveyors', () => {
+  for (const [role, titles] of Object.entries({
+    qs: ['Senior QS','SQS','Q.S.', 'Quantity-Surveyor'],
+    commercial: ['Head of Commercial','Commercial Manager'],
+    procurement: ['Buyer','Head of Procurement','Purchasing Officer'],
+    other: ['Land Surveyor','Surveyor','Commercial Assistant', 'Site Manager', '', undefined],
+  })) for (const title of titles) {
+    assert.equal(buyerRole(title), role);
+    const project = {SiteClosed:false, SiteDetailsCheckedAt:'2025-09-01', Contact:{group:'none'},
+      SiteContact:{name:'Fixture',role:title}};
+    assert.equal(buyerResearch(project),role === 'other' ? 'other' : 'possible');
+    assert.equal(buyerResearch({...project,SiteContact:{role:title}}),'missing');
+  }
+});
 
 test('buyer research uses only checked jobs in the selected workspace and keeps contact evidence separate', async t => {
   for (const team of ['Alder','Birch']) {

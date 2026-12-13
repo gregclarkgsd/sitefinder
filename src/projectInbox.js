@@ -53,21 +53,30 @@ export function matchesContact(p, filter) {
   if (filter === 'queued') return record?.group === 'queued';
   if (filter === 'review') return !record || record.group === 'review';
   if (filter === 'new_uncontacted') return newDiscovery(p) && record?.group === 'none' &&
-    !record.contacted && !record.last && buyerResearch(p) !== null;
+    !record.contacted && !record.last && researchEligible(p);
   return false;
 }
 
-// A title is a lead for research, never proof of purchasing authority.
-// Keep all sites that require manual review out of this worklist.
-export function buyerResearch(project) {
+function researchEligible(project) {
   const record = project.Contact;
-  if (project.SiteClosed !== false || siteCheckNeeded(project) ||
-      !['none','queued','contacted'].includes(record?.group) ||
-      record.quoteReview || record.label === 'History unavailable') return null;
+  return project.SiteClosed === false && !siteCheckNeeded(project) &&
+    ['none','queued','contacted'].includes(record?.group) &&
+    !record.quoteReview && record.label !== 'History unavailable';
+}
+
+// Titles guide research only. A general surveyor is not necessarily a QS.
+export function buyerRole(title) {
+  const role = typeof title === 'string' ? title.replace(/[\s‐‑–-]+/g, ' ') : '';
+  if (/\b(?:quantity surveyor|s?Q\.?S)\b/i.test(role)) return 'qs';
+  if (/\b(?:commercial (?:manager|director|lead|head)|head of commercial)\b/i.test(role)) return 'commercial';
+  if (/\b(?:buyer|(?:procurement|purchasing) (?:manager|director|lead|officer|specialist|head)|head of (?:purchasing|procurement))\b/i.test(role)) return 'procurement';
+  return 'other';
+}
+
+export function buyerResearch(project) {
+  if (!researchEligible(project)) return null;
   if (!project.SiteContact?.name?.trim()) return 'missing';
-  const role = project.SiteContact.role?.trim() || '';
-  return /\b(?:quantity[ -]+surveyor|qs|commercial[ -]+(?:manager|director|lead)|head of commercial|procurement[ -]+(?:manager|director|lead)|buyer)\b/i.test(role)
-    ? 'possible' : 'other';
+  return buyerRole(project.SiteContact.role) === 'other' ? 'other' : 'possible';
 }
 
 // Project activity is not a conversation with the contractor. Correlate

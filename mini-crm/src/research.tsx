@@ -22,6 +22,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
+import { buyerRole } from "../../src/projectInbox.js";
 import {
   displayDate,
   type Read,
@@ -180,8 +181,12 @@ export function CompanyResearch(props: CompanyProps) {
   );
 }
 
-const buyingRole =
-  /\b(surveyors?|commercial|buyers?|buying|procurement|qs|sqs|purchasing)\b/i;
+const roleLabels = {
+  qs: "Quantity surveying",
+  commercial: "Commercial management",
+  procurement: "Buying & procurement",
+  other: "Other or unknown role",
+};
 function BuyerList({ team, read, company }: CompanyProps) {
   const { rows, error, refresh } = useResearch(team, read);
   if (error)
@@ -201,7 +206,7 @@ function BuyerList({ team, read, company }: CompanyProps) {
     )
     .sort(
       (a, b) =>
-        Number(buyingRole.test(b.title)) - Number(buyingRole.test(a.title)) ||
+        Number(buyerRole(a.title) === "other") - Number(buyerRole(b.title) === "other") ||
         a.name.localeCompare(b.name),
     );
   return (
@@ -251,18 +256,20 @@ function Results({
   preview?: boolean;
 }) {
   const [status, filter] = useState("");
+  const [role, setRole] = useState("");
   const [selected, open] = useState<Candidate | null>(null);
   const data = useMemo(
     () =>
       rows.filter(
         (r) =>
           (!status || r.decision === status) &&
+          (!role || buyerRole(r.title) === role) &&
           [r.name, r.title, r.company, r.domain]
             .join(" ")
             .toLowerCase()
             .includes(query.toLowerCase().trim()),
       ),
-    [status, query, rows],
+    [status, role, query, rows],
   );
   const columns: ColumnDef<Candidate>[] = [
     {
@@ -331,6 +338,17 @@ function Results({
           Research results<span>· {data.length}</span>
         </h1>
         <div className="actions">
+          <select
+            className="field"
+            aria-label="Buying role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+          >
+            <option value="">All roles</option>
+            {Object.entries(roleLabels).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
           <select
             className="field"
             aria-label="Review status"

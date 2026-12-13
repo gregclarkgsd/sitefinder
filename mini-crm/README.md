@@ -53,6 +53,11 @@ Workspace agent equivalent: `search_projects` with
 already contacted and queued jobs. Add `new_since`, contractor or location
 to narrow the list. A title match does not confirm package responsibility.
 
+In **Research**, filter by quantity surveying, commercial management,
+buying & procurement or other roles. Combine with a company search and
+review status. The company drawer prioritises the same titles as project
+search. A general surveyor is still listed but isn't assumed to be a QS.
+
 **Since my review** is a personal catch-up list. In the demo choose
 Admin → Alder Finishes → Since my review. Two new jobs, one with no
 logged contact. Return to All new → Mark reviewed. That records the
