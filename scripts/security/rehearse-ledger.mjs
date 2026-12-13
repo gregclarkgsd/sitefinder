@@ -107,11 +107,19 @@ try {
   assert.deepEqual(application('sf_recovery'),baseline,'Backup changed the application');
   assert.equal(originalMatches('sf_recovery'),'t');
   console.log('PASS fresh database restore, grants, RLS and publication');
+  run('createdb',[...connection,'-T','sf_recovery','sf_before']);
+  // Reproduce the old split write outside the clean restore used below.
+  run('psql',[...psql('sf_before'),'-f',join(stage,'legacy-import-before.sql')]);
+  console.log('REPRODUCED two running imports and a queued lead without its schedule');
   sql("update public.project_notes set note='changed' where project_id='site42'",'sf_recovery');
   assert.notEqual(application('sf_recovery').hash,baseline.hash);
   sql('revoke update on public.ccs_project_schedule from service_role','sf_recovery');
   assert.throws(()=>application('sf_recovery'),/Importer access incomplete/);
   console.log('PASS detected changed note and missing importer grant in disposable copy');
+  // Restore the fixture's deliberately removed grant and changed note
+  // before using this copy to rehearse candidate application changes.
+  sql("grant update on public.ccs_project_schedule to service_role; update public.project_notes set note='Keep this note' where project_id='site42'",'sf_recovery');
+  assert.deepEqual(application('sf_recovery'),baseline,'Original application not restored');
   const restore = run('pg_restore',['-a','-n','supabase_migrations','-t','schema_migrations','-f','-',archive]);
   assert.match(restore,/^COPY supabase_migrations\.schema_migrations \(version, name, statements\) FROM stdin;$/m);
   verify('before');
@@ -163,6 +171,9 @@ try {
   console.log('PASS four distinct preflights at 59, one durable reservation');
   fixture('legacy-dispatch-outcomes');
   console.log('PASS unknown, rejection, receipt, replay and last-slot checks');
+  fixture('legacy-import');
+  fixture('legacy-import-outcomes');
+  console.log('PASS atomic catalogue, schedule, queue, active IDs and discovery history');
 } finally {
   run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
   assert.match(cwd,/^\/tmp\/sf-ledger-[a-zA-Z0-9]{6}$/);

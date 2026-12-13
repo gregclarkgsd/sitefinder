@@ -29,6 +29,29 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:40 UTC · [Legacy import publication proposal](../scripts/security/staging/legacy-import.sql)
+  only in the disposable restore. The old schema admitted two running
+  attempts and a separately committed project and queued lead survived a
+  failed schedule write. This does not explain a specific production
+  discrepancy. Candidate uses a single running import and publishes both
+  projections, trigger writes and the matching receipt together. No page
+  write fallback. A lost response cannot overwrite a completed run or
+  authorise downstream CRM work. Node 22 + PostgreSQL 17:
+  `node scripts/security/rehearse-ledger.mjs`. The deliberate importer
+  grant removal and note change are now reversed and the restore rechecked
+  before application tests. Forced failure rolled back, 1,445 fictional
+  rows reconciled including a failed detail, second import added and
+  changed zero rows. The repeat initially exposed an incorrect comparison
+  against an unverified detail hash; fixed and retested. Deno intercepted
+  HTTP: duplicate run, lost/wrong receipt, RPC refusal, verified success.
+  12 Deno and 164 Node tests plus build passed. No hosted payload/timeout
+  claim. **No deployment**: requires a separately reviewed database
+  change, prior running-job reconciliation, matching caller, exclusive
+  cutover and rollback; do not install the offline fixture or deploy the
+  handler alone. Keep mirror and scheduler off during rehearsal.
+- [29237ac CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49173297028)
+  passed all four checks. Offline SQL is exercised separately.
+
 - 22:34 UTC · Legacy dispatch reservation, **offline only**. Before the
   change a simulated busy mailbox still reached submission. Both manual
   and follow-up handlers now require a one-use ticket. The SQL is an
