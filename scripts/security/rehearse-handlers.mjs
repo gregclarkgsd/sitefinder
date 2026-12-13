@@ -200,6 +200,11 @@ try {
   assert.throws(()=>sql("update legacy_dispatch.pending set prior_message='wrong';\n"+
     stage('legacy-contained').replace('set transaction read only;',''),'sf_incident'),
     /Unconfirmed follow-up evidence incomplete/);
+  for(const change of ["update public.outreach_suppressions set email='wrong@example.test'",
+    "update public.outreach_mailbox_state set gmail_history_id='125'"]){
+    assert.throws(()=>sql(change+';\n'+stage('legacy-contained').replace('set transaction read only;',''),'sf_incident'),
+      /Late opt-out or pending cursor lost/);
+  }
   assert.throws(()=>sql("grant update (status) on public.ccs_sync_runs to service_role;\n"+
     stage('legacy-contained').replace('set transaction read only;',''),'sf_incident'),
     /Restored writer or private access remains/);

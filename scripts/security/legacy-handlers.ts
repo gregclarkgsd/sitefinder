@@ -45,6 +45,7 @@ let loseReceipt=false;
 let lost=0;
 let submissions=0;
 let profileHistory='123';
+let lateOptOut=false;
 let unexpected=0;
 const stamp=new Date().toISOString();
 globalThis.fetch=async (input,init)=>{
@@ -68,7 +69,9 @@ globalThis.fetch=async (input,init)=>{
     if(url.pathname.endsWith('/history') && url.searchParams.get('startHistoryId')==='123')
       return Response.json({historyId:profileHistory,history:[{id:profileHistory,
         messagesAdded:[{message:{id:profileHistory==='124'?'fixture-receipt':'unknown'}}]}]});
-    if(url.pathname.endsWith('/messages/unknown')) return Response.json({id:'unknown',labelIds:['INBOX']});
+    if(url.pathname.endsWith('/messages/unknown')) return Response.json({id:'unknown',labelIds:['INBOX'],
+      ...(lateOptOut?{threadId:'thread',snippet:'Please unsubscribe',internalDate:String(Date.now()),
+        payload:{headers:[{name:'From',value:'Test Buyer <buyer1446@example.test>'}]}}:{})});
     if(url.pathname.endsWith('/messages/send')){
       const message=await req.json();
       submissions++;
@@ -84,7 +87,8 @@ await import('../../supabase/functions/sync-ccs-projects/index.ts');
 await import('../../supabase/functions/send-approved-outreach/index.ts');
 await import('../../supabase/functions/sync-approved-leads-to-attio/index.ts');
 await import('../../supabase/functions/process-outreach-followups/index.ts');
-assert.equal(handlers.length,4);
+await import('../../supabase/functions/gmail-outreach-webhook/index.ts');
+assert.equal(handlers.length,5);
 
 async function table(path:string,method='GET',data?:object){
   const r=await fetch(api+'/rest/v1/'+path,{method,body:JSON.stringify(data),
@@ -193,3 +197,25 @@ assert.equal((await table(mailboxPath))[0].gmail_history_id,'123');
 assert.equal(unexpected,0);
 assert.deepEqual(await table('outreach_leads?select=status&id=eq.'+lead.id),[{status:'reconciliation_required'}]);
 console.error('PASS follow-up without receipt held for review, replay blocked');
+
+// A late opt-out must still be captured while submission is ambiguous.
+// Leave the held thread and the old cursor intact, even on push replay.
+lateOptOut=true;
+profileHistory='125';
+await table(mailboxPath,'PATCH',{watch_expiration:stamp,last_error:'Simulated expired watch'});
+delete env.SITEFINDER_LEGACY_DELIVERY;
+delete env.SITEFINDER_LEGACY_DELIVERY_OPERATORS;
+const notification=JSON.stringify({message:{data:btoa(JSON.stringify({emailAddress:sender,historyId:profileHistory}))}});
+for(let delivery=0;delivery<2;delivery++){
+  const response=await handlers[4](new Request(api+'?token=webhook-only',{method:'POST',body:notification}));
+  const result=await response.json();
+  assert.equal(response.status,409,JSON.stringify(result));
+  assert.deepEqual([result.held,result.processed],[1,0]);
+  assert.deepEqual(await table('outreach_suppressions?select=email,source'),
+    [{email:lead.recipient_email,source:'gmail-reply'}]);
+  assert.equal((await table(mailboxPath))[0].gmail_history_id,'123');
+  assert.deepEqual(await table('outreach_leads?select=status&id=eq.'+lead.id),[{status:'reconciliation_required'}]);
+}
+assert.equal(submissions,2);
+assert.equal(unexpected,0);
+console.error('PASS late opt-out and replay preserved on an expired watch without clearing the pending send');

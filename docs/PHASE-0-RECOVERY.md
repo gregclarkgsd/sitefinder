@@ -20,6 +20,12 @@ on their own or use them as operational scripts.
 1. The sender records one simulated delivery and receives no answer for
    its follow-up. A pre-upgrade archive alone would lose both outcomes.
    Keep the later state. The lead needs reconciliation, not another attempt.
+   With outbound disabled, the watch expired and the operator delivery
+   grant absent, simulate an exact buyer opt-out via the incoming handler
+   twice. Both pushes report the held thread (409); the second database
+   insert deliberately encounters 23505 and the handler confirms the
+   existing address. Expect one suppression, no new delivery evidence,
+   no checkpoint advance and no automatic disposition of that thread.
 2. A second database session holds an import open. The
    [stop](../scripts/security/staging/legacy-contain.sql) refuses the lock
    immediately, retaining the import and queue grants and unresolved ticket.
@@ -31,8 +37,11 @@ on their own or use them as operational scripts.
    dump hash, [access and receipt chain](../scripts/security/staging/legacy-contained.sql)
    on both. 1,446 active dates; one confirmed communication, one private
    receipt, one pending ticket for the same lead and actor. Changing its
-   prior message or granting status-column update on the import table
-   fails acceptance independently. Both changes roll back before recheck.
+   prior message, switching the suppressed address, advancing the held
+   cursor or granting status-column update on the import table fails
+   acceptance independently. Each change rolls back before recheck.
+   This proves preservation of the suppression, not retention of the
+   inbound message itself. Review held messages separately.
 
 **Operational limits:** this stops the simulated app roles, including
 inbound writes. It cannot stop already issued provider calls, revoke tokens,

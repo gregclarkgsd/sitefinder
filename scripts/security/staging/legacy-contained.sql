@@ -35,6 +35,12 @@ do $$ begin
         and l.status='reconciliation_required' and l.send_claimed_at=p.claimed_at
         and l.follow_up_step=p.claimed_step and r.message_id='fixture-receipt')
     then raise exception 'Unconfirmed follow-up evidence incomplete'; end if;
+  if (select count(*) from public.outreach_suppressions)<>1 or not exists (
+      select from legacy_dispatch.pending p
+      join public.outreach_suppressions s on s.email=p.recipient and s.source='gmail-reply'
+      join public.outreach_mailbox_state m on m.mailbox_email=p.sender and m.connected_by=p.actor
+      where m.gmail_history_id='123' and m.watch_expiration<=now() and m.last_error is not null)
+    then raise exception 'Late opt-out or pending cursor lost'; end if;
 end $$;
 set local role anon;
 select count(*) from public.ccs_project_schedule where is_active;
