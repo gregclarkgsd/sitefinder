@@ -499,6 +499,10 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
+13 Dec, 18:37 UTC: [70 inputs](PHASE-0-RECOVERY.md), 14 restored,
+56 held. Revocation in both orders, empty control, per-relation totals,
+unassigned CRM links, opt-out whitespace and receipt rejection passed.
+
 13 Dec, 18:06 UTC: [masked recovery](PHASE-0-RECOVERY.md), 68 rows.
 14 restored, 54 held. One recorded unsubscribe without a suppression entry
 protected the original lead, a second recipient match and a marker-only job.

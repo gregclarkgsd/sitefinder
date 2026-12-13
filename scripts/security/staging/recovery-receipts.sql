@@ -24,9 +24,21 @@ alter table recovery_review.receipts enable row level security;
 revoke all on recovery_review.receipts from public,anon,authenticated,service_role;
 insert into recovery_review.receipts(receipt_id,kind,hold)
   select * from jsonb_to_recordset(:'receipts'::jsonb) r(receipt_id uuid,kind text,hold text);
+-- Do not commit if a kind disappeared or counts shifted between relations.
+create temp table receipt_counts(kind text primary key, inputs bigint not null) on commit drop;
+revoke all on receipt_counts from public,anon,authenticated,service_role;
+insert into receipt_counts select * from jsonb_to_recordset(:'legacy_counts'::jsonb) i(kind text,inputs bigint);
+\unset legacy_counts
+do $$ begin
+  if (select count(*) from pg_temp.receipt_counts)<>11 or exists(
+    select from pg_temp.receipt_counts i full join
+      (select kind,count(*) total from recovery_review.receipts group by kind) r using(kind)
+    where i.inputs is distinct from coalesce(r.total,0))
+    then raise exception 'Receipt reconciliation failed'; end if;
+end $$;
 \if :{?disconnect_receipts}
   do $$ begin
-    if (select count(*) from recovery_review.receipts)<>68 then
+    if (select count(*) from recovery_review.receipts)<>70 then
       raise exception 'Expected the full uncommitted receipt set';
     end if;
   end $$;

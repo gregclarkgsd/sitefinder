@@ -46,10 +46,33 @@ publications, cron or provider settings travel with these records.
 4. The [offline exercise](../scripts/security/staging/transfer-test.sql)
    uses **fictional data only** in an empty isolated PostgreSQL 17 cluster.
    Run `bash scripts/security/hosted/offline.sh` with Node 22 and the PostgreSQL
-   tools on PATH. Eleven input types: 68 synthetic rows, 14 accepted across
-   seven tables, 54 held. Both authenticated users saw only their own seven
+   tools on PATH. Eleven input types: 70 synthetic rows, 14 accepted across
+   seven tables, 56 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
+
+### Restored access and reconciliation · 13 December 18:37 UTC
+
+Counts now come directly from the eleven fictional source relations and
+are compared by kind with restored + held rows and again with receipts.
+A CRM link relabelled as a lead preserved the grand total but failed the
+receipt transaction. An independent connection found no partial result.
+Both disconnects and the clean retry passed with 70 inputs. A company
+and person link without a project stayed on hold even though their keys
+resembled accepted projects. No lead, link or handoff was activated.
+
+[Revocation](../scripts/security/staging/transfer-revocation.sql): the admin
+of an empty control tenant received viewer access to both restored tenants.
+Removing either membership, then the other, reduced visibility from two to
+one to zero on each of the seven restored tables. The same simulated Auth
+session could not edit either team's note. This tests database policies,
+not a hosted browser or a production snapshot.
+
+Before the fix, tab/newline and Unicode-padded opt-outs failed the masking
+test. The projection now trims the same boundary characters as the register
+before comparing addresses and creating private tokens. Four matched lead
+holds and two unresolved marker holds survived. This does not establish
+mailbox equivalence, Unicode case-folding parity or consent.
 
 ### Masking and rollback evidence · 13 December 18:06 UTC
 

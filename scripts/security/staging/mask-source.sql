@@ -65,6 +65,13 @@ begin
 end $$;
 select pg_temp.check_projection();
 
+-- Match the register's String.trim() set explicitly. A C-locale cluster
+-- doesn't recognise all of these as whitespace. Keep internal characters.
+create function pg_temp.address_key(addr text) returns text
+language sql immutable strict set search_path='' as $$
+  select lower(btrim(addr, U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff'))
+$$;
+
 -- One random token per canonical address for this transaction. Invalid
 -- inputs must remain invalid, not become valid synthetic addresses.
 create temp table address_tokens (
@@ -73,7 +80,7 @@ create temp table address_tokens (
 ) on commit drop;
 revoke all on address_tokens from public,anon,authenticated,service_role;
 insert into address_tokens(address)
-  select distinct lower(btrim(addr)) from (
+  select distinct pg_temp.address_key(addr) from (
     select email as addr from auth.users union all
     select email from public.outreach_suppressions union all
     select assigned_email from public.project_tasks union all
@@ -85,8 +92,8 @@ create function pg_temp.mask_address(addr text) returns text
 language plpgsql stable strict set search_path='' as $$
 declare result text;
 begin
-  select token into strict result from pg_temp.address_tokens where address=lower(btrim(addr));
-  if lower(btrim(addr)) !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+  select token into strict result from pg_temp.address_tokens where address=pg_temp.address_key(addr);
+  if pg_temp.address_key(addr) !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
     then return 'invalid-'||split_part(result,'@',1); end if;
   return result;
 end $$;
@@ -123,18 +130,18 @@ end $$;
 create temp table unsubscribed_addresses(address text primary key) on commit drop;
 revoke all on unsubscribed_addresses from public,anon,authenticated,service_role;
 insert into unsubscribed_addresses
-  select distinct lower(btrim(recipient_email)) from public.outreach_leads
-  where last_unsubscribe_at is not null and btrim(recipient_email)<>'';
+  select distinct pg_temp.address_key(recipient_email) from public.outreach_leads
+  where last_unsubscribe_at is not null and pg_temp.address_key(recipient_email)<>'';
 update pg_temp.masked_rows m set lead_optout=l.last_unsubscribe_at is not null
-  or exists(select from pg_temp.unsubscribed_addresses u where u.address=lower(btrim(l.recipient_email)))
+  or exists(select from pg_temp.unsubscribed_addresses u where u.address=pg_temp.address_key(l.recipient_email))
   or exists(select from public.outreach_suppressions s
-    where lower(btrim(s.email))=lower(btrim(l.recipient_email)))
+    where pg_temp.address_key(s.email)=pg_temp.address_key(l.recipient_email))
 from public.outreach_leads l
 where m.kind='lead' and m.payload->>'id'=l.id::text;
 alter table pg_temp.masked_rows add check ((kind='lead')=(lead_optout is not null));
 alter table pg_temp.masked_rows add column marker_optout boolean;
 update pg_temp.masked_rows m set marker_optout=exists(
-  select from pg_temp.unsubscribed_addresses u where u.address=lower(btrim(p.marker_email))
+  select from pg_temp.unsubscribed_addresses u where u.address=pg_temp.address_key(p.marker_email)
 )
 from public.ccs_projects p where m.kind='project' and m.payload->>'project_id'=p.project_id;
 alter table pg_temp.masked_rows add check ((kind='project')=(marker_optout is not null));

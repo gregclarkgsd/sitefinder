@@ -21,8 +21,8 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
   select p,p,'fixture',false from unnest(array['one','two','unknown','conflicting','unverified','wrong-actor',
     'future-call','wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending',
     'unsubscribe-source','unsubscribe-lead','unsubscribe-marker']) p;
-update public.ccs_projects set marker_email=' Canary@Example.Test ' where project_id='unsubscribe-marker';
-update public.ccs_projects set marker_email=' Mixed@Example.Test ' where project_id='optout-pending';
+update public.ccs_projects set marker_email=E'\tCanary@Example.Test\r\n' where project_id='unsubscribe-marker';
+update public.ccs_projects set marker_email=U&'\00a0Mixed@Example.Test\feff' where project_id='optout-pending';
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['42','site42','43','site44','45','46','47','48','49']) p;
 update public.ccs_projects set source_data='{"hidden":"synthetic"}' where project_id='45';
@@ -31,6 +31,9 @@ update public.ccs_projects set detail_error='synthetic upstream error' where pro
 insert into public.ccs_project_enrichment(project_id) values ('48');
 insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
   values ('49','project','fixture','projects');
+-- Same apparent key as accepted projects, but not project associations.
+insert into public.attio_sync_links(entity_type,source_key,attio_object_slug)
+  values ('company','one','companies'),('person','two','people');
 insert into public.outreach_suppressions(email,reason,created_by)
   select p||'@example.test','test opt-out',('10000000-0000-4000-8000-00000000000'||actor)::uuid
   from (values ('one',1),('two',null),('mixed',null),('no-owner',1),('wrong',2),('no-permission',1)) f(p,actor);
@@ -59,11 +62,11 @@ insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_
 -- multiple leads or a project that is already held for raw data.
 insert into public.outreach_leads(project_id,project_name,recipient_email,status) values
   ('mail-pending','canary',' Mixed@Example.Test ','suppressed'),
-  ('46','canary',' TWO@EXAMPLE.TEST ','suppressed');
+  ('46','canary',E'\tTWO@EXAMPLE.TEST\n','suppressed');
 -- No suppression entry, a second lead, and a marker-only project.
 insert into public.outreach_leads(project_id,project_name,recipient_email,status,last_unsubscribe_at) values
   ('unsubscribe-source','canary','canary@example.test','suppressed',now()),
-  ('unsubscribe-lead','canary',' CANARY@example.test ','queued',null);
+  ('unsubscribe-lead','canary',U&'\202fCANARY@example.test\3000','queued',null);
 insert into public.outreach_communications(project_id,direction,channel,status,created_by,occurred_at,body)
   select p,'internal',channel,'logged',('10000000-0000-4000-8000-00000000000'||actor)::uuid,
     now()-interval '1 day', 'synthetic history '||p
@@ -117,7 +120,7 @@ do $$ begin
   end;
   if exists(select from pg_temp.masked_rows where payload::text ~*
       'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
-    or (select count(*) from pg_temp.masked_rows)<>68
+    or (select count(*) from pg_temp.masked_rows)<>70
     or exists(select from pg_temp.masked_rows m cross join lateral jsonb_each_text(m.payload) x(k,v)
       join pg_temp.recovery_ids r on r.original=x.v where k in
         ('project_id','id','assigned_to','updated_by','created_by','saved_by','outreach_lead_id'))
@@ -141,7 +144,17 @@ do $$ begin
     then raise exception 'Unsafe or incomplete masked snapshot'; end if;
 end $$;
 -- Review by source ID. The raw-to-token map stays inside the savepoint.
+-- Count input relations directly, independently of the masking projection.
+create temp table input_counts(kind text primary key, inputs bigint not null) on commit drop;
+revoke all on input_counts from public,anon,authenticated,service_role;
+do $$ declare p record;
+begin
+  for p in select kind,relation from pg_temp.projection loop
+    execute format('insert into pg_temp.input_counts select $1,count(*) from %s',p.relation) using p.kind;
+  end loop;
+end $$;
 select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
+  (select jsonb_agg(c) from pg_temp.input_counts c) as counts,
   (select jsonb_agg(jsonb_build_object('id',pg_temp.mask_id('actor',id::text),
     'email',pg_temp.mask_address(email),'slug',case right(id::text,1) when '1' then 'alpha' else 'beta' end))
     from auth.users) as actors,
@@ -211,13 +224,25 @@ insert into transfer(kind,source_id,payload,lead_optout,marker_optout,ambiguous_
 
 savepoint transfer_start;
 \ir transfer.sql
+create temp table reconciliation on commit drop as
+  select i.kind,i.inputs,count(t.ownership) as restored,count(t.hold) as held
+  from jsonb_to_recordset(:'legacy_counts'::jsonb) i(kind text, inputs bigint)
+  full join pg_temp.transfer t using(kind) group by i.kind,i.inputs;
+revoke all on reconciliation from public,anon,authenticated,service_role;
+do $$ begin
+  if (select count(*) from pg_temp.reconciliation)<>11
+    or exists(select from pg_temp.reconciliation where kind is null or inputs is distinct from restored+held)
+    then raise exception 'Input totals do not reconcile by source relation'; end if;
+end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>54
+    or (select count(*) from transfer where hold is not null)<>56
     or (select count(distinct project_id) from transfer where kind='lead' and hold='lead opt-out')<>4
-    or (select count(*) from transfer where hold='requires separate review')<>4
+    or (select count(*) from transfer where hold='requires separate review')<>6
+    or (select count(*) from transfer where kind='link' and project_id is null
+      and ownership is null and hold='requires separate review')<>2
     or (select count(*) from transfer where hold='ambiguous project key')<>4
     or (select count(*) from transfer where hold='raw source pending')<>3
     or (select count(*) from transfer where hold='suppression review required')<>7
@@ -267,6 +292,7 @@ begin
     reset role;
   end loop;
 end $$;
+\ir transfer-revocation.sql
 -- Exit the client without issuing ROLLBACK after both views saw their
 -- records. PostgreSQL must unwind the data and schema when the socket closes.
 \if :{?disconnect_transfer}
@@ -288,9 +314,17 @@ do $$ begin
     or exists(select from public.outreach_suppressions)
     or exists(select from pg_temp.transfer t full join pg_temp.results r using(receipt_id,kind)
       where t.receipt_id is null or r.receipt_id is null)
-    or (select count(*) from transfer where hold is null and ownership is null)<>68
+    or (select count(*) from transfer where hold is null and ownership is null)<>70
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;
+\if :{?misclassify_receipt}
+  -- Keep the total fixed but lose one CRM link and invent a lead.
+  select jsonb_agg(case when rn=1 and item->>'kind'='link'
+    then jsonb_set(item,'{kind}','"lead"') else item end) as receipts
+  from (select item,row_number() over(partition by item->>'kind') rn
+    from jsonb_array_elements(:'receipts'::jsonb) item) changed
+  \gset
+\endif
 \ir recovery-receipts.sql
 \unset receipts

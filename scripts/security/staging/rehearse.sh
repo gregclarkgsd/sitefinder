@@ -69,6 +69,13 @@ pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
 createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
 restore=(psql -X -q -v ON_ERROR_STOP=1 -d sf_restore)
+if failure=$("${restore[@]}" -v misclassify_receipt=1 -f "$stage/transfer-test.sql" 2>&1); then
+  echo 'Misclassified receipt was accepted' >&2
+  exit 1
+fi
+[[ "$failure" == *'Receipt reconciliation failed'* ]] || { echo "$failure" >&2; exit 1; }
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'Receipt misclassification rejected; no partial restore or receipts'
 for point in transfer receipts; do
   result=$("${restore[@]}" -v "disconnect_$point=1" -f "$stage/transfer-test.sql")
   [[ "$result" == *"disconnecting-with-$point-uncommitted"* ]] || {
