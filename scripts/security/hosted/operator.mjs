@@ -3,6 +3,7 @@ import {execFileSync,fork} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
 import {stageURL} from './prepare.mjs';
+import {fileBarrier} from './file-barrier.mjs';
 const ref='ezkqrrufvstfvbtrdjao';
 const url=stageURL(ref);
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
@@ -116,6 +117,7 @@ async function launch(mode){
   const env={PATH:process.env.PATH};
   if(mode==='workspace'||browserOnRender) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
+  const barrier=mode==='check'?fileBarrier(child,teams[0]):null;
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
   if(!browserOnRender) child.on('message',async ({type,id,tenant})=>{
     if(type!=='workspace-file'||!teams.includes(tenant)||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)) return;
@@ -125,7 +127,10 @@ async function launch(mode){
         {cacheNonce:randomBytes(16).toString('hex')},{cache:'no-store'});
       if(!error && data.size<=1024) text=await data.text();
     }catch{}
-    if(child.connected) child.send({type,id,tenant,text},()=>{});
+    const send=reply=>{if(child.connected)child.send(reply,()=>{})};
+    const reply={type,id,tenant,text};
+    if(barrier)await barrier(reply,send);
+    else send(reply);
   });
   child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});

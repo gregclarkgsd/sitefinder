@@ -19,6 +19,15 @@ and MCP results. Both restores passed; no sessions, enabled worker
 bindings or test containers remained. No live Storage, hosted account,
 browser or provider in this run. Not a production release decision.
 
+09:54 UTC · prepared a [hosted operator barrier](../scripts/security/hosted/file-barrier.mjs)
+for the next approved five-account run. Rehearsed locally using Node 22
+fork IPC with a two-response parent and the real synthetic file route
+bound to loopback. Return the expected fixture on the first request,
+then wrap the second with revokeDuringFile. With a mock membership
+removed on acknowledgement, observed 200 then 403 without content.
+With an incorrect second fixture the check failed and the membership
+was not changed. No hosted worker window opened.
+
 ## Concurrent Realtime startup — local only, 22:43 UTC
 
 The new [concurrent test](../scripts/security/hosted/README.md#offline-first)

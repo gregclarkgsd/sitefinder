@@ -326,7 +326,13 @@ Never use the history flag to imply the real CRM history has been imported.
    a fixed two-object reader in the parent. No arbitrary object paths.
 3. The verifier edits then restores two notes, creates refresh hints,
    completed research runs and approved **synthetic** candidates, removes
-   the viewer from Alder during a subscription, reconnects and signs out. Confirm both authors and notes,
+   the viewer from Alder during a subscription, reconnects and signs out.
+   The operator withholds a validated Alder Storage reply while the
+   synthetic admin removes the viewer. Require a 403 without file contents
+   after release and 200 for Birch. The barrier times out closed: if it
+   fails, inspect membership before trying to restore. This tests the
+   loopback API against staging, not the deployed Render/Edge path.
+   Confirm both authors and notes,
    zero sessions and open runs, three memberships, viewer still in Birch.
    With only that viewer's verified UUID substituted for {viewer}, run
    restore-viewer.sql. Run close.sql to expire the two bindings. Verify

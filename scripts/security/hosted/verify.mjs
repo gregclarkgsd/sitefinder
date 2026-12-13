@@ -6,6 +6,7 @@ import {startApi} from './local-api.mjs';
 import {createInterface} from 'node:readline';
 import {createClient} from '@supabase/supabase-js';
 import {stageURL} from './prepare.mjs';
+import {revokeDuringFile} from './file-barrier.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 const names=['Alder Mill','Birch Hall'];
@@ -61,6 +62,10 @@ async function verify({ref,key,accounts}) {
     if(res.status!==status) console.error('CHECK HTTP '+res.status+' expected '+status+' '+path.split('/')[2]);
     assert.equal(res.status,status);
     if(status===200 && !body) assert.match(res.headers.get('cache-control'),/no-store/);
+    if(status===403 && path==='/api/workspace/file'){
+      assert.match(res.headers.get('cache-control'),/no-store/);
+      assert.doesNotMatch(await res.text(),/Synthetic alpha|Synthetic beta/);
+    }
     return status<400 ? res.json() : null;
   }
 
@@ -144,11 +149,14 @@ async function verify({ref,key,accounts}) {
   await research(clients,teams,request,label=>{step=label;});
   console.log('PASS worker and human workflow');
   step='same-session revocation';
-  await viewerRevocation(clients,teams,async()=>{
-    const removed=await clients[0].from('tenant_members').delete()
-      .eq('tenant_id',teams[0]).eq('user_id',ids[2]).select('tenant_id');
-    assert.deepEqual(removed.data,[{tenant_id:teams[0]}]);
-  });
+  await viewerRevocation(clients,teams,()=>revokeDuringFile(process,teams[0],
+    ()=>request(2,teams[0],'/api/workspace/file',403),
+    async()=>{
+      const removed=await clients[0].from('tenant_members').delete()
+        .eq('tenant_id',teams[0]).eq('user_id',ids[2]).select('tenant_id');
+      assert.deepEqual(removed.data,[{tenant_id:teams[0]}]);
+    }));
+  console.log('PASS membership removed while a verified fixture was in flight');
   console.log('PASS active viewer subscription revocation and reconnection');
   await request(2,teams[0],'/api/workspace/access',403);
   assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1],role:'viewer'});
