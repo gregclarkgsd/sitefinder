@@ -8,7 +8,8 @@ const actor = '34567db0-b55a-483f-9ce9-1b1122abe171';
 const sender = 'sam.projects@gsdecorating.com';
 const env:Record<string,string> = {
   SITEFINDER_ACCESS_MODE:'legacy', SUPABASE_URL:api, SUPABASE_SERVICE_ROLE_KEY:'fixture',
-  SUPABASE_ANON_KEY:'fixture', CCS_SYNC_TOKEN:'import', SITEFINDER_LEGACY_DELIVERY:'enabled',
+  SUPABASE_ANON_KEY:'public', CCS_SYNC_TOKEN:'import', SITEFINDER_LEGACY_DELIVERY:'enabled',
+  FOLLOWUP_CRON_SECRET:'schedule-only',
   SITEFINDER_LEGACY_DELIVERY_OPERATORS:actor, MAILBOX_ENCRYPTION_KEY:'synthetic-only'.repeat(3),
   GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture',
   SITEFINDER_LEGACY_FOLLOWUPS:'enabled',FOLLOWUP_DISPATCH_SECRET:'dispatch-only',
@@ -49,6 +50,8 @@ globalThis.fetch=async (input,init)=>{
   const req=new Request(input,init);
   const url=new URL(req.url);
   if(url.origin===api && url.pathname.startsWith('/rest/v1/')) return rest(req,url);
+  if(url.href===api+'/functions/v1/send-approved-outreach' && req.headers.get('authorization')==='Bearer public')
+    return handlers[1](req);
   if(url.origin===api && ['/auth/v1/user','/auth/v1/admin/users/'+actor].includes(url.pathname))
     return Response.json({id:actor,email:sender,email_confirmed_at:stamp,is_anonymous:false});
   if(url.hostname==='ccsfilestore.blob.core.windows.net' && url.pathname.endsWith('/sitemarkers.json'))
@@ -75,7 +78,8 @@ globalThis.fetch=async (input,init)=>{
 await import('../../supabase/functions/sync-ccs-projects/index.ts');
 await import('../../supabase/functions/send-approved-outreach/index.ts');
 await import('../../supabase/functions/sync-approved-leads-to-attio/index.ts');
-assert.equal(handlers.length,3);
+await import('../../supabase/functions/process-outreach-followups/index.ts');
+assert.equal(handlers.length,4);
 
 async function table(path:string,method='GET',data?:object){
   const r=await fetch(api+'/rest/v1/'+path,{method,body:JSON.stringify(data),
@@ -149,12 +153,15 @@ console.log(JSON.stringify({advance:true}));
 const [due]=await table('outreach_leads?id=eq.'+lead.id);
 const follow=()=>handlers[1](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'dispatch-only'},
   body:JSON.stringify({mode:'followup',lead_id:due.id,revision:due.updated_at,step:0})}));
-const missing=await follow();
+const schedule=()=>handlers[3](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'schedule-only'}}));
+const missing=await schedule();
 const hold=await missing.json();
 assert.equal(missing.status,502,JSON.stringify(hold));
-assert.deepEqual([hold.email_sent,hold.retry_safe,hold.reconciliation_persisted],[null,false,true]);
+assert.deepEqual([hold.due,hold.held,hold.attempted,hold.reconciliationRequired],[22,21,1,1],JSON.stringify(hold));
+const after=await (await schedule()).json();
+assert.deepEqual([after.due,after.held,after.attempted],[21,21,0]);
 assert.equal((await follow()).status,409);
 assert.equal(submissions,2);
 assert.equal(unexpected,0);
-assert.deepEqual(await table('outreach_leads?select=status'),[{status:'reconciliation_required'}]);
+assert.deepEqual(await table('outreach_leads?select=status&id=eq.'+lead.id),[{status:'reconciliation_required'}]);
 console.error('PASS follow-up without receipt held for review, replay blocked');

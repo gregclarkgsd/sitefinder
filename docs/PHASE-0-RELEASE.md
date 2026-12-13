@@ -29,6 +29,20 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:06 UTC · Follow-up queue amendment, **offline only**. The candidate
+  scheduler now requires the service-only legacy_followup_queue RPC in
+  the same private receipt proposal as dispatch. It excludes missing or
+  mismatched receipts and pending reservations before the 20-row limit.
+  Held rows count towards deferred, not attempted; the run remains incomplete
+  until reconciled. The sender still performs independent checks. A row marked
+  sent without a message ID continues to block submission under existing
+  policy, even when that row is held. Never switch on the scheduler to test.
+  Both offline commands below passed: 21 earlier historical rows with
+  message IDs but no new approval, then one verified sequence. 22 due,
+  21 held, one attempt, one uncertain delivery, zero attempts on the next
+  run. No mailbox connected. Deno 12 passed. [Previous CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49176170478)
+  passed all four jobs on e9097a1.
+
 - 23:01 UTC · Legacy follow-up eligibility, **offline only**. The previous
   integrated run could simulate a chase by changing a disabled public flag
   and dates after first contact. The initial request must now explicitly

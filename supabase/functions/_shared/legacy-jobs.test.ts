@@ -72,20 +72,30 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
     globalThis.fetch = (input, init) => {
       const req = new Request(input,init);
       requests.push(req);
-      if (requests.length === 1) return Promise.resolve(Response.json([
+      if (requests.length === 1) return Promise.resolve(Response.json({total:1,held:0,batch:[
         {id:'fiction', follow_up_step:0, gmail_message_id:'previous', updated_at:'revision'},
-      ],{headers:{'content-range':'0-0/1'}}));
+      ]}));
       return Promise.resolve(Response.json({ok:true, email_sent:true, lead_id:'fiction',
         follow_up_step:1, gmail_message_id:'next'}));
     };
     assert.equal((await post(2,'schedule')).status,200);
     assert.equal(requests.length,2);
+    assert.equal(new URL(requests[0].url).pathname,'/rest/v1/rpc/legacy_followup_queue');
     const dispatch = requests[1];
     assert.equal(dispatch.url,'https://fixture.invalid/functions/v1/send-approved-outreach');
     assert.equal(dispatch.headers.get('authorization'),'Bearer public');
     assert.equal(dispatch.headers.get('x-sitefinder-cron-secret'),'dispatch');
     assert.equal(dispatch.redirect,'error');
     assert.deepEqual(await dispatch.json(),{lead_id:'fiction',mode:'followup',revision:'revision',step:0});
+    for (const queue of [null,{total:1,held:2,batch:[]},{total:1,held:0,batch:[]}]){
+      let hits=0;
+      globalThis.fetch=()=>{
+        hits++;
+        return Promise.resolve(Response.json(queue));
+      };
+      assert.equal((await post(2,'schedule')).status,502);
+      assert.equal(hits,1);
+    }
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(globalThis,'Deno',{value:original,configurable:true});

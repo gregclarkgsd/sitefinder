@@ -40,17 +40,14 @@ Deno.serve(async req => {
     return json({ error: 'Follow-up processor not configured' }, 503);
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-  const { data: due, error, count } = await db
-    .from('outreach_leads')
-    .select('id,follow_up_step,gmail_message_id,updated_at', { count: 'exact' })
-    .in('status', ['sent', 'followup_due'])
-    .eq('follow_up_enabled', true)
-    .lt('follow_up_step', 2)
-    .lte('next_follow_up_at', new Date().toISOString())
-    .order('next_follow_up_at', { ascending: true })
-    .limit(20)
+  const { data: queue, error } = await db.rpc('legacy_followup_queue')
     .abortSignal(AbortSignal.timeout(15_000));
-  if (error) return json({ error: error.message }, 502);
+  const {total,held,batch:due}=queue || {};
+  if (error || !Number.isSafeInteger(total) || !Number.isSafeInteger(held) ||
+      held<0 || total<held || !Array.isArray(due) || due.length!==Math.min(total-held,20) ||
+      due.some(row=>!row?.id || !row.gmail_message_id || !row.updated_at || ![0,1].includes(row.follow_up_step)) ||
+      new Set(due.map(row=>row.id)).size!==due.length)
+    return json({error:'Cannot verify follow-up eligibility'},502);
 
   const results = [];
   for (const lead of due || []) {
@@ -109,11 +106,10 @@ Deno.serve(async req => {
     // next recipient when the sending service cannot confirm its state.
     if (!results.at(-1)?.ok) break;
   }
-  const totalDue = Number(count ?? due?.length ?? 0);
-  const summary = summariseFollowupResults(results, totalDue);
+  const summary = summariseFollowupResults(results, total);
   return json({
     ...summary,
-    due: totalDue,
+    due: total, held,
     results,
   }, summary.ok ? 200 : 502);
 });

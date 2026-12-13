@@ -49,6 +49,37 @@ alter table legacy_dispatch.receipts enable row level security;
 revoke all on legacy_dispatch.receipts from public,anon,authenticated,service_role;
 grant select,insert on legacy_dispatch.receipts to service_role;
 
+-- Filter before applying the batch limit. A historical flag without a
+-- receipt stays visible in the held count but never starts a dispatch.
+create function public.legacy_followup_queue()
+returns jsonb language sql stable security invoker set search_path='' as $$
+  with due as (
+    select l.id,l.follow_up_step,l.gmail_message_id,l.updated_at,l.next_follow_up_at,
+      r.lead_id is not null and not exists (
+        select from legacy_dispatch.receipts prior where prior.lead_id=l.id and prior.step>l.follow_up_step
+      ) and not exists (
+        select from legacy_dispatch.pending p where p.sender=lower(l.sender_email) or p.lead_id=l.id
+      ) as eligible
+    from public.outreach_leads l left join legacy_dispatch.receipts r
+      on r.lead_id=l.id and r.step=l.follow_up_step and r.due_at=l.next_follow_up_at
+      and r.sender=lower(l.sender_email) and r.actor=l.approved_by and r.approved_at=l.approved_at
+      and r.recipient=lower(l.recipient_email) and r.project_id=l.project_id
+      and r.message_id=l.gmail_message_id and r.thread_id=l.gmail_thread_id
+    where l.status in ('sent','followup_due') and l.follow_up_enabled
+      and l.follow_up_step between 0 and 1 and l.next_follow_up_at<=statement_timestamp()
+  ), batch as (
+    select * from due where eligible order by next_follow_up_at,id limit 20
+  )
+  select jsonb_build_object(
+    'total',count(*),'held',count(*) filter(where not eligible),
+    'batch',coalesce((select jsonb_agg(jsonb_build_object(
+      'id',id,'follow_up_step',follow_up_step,'gmail_message_id',gmail_message_id,'updated_at',updated_at
+    ) order by next_follow_up_at,id) from batch),'[]'::jsonb)
+  ) from due
+$$;
+revoke execute on function public.legacy_followup_queue() from public,anon,authenticated;
+grant execute on function public.legacy_followup_queue() to service_role;
+
 -- One in-flight request per mailbox, not a transaction held across Gmail.
 -- Never age out a pending ticket, including at midnight or on a worker crash.
 create function public.reserve_legacy_dispatch(p_lead uuid,p_claim timestamptz,p_version timestamptz,

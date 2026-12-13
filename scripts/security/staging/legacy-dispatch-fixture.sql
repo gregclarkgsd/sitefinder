@@ -6,6 +6,7 @@ do $$ begin
      where has_schema_privilege(who,'legacy_dispatch','usage')
        or has_table_privilege(who,'legacy_dispatch.pending','select,insert,update,delete')
        or has_table_privilege(who,'legacy_dispatch.receipts','select,insert,update,delete')
+       or has_function_privilege(who,'public.legacy_followup_queue()','execute')
        or has_function_privilege(who,'public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz)','execute')
        or has_function_privilege(who,'public.finish_legacy_dispatch(uuid,text)','execute'))
     then raise exception 'Client access to reservation'; end if;

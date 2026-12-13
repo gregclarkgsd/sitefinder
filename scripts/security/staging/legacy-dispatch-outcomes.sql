@@ -23,6 +23,13 @@ begin
   if not public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Rejection failed'; end if;
   if public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Replayed rejection'; end if;
 
+  -- Historical jobs without a private receipt are not selected. An
+  -- incomplete delivery record must still block the entire mailbox.
+  update public.outreach_leads set status='sent',sent_at=now()-interval '7 days'
+    where id=hold.lead_id;
+  if fixture.attempt(other) then raise exception 'Bypassed missing message ID'; end if;
+  update public.outreach_leads set status='approved',sent_at=null where id=hold.lead_id;
+
   update public.ccs_projects set marker_email='replacement@example.test' where project_id='dispatch'||other;
   if fixture.attempt(other) then raise exception 'Missed replacement contact'; end if;
   update public.ccs_projects set marker_email='buyer'||other||'@example.test',main_contractor='New'

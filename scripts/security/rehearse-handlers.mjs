@@ -70,7 +70,12 @@ async function exercise(pg,sql) {
         sql(`update legacy_dispatch.receipts set due_at=due_at-interval '168 hours';
           update public.outreach_leads set sent_at=sent_at-interval '168 hours',
             next_follow_up_at=next_follow_up_at-interval '168 hours';
-          update public.outreach_communications set occurred_at=occurred_at-interval '168 hours';`);
+          update public.outreach_communications set occurred_at=occurred_at-interval '168 hours';
+          insert into public.outreach_leads(project_id,project_name,status,follow_up_enabled,next_follow_up_at,
+            sent_at,gmail_message_id,gmail_thread_id)
+            select 'site'||n,'Historical fixture','sent',true,now()-interval '30 days',
+              now()-interval '35 days','legacy-message-'||n,'legacy-thread-'||n
+            from generate_series(1,21)n;`);
         advanced=true;
         continue;
       }
