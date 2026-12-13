@@ -27,6 +27,7 @@ function exampleHistory(stage: Stage) {
             channel: "email",
             direction: "inbound",
             status: "received",
+            occurred_at: new Date().toISOString(),
             sender_email: testEmail,
           },
         ]

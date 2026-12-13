@@ -31,6 +31,9 @@ export default defineConfig({
   plugins: [react(), tailwind()],
   resolve: {
     alias: {
+      "sitefinder-theme.css": fileURLToPath(
+        new URL(useNexa ? "./src/licensed.css" : "./src/index.css", import.meta.url),
+      ),
       "sitefinder-ui": useNexa
         ? licensed
         : fileURLToPath(new URL("./src/standard-ui.tsx", import.meta.url)),

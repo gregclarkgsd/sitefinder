@@ -29,6 +29,17 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 17:53 UTC · [2879494 on Render](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdm8bl550s738qc4v0)
+  matched [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49142775105).
+  Hosted operator `render-ui 287949405dff481f0a9115aed6bb547b88093159 --catchup --files`
+  passed both admins and both shared viewer selections, including the role
+  filter (Buyer under procurement, no QS results). Zero sessions, active
+  workers or open jobs afterwards. All eight served UI assets matched the
+  standard build from an isolated export of the commit. The original Mac
+  checkout included ignored Nexa sources in standard CSS. After separating
+  the licensed stylesheet the standard build on that Mac matched all eight
+  deployed assets too. The licensed bundle was not deployed.
+
 - 17:44 UTC · [aef8f94 deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdi2rl550s738q0l3g)
   matched [four passing checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49141855537).
   Repeat with `node scripts/security/hosted/operator.mjs render-ui aef8f94ea249be861f15f8aff9bddb70b8216a41 --catchup --files`

@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { contactIndex, siteCheckNeeded } from "./src/projectInbox.js";
+import { contactIndex, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
 
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
@@ -30,7 +30,8 @@ export async function attachProjectHistory({ db, id }, projects) {
     const meta = history[project.Id];
     if (!meta) throw Error("Project history incomplete");
     project.FirstSeenAt = meta.first_seen_at;
-    project.DiscoveredAfterBaseline = meta.discovered_after_baseline === true;
+    project.DiscoveredAfterBaseline = typeof meta.discovered_after_baseline === 'boolean'
+      ? meta.discovered_after_baseline : undefined;
   }
   const [tracking, leads, communications, suppressions] = await Promise.all([
     rows("lead_tracking", "project_id,stage,next_action_at", "project_id"),
@@ -45,6 +46,7 @@ export async function attachProjectHistory({ db, id }, projects) {
     rows("outreach_suppressions", "id,email"),
   ]);
   const stages = index(tracking);
+  const now = Date.now();
   const contacts = contactIndex({
     projects,
     history,
@@ -53,8 +55,8 @@ export async function attachProjectHistory({ db, id }, projects) {
     communications,
     suppressions,
     ready: true,
-  });
-  const activity = projectActivity({ tracking, leads, communications });
+  }, now);
+  const activity = projectActivity({ tracking, leads, communications }, now);
   for (const project of projects) {
     let status = contacts.get(project.Id);
     if (
@@ -89,7 +91,7 @@ export async function attachProjectHistory({ db, id }, projects) {
 
 // Only return timestamps and fixed labels. Never put subjects, addresses,
 // internal action text, provider keys or thread identifiers in the feed.
-export function projectActivity({ tracking, leads, communications }) {
+export function projectActivity({ tracking, leads, communications }, now = Date.now()) {
   const records = new Map();
   const replied = new Set();
   const record = (id) => {
@@ -97,8 +99,8 @@ export function projectActivity({ tracking, leads, communications }) {
     return records.get(id);
   };
   function event(id, at, label) {
+    if (!recordedAt(at, now)) return;
     const time = Date.parse(at);
-    if (!Number.isFinite(time) || time > Date.now()) return;
     const r = record(id);
     if (!r.last || time > Date.parse(r.last.at)) r.last = { at, label };
   }

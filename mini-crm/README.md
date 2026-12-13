@@ -38,6 +38,10 @@ to verify; the project is already queued. Switch to All research and tick
 New jobs with no contact logged: Alder Mill has a general site contact,
 Rosewood House has no name. Birch Roofing has only Birch Hall under the
 same filter. A held, closed or unchecked site is not a prospect here.
+Jobs with a scheduled team action or queued outreach are excluded from
+the new, uncontacted list. An undated sent or replied status needs review;
+it isn't proof of contact. A known opt-out also protects the same address
+on other projects in that workspace.
 No external search, enrichment, CRM write or message is triggered.
 
 Returning after a break? Tick **Since my review** alongside **New jobs
@@ -158,6 +162,11 @@ to the absolute path of its extracted root. Run `npm --prefix mini-crm run conne
 before starting Vite or building. Never commit the template, generated vendor modules or output.
 A fresh checkout without these files uses the standard UI. Provide the licensed source privately
 on an authorised build host before deploying the NexaCRM version.
+
+For the Render build, use `SF_STANDARD_UI=1 npm run build:workspace`.
+The component alias and CSS scan switch together. The offline demo also
+uses only standard components. Build the workspace separately from the
+legacy app and compare deployed files to the matching commit.
 
 ## Walkthrough
 

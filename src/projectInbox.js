@@ -53,7 +53,7 @@ export function matchesContact(p, filter) {
   if (filter === 'queued') return record?.group === 'queued';
   if (filter === 'review') return !record || record.group === 'review';
   if (filter === 'new_uncontacted') return newDiscovery(p) && record?.group === 'none' &&
-    !record.contacted && !record.last && researchEligible(p);
+    !record.contacted && !record.last && !record.next && researchEligible(p);
   return false;
 }
 
@@ -135,17 +135,28 @@ export function inboxRange({period,since,until}, today) {
   return ['',''];
 }
 
+// Use the same evidence for the project label and the dated activity list.
+// A scheduled time or an undated provider state cannot confirm a conversation.
+export function recordedAt(value, now) {
+  return typeof value === 'string' && Date.parse(value) <= now;
+}
+
 // Project evidence, never company-wide. This is a work list, not consent to send.
-export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}) {
+export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}, now = Date.now()) {
   const email = v=>String(v||'').trim().toLowerCase();
   const blocked = new Set(suppressions.map(s=>email(s.email)).filter(Boolean));
+  // An explicit unsubscribe may have landed before its suppression row.
+  for (const lead of leads) {
+    const recipient = email(lead.recipient_email);
+    if (recipient && lead.last_unsubscribe_at) blocked.add(recipient);
+  }
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
     manual:tracking[Id]?.stage==='contacted',
     checkSite:history[Id]?.checkSite,
     closed:SiteClosed===true || history[Id]?.site_closed===true,
     disposition:history[Id]?.outreach_disposition,
-    review:['won','lost','quoting'].includes(tracking[Id]?.stage),
+    review:!!tracking[Id] && !['new','reviewing','contacted'].includes(tracking[Id].stage),
   }]));
   for (const lead of leads) {
     const r=records.get(lead.project_id);
@@ -153,20 +164,27 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
     r.review ||= Boolean(lead.last_bounce_at);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
-    r.reply ||= Boolean(lead.last_reply_at)||lead.status==='replied';
-    r.sent ||= Boolean(lead.sent_at)||['sent','followup_due'].includes(lead.status);
-    r.queued ||= ['approved','queued','reviewing'].includes(lead.status);
-    if ((lead.gmail_message_id||lead.gmail_thread_id) && !lead.sent_at &&
-        !['sent','replied','followup_due'].includes(lead.status)) r.review=true;
+    const sent = recordedAt(lead.sent_at, now);
+    const reply = recordedAt(lead.last_reply_at, now);
+    const queued = ['approved','queued','reviewing'].includes(lead.status);
+    r.reply ||= reply;
+    r.sent ||= sent;
+    r.queued ||= queued;
+    if ((!sent && (lead.sent_at != null || lead.gmail_message_id || lead.gmail_thread_id ||
+          ['sent','followup_due','replied'].includes(lead.status))) ||
+        (!reply && (lead.last_reply_at != null || lead.status==='replied')) ||
+        (queued && (sent || reply || lead.next_follow_up_at)) ||
+        (reply && (!sent || Date.parse(lead.last_reply_at) < Date.parse(lead.sent_at)))) r.review=true;
   }
   for (const c of communications) {
     const r=records.get(c.project_id);
     if (!r || c.channel==='note') continue;
     r.blocked ||= blocked.has(email(c.direction==='inbound'?c.sender_email:c.recipient_email));
-    if (c.channel==='phone'&&c.status==='logged') r.call=true;
-    else if (c.direction==='outbound'&&['delivered','sent'].includes(c.status)) r.sent=true;
-    else if (c.direction==='inbound'&&['replied','received'].includes(c.status)) r.reply=true;
-    else if (['draft','approved','queued'].includes(c.status)) r.queued=true;
+    if (c.channel==='email' && ['draft','approved','queued'].includes(c.status)) r.queued=true;
+    else if (!recordedAt(c.occurred_at, now)) r.review=true;
+    else if (c.channel==='phone'&&c.status==='logged') r.call=true;
+    else if (c.channel==='email'&&c.direction==='outbound'&&['delivered','sent'].includes(c.status)) r.sent=true;
+    else if (c.channel==='email'&&c.direction==='inbound'&&['replied','received'].includes(c.status)) r.reply=true;
     else r.review=true;
   }
   return new Map([...records].map(([id,r])=>{

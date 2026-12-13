@@ -1200,7 +1200,11 @@ function Board({
                       />
                       New jobs with no contact logged
                     </label>
-                    <span className="muted text-xs">Checked, open sites only. Excludes review holds.</span>
+                    <span className="muted text-xs">
+                      {contactFilter === "new_uncontacted"
+                        ? "Checked, open sites only. Excludes holds, queued outreach and scheduled actions."
+                        : "Checked, open sites only. Excludes review holds."}
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Buyer research filters">
                     {(["all", "possible", "other", "missing"] as const).map((key) => {

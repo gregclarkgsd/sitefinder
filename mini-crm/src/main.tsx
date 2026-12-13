@@ -15,7 +15,7 @@ import { HardHat } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Register, type Team, type Subscribe } from "./register";
-import "./index.css";
+import "sitefinder-theme.css";
 let syntheticFile = false;
 let stagingLabel = "";
 let temporaryConnections = false;

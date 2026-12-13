@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { attachProjectHistory } from './workspace-history.js';
+import { matchesContact, registerCoverage, buyerResearch } from './src/projectInbox.js';
+
+const past = '2025-01-01T12:00:00Z';
+const future = '2999-01-01T12:00:00Z';
+const address = 'buyer@example.test';
+const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:past};
+
+// Same project IDs and recipient in separate workspaces. Exercise the actual
+// projection with a one-row response cap, including every page of history.
+async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baseline=true}={}) {
+  const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
+  const data = {
+    ccs_projects:projects.map(({Id}) => ({
+      project_id:Id, first_seen_at:past, discovered_after_baseline:baseline,
+      site_closed:false, marker_email:address, outreach_disposition:'open',
+    })),
+    lead_tracking:tracking, outreach_leads:leads,
+    outreach_communications:calls, outreach_suppressions:blocks,
+  };
+  const db = {from(table) {
+    return {
+      select(){return this},
+      eq(key, value){assert.equal(key,'tenant_id');assert.equal(value,id);return this},
+      order(){return this},
+      range(from){
+        const rows=data[table];
+        return {count:rows.length,data:rows.slice(from,from+1).map(row=>({
+          tenant_id:id, id:String(from), project_id:'42', ...row,
+        }))};
+      },
+    };
+  }};
+  await attachProjectHistory({id,db},projects);
+  assert.ok(!JSON.stringify(projects).includes(address));
+  return projects;
+}
+
+for (const team of ['Alder','Birch']) {
+  test(team+': uncertain dates and conflicting statuses are not first-contact leads', async () => {
+    for (const inputs of [
+      {calls:[{...phone,occurred_at:future}]},
+      {calls:[{...phone,occurred_at:null}]},
+      {leads:[{status:'sent',sent_at:future}]},
+      {leads:[{status:'sent',gmail_message_id:'unknown'}]},
+      {leads:[{status:'replied',last_reply_at:'invalid'}]},
+      {leads:[{status:'queued',next_follow_up_at:future}]},
+      {tracking:[{stage:'unrecognised'}]},
+    ]) {
+      const [job,other] = await register(team,inputs);
+      assert.equal(job.Contact.group,'review');
+      assert.equal(job.Contact.last,undefined);
+      assert.equal(job.Contact.next,undefined);
+      assert.equal(matchesContact(job,'contacted'),false);
+      assert.equal(matchesContact(job,'new_uncontacted'),false);
+      assert.equal(buyerResearch(job),null);
+      assert.equal(matchesContact(other,'new_uncontacted'),true);
+    }
+  });
+
+  test(team+': preserve an earlier real call when a later event needs review', async () => {
+    const [job] = await register(team,{calls:[phone,{...phone,occurred_at:future}],
+      tracking:[{stage:'new',next_action_at:future}]});
+    assert.equal(matchesContact(job,'review'),true);
+    assert.equal(matchesContact(job,'contacted'),true);
+    assert.deepEqual(job.Contact.last,{at:past,label:'Call logged'});
+    assert.equal(job.Contact.next,undefined);
+    const [queued] = await register(team,{leads:[{status:'queued'}]});
+    assert.equal(matchesContact(queued,'queued'),true);
+    assert.equal(matchesContact(queued,'contacted'),false);
+    const [assigned] = await register(team,{tracking:[{stage:'new',next_action_at:future}]});
+    assert.equal(assigned.Contact.next.label,'Team action');
+    assert.equal(matchesContact(assigned,'new_uncontacted'),false);
+  });
+}
+
+test('unsubscribed recipients stay blocked on related jobs only within their workspace',async()=>{
+  for (const [team,other] of [['Alder','Birch'],['Birch','Alder']]) {
+    const optedOut = await register(team,{leads:[{project_id:'inactive',status:'suppressed',
+      recipient_email:' Buyer@Example.Test ',last_unsubscribe_at:past}],calls:[phone]});
+    assert.deepEqual(optedOut.map(p=>p.Contact.label),['Do not contact','Do not contact']);
+    assert.deepEqual(optedOut.map(p=>matchesContact(p,'contacted')),[true,false]);
+    const separate = await register(other);
+    assert.ok(separate.every(p=>matchesContact(p,'new_uncontacted')));
+    const incomplete = await register(team,{baseline:null});
+    assert.equal(registerCoverage(incomplete).missingDiscovery,2);
+    assert.ok(incomplete.every(p=>!matchesContact(p,'new_uncontacted')));
+  }
+});
