@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import { createServer } from 'node:https';
 import { X509Certificate } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { loadRoutes } from './local-api.mjs';
 import { stageURL } from './prepare.mjs';
@@ -22,7 +23,9 @@ const setup = z.discriminatedUnion('provider', ['attio','gmail'].map(provider =>
   });
 }));
 
-async function launch(input) {
+export async function launch(input) {
+  if (process.env.RENDER || process.env.NODE_DEBUG ||
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw Error();
   const config = setup.parse(input);
   const {provider,cert,key} = config;
   const leaf = new X509Certificate(cert);
@@ -62,11 +65,11 @@ async function launch(input) {
   server.listen(5243,'127.0.0.1');
   await once(server,'listening');
   console.log('Synthetic '+provider+' identity only: '+origin+'/workspace/');
+  return server;
 }
 
-try {
-  if (process.argv.length !== 2 || process.stdin.isTTY || process.env.RENDER ||
-      process.env.NODE_DEBUG || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw Error();
+async function main() {
+  if (process.argv.length !== 2 || process.stdin.isTTY) throw Error();
   let input = '';
   process.stdin.setEncoding('utf8');
   for await (const part of process.stdin) {
@@ -75,7 +78,11 @@ try {
   }
   await launch(JSON.parse(input));
   input = '';
-} catch {
-  console.error('Provider sandbox unavailable. Check isolated settings, bundle and local HTTPS.');
-  process.exitCode = 1;
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch(() => {
+    console.error('Provider sandbox unavailable. Check isolated settings, bundle and local HTTPS.');
+    process.exitCode = 1;
+  });
 }

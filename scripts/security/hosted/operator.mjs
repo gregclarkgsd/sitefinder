@@ -23,6 +23,7 @@ async function launch(mode){
   if(deployedCheck)insist(/^[a-f0-9]{40}$/.test(checkRevision));
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
+  const pairing=mode==='pairing-fixture';
   const rendered=mode==='render' || viewer || browserOnRender;
   const revision=rendered && process.argv[3];
   const flags=process.argv.slice(4);
@@ -34,8 +35,8 @@ async function launch(mode){
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || reconnect || (mode==='workspace' && history && process.argv.length===4));
-  insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
-  if(mode==='workspace' || browserOnRender || reconnect){
+  insist(['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture'].includes(mode));
+  if(mode==='workspace' || browserOnRender || reconnect || pairing){
     const {accessSync}=await import('node:fs');
     if(!browserOnRender && !deployedCheck) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
     accessSync(process.env.SF_TEST_CHROMIUM);
@@ -125,6 +126,20 @@ async function launch(mode){
     if(!browserOnRender) return;
   }
   step='isolated verifier';
+  if(pairing){
+    for (const provider of ['gmail','attio']) {
+      step='synthetic consent '+provider;
+      const {once}=await import('node:events');
+      const {PATH,HOME,NODE_PATH,SF_TEST_CHROMIUM}=process.env;
+      const fixture=fork('scripts/security/hosted/provider-fixture.mjs',[],{
+        env:{PATH,HOME,NODE_PATH,SF_TEST_CHROMIUM},stdio:['ignore','inherit','inherit','ipc'],
+      });
+      const exit=once(fixture,'exit');
+      fixture.send({ref,key,accounts,provider});
+      insist((await exit)[0]===0);
+    }
+    return;
+  }
   const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs'}[mode];
   const env={PATH:process.env.PATH};
   if(mode==='workspace'||browserOnRender||reconnect) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];

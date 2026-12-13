@@ -1,5 +1,21 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 12:34 UTC · browser pairing with hosted staging Auth
+
+[Browser rehearsal](../scripts/security/hosted/README.md#provider-return-walkthrough):
+both admins completed and disconnected the right test account after declining
+and then selecting the other account. The shared viewer could not pair in
+either contractor. Both providers simulated; 12 HTTPS returns and six logouts.
+Staging readback: zero sessions, active workers and pending runs; four
+memberships intact. Callback server local, not Render. No real provider
+credentials, consent, revocation, messages or customer data.
+
+Source rights still open: the [CCS website terms](https://www.considerateconstructors.com/policies-terms-and-conditions/website-terms-of-use/)
+include Construction Map and require a licence for commercial use of site
+materials. Check the actual feed agreement separately for GSD's internal
+use, site contact data, retained history and distribution to other contractors.
+Neither the public map nor synthetic permissions establish these rights.
+
 ## 13 December 2026, 12:21 UTC · synthetic transfer only
 
 The [offline rehearsal](PHASE-0-STAGING.md#synthetic-legacy-transfer-rehearsal)

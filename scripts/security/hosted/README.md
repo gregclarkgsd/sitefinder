@@ -4,6 +4,31 @@ From the repository root, Node 22. No project link, production snapshot,
 provider connection, invitations, scheduled work or website deployment.
 Never run the hosted steps in CI or against a project with real users.
 
+## Provider return walkthrough
+
+With approved rotation of the three synthetic human passwords, confirm
+idle staging, five fixture users, two admin and two viewer memberships.
+Use the standard compiled workspace bundle, operator CLI access,
+Playwright on NODE_PATH, SF_TEST_CHROMIUM and OpenSSL 3+ on PATH.
+
+```sh
+node scripts/security/hosted/operator.mjs pairing-fixture
+```
+
+This starts a fresh process and Chromium profile per provider. Only the
+ephemeral localhost certificate key is trusted for this run. No change
+to machine trust. The browser intercepts each consent page and follows
+the return redirect; the server intercepts all token and identity requests.
+Real staging calls limited to operator setup, Auth, workspace membership
+and project reads. No provider registration, credential or network access
+is needed. Realtime is deliberately disconnected. Do not use real accounts.
+
+Expect each admin to decline, reject the other identity, approve its own
+fixture, verify and disconnect. The viewer should see neither connect
+action in either workspace. Require six 303 returns per provider and
+three sign-outs per provider. Verify zero sessions, active worker bindings
+and pending runs on exit. If interrupted, reconcile before repeating.
+
 ## Deployed Render service
 
 **Current: 13 Dec 2026 12:13 UTC.** The combined Render walkthrough
