@@ -541,7 +541,8 @@ bindings remained. No hosted update or password rotation.
 
 ### Remaining release gates
 
-1. Check the next scheduled import and cache freshness. Repeat signed-in
+1. [13 December scheduled import passed](PHASE-0-RELEASE.md). Cache
+   freshness and feed detail errors remain unverified. Repeat signed-in
    reads after any approved release. Do not run an import manually or trigger outreach.
 2. Test real Attio and email callbacks only in separate approved sandbox
    accounts. The SQL simulations are not a live provider connection.

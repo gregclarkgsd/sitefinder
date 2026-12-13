@@ -1,5 +1,13 @@
 # Phase 0 release decision — HOLD
 
+13 December 2026, 02:10 UTC · **First scheduled import after the permissions
+change passed.** Read-only production check for 02:00 ≤ start < 02:10 UTC:
+one `nightly-ccs-project-sync` in `cron.job_run_details` succeeded and one
+`public.ccs_sync_runs` attempt started at 02:00:05 and completed at 02:00:34.
+Matched by time window, not a shared run ID. No job was triggered. This
+does not establish detail completeness, Render cache freshness, or signed-in
+access. The one-off reminder is retired.
+
 13 Dec 02:04 UTC · [Synthetic catch-up](PHASE-0-SECURITY.md#personal-register-reviews)
 prepared locally. No hosted review tables, change of Render settings,
 provider connection or approval to send. The new read-only demonstration
@@ -318,8 +326,8 @@ request bodies, environment values or tokens. No handler invoked.
 
 ## Release order and stop conditions
 
-1. **Operations:** verify the first overnight import after the permissions
-   change, feed errors, cache timestamp and signed-in reads. Do not invoke a
+1. **Operations:** scheduled import confirmed above. Verify remaining
+   feed errors, cache timestamp and signed-in reads. Do not invoke a
    sync manually. If stale, isolate importer, schedule and cache failures
    before any rollout; preserve the last good data.
 2. **Database owner:** confirm source rights and historical ownership,
