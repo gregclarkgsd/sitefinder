@@ -51,6 +51,9 @@ insert into public.outreach_communications(project_id,direction,channel,status,s
   ('fiction-13','outbound','email','sent','team@example.test',E'\tLEFT@example.test\n'),
   ('fiction-14','inbound','email','received','unrelated@example.test','blocked@example.test');
 update public.outreach_leads set status='suppressed' where project_id='fiction-15';
+-- Suppressed on an unrelated lead, no separate opt-out row or timestamp.
+update public.ccs_projects set marker_email=U&'\202fBUYER-15@EXAMPLE.TEST\feff'
+  where project_id='fiction-25';
 insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
   values (null,'company','fiction-1','companies'),(null,'person','fiction-1','people'),
     ('fiction-1','project','fiction-1','projects');

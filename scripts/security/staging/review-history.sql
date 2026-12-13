@@ -62,7 +62,7 @@ begin
     count(*) filter(where sent) as paired_count,count(*) filter(where blocked) as blocked_count,
     count(*) filter(where sent and blocked) as overlap_count into summary from jobs;
   if (summary.total,summary.raw_count,summary.paired_count,summary.blocked_count,summary.overlap_count)
-    is distinct from (2000::bigint,2000::bigint,3::bigint,8::bigint,2::bigint)
+    is distinct from (2000::bigint,2000::bigint,3::bigint,9::bigint,2::bigint)
     then raise exception 'Unexpected project evidence totals'; end if;
 end $$;
 \if :interrupt

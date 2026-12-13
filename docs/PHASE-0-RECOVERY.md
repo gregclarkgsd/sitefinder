@@ -113,9 +113,10 @@ before the existing restore test. Neither script is a real-data importer.
 4. [Receive](../scripts/security/staging/review-history.sql): typed temporary
    rows over stdin, separate login without access to the source database.
    Both a disconnect and a retry with new tokens and explicit rollback must
-   reproduce 2,000 raw projects, three with paired evidence, eight with
+   reproduce 2,000 raw projects, three with paired evidence, nine with
    contact holds and two with both. This includes explicit suppressions
-   and message-only matches on the inbound sender or outbound recipient,
+   (including a separate site matching a suppressed lead without an
+   unsubscribe timestamp) and message-only matches on the inbound sender or outbound recipient,
    never the receiving team mailbox. Check for residual tables from fresh sessions
    and for business rows before continuing the two-contractor restore.
 

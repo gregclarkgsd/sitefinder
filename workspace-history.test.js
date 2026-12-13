@@ -100,6 +100,10 @@ for (const team of ['Alder','Birch']) {
 
 test('unsubscribed recipients stay blocked on related jobs only within their workspace',async()=>{
   for (const [team,other] of [['Alder','Birch'],['Birch','Alder']]) {
+    const held=await register(team,{leads:[{project_id:'inactive',status:'suppressed',
+      recipient_email:'\u202fBUYER@example.test\ufeff'}]});
+    assert.ok(held.every(p=>!matchesContact(p,'new_uncontacted') && buyerResearch(p)===null));
+    assert.ok(held.every(p=>p.Contact.label==='Do not contact'));
     const optedOut = await register(team,{leads:[{project_id:'inactive',status:'suppressed',
       recipient_email:' Buyer@Example.Test ',last_unsubscribe_at:past}],calls:[phone]});
     assert.deepEqual(optedOut.map(p=>p.Contact.label),['Do not contact','Do not contact']);

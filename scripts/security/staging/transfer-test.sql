@@ -182,8 +182,10 @@ do $$ begin
       on t.payload->>'project_id'=h.payload->>'project_id'
       where t.kind='task' and h.kind='tracking' and
         (h.payload->>'next_action_at')::timestamptz - (t.payload->>'due_date')::date=interval '10 hours')
-    or (select array_agg(payload->>'project_id') from pg_temp.masked_rows where marker_optout)
-      is distinct from array[pg_temp.mask_id('project','unsubscribe-marker')::text]
+    or (select array_agg(payload->>'project_id' order by payload->>'project_id')
+        from pg_temp.masked_rows where marker_optout)
+      is distinct from (select array_agg(pg_temp.mask_id('project',k) order by pg_temp.mask_id('project',k))
+        from unnest(array['unsubscribe-marker','optout-pending']) k)
     or (select count(*)-count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>1
     or (select payload->>'marker_email' from pg_temp.masked_rows where kind='project'
         and payload->>'project_id'=pg_temp.mask_id('project','one')::text)

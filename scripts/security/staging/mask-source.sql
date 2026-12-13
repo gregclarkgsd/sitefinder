@@ -131,8 +131,8 @@ create temp table unsubscribed_addresses(address text primary key) on commit dro
 revoke all on unsubscribed_addresses from public,anon,authenticated,service_role;
 insert into unsubscribed_addresses
   select distinct pg_temp.address_key(recipient_email) from public.outreach_leads
-  where last_unsubscribe_at is not null and pg_temp.address_key(recipient_email)<>'';
-update pg_temp.masked_rows m set lead_optout=l.last_unsubscribe_at is not null
+  where (last_unsubscribe_at is not null or status='suppressed') and pg_temp.address_key(recipient_email)<>'';
+update pg_temp.masked_rows m set lead_optout=l.last_unsubscribe_at is not null or l.status='suppressed'
   or exists(select from pg_temp.unsubscribed_addresses u where u.address=pg_temp.address_key(l.recipient_email))
   or exists(select from public.outreach_suppressions s
     where pg_temp.address_key(s.email)=pg_temp.address_key(l.recipient_email))

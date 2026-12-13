@@ -243,10 +243,11 @@ export function recordedAt(value, now) {
 export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}, now = Date.now()) {
   const email = v=>String(v||'').trim().toLowerCase();
   const blocked = new Set(suppressions.map(s=>email(s.email)).filter(Boolean));
-  // An explicit unsubscribe may have landed before its suppression row.
+  // Either hold can predate the suppression row. This is a contact stop,
+  // not a claim that a suppression proves an explicit unsubscribe.
   for (const lead of leads) {
     const recipient = email(lead.recipient_email);
-    if (recipient && lead.last_unsubscribe_at) blocked.add(recipient);
+    if (recipient && (lead.last_unsubscribe_at || lead.status==='suppressed')) blocked.add(recipient);
   }
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),

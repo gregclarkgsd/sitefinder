@@ -45,7 +45,7 @@ with trim_chars as (
   from public.outreach_leads cross join trim_chars
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
-  union select recipient from leads where unsubscribed and recipient is not null
+  union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
 ), ambiguous_keys as (
   select regexp_replace(lower(btrim(project_id)), '^site', '') as key
   from public.ccs_projects where btrim(project_id) ~* '^(site)?[0-9]+$'

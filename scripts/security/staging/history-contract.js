@@ -99,7 +99,7 @@ function verifyFixture(rows) {
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
   const held = new Set(leads.filter(l => l.flags.recipientHold).map(l => l.project));
   const markers = of('project').filter(p => p.flags.markerHold);
-  check(markers.length === 1 && !held.has(markers[0].token), 'marker-only unsubscribe');
+  check(markers.length === 2 && markers.every(p=>!held.has(p.token)), 'marker-only contact holds');
   check(held.size === 5 && [...sent].filter(key => held.has(key)).length === 2, 'alternate recipient or unsubscribe');
   check(sent.size === 3 && leads.filter(l => l.flags.paired).length === 3, 'paired sends');
   const uncertain = leads.filter(l => l.flags.incomplete);
@@ -185,4 +185,4 @@ expectReject(first.with(pi,{...first[pi],flags:{...first[pi].flags,ownership:'ap
 const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
-console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 8 contact holds, 2 overlapping; swapped decisions rejected');
+console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 9 contact holds, 2 overlapping; swapped decisions rejected');

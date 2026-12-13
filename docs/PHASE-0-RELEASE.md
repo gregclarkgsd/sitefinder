@@ -29,6 +29,24 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 21:44 UTC · Candidate: suppressions without an unsubscribe timestamp now
+  also hold matching addresses across projects in that workspace. This is a
+  protective hold, not confirmation of a request. Reproduced the previous
+  false prospect on an inactive job with the same contact; 162 Node tests
+  now pass. Run `npm test` and the [offline recovery exercise](PHASE-0-RECOVERY.md).
+  On the isolated database, a leading narrow space and tab and trailing
+  nonbreaking space and BOM previously defeated a simulated Attio stop.
+  Use the same trim set for handoffs, recipient locks and prior history.
+  [Sixteen preview cases](../scripts/security/staging/contact-guards.sql)
+  cover suppression, prior outreach and independent unsubscribe/status
+  holds on both routes and both teams, with the other team's preview intact.
+  All four post-approval, pre-claim opt-outs blocked without a claim; rolling
+  each scenario back let the original synthetic handoff finish once. No
+  provider requests, hosted SQL changes or evidence of delivery. A claim
+  does not address an opt-out arriving during an external provider call.
+  [Recovery replay CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49167481210)
+  passed on de3bdc3. Offline tests are separate from those four CI jobs.
+
 - 21:05 UTC · [dd64f70 on staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfgf4mtlv9c73dfpbbg)
   passed the signed-in walkthrough for both admins and both viewer
   selections. HTTP, MCP and browser award comparison distinguished a

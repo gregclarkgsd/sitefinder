@@ -97,9 +97,10 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
       echo "Recovery accepted $fault" >&2; exit 1
     fi
     case "$fault" in
-      missing_review) [[ "$failure" == *'Missing or extraneous exclusion review'* ]] || exit 1 ;;
-      swap_mapping) [[ "$failure" == *'Recovery mapping changed'* ]] || exit 1 ;;
+      missing_review) expected='Missing or extraneous exclusion review' ;;
+      swap_mapping) expected='Recovery mapping changed' ;;
     esac
+    [[ "$failure" == *"$expected"* ]] || { echo "$failure" >&2; exit 1; }
     "${restore[@]}" -f "$stage/check-interruption.sql"
     echo "PASS: stopped recovery at $fault and confirmed rollback"
   done

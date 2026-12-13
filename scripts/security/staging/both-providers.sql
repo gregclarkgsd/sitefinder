@@ -8,6 +8,7 @@ end $$;
 -- isolation checks (including the blocked beta lead) run before this scenario.
 delete from public.outreach_suppressions where tenant_id='20000000-0000-4000-8000-000000000002'
   and email='same@example.test' and reason='fixture';
+\ir contact-guards.sql
 -- Allocate a separate synthetic dispatcher per provider and workspace.
 with created as (
   insert into auth.users(id,email_confirmed_at)
@@ -58,6 +59,25 @@ begin
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.foreign_actor)::text,true);
     if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
       then raise exception 'Foreign claim'; end if;
+    -- A different project can report the opt-out after approval. Undo
+    -- just this scenario before continuing with the positive control.
+    begin
+      reset role;
+      insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,last_unsubscribe_at)
+        select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
+          U&'\202f'||recipient_email||U&'\feff','skipped',now()
+        from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      set local role authenticated;
+      perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
+      if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
+        then raise exception 'Claim after unsubscribe'; end if;
+      reset role;
+      if not exists(select from sitefinder_authz.handoffs where tenant_id=x.tenant_id and lead_id=x.id
+        and provider=x.provider and state='blocked' and claim_id is null)
+        then raise exception 'Missing blocked state'; end if;
+      raise exception using errcode='ZX001',message='Undo late unsubscribe';
+    exception when sqlstate 'ZX001' then null;
+    end;
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
     claim:=sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider);
     if claim is null or not sitefinder_authz.finish_handoff(x.tenant_id,claim,'simulated')

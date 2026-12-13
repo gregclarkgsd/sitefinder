@@ -51,13 +51,17 @@ create index handoff_contact_idx on sitefinder_authz.handoffs(tenant_id,recipien
 -- Use the same order for inbound history. Advisory locks end on commit.
 create function sitefinder_authz.contact_lock(t uuid, email text)
 returns void language sql security invoker set search_path='' as $$
-  select pg_advisory_xact_lock(hashtextextended(t::text||':'||lower(btrim(email)),83127))
+  select pg_advisory_xact_lock(hashtextextended(t::text||':'||sitefinder_authz.contact_key(email),83127))
 $$;
 create function sitefinder_authz.lock_contact_write()
 returns trigger language plpgsql security invoker set search_path='' as $$
 begin
   if tg_table_name='outreach_suppressions' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.email);
+  elsif tg_table_name='outreach_leads' then
+    if new.status='suppressed' or new.last_unsubscribe_at is not null then
+      perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
+    end if;
   elsif new.direction='outbound' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
   end if;
@@ -68,6 +72,8 @@ revoke all on function sitefinder_authz.contact_lock(uuid,text),sitefinder_authz
 create trigger serialize_optout before insert or update on public.outreach_suppressions
   for each row execute function sitefinder_authz.lock_contact_write();
 create trigger serialize_history before insert or update on public.outreach_communications
+  for each row execute function sitefinder_authz.lock_contact_write();
+create trigger serialize_lead_optout before insert or update on public.outreach_leads
   for each row execute function sitefinder_authz.lock_contact_write();
 
 create index handoffs_approver_idx on sitefinder_authz.handoffs(approved_by);
@@ -84,7 +90,7 @@ begin
   if actor is null or not sitefinder_authz.is_tenant_member(t,'member') then return false; end if;
   insert into sitefinder_authz.handoffs(tenant_id,lead_id,project_id,provider,account,approved_by,digest,binding_id,recipient_hash)
     select t,lead,l.project_id,h.provider,h.account,actor,h.digest,d.binding_id,
-      sha256(convert_to(t::text||':'||lower(btrim(l.recipient_email)),'UTF8'))
+      sha256(convert_to(t::text||':'||sitefinder_authz.contact_key(l.recipient_email),'UTF8'))
     from sitefinder_authz.handoff_context(t,lead,actor) h
     join public.outreach_leads l on l.id=lead and l.tenant_id=t
     join sitefinder_authz.dispatchers d on d.tenant_id=t and d.provider=h.provider and d.account=h.account
