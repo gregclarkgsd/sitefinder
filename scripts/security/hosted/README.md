@@ -54,6 +54,31 @@ staging for residual sessions and jobs afterwards, including on failure.
 dd4df8e public app files/config with Auth, Realtime and workspace data
 simulated. No credential rotation. The combined real run remains pending.
 
+### Synthetic catch-up
+
+**Not applied.** The [fixture](register-catchup.sql) is a separate
+read-only projection, not the full offline importer or writable reviews
+schema. Only on ezkqrrufvstfvbtrdjao, after register-history.sql, before
+worker activation and with no active sessions. Confirm fingerprint and
+fresh approval before applying once in a transaction. Expect four
+workspace_imports and two workspace_register_reviews rows, RLS on both,
+only authenticated SELECT, no client writes. Review advisors and grants.
+Never combine with the offline schema or apply to production.
+
+After [explicit opt-in](../../../deploy/README.md#optional-catch-up-demonstration--pending-approval)
+and separate approval for three synthetic password rotations (including
+the private viewer), use this **instead of** the other Render walkthroughs:
+
+```sh
+node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha> --catchup
+```
+
+The flag requires the opt-in before any password change. As Alder admin
+expect one job since review, as Birch admin zero, and as viewer no
+personal cutoff in either workspace. Each still has job 42 under All
+projects. No Mark reviewed, no note edits, no dispatch. Check sessions,
+jobs and worker expiry on exit. The test does not create import receipts.
+
 ## Offline first
 
 - The compiled workspace app uses the real password form, session listener,

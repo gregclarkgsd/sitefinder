@@ -59,6 +59,8 @@ const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvb
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl);
 const personalReviews = historyEnabled && receiptsEnabled && !stagingRevision &&
   process.env.SITEFINDER_WORKSPACE_REVIEWS === 'enabled';
+const stagingCatchup = Boolean(stagingRevision && historyEnabled && receiptsEnabled &&
+  process.env.SITEFINDER_STAGING_CATCHUP === 'read-only');
 const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const researchIngestToken = process.env.RESEARCH_AGENT_INGEST_TOKEN;
@@ -312,7 +314,7 @@ async function enrichedMarkers() {
 // A personal cutoff must never be broadcast to the workspace channel.
 async function registerReceipt(workspace) {
   const receipt=await lastImport(workspace);
-  if (receipt && personalReviews && ['admin','member'].includes(workspace.role))
+  if (receipt && (personalReviews || stagingCatchup) && ['admin','member'].includes(workspace.role))
     receipt.reviewedThrough=await reviewedThrough(workspace);
   return receipt;
 }
@@ -821,7 +823,7 @@ if (useWorkspaces) {
       next();
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,
-      syntheticFile:Boolean(fileReader), stagingRevision,
+      syntheticFile:Boolean(fileReader), stagingRevision, stagingCatchup,
       temporaryConnections:Boolean(pairingForGoogle || attioPairing)}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));

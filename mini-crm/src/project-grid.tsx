@@ -62,7 +62,9 @@ export function ProjectGrid({
   open,
   company,
   mode,
+  caughtUp = false,
 }: {
+  caughtUp?: boolean;
   mode: "register" | "due" | "prospects" | "quotes";
   data: Project[];
   today: string;
@@ -346,11 +348,13 @@ export function ProjectGrid({
           onRowClick={open}
           emptyState={
             <p className="p-8 text-center">
-              {mode === "quotes"
-                ? "No matching quotes in this selection."
-                : timed
-                  ? "No dated actions due in this selection."
-                  : "No matching projects. Try changing the filters."}
+              {caughtUp
+                ? "No new projects since your review as of the last import."
+                : mode === "quotes"
+                  ? "No matching quotes in this selection."
+                  : timed
+                    ? "No dated actions due in this selection."
+                    : "No matching projects. Try changing the filters."}
             </p>
           }
         />

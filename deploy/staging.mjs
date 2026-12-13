@@ -24,6 +24,11 @@ process.env = {
   SITEFINDER_WORKSPACE_UI: 'enabled',
   // Synthetic read projection 20261213004922, verified on this project only.
   SITEFINDER_WORKSPACE_HISTORY: 'enabled',
+  // Opt in only after the synthetic catch-up projection has been applied.
+  ...(env.SITEFINDER_STAGING_CATCHUP === 'read-only' ? {
+    SITEFINDER_WORKSPACE_IMPORTS: 'enabled',
+    SITEFINDER_STAGING_CATCHUP: 'read-only',
+  } : {}),
   SITEFINDER_STAGING_REVISION: env.RENDER_GIT_COMMIT,
   VITE_SUPABASE_URL: stageURL('ezkqrrufvstfvbtrdjao'),
   VITE_SUPABASE_PUBLISHABLE_KEY: env.SITEFINDER_STAGING_PUBLISHABLE_KEY,

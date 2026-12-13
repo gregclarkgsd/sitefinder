@@ -2,6 +2,24 @@
 
 ## Personal register reviews
 
+13 Dec 02:04 UTC · **read-only staging candidate, not deployed**.
+Readback on staging: two tenants, two discoveries, four memberships,
+zero sessions, open research runs or active workers. Neither new table
+exists. [Optional projection and runbook](../scripts/security/hosted/README.md#synthetic-catch-up).
+For the isolated rehearsal use local-expiry.mjs workspace setup with
+register-catchup.sql immediately after register-history.sql, before bind.
+Loading after bind was refused. Run surfaces.mjs research for both
+worker accounts first: the Render checks require reviewed candidates;
+an empty research fixture correctly stopped there. Use deploy/staging.mjs
+with the read-only switch, map HTTP destinations to the disconnected
+Auth/REST gateway and app; run render.mjs visit and the compiled browser
+walkthrough with catchup enabled, sockets disabled. Both admins and the
+shared viewer in both workspaces passed, including MCP, note reads,
+research and outage recovery. Direct queries returned two imports and
+one own review per admin, four imports and no reviews for the viewer.
+Review inserts denied at REST and API. Cleanup: zero sessions or active
+workers. Not a hosted run, timed expiry or live Realtime test.
+
 13 Dec, local candidate. Requires [import receipts](../scripts/tenancy/import-ccs.sql)
 and [personal reviews](../scripts/tenancy/register-reviews.sql) on the
 full isolated schema, not a production migration. Do not enable on the

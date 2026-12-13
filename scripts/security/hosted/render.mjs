@@ -33,9 +33,10 @@ export async function verifyTarget({ url, key, revision }) {
       config.temporaryConnections === false,
   );
   assert.equal((await get("/api/projects")).status, 401);
+  return config.stagingCatchup === true;
 }
 
-export async function visit({ url, key, accounts, teams }) {
+export async function visit({ url, key, accounts, teams, catchup = false }) {
   assert.equal(url, staging);
   const names = ["Alder Mill", "Birch Hall"];
   const labels = ["No contact logged", "Call logged"];
@@ -68,7 +69,7 @@ export async function visit({ url, key, accounts, teams }) {
     const { data, error } = await db.auth.signInWithPassword(login);
     assert.ok(!error && data.session);
     const headers = { Authorization: "Bearer " + data.session.access_token };
-    const request = async (t, path, status = 200) => {
+    const request = async (t, path, status = 200, body = rpc) => {
       const h = { ...headers };
       if (t !== null) h["X-SiteFinder-Workspace"] = teams[t];
       const mcp = path === "/mcp";
@@ -79,7 +80,7 @@ export async function visit({ url, key, accounts, teams }) {
         });
       const response = await get(path, {
         headers: h,
-        ...(mcp ? { method: "POST", body: rpc } : {}),
+        ...(mcp ? { method: "POST", body } : {}),
       });
       assert.ok([status].flat().includes(response.status));
       if (status !== 200) return;
@@ -97,6 +98,27 @@ export async function visit({ url, key, accounts, teams }) {
         assert.equal(feed.projects.length, 1);
         assert.equal(feed.projects[0].Name, names[t]);
         assert.equal(feed.projects[0].Contact.label, labels[t]);
+        if (catchup) {
+          const receipt = feed.lastImport;
+          assert.equal(receipt.added, 1);
+          assert.equal(receipt.importedAt, feed.projects[0].FirstSeenAt);
+          const access = await request(t, "/api/workspace/access");
+          assert.equal(access.capturedAt, receipt.capturedAt);
+          assert.equal(access.reviewedThrough, receipt.reviewedThrough);
+          const query = JSON.parse(rpc);
+          query.params.arguments = { new_since: "review" };
+          const reply = await request(t, "/mcp", 200, JSON.stringify(query));
+          if (i === 2) {
+            assert.equal(receipt.reviewedThrough, undefined);
+            assert.equal(reply.result.isError, true);
+          } else {
+            assert.ok(Number.isFinite(Date.parse(receipt.reviewedThrough)));
+            assert.equal(receipt.reviewedThrough === receipt.importedAt, t === 1);
+            const report = JSON.parse(reply.result.content[0].text);
+            assert.equal(report.total_matches, t === 0 ? 1 : 0);
+            assert.deepEqual(report.projects.map(p => p.project_name), t === 0 ? [names[t]] : []);
+          }
+        }
         const note = await request(t, "/api/workspace/notes/42");
         assert.deepEqual(note, {
           note: ["Alder review", "Birch review"][t],

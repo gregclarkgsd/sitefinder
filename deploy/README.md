@@ -14,6 +14,17 @@ with simulated sign-in and data. This is not an authenticated end-to-end
 Render browser pass. For the next approved release use the combined
 [staging walkthrough](../scripts/security/hosted/README.md#combined-render-walkthrough).
 
+### Optional catch-up demonstration · pending approval
+
+Only after the [two read-only tables](../scripts/security/hosted/README.md#synthetic-catch-up)
+are approved and verified on the existing staging project, set
+SITEFINDER_STAGING_CATCHUP to read-only on the existing staging web service
+for the approved revision. Absent or any other value keeps it off.
+Do not add import credentials, the general reviews flag, or any provider
+settings. Verify /workspace/config returns stagingCatchup true. To disable,
+remove the one setting and redeploy the reviewed version with approval;
+the two synthetic tables remain. Never use these tables in a real import.
+
 For private viewer access on a trusted Mac with the staging operator's
 Supabase CLI login, run from the repository root:
 

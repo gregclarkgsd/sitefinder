@@ -1,5 +1,10 @@
 # Phase 0 release decision — HOLD
 
+13 Dec 02:04 UTC · [Synthetic catch-up](PHASE-0-SECURITY.md#personal-register-reviews)
+prepared locally. No hosted review tables, change of Render settings,
+provider connection or approval to send. The new read-only demonstration
+does not certify the full tenant schema or writable personal review path.
+
 ## 13 December 2026, 00:55 UTC · live staging handover
 
 **Production stays on hold.** Keep the release tracks separate:

@@ -55,7 +55,7 @@ export async function walkWorkspace(node,accounts){
   }
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -79,6 +79,21 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const labels=['No contact logged','Call logged'];
           await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();
           assert.equal(await p.locator('tbody').getByText(labels[1-t],{exact:true}).count(),0);
+        }
+        if(catchup){
+          mark('review history '+i+':'+t);
+          assert.equal(await button('Mark reviewed').count(),0);
+          const since=p.getByRole('button',{name:/^Since my review/});
+          if(i===2){
+            assert.equal(await since.count(),0);
+            assert.equal(await p.getByText(/My review through/).count(),0);
+          }else{
+            await p.getByText(/My review through/).waitFor();
+            await since.click();
+            if(t===0)await button(names[t]).waitFor();
+            else await p.getByText(/No new projects since your review/).waitFor();
+            await button('Reset').click();
+          }
         }
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();

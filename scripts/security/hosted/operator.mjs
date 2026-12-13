@@ -17,7 +17,8 @@ async function launch(mode){
   const browserOnRender=mode==='render-ui';
   const rendered=mode==='render' || viewer || browserOnRender;
   const revision=rendered && process.argv[3];
-  insist(rendered ? process.argv.length===4 && /^[a-f0-9]{40}$/.test(revision) :
+  const requireCatchup=browserOnRender && process.argv[4]==='--catchup';
+  insist(rendered ? process.argv.length===(requireCatchup?5:4) && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
   insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
   if(mode==='workspace' || browserOnRender){
@@ -76,11 +77,12 @@ async function launch(mode){
     return;
   }
   insist(users.size===5);
-  let deployed;
+  let deployed,catchup=false;
   if(rendered){
     step='Render revision and configuration';
     deployed=await import('./render.mjs');
-    await deployed.verifyTarget({url,key,revision});
+    catchup=await deployed.verifyTarget({url,key,revision});
+    if(requireCatchup)insist(catchup);
     if(viewer){
       step='private viewer setup';
       const {setViewerPassword}=await import('./viewer.mjs');
@@ -100,7 +102,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams});
+    await deployed.visit({url,key,accounts,teams,catchup});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
@@ -119,7 +121,7 @@ async function launch(mode){
     }catch{}
     if(child.connected) child.send({type,id,tenant,text},()=>{});
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,renderRevision:browserOnRender?revision:undefined})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

@@ -995,6 +995,7 @@ function Board({
                 team={team}
                 reload={reload}
                 allowReview={Boolean(
+                  !stagingLabel &&
                   team.markReviewed &&
                   role !== "viewer" &&
                   !subset &&
@@ -1278,6 +1279,13 @@ function Board({
               )}
               <ProjectGrid
                 key={view + ":" + prospects}
+                caughtUp={Boolean(
+                  view === "Since my review" &&
+                  cutoff &&
+                  !pendingUpdate &&
+                  !coverage.missingDiscovery &&
+                  groups["Since my review"].length === 0,
+                )}
                 mode={
                   view === "Quotes to review"
                     ? "quotes"
