@@ -11,6 +11,37 @@
 | Hosted staging | Synthetic history at 20261213004922. [Operator results](../scripts/security/hosted/README.md#deployed-render-service) cover two admin selections and two viewer selections. | No hosted imports or private files on Render. Keep external providers off. |
 | CRM and mail | [Sandbox mocks](PHASE-0-SANDBOX.md), not provider proof. | Only independently approved empty accounts. No sends, watches, CRM writes or customer onboarding. |
 
+## Legacy importer and Attio compatibility · review only
+
+The 13 December staging release did not deploy any Edge functions.
+The local project-sync candidate **changes the manual batch contract**:
+
+| Intent | Accepted JSON |
+| --- | --- |
+| Read schema only | `{"action":"inspect"}` |
+| Sync selected jobs | `{"action":"sync","project_ids":["site42"]}` |
+| Deliberate batch | `{"action":"sync_batch","offset":0,"limit":10}` |
+
+Use exact stored string IDs. The existing importer already supplies the
+explicit sync form in groups of ten. Check external callers before rollout.
+Missing selections, unrecognised fields and conflicting forms stop with
+400; a stale selection returns 409. Batches require a nonnegative offset
+and a limit of 1–25. Do not treat an empty selection as a batch, or
+interpret completion of a selection as success for each individual record.
+Check failures and warnings before any retry. Use no real records for rehearsal.
+
+With fetch replaced by fixture responses, ten malformed requests returned
+400 before any fetch. A missing requested job returned 409. An empty page
+returned zero and no continuation. Both cases made only a database read,
+no CRM calls. Inspect made two simulated metadata reads. Existing Deno
+workspace-boundary test passed. No live Attio transaction was attempted.
+
+Compared with f257417c this branch also lacks the deal-link backfill
+operation and webhook outcome-to-deal path. Keep those changes out of
+production pending an explicit decision on the existing commercial workflow.
+Preserve reply evidence and human review; a positive reply is not proof
+of an award. Never transfer a fixed deal owner between contractors.
+
 ## Production comparison · 12 December 2026, 22:47 UTC
 
 Review plan only. Not a release, approval,

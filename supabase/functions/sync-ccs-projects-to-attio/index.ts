@@ -990,11 +990,32 @@ async function syncProject(
   return record;
 }
 
-async function loadProjects(
-  db: DbClient,
-  body: JsonRecord,
-) {
-  const requestedIds = Array.isArray(body.project_ids) ? body.project_ids : null;
+type Selection = { ids: string[] } | { offset: number; limit: number };
+
+// No fallback from an omitted, misspelled or empty selection to a broad sync.
+function selection(body: JsonRecord): Selection | null {
+  const fields = Object.keys(body);
+  if (body.action === 'sync' && fields.length === 2) {
+    const ids = body.project_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH_SIZE) return null;
+    try {
+      ccsIdentityIndex(ids);
+      return { ids };
+    } catch {
+      return null;
+    }
+  }
+  const {offset, limit} = body;
+  if (body.action === 'sync_batch' && fields.length === 3 &&
+      typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 &&
+      typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= 1 &&
+      limit <= MAX_BATCH_SIZE && Number.isSafeInteger(offset + limit)) {
+    return {offset, limit};
+  }
+  return null;
+}
+
+async function loadProjects(db: DbClient, scope: Selection) {
   let query = db.from('ccs_projects').select(`
     project_id, project_name, main_contractor, client, local_authority,
     latitude, longitude, first_seen_at, last_seen_at, last_changed_at,
@@ -1004,16 +1025,14 @@ async function loadProjects(
     ccs_project_enrichment (*)
   `).order('project_id');
 
-  if (requestedIds) {
-    query = query.in('project_id', requestedIds);
+  if ('ids' in scope) {
+    query = query.in('project_id', scope.ids);
   } else {
-    const offset = Math.max(0, Number(body.offset) || 0);
-    const limit = Math.min(MAX_BATCH_SIZE, Math.max(1, Number(body.limit) || 10));
+    const { offset, limit } = scope;
     query = query.range(offset, offset + limit - 1);
   }
   const { data, error } = await query;
   if (error) throw error;
-  if (requestedIds && data?.length !== requestedIds.length) throw new Error('Incomplete project selection');
   return data as ProjectRow[];
 }
 
@@ -1054,22 +1073,21 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request' }, 400);
-  const action = String(body.action || 'sync');
-  if ('project_ids' in body) {
-    const ids = body.project_ids;
-    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH_SIZE) {
-      return json({ error: 'Invalid project selection' }, 400);
-    }
-    try {
-      ccsIdentityIndex(ids);
-    } catch {
-      return json({ error: 'Invalid project selection' }, 400);
-    }
-  }
+  const inspect = body.action === 'inspect' && Object.keys(body).length === 1;
+  const scope = selection(body);
+  if (!inspect && !scope) return json({ error: 'Expected explicit project IDs or sync_batch with offset and limit' }, 400);
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const attio = new AttioClient(attioToken);
 
   try {
+    const projects = scope ? await loadProjects(db, scope) : [];
+    if (scope && 'ids' in scope && projects.length !== scope.ids.length) {
+      return json({error:'Incomplete project selection. Refresh and reselect projects.'}, 409);
+    }
+    if (scope && !projects.length) {
+      return json({ok:true, requested:0, synced:0, failed:0,
+        failures:[], warnings:[], next_offset:null, complete:true});
+    }
     const objects = await attio.listObjects();
     const projectObject = objects.find(object =>
       object.api_slug === 'projects'
@@ -1079,7 +1097,7 @@ Deno.serve(async (req: Request) => {
     if (!projectObject) throw new Error('Attio Projects object was not found');
 
     const initialAttributes = await attio.listAttributes(projectObject);
-    if (action === 'inspect') {
+    if (!scope) {
       return json({
         ok: true,
         project_object: projectObject,
@@ -1098,9 +1116,6 @@ Deno.serve(async (req: Request) => {
         })),
       });
     }
-    if (action !== 'sync') return json({ error: 'Unknown action' }, 400);
-
-    const projects = await loadProjects(db, body);
     const ensured = await ensureProjectAttributes(attio, projectObject, initialAttributes);
     const warnings = [...ensured.warnings];
     const attributes = ensured.attributes;
@@ -1174,7 +1189,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const offset = Math.max(0, Number(body.offset) || 0);
+    const complete = 'ids' in scope || projects.length < scope.limit;
     return json({
       ok: failures.length === 0,
       project_object: projectObject,
@@ -1183,8 +1198,8 @@ Deno.serve(async (req: Request) => {
       failed: failures.length,
       failures,
       warnings,
-      next_offset: Array.isArray(body.project_ids) ? null : offset + projects.length,
-      complete: projects.length < Math.min(MAX_BATCH_SIZE, Math.max(1, Number(body.limit) || 10)),
+      next_offset: 'offset' in scope && !complete ? scope.offset + projects.length : null,
+      complete,
     }, failures.length ? 207 : 200);
   } catch (error) {
     return json({ error: errorMessage(error) }, 500);
