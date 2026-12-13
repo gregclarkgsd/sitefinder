@@ -52,6 +52,9 @@ let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
 let scheduleRefresh = null;
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
+const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
+  && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
+  ? process.env.SITEFINDER_STAGING_REVISION : undefined;
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl);
 const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
@@ -81,6 +84,14 @@ const researchAdminClient = !useWorkspaces && supabaseUrl && supabaseSecretKey
 const targetAuthority = /London Borough|City of London|Westminster|Royal Borough of (Greenwich|Kensington and Chelsea)|Essex|Kent|Surrey|Hertfordshire|Berkshire|Buckinghamshire|Hampshire|Sussex|Oxfordshire|Bedfordshire|Harlow|Canterbury|Sevenoaks|Elmbridge|Wealden|Arun|Winchester|Oxford City|Luton|Dacorum|Watford|St Albans|Three Rivers|Welwyn|Stevenage|Broxbourne|Basildon|Braintree|Brentwood|Castle Point|Chelmsford|Colchester|Epping Forest|Maldon|Rochford|Southend|Thurrock|Ashford|Dartford|Dover|Folkestone|Gravesham|Maidstone|Medway|Swale|Thanet|Tonbridge|Tunbridge|Epsom|Guildford|Mole Valley|Reigate|Runnymede|Spelthorne|Tandridge|Waverley|Woking|Bracknell|Reading|Slough|Windsor|Wokingham|Milton Keynes|Basingstoke|Eastleigh|Fareham|Gosport|Hart District|Havant|New Forest|Portsmouth|Rushmoor|Southampton|Test Valley|Brighton|Chichester|Crawley|Horsham|Lewes|Mid Sussex|Rother|Worthing|Adur|Cherwell|West Oxfordshire|Vale of White Horse|Bedford Borough|Central Bedfordshire/i;
 
 app.set('trust proxy', 1);
+// The initial Render staging service is for reading synthetic fixtures.
+// The independently operated worker and local rehearsals have their own entry points.
+if (stagingRevision) {
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    return res.set('Cache-Control','no-store').status(403).json({error:'Staging is read-only'});
+  });
+}
 app.use(express.json({ limit: '1mb' }));
 
 function bearerToken(req) {
@@ -414,7 +425,7 @@ if (useWorkspaces) {
           foundAt:c.created_at,confidence:c.confidence,
         };
       });
-      const canReview=['admin','member'].includes(req.workspace.role);
+      const canReview=!stagingRevision && ['admin','member'].includes(req.workspace.role);
       const allowed=canReview?canReturnPreview:stillSelected;
       if(!await allowed(req.workspace))return res.status(403).json({error:'Workspace access changed'});
       return res.json({results,canReview});
@@ -692,7 +703,8 @@ app.use('/api', requireSiteFinderAuth, (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled', workspaceUI:serveRegister?'ready':'disabled'});
+  if (useWorkspaces) return res.json({ok: true, mode:'workspace', markerCacheStatus:'disabled',
+    workspaceUI:serveRegister?'ready':'disabled', stagingRevision});
   res.json({
     ok: Boolean(markerCache.data.length) || !markerCache.lastError,
     markerCacheStatus: markerCache.data.length
@@ -734,7 +746,8 @@ if (useWorkspaces) {
           "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"});
       next();
     });
-    workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,syntheticFile:Boolean(fileReader)}));
+    workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,
+      syntheticFile:Boolean(fileReader), stagingRevision}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));
     app.use('/workspace',workspace);

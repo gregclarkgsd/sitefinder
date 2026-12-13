@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Register, type Team, type Subscribe } from "./register";
 import "./index.css";
 let syntheticFile = false;
+let stagingLabel = "";
 
 function SignIn({
   db,
@@ -31,11 +32,20 @@ function SignIn({
           e.preventDefault();
           const form = e.currentTarget;
           const fields = new FormData(form);
+          const email = String(fields.get("email")).trim();
+          if (
+            stagingLabel &&
+            !/^sf-(alpha|beta|viewer)-[a-f0-9]+@example\.test$/i.test(email)
+          ) {
+            setMessage("Use a synthetic contractor or viewer account here.");
+            form.reset();
+            return;
+          }
           begin();
           setBusy(true);
           try {
             const { error } = await db.auth.signInWithPassword({
-              email: String(fields.get("email")).trim(),
+              email,
               password: String(fields.get("password")),
             });
             if (error)
@@ -52,7 +62,17 @@ function SignIn({
           <HardHat className="blue" />
           SiteFinder
         </div>
-        <p className="muted">Sign in with your contractor account.</p>
+        {stagingLabel ? (
+          <div className="rounded-md bg-muted p-3 text-sm">
+            <b>{stagingLabel}</b>
+            <p>
+              Test accounts only. Never enter a live password. Email delivery is
+              off.
+            </p>
+          </div>
+        ) : (
+          <p className="muted">Sign in with your contractor account.</p>
+        )}
         <label>
           Email
           <Input name="email" type="email" autoComplete="username" required />
@@ -325,7 +345,13 @@ function Workspace({
       </main>
     );
   return (
-    <Register teams={teams} read={read} logout={logout} subscribe={subscribe} />
+    <Register
+      teams={teams}
+      read={read}
+      logout={logout}
+      subscribe={subscribe}
+      stagingLabel={stagingLabel}
+    />
   );
 }
 
@@ -336,7 +362,21 @@ async function start() {
     redirect: "error",
   });
   if (!config.ok) throw Error();
-  const { url, key, syntheticFile: allowFile } = await config.json();
+  const {
+    url,
+    key,
+    syntheticFile: allowFile,
+    stagingRevision,
+  } = await config.json();
+  if (url === "https://ezkqrrufvstfvbtrdjao.supabase.co") {
+    stagingLabel = "Staging · Synthetic data";
+    if (
+      typeof stagingRevision === "string" &&
+      /^[0-9a-f]{40}$/.test(stagingRevision)
+    )
+      stagingLabel = "Staging · Read-only · " + stagingRevision.slice(0, 7);
+    document.title = "SiteFinder · " + stagingLabel;
+  }
   syntheticFile =
     allowFile === true &&
     location.hostname === "127.0.0.1" &&

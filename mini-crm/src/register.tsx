@@ -105,8 +105,16 @@ type Props = {
   subscribe?: Subscribe;
   logout: () => void;
   preview?: boolean;
+  stagingLabel?: string;
 };
-export function Register({ teams, read, logout, preview, subscribe }: Props) {
+export function Register({
+  teams,
+  read,
+  logout,
+  preview,
+  subscribe,
+  stagingLabel,
+}: Props) {
   const [id, select] = useState("");
   const team = teams.find((t) => t.id === id);
   if (!team)
@@ -118,7 +126,7 @@ export function Register({ teams, read, logout, preview, subscribe }: Props) {
           <p className="muted">
             {preview
               ? "SiteFinder preview · Fictional projects only"
-              : "SiteFinder · Project register"}
+              : stagingLabel || "SiteFinder · Project register"}
           </p>
           {teams.map((t) => (
             <Button
@@ -147,6 +155,7 @@ export function Register({ teams, read, logout, preview, subscribe }: Props) {
         team={team}
         read={read}
         preview={preview}
+        stagingLabel={stagingLabel}
         change={() => select("")}
         logout={logout}
       />
@@ -222,6 +231,7 @@ function Selected({
   change,
   logout,
   preview,
+  stagingLabel,
 }: Omit<Props, "teams"> & { team: Team; change: () => void }) {
   const filters = useFilters();
   const clearFilters = filters.clear;
@@ -323,6 +333,7 @@ function Selected({
         change,
         logout,
         preview,
+        stagingLabel,
         filters,
         connection,
         pendingUpdate,
@@ -359,6 +370,7 @@ function Board({
   change,
   logout,
   preview,
+  stagingLabel,
   reload,
 }: Omit<Props, "teams"> & {
   team: Team;
@@ -527,7 +539,9 @@ function Board({
             <div>
               SiteFinder
               <small>
-                {preview ? "Fictional preview" : "Project register"}
+                {preview
+                  ? "Fictional preview"
+                  : stagingLabel || "Project register"}
               </small>
             </div>
           </SidebarHeader>

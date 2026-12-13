@@ -440,7 +440,7 @@ function Results({
                 />
               ) : (
                 <p className="mt-3">
-                  Only members and admins can review candidates.
+                  Review is read-only in this session.
                 </p>
               ))}
           </div>
