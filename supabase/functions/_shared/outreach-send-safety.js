@@ -107,14 +107,14 @@ export async function legacyQuotaAvailable(db, sender, start, now = Date.now) {
 
 // The preflight count is not a reservation. Only the database can arbitrate
 // across Edge instances. Never retry a lost response or disclose the ticket.
-export async function reserveLegacyDispatch(db, claim, sender, start, actor, connectedAt, now = Date.now) {
+export async function reserveLegacyDispatch(db, claim, sender, start, actor, connectedAt, historyId, now = Date.now) {
   try {
     if (!isTodayStart(Date.parse(start), now())) return null;
     const {data,error} = await db.rpc('reserve_legacy_dispatch', {
       p_lead:claim.lead.id, p_claim:claim.claimedAt, p_version:claim.version,
       p_project:claim.lead.project_id, p_recipient:claim.lead.recipient_email,
       p_follow:claim.lead.follow_up_enabled, p_due:claim.previous.next_follow_up_at,
-      p_sender:sender, p_day:start, p_actor:actor, p_connected:connectedAt,
+      p_sender:sender, p_day:start, p_actor:actor, p_connected:connectedAt, p_history:historyId,
     });
     return !error && typeof data==='string' &&
       /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(data) &&

@@ -84,7 +84,7 @@ grant execute on function public.legacy_followup_queue() to service_role;
 -- Never age out a pending ticket, including at midnight or on a worker crash.
 create function public.reserve_legacy_dispatch(p_lead uuid,p_claim timestamptz,p_version timestamptz,
   p_sender text,p_day timestamptz,p_actor uuid,p_connected timestamptz,p_project text,p_recipient text,
-  p_follow boolean,p_due timestamptz)
+  p_follow boolean,p_due timestamptz,p_history text)
 returns uuid language plpgsql security invoker set search_path='' as $$
 declare
   r public.outreach_leads%rowtype;
@@ -110,8 +110,6 @@ begin
     and attio_record_id is not null and attio_sync_error is null for update nowait;
   if not found or exists(select from public.outreach_suppressions
       where lower(trim(email))=lower(trim(r.recipient_email)))
-    or not exists(select from public.outreach_mailbox_state where mailbox_email=p_sender
-      and connected_by=p_actor and connected_at=p_connected and is_active)
     then return null; end if;
 
   -- Recheck the listed contact inside the reservation transaction. Fail
@@ -157,6 +155,16 @@ begin
         and c.direction='outbound' and c.channel='email' and c.status='sent' and c.occurred_at=l.sent_at)
   ) deliveries;
   if used>=60 or p_day<>date_trunc('day',clock_timestamp(),'Europe/London') then return null; end if;
+  -- Bind the reservation to the checkpoint checked against the Gmail
+  -- profile. Refuse an in-flight mailbox change rather than waiting.
+  perform 1 from public.outreach_mailbox_state where mailbox_email=p_sender
+    and connected_by=p_actor and connected_at=p_connected and is_active
+    and isfinite(connected_at) and connected_at<=clock_timestamp()
+    and last_error is null and isfinite(watch_expiration)
+    and watch_expiration>clock_timestamp()+interval '30 seconds'
+    and gmail_history_id=p_history and p_history ~ '^[1-9][0-9]*$'
+    for share nowait;
+  if not found then return null; end if;
   insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step,approved_at,follow_requested)
     values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step,r.approved_at,p_follow)
     on conflict do nothing returning ticket into token;
@@ -216,7 +224,7 @@ begin
   delete from legacy_dispatch.pending where ticket=p_ticket;
   return found;
 end $$;
-revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz),
+revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text),
   public.finish_legacy_dispatch(uuid,text) from public,anon,authenticated;
-grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz),
+grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text),
   public.finish_legacy_dispatch(uuid,text) to service_role;

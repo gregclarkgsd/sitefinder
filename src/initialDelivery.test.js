@@ -32,7 +32,8 @@ test('an explicit policy hold retains the Attio link without suggesting a retry'
   };
   const blocked = {lead_id:lead.id, presend_blocked:true, email_sent:false,
     retry_safe:false, reconciliation_required:false, error:'private audit detail'};
-  for (const receipt of [blocked, {...blocked,lead_id:'other'}, {...blocked,email_sent:null}]) {
+  const tracking = {...blocked,reply_tracking_blocked:true};
+  for (const receipt of [blocked, tracking, {...blocked,lead_id:'other'}, {...blocked,email_sent:null}]) {
     const calls = [];
     const outcome = await deliverApprovedDraft(async (name,options) => {
       calls.push(name);
@@ -47,6 +48,7 @@ test('an explicit policy hold retains the Attio link without suggesting a retry'
     assert.equal(outcome.reconciliationRequired,true);
     assert.equal(outcome.sent,undefined);
     assert.doesNotMatch(outcome.error,/private audit detail/);
-    assert.match(outcome.error,receipt===blocked ? /^No email sent/ : /could not be confirmed/);
+    if (receipt===tracking) assert.match(outcome.error,/No email sent.*reply tracking/);
+    else assert.match(outcome.error,receipt===blocked ? /^No email sent/ : /could not be confirmed/);
   }
 });

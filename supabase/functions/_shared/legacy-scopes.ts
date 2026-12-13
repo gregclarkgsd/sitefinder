@@ -20,15 +20,17 @@ export function scopedOperator(user: unknown, scope: keyof typeof grants) {
   return ids.includes(operator.id) ? operator : null;
 }
 
-// Scheduled follow-ups have no end-user session. Repeat for both delivery
-// paths after claiming, so a suspended approver cannot authorise a retry.
-export async function currentApprover(db: SupabaseClient, id: unknown) {
+// Scheduled operations have no end-user session. Resolve the actual owner
+// and the specific grant again immediately before acting on their behalf.
+export async function currentOperator(db: SupabaseClient, id: unknown, scope:'mailbox'|'delivery') {
   if (typeof id !== 'string' || !accountId.test(id)) return null;
   try {
     const { data, error } = await db.auth.admin.getUserById(id);
-    const approver = error ? null : scopedOperator(data.user, 'delivery');
+    const approver = error ? null : scopedOperator(data.user, scope);
     return approver?.id === id ? approver : null;
   } catch {
     return null;
   }
 }
+
+export const currentApprover = (db:SupabaseClient, id:unknown) => currentOperator(db,id,'delivery');

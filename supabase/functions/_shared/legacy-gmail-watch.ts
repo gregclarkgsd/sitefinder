@@ -1,6 +1,7 @@
 import { verifiedGmailToken } from './legacy-gmail-identity.ts';
 import { watchRenewalUpdate } from './gmail-reliability.js';
 import { readPages } from './read-pages.js';
+import { currentOperator } from './legacy-scopes.ts';
 
 export function activeMailboxes(db: any) {
   return readPages((options: object) => db.from('outreach_mailbox_state')
@@ -10,12 +11,17 @@ export function activeMailboxes(db: any) {
 
 export async function renewMailbox(db: any, mailbox: any, topicName: string) {
   const mailboxEmail = String(mailbox.mailbox_email || '').trim().toLowerCase();
-  if (!mailboxEmail.endsWith('@gsdecorating.com') || !mailbox.connected_at ||
-      !/^\d+$/.test(mailbox.gmail_history_id || '')) {
+  if (!mailboxEmail.endsWith('@gsdecorating.com') || mailboxEmail !== mailbox.mailbox_email ||
+      !(Date.parse(mailbox.connected_at) <= Date.now()) ||
+      typeof mailbox.gmail_history_id !== 'string' || !/^[1-9]\d*$/.test(mailbox.gmail_history_id)) {
     return {ok:false, mailbox_email:mailboxEmail, error:'Reconcile this mailbox before renewing its watch'};
   }
+  const owner = () => currentOperator(db,mailbox.connected_by,'mailbox');
+  const denied = {ok:false, mailbox_email:mailboxEmail, error:'Review the current mailbox owner and permissions'};
+  if ((await owner())?.email !== mailboxEmail) return denied;
   try {
     const token = await verifiedGmailToken(db, mailbox, mailboxEmail);
+    if ((await owner())?.email !== mailboxEmail) return denied;
     const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
       method: 'POST', redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -31,6 +37,7 @@ export async function renewMailbox(db: any, mailbox: any, topicName: string) {
     const { data, error } = await db
       .from('outreach_mailbox_state')
       .update(update)
+      .eq('connected_by', mailbox.connected_by)
       .eq('mailbox_email', mailboxEmail)
       .eq('connected_at', mailbox.connected_at)
       .eq('is_active', true)
@@ -54,6 +61,7 @@ export async function renewMailbox(db: any, mailbox: any, topicName: string) {
         last_error: message,
         updated_at: new Date().toISOString(),
       })
+      .eq('connected_by', mailbox.connected_by)
       .eq('mailbox_email', mailboxEmail)
       .eq('connected_at', mailbox.connected_at)
       .eq('is_active', true)

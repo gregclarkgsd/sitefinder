@@ -19,6 +19,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
   let pending: Record<string,string> = {};
   let current: object = user;
   let googleEmail = user.email;
+  let suspendDuringRefresh = false;
   let prior: object | null = null;
   const writes: Record<string,string>[] = [];
   const calls: string[] = [];
@@ -52,6 +53,8 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
         }
         if (pathname === '/rest/v1/outreach_mailbox_state') {
           if (req.method === 'GET') {
+            if (q.get('order') === 'mailbox_email.asc')
+              return Response.json([prior],{headers:{'Content-Range':'0-0/1'}});
             if (q.get('select')?.includes('display_name') &&
                 (q.get('connected_by') !== 'eq.'+user.id || q.get('mailbox_email') !== 'eq.'+user.email))
               unexpected.push('unscoped mailbox list');
@@ -65,6 +68,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       }
       if (hostname === 'oauth2.googleapis.com' && pathname === '/token') {
         calls.push('token');
+        if (suspendDuringRefresh) current = {...user,banned_until:'2099-01-01'};
         return Response.json({token_type:'Bearer',access_token:'access',refresh_token:'private-fixture'});
       }
       if (hostname === 'www.googleapis.com' && pathname.endsWith('/userinfo')) {
@@ -86,6 +90,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     };
     await import('../gmail-mailboxes/index.ts');
     await import('../connect-gmail-watch/index.ts');
+    await import('../renew-gmail-watches/index.ts');
     const post = (action:string,mailbox_email=user.email,handler=handlers[0]) => handler(new Request(endpoint,{
       method:'POST',headers:{Authorization:'Bearer fixture'},body:JSON.stringify({action,mailbox_email}),
     }));
@@ -161,6 +166,32 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     prior = {...writes[0],gmail_history_id:'99'};
     result(await callback(await begin()),'connected');
     assert.equal(writes[1].gmail_history_id,undefined);
+    calls.length=0;
+    env.GMAIL_WATCH_CRON_SECRET='renew-only';
+    for (const handler of [handlers[1],handlers[2]]) {
+      const renew=()=>handler(new Request(endpoint,{method:'POST',
+        headers:{'x-sitefinder-cron-secret':'renew-only'},body:'{}'}));
+      delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
+      assert.equal((await renew()).status,502);
+      assert.deepEqual(calls.splice(0),['operator']);
+      env.SITEFINDER_LEGACY_MAILBOX_OPERATORS=user.id;
+      for (current of [{...user,email:other},{...user,deleted_at:'2026-01-02'}]) {
+        assert.equal((await renew()).status,502);
+        assert.deepEqual(calls.splice(0),['operator']);
+      }
+      current=user;
+      suspendDuringRefresh=true;
+      assert.equal((await renew()).status,502);
+      assert.deepEqual(calls.splice(0),['operator','token','profile','operator']);
+      suspendDuringRefresh=false;
+      current=user;
+      assert.equal((await renew()).status,200);
+      assert.deepEqual(calls.splice(0),['operator','token','profile','operator','watch']);
+      assert.equal(writes.length,3);
+      const update=writes.pop()!;
+      assert.equal(update.gmail_history_id,undefined);
+      assert.ok(Date.parse(update.watch_expiration)>Date.now());
+    }
     delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
     delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
     assert.equal((await post('disconnect')).status,200);

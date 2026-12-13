@@ -1,5 +1,25 @@
 export const MAX_GMAIL_HISTORY_PAGES = 10;
 
+// PostgREST timestamptz or ISO UTC. Reject timezone-free and normalised
+// impossible dates rather than letting Date.parse silently move the day.
+function mailboxTime(value) {
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/.test(value)) return NaN;
+  const day = value.slice(0,10);
+  const date = new Date(day);
+  if (!Number.isFinite(date.getTime()) || !date.toISOString().startsWith(day)) return NaN;
+  return Date.parse(value);
+}
+
+// Outbound only. Leave 30s for the 25s submission deadline. Never convert
+// history IDs to numbers: adjacent checkpoints may exceed JS safe integers.
+export function replyTrackingCurrent(mailbox, now = Date.now()) {
+  return mailbox?.last_error === null &&
+    typeof mailbox.gmail_history_id === 'string' && /^[1-9]\d*$/.test(mailbox.gmail_history_id) &&
+    mailboxTime(mailbox.connected_at) <= now &&
+    mailboxTime(mailbox.watch_expiration) > now + 30_000;
+}
+
 function decimalHistoryId(value) {
   if (typeof value !== 'string' && !Number.isSafeInteger(value)) return '';
   const historyId = String(value || '').trim();

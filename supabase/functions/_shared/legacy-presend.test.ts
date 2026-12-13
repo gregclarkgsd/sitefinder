@@ -26,6 +26,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes.encode('fixture'));
   const mailbox = {mailbox_email:sender,connected_at:stamp,connected_by:actor,
+    watch_expiration:new Date(Date.now()+3600000).toISOString(),last_error:null,
+    gmail_history_id:'9007199254740992',
     refresh_token_iv:btoa(String.fromCharCode(...iv)),
     refresh_token_ciphertext:btoa(String.fromCharCode(...new Uint8Array(encrypted)))};
   const env:Record<string,string> = {SITEFINDER_ACCESS_MODE:'legacy',SITEFINDER_LEGACY_DELIVERY:'enabled',
@@ -46,9 +48,13 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
       const body = {lead_id:base.id,revision:stamp,...(follow
         ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base),follow_up:true})};
       for (const scenario of [...(follow?[]:['new_missing_choice','new_wrong_choice']),'new_contact','new_contractor','late_contact','dry_run','lead_ids','revoked','banned','other_sender','other_owner',
+          'tracking_missing','tracking_zero','tracking_error','tracking_expired','tracking_webhook',
+          'profile_missing','profile_ahead','profile_behind','profile_unavailable','profile_partial',
+          'profile_unread','profile_many','late_tracking','late_cursor',
           'late_owner','late_ban','denied','quota','busy','unavailable','unknown',
           'rejected','log_failed','finish_failed','cleared']) {
         env.SITEFINDER_LEGACY_DELIVERY_OPERATORS = scenario==='revoked'?'':actor;
+        env.GMAIL_WEBHOOK_SECRET = scenario==='tracking_webhook'?'':'webhook-only';
         const calls:string[] = [];
         globalThis.fetch = async (input,init) => {
           const req = new Request(input,init);
@@ -59,7 +65,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           }
           if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/profile')) {
             calls.push('profile');
-            return Response.json({emailAddress:sender});
+            return Response.json({emailAddress:sender,historyId:scenario==='profile_missing'?undefined:
+              scenario==='profile_behind'?'123':scenario.startsWith('profile_')?'9007199254740993':mailbox.gmail_history_id});
           }
           if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/messages/send')) {
             calls.push('submission');
@@ -67,6 +74,16 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             if (scenario==='rejected') return new Response(null,{status:400});
             return Response.json({id:'fixture-receipt',threadId:'thread'});
           }
+          if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/history')) {
+            if (scenario==='profile_unavailable') return new Response(null,{status:404});
+            if (scenario==='profile_partial') return Response.json({historyId:mailbox.gmail_history_id});
+            if (scenario==='profile_many') return Response.json({historyId:'9007199254740993',
+              history:[{id:'9007199254740993',messagesAdded:Array.from({length:11},(_,i)=>({message:{id:String(i)}}))}]});
+            return Response.json({historyId:'9007199254740993',history:[{id:'9007199254740993',
+              messagesAdded:[{message:{id:'unread'}}]}]});
+          }
+          if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/messages/unread'))
+            return Response.json({id:'unread',labelIds:scenario==='profile_unread'?['INBOX']:['INBOX','SENT']});
           if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/messages/fixture-receipt')) {
             return Response.json({});
           }
@@ -100,6 +117,12 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             case '/rest/v1/ccs_projects': return row(scenario==='late_contact'?{...site,site_manager_name:'New Buyer'}:site);
             case '/rest/v1/ccs_sync_runs': return row({status:'completed',started_at:stamp,completed_at:stamp});
             case '/rest/v1/outreach_mailbox_state':
+              if(scenario==='tracking_missing') return row({...mailbox,gmail_history_id:null});
+              if(scenario==='tracking_zero') return row({...mailbox,gmail_history_id:'000'});
+              if(scenario==='tracking_error') return row({...mailbox,last_error:'private audit detail'});
+              if(scenario==='tracking_expired'||(scenario==='late_tracking' && calls.includes('sending')))
+                return row({...mailbox,watch_expiration:stamp});
+              if(scenario==='late_cursor' && calls.includes('sending')) return row({...mailbox,gmail_history_id:'123'});
               return row(scenario==='other_owner' || (scenario==='late_owner' && calls.includes('sending'))
                 ? {...mailbox,connected_by:null}:mailbox);
             case '/rest/v1/outreach_suppressions': return Response.json([]);
@@ -126,6 +149,16 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           body:JSON.stringify({...body,...extra})});
         const response = await handlers[0](req);
         const result = await response.json();
+        if(scenario.startsWith('tracking_')||scenario.startsWith('profile_')){
+          assert.deepEqual(calls,scenario.startsWith('profile_')?['policy','refresh','profile']:[],scenario);
+          assert.equal(response.status,409);
+          assert.equal(result.presend_blocked,true);
+          assert.equal(result.reply_tracking_blocked,true);
+          assert.equal(result.email_sent,false);
+          assert.equal(result.retry_safe,false);
+          assert.doesNotMatch(JSON.stringify(result),/private audit detail|900719925/);
+          continue;
+        }
         if(scenario.startsWith('new_')){
           assert.deepEqual(calls,[],scenario);
           assert.equal(response.status,409);

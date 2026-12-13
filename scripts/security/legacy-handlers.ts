@@ -11,7 +11,7 @@ const env:Record<string,string> = {
   SUPABASE_ANON_KEY:'public', CCS_SYNC_TOKEN:'import', SITEFINDER_LEGACY_DELIVERY:'enabled',
   FOLLOWUP_CRON_SECRET:'schedule-only',
   SITEFINDER_LEGACY_DELIVERY_OPERATORS:actor, MAILBOX_ENCRYPTION_KEY:'synthetic-only'.repeat(3),
-  GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture',
+  GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture',GMAIL_WEBHOOK_SECRET:'webhook-only',
   SITEFINDER_LEGACY_FOLLOWUPS:'enabled',FOLLOWUP_DISPATCH_SECRET:'dispatch-only',
   SITEFINDER_LEGACY_LEAD_SYNC:'enabled',SITEFINDER_LEGACY_LEAD_OPERATORS:actor,
   ATTIO_ACCESS_TOKEN:'synthetic',ATTIO_DEFAULT_OWNER_ID:'fiction',
@@ -44,6 +44,7 @@ let size=1445;
 let loseReceipt=false;
 let lost=0;
 let submissions=0;
+let profileHistory='123';
 let unexpected=0;
 const stamp=new Date().toISOString();
 globalThis.fetch=async (input,init)=>{
@@ -63,14 +64,18 @@ globalThis.fetch=async (input,init)=>{
   if(url.href==='https://oauth2.googleapis.com/token')
     return Response.json({token_type:'Bearer',access_token:'fixture'});
   if(url.origin==='https://gmail.googleapis.com'){
-    if(url.pathname.endsWith('/profile')) return Response.json({emailAddress:sender});
+    if(url.pathname.endsWith('/profile')) return Response.json({emailAddress:sender,historyId:profileHistory});
+    if(url.pathname.endsWith('/history') && url.searchParams.get('startHistoryId')==='123')
+      return Response.json({historyId:profileHistory,history:[{id:profileHistory,
+        messagesAdded:[{message:{id:profileHistory==='124'?'fixture-receipt':'unknown'}}]}]});
+    if(url.pathname.endsWith('/messages/unknown')) return Response.json({id:'unknown',labelIds:['INBOX']});
     if(url.pathname.endsWith('/messages/send')){
       const message=await req.json();
       submissions++;
       if(submissions===2 && message.threadId==='thread') throw Error('No receipt');
       return Response.json({id:'fixture-receipt',threadId:'thread'});
     }
-    if(url.pathname.endsWith('/messages/fixture-receipt')) return Response.json({});
+    if(url.pathname.endsWith('/messages/fixture-receipt')) return Response.json({id:'fixture-receipt',labelIds:['SENT']});
   }
   unexpected++;
   throw Error('Unexpected fixture operation');
@@ -135,6 +140,19 @@ assert.equal(submissions,0);
 assert.equal(unexpected,0);
 await table('ccs_projects?project_id=eq.site1446','PATCH',{marker_email:lead.recipient_email});
 console.error('PASS changed site contact held before CRM and delivery');
+const mailboxPath='outreach_mailbox_state?mailbox_email=eq.'+encodeURIComponent(sender);
+const heldTracking=async (response:Response,expected:number)=>{
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).reply_tracking_blocked,true);
+  assert.equal(submissions,expected);
+};
+await heldTracking(await send(),0);
+await table(mailboxPath,'PATCH',{gmail_history_id:'123',watch_expiration:new Date(Date.now()+3600000).toISOString()});
+profileHistory='125';
+await heldTracking(await send(),0);
+assert.equal((await table('outreach_leads?id=eq.'+lead.id))[0].status,'approved');
+profileHistory='123';
+console.error('PASS untracked and unread mail stopped before claim');
 const first=await send();
 const outcome=await first.json();
 assert.equal(first.status,200,JSON.stringify(outcome));
@@ -158,6 +176,11 @@ const [due]=await table('outreach_leads?id=eq.'+lead.id);
 const follow=()=>handlers[1](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'dispatch-only'},
   body:JSON.stringify({mode:'followup',lead_id:due.id,revision:due.updated_at,step:0})}));
 const schedule=()=>handlers[3](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'schedule-only'}}));
+profileHistory='125';
+await heldTracking(await follow(),1);
+assert.equal((await table('outreach_leads?id=eq.'+lead.id))[0].updated_at,due.updated_at);
+profileHistory='124';
+console.error('PASS follow-up held for unread mail; retry fixture contains only the known sent copy');
 const missing=await schedule();
 const hold=await missing.json();
 assert.equal(missing.status,502,JSON.stringify(hold));
@@ -166,6 +189,7 @@ const after=await (await schedule()).json();
 assert.deepEqual([after.due,after.held,after.attempted],[21,21,0]);
 assert.equal((await follow()).status,409);
 assert.equal(submissions,2);
+assert.equal((await table(mailboxPath))[0].gmail_history_id,'123');
 assert.equal(unexpected,0);
 assert.deepEqual(await table('outreach_leads?select=status&id=eq.'+lead.id),[{status:'reconciliation_required'}]);
 console.error('PASS follow-up without receipt held for review, replay blocked');

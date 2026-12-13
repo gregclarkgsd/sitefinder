@@ -29,6 +29,27 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:54 UTC · Legacy candidate only. Missing checkpoint reached simulated
+  submission; a removed mailbox grant reached simulated watch renewal.
+  Reproduced both before correction. Node 22 `npm test` (171), legacy
+  build, Deno shared tests (12), offline ledger and handler rehearsals passed.
+  Unread history held both modes without a claim; the separate sent-only
+  follow-up with lost provider receipt stayed held through a stopped restore.
+  Both renewal endpoints revalidate the current owner before refresh and
+  watch. Initial and follow-up delivery hold missing, expired, malformed,
+  errored or unconfirmed tracking. Newer Gmail profiles trigger a read-only
+  history check (10 seconds, at most 10 additions, SENT without INBOX).
+  An inbound addition, ambiguous history or failed read stops submission.
+  Only the webhook may advance the saved cursor. A changed local checkpoint
+  after claiming requires reconciliation. The offline reservation now takes
+  a final text checkpoint and locks the matching mailbox for the transaction
+  only. Never install as a migration or retain a previous overload.
+  Run the two isolated rehearsals documented at 22:55 below. This does not
+  prove push delivery, prevent replies racing an external call, or establish
+  production recovery. Verify real subscriptions and provider permissions in
+  Phase 1; see [operator controls](OPERATIONAL-CRON-JOBS.md#candidate-only).
+  No legacy handlers, database changes or providers deployed.
+
 - 23:38 UTC · Contact evidence candidate. On Node 22, `npm test`
   (170 passed), `npm run build`, `SF_STANDARD_UI=1 npm run build:workspace`
   (bundle size warning), Deno shared tests (12 passed) and

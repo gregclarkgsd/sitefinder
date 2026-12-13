@@ -45,7 +45,9 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
       if (result.presend_blocked === true && result.email_sent === false &&
           result.retry_safe === false && !result.gmail_message_id && !result.ok) {
         return {link, reconciliationRequired:true,
-          error:'No email sent. Review the sender, contact history and daily allowance before retrying.'};
+          error:result.reply_tracking_blocked === true
+            ? 'No email sent. Check reply tracking and reconcile the mailbox history before sending.'
+            : 'No email sent. Review the sender, contact history and daily allowance before retrying.'};
       }
       const now = Date.now();
       if (!error && !result.error && result.ok === true && result.email_sent === true && result.retry_safe === false &&

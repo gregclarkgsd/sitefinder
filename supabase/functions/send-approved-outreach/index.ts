@@ -1,4 +1,5 @@
-import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
+import { stillConnected, verifiedGmailProfile } from '../_shared/legacy-gmail-identity.ts';
+import { readMailboxHistory, replyTrackingCurrent } from '../_shared/gmail-reliability.js';
 import { approvalDigest, matchesApproval, matchesListedContact, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { currentApprover, scopedOperator } from '../_shared/legacy-scopes.ts';
@@ -116,6 +117,29 @@ async function gmailRequest(
     );
   }
   return body;
+}
+
+// Inbox notifications need not fire for our own sent copies. When the
+// profile is newer, permit only a small, complete, read-only delta with
+// no incoming messages. Do not acknowledge or persist any checkpoint.
+async function noPendingReplies(token:string, saved:string, current:unknown) {
+  if (current === saved) return true;
+  if (typeof current !== 'string' || !/^[1-9]\d*$/.test(current) ||
+      current.length < saved.length || (current.length === saved.length && current < saved)) return false;
+  try {
+    const signal = AbortSignal.timeout(10_000);
+    const {messageIds,nextCursor} = await readMailboxHistory(saved,current,
+      (path:string)=>gmailRequest(token,path,{signal}));
+    if (nextCursor !== current || messageIds.length > 10) return false;
+    for (const id of messageIds) {
+      const message = await gmailRequest(token,'/messages/'+encodeURIComponent(id)+'?format=minimal',{signal});
+      if (message.id !== id || !Array.isArray(message.labelIds) ||
+          !message.labelIds.includes('SENT') || message.labelIds.includes('INBOX')) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function claimSend(
@@ -310,6 +334,12 @@ Deno.serve(async req => {
     .maybeSingle();
   if (mailboxError || !mailbox || mailbox.connected_by !== actorId)
     return json({ error: 'The selected GSD mailbox is not connected to this operator',email_sent:false }, 409);
+  const trackingHold = () => json({
+    lead_id:leadId, error:'Check reply tracking and reconcile mailbox history before sending.',
+    presend_blocked:true, reply_tracking_blocked:true, email_sent:false, retry_safe:false,
+    reconciliation_required:false,
+  },409);
+  if (!jobKey('webhook') || !replyTrackingCurrent(mailbox)) return trackingHold();
 
   const recipient = cleanHeader(lead.recipient_email).toLowerCase();
   if (!singleMailbox(lead.recipient_email)) {
@@ -383,7 +413,12 @@ Deno.serve(async req => {
 
   let accessToken;
   try {
-    accessToken = await verifiedGmailToken(db, mailbox, senderEmail);
+    const profile = await verifiedGmailProfile(db, mailbox, senderEmail);
+    // A valid watch can still be behind. Never advance the cursor here:
+    // only the inbound handler can process the missing history.
+    if (!await noPendingReplies(profile.token,mailbox.gmail_history_id,profile.historyId) ||
+        !replyTrackingCurrent(mailbox)) return trackingHold();
+    accessToken = profile.token;
   } catch (error) {
     return json({
       error: String(error instanceof Error ? error.message : error).slice(0, 1000),
@@ -426,7 +461,7 @@ Deno.serve(async req => {
   if (check.error || check.data || site.error || !canContactSite(site.data) ||
       !matchesListedContact(claim.lead,site.data) ||
       site.data?.last_seen_at !== project.last_seen_at || !await latestImportCovers(db,[site.data]) ||
-      !await stillConnected(db, mailbox) ||
+      !await stillConnected(db, mailbox, true) ||
       (await currentApprover(db, actorId))?.email !== senderEmail ||
       claim.lead.attio_record_id !== lead.attio_record_id ||
       claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
@@ -438,10 +473,10 @@ Deno.serve(async req => {
     },409);
   }
   const ticket = await legacyQuotaAvailable(db, senderEmail, clearedDay)
-    ? await reserveLegacyDispatch(db, claim, senderEmail, clearedDay, actorId, mailbox.connected_at)
+    ? await reserveLegacyDispatch(db, claim, senderEmail, clearedDay, actorId, mailbox.connected_at, mailbox.gmail_history_id)
     : null;
-  if (!ticket) {
-    const message = 'Daily send allowance could not be confirmed. No email submitted. Review the claim.';
+  if (!ticket || !replyTrackingCurrent(mailbox)) {
+    const message = 'Mailbox tracking or send reservation could not be confirmed. No email submitted. Review the claim.';
     const reconciliation = await markSendReconciliation(db, claim, actorId, message);
     return json({
       lead_id:lead.id, error:message, email_sent:false, retry_safe:false,

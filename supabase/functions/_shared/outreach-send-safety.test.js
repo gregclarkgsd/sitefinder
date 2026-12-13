@@ -63,22 +63,22 @@ test('dispatch tickets bind to the claim and never survive a lost response or mi
     previous:{next_follow_up_at:start},claimedAt,version:start};
   const calls=[];
   const db={rpc:(...args)=>{calls.push(args);return {data:calls.length===1?ticket:true}}};
-  assert.equal(await reserveLegacyDispatch(db,claim,sender,start,actorId,claimedAt,now),ticket);
+  assert.equal(await reserveLegacyDispatch(db,claim,sender,start,actorId,claimedAt,'123',now),ticket);
   assert.equal(await finishLegacyDispatch(db,ticket,'receipt'),true);
   assert.deepEqual(calls,[
     ['reserve_legacy_dispatch',{p_lead:ticket,p_claim:claimedAt,p_version:start,
       p_project:'42',p_recipient:'buyer@example.test',p_follow:true,p_due:start,
-      p_sender:sender,p_day:start,p_actor:actorId,p_connected:claimedAt}],
+      p_sender:sender,p_day:start,p_actor:actorId,p_connected:claimedAt,p_history:'123'}],
     ['finish_legacy_dispatch',{p_ticket:ticket,p_message:'receipt'}],
   ]);
   for (const rpc of [()=>({data:'true'}),()=>({data:ticket,error:{}}),()=>({data:[ticket]}),
     ()=>({data:null}),()=>{throw Error('lost')}]) {
-    assert.equal(await reserveLegacyDispatch({rpc},claim,sender,start,actorId,claimedAt,now),null);
+    assert.equal(await reserveLegacyDispatch({rpc},claim,sender,start,actorId,claimedAt,'123',now),null);
     assert.equal(await finishLegacyDispatch({rpc},ticket,null),false);
   }
   let ms=now();
   const delay={rpc:()=>{ms=Date.parse('2026-10-26T00:00:00Z');return {data:ticket}}};
-  assert.equal(await reserveLegacyDispatch(delay,claim,sender,start,actorId,claimedAt,()=>ms),null);
+  assert.equal(await reserveLegacyDispatch(delay,claim,sender,start,actorId,claimedAt,'123',()=>ms),null);
 });
 
 test('initial send claim becomes non-retryable before Gmail is called', () => {

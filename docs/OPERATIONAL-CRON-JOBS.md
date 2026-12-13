@@ -50,6 +50,17 @@ off and the importer unscheduled. Do not enable sends without working reply
 tracking. Setup and manual watch/disconnect are owner-only; shared or
 unattributed mailbox connections need separate review before cutover.
 
+Outbound also requires a distinct webhook secret, an active error-free
+connection, a positive text checkpoint and more than 30 seconds of watch
+coverage. Check the subscription itself separately. A configured secret is
+not proof of delivery. If the Gmail profile is ahead, the sender checks
+the complete message additions without moving the checkpoint. Only a
+bounded sent-only gap or no additions can pass. Leave other gaps for the
+inbound processor; do not reset the checkpoint to unblock a send.
+Both renewal endpoints verify the current grant and account before token
+refresh and again before calling watch. Revoking the grant does not
+disable inbound reply or opt-out processing.
+
 ### Legacy operator permissions (candidate only)
 
 A confirmed, non-anonymous staff login is not a provider grant. In addition
@@ -63,7 +74,7 @@ domain, metadata, job history or a default owner. Never commit real IDs.
 | --- | --- |
 | SITEFINDER_LEGACY_PROJECT_OPERATORS | Manual project inspection or sync, not automatic mirroring |
 | SITEFINDER_LEGACY_LEAD_OPERATORS | Handoff of own approved lead with matching sender |
-| SITEFINDER_LEGACY_MAILBOX_OPERATORS | Own mailbox list, setup, callback and manual watch |
+| SITEFINDER_LEGACY_MAILBOX_OPERATORS | Own mailbox list, setup, callback and manual or scheduled watch renewal |
 | SITEFINDER_LEGACY_DELIVERY_OPERATORS | Own approved initial send or continuing approval for scheduled follow-ups |
 
 A verified owner can still disconnect after grant removal. For outbound

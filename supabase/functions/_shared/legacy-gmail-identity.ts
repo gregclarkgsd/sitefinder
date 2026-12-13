@@ -1,4 +1,5 @@
 import { singleMailbox } from './initial-contact.js';
+import { replyTrackingCurrent } from './gmail-reliability.js';
 
 // Legacy single-company handlers only. The Gmail address must match exactly;
 // never treat an alias, display name or domain alone as proof of ownership.
@@ -19,6 +20,7 @@ export async function verifyGmailAddress(token: string, expected: string) {
   if (typeof profile?.emailAddress !== 'string' || profile.emailAddress.toLowerCase() !== expected) {
     throw new Error('Gmail did not confirm the selected mailbox');
   }
+  return profile.historyId as unknown;
 }
 
 function base64ToBytes(value: string) {
@@ -63,31 +65,38 @@ async function refresh(mailbox: any) {
 
 // Re-read only the binding, not the token. Watch renewal updates updated_at
 // but only a new connection changes connected_at.
-export async function stillConnected(db: any, mailbox: any): Promise<boolean> {
+export async function stillConnected(db: any, mailbox: any, forDelivery = false): Promise<boolean> {
   try {
     const {data, error} = await db.from('outreach_mailbox_state')
-      .select('mailbox_email,connected_at,connected_by')
+      .select(forDelivery
+        ? 'mailbox_email,connected_at,connected_by,gmail_history_id,watch_expiration,last_error'
+        : 'mailbox_email,connected_at,connected_by')
       .eq('mailbox_email', mailbox.mailbox_email)
       .eq('connected_at', mailbox.connected_at)
       .eq('is_active', true)
       .maybeSingle();
     return !error && data?.mailbox_email === mailbox.mailbox_email &&
-      data.connected_at === mailbox.connected_at && data.connected_by === mailbox.connected_by;
+      data.connected_at === mailbox.connected_at && data.connected_by === mailbox.connected_by &&
+      (!forDelivery || (replyTrackingCurrent(data) && data.gmail_history_id === mailbox.gmail_history_id));
   } catch {
     return false;
   }
 }
 
 export async function verifiedGmailToken(db: any, mailbox: any, expected: string): Promise<string> {
+  return (await verifiedGmailProfile(db,mailbox,expected)).token;
+}
+
+export async function verifiedGmailProfile(db: any, mailbox: any, expected: string) {
   try {
     if (!validAddress(expected) || mailbox.mailbox_email !== expected ||
         !mailbox.connected_at || !Number.isFinite(Date.parse(mailbox.connected_at))) {
       throw new Error();
     }
     const token = await refresh(mailbox);
-    await verifyGmailAddress(token, expected);
+    const historyId = await verifyGmailAddress(token, expected);
     if (!await stillConnected(db, mailbox)) throw new Error();
-    return token;
+    return {token,historyId};
   } catch {
     // No upstream body, token or profile data in browser or scheduler responses.
     throw new Error('Could not verify the active Gmail mailbox. Check the connection.');
