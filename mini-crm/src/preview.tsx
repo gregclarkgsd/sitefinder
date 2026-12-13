@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Register } from "./register";
 import {
@@ -97,139 +98,184 @@ const roles = [
   "Project manager",
 ];
 const notes = new Map<string, string>();
-const read: Read = async (id, path, signal, edit) => {
-  signal.throwIfAborted();
-  if (!teams.some((t) => t.id === id))
-    return new Response(null, { status: 403 });
-  if (path === "access") return Response.json({ workspace: id, role: "admin" });
-  if (path === "connections")
-    return Response.json({ admin: true, available: [] });
-  if (path === "research")
-    return Response.json({
-      canReview: true,
-      results: ["pending", "investigate", "approved", "rejected"].map(
-        (decision, i) => ({
-          id: String(i),
-          decision: decisions.get(id + ":" + i) ?? decision,
-          confidence: i === 1 ? 0.6 : 0.9,
-          company: (id === "alder" ? london : yorkshire)[i][1],
-          name: (id === "alder"
-            ? ["Ella Frost", "Nina Baker", "Ray Patel", "Jordan Tan"]
-            : ["Sid Brown", "Fran Cook", "Sara Fry", "Leo Chen"])[i],
-          title: [
-            "Commercial manager",
-            "Senior quantity surveyor",
-            "Buyer",
-            "Project lead",
-          ][i],
-          source: "https://" + id + ".test/team",
-          domain: id + ".test",
-          kind: "website",
-          excerpt:
-            "Fictional team page listing this role. No project assignment confirmed.",
-          comparison:
-            i % 2 === 0 ? "missing_from_both" : "unverifiable_no_email",
-          emailStatus:
-            i % 2 === 0 ? "public_email_found" : "not_publicly_found",
-          foundAt: date(-i - 1),
-        }),
-      ),
-    });
-  const projects: Project[] = (id === "alder" ? london : yorkshire).map(
-    ([Name, MainContractor, LaId], i) => ({
-      Id: String(42 + i),
-      Name,
-      MainContractor,
-      SiteContact:
-        i % 4 === 3
-          ? undefined
-          : {
-              name: (id === "alder"
-                ? [
-                    "Sam Green",
-                    "Nora Singh",
-                    "Dan Reed",
-                    "",
-                    "Jo Li",
-                    "Ian Chen",
-                    "Eva Hill",
-                    "",
-                    "Eli Lane",
-                    "Max Fox",
-                    "Liz Boyd",
-                  ]
-                : ["Sam Wood", "Anna Park", "Dean Ford"])[i],
-              role: roles[i % roles.length],
-            },
-      LaId,
-      Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
-        i % 3
-      ],
-      Contact:
-        i === 3
-          ? { group: "review", label: "Check site status" }
-          : contacts[i % contacts.length],
-      DiscoveredAfterBaseline: i < 10,
-      FirstSeenAt: date(i < 2 ? -1 : -i * 3),
-      SiteClosed: i === 3 ? null : false,
-      SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",
-      SiteStartDate:
-        i === 3 ? undefined : date(i % 4 === 1 ? 15 : -60 - i * 14),
-      SiteEndDate:
-        i === 3
-          ? undefined
-          : date([83, 274, 175, 0, 42, 166, 76, 36, -10, 315, 121, 55][i]),
-    }),
-  );
-  if (path === "projects") {
-    const capturedAt = date(-1) + "T02:00:00Z";
-    return Response.json({
-      projects,
-      workspace: id,
-      role: "admin",
-      lastImport: {
-        capturedAt,
-        importedAt: date(-1) + "T02:02:00Z",
-        baseline: false,
-        accepted: projects.length,
-        added: 2,
-        changed: id === "alder" ? 3 : 1,
-      },
-    });
-  }
-  if (path.startsWith("notes/")) {
-    const note =
-      path === "notes/42"
-        ? id === "alder"
-          ? "Ask the commercial team who is buying the finishes package. Confirm the site quarter before chasing."
-          : "Check the roof access programme with the site manager before booking a survey."
-        : null;
-    const key = id + ":" + path;
-    const current = notes.get(key) ?? note;
-    if (edit) {
-      if (edit.previous !== current) return new Response(null, { status: 409 });
-      notes.set(key, edit.note);
-      return new Response(null, { status: 204 });
+function previewReader(role: "admin" | "viewer"): Read {
+  const admin = role === "admin";
+  return async (id, path, signal, edit) => {
+    signal.throwIfAborted();
+    if ((edit && !admin) || !teams.some((t) => t.id === id))
+      return new Response(null, { status: 403 });
+    if (path === "access") return Response.json({ workspace: id, role });
+    if (path === "connections") return Response.json({ admin, available: [] });
+    if (path === "research")
+      return Response.json({
+        canReview: admin,
+        results: ["pending", "investigate", "approved", "rejected"].map(
+          (decision, i) => ({
+            id: String(i),
+            decision: decisions.get(id + ":" + i) ?? decision,
+            confidence: i === 1 ? 0.6 : 0.9,
+            company: (id === "alder" ? london : yorkshire)[i][1],
+            name: (id === "alder"
+              ? ["Ella Frost", "Nina Baker", "Ray Patel", "Jordan Tan"]
+              : ["Sid Brown", "Fran Cook", "Sara Fry", "Leo Chen"])[i],
+            title: [
+              "Commercial manager",
+              "Senior quantity surveyor",
+              "Buyer",
+              "Project lead",
+            ][i],
+            source: "https://" + id + ".test/team",
+            domain: id + ".test",
+            kind: "website",
+            excerpt:
+              "Fictional team page listing this role. No project assignment confirmed.",
+            comparison:
+              i % 2 === 0 ? "missing_from_both" : "unverifiable_no_email",
+            emailStatus:
+              i % 2 === 0 ? "public_email_found" : "not_publicly_found",
+            foundAt: date(-i - 1),
+          }),
+        ),
+      });
+    const projects: Project[] = (id === "alder" ? london : yorkshire).map(
+      ([Name, MainContractor, LaId], i) => ({
+        Id: String(42 + i),
+        Name,
+        MainContractor,
+        SiteContact:
+          i % 4 === 3
+            ? undefined
+            : {
+                name: (id === "alder"
+                  ? [
+                      "Sam Green",
+                      "Nora Singh",
+                      "Dan Reed",
+                      "",
+                      "Jo Li",
+                      "Ian Chen",
+                      "Eva Hill",
+                      "",
+                      "Eli Lane",
+                      "Max Fox",
+                      "Liz Boyd",
+                    ]
+                  : ["Sam Wood", "Anna Park", "Dean Ford"])[i],
+                role: roles[i % roles.length],
+              },
+        LaId,
+        Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
+          i % 3
+        ],
+        Contact:
+          i === 3
+            ? { group: "review", label: "Check site status" }
+            : contacts[i % contacts.length],
+        DiscoveredAfterBaseline: i < 10,
+        FirstSeenAt: date(i < 2 ? -1 : -i * 3),
+        SiteClosed: i === 3 ? null : false,
+        SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",
+        SiteStartDate:
+          i === 3 ? undefined : date(i % 4 === 1 ? 15 : -60 - i * 14),
+        SiteEndDate:
+          i === 3
+            ? undefined
+            : date([83, 274, 175, 0, 42, 166, 76, 36, -10, 315, 121, 55][i]),
+      }),
+    );
+    if (path === "projects") {
+      const capturedAt = date(-1) + "T02:00:00Z";
+      return Response.json({
+        projects,
+        workspace: id,
+        role,
+        lastImport: {
+          capturedAt,
+          importedAt: date(-1) + "T02:02:00Z",
+          baseline: false,
+          accepted: projects.length,
+          added: 2,
+          changed: id === "alder" ? 3 : 1,
+        },
+      });
     }
-    return Response.json({ note: current, canEdit: true });
-  }
-  const project = projects.find((p) => path === "projects/" + p.Id);
-  if (!project) return new Response(null, { status: 404 });
-  if (!project.SiteDetailsCheckedAt)
-    return Response.json({ SiteDetailsAvailable: false });
-  return Response.json({
-    SiteDetailsAvailable: true,
-    SiteDetailsCheckedAt: project.SiteDetailsCheckedAt,
-    SiteClosed: project.SiteClosed,
-    Address: "24 Example Street, " + project.LaId,
-    Summary:
-      project.Name + " is a phased refurbishment for " + project.Client + ".",
-    SiteManagerFirstName: project.SiteContact?.name.split(" ")[0],
-    SiteManagerLastName: project.SiteContact?.name.split(" ")[1],
-    SiteManagerJobTitle: project.SiteContact?.role,
-    SiteManagerPhone: project.SiteContact ? "020 7946 0100" : undefined,
-  });
+    if (path.startsWith("notes/")) {
+      const note =
+        path === "notes/42"
+          ? id === "alder"
+            ? "Ask the commercial team who is buying the finishes package. Confirm the site quarter before chasing."
+            : "Check the roof access programme with the site manager before booking a survey."
+          : null;
+      const key = id + ":" + path;
+      const current = notes.get(key) ?? note;
+      if (edit) {
+        if (edit.previous !== current)
+          return new Response(null, { status: 409 });
+        notes.set(key, edit.note);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ note: current, canEdit: admin });
+    }
+    const project = projects.find((p) => path === "projects/" + p.Id);
+    if (!project) return new Response(null, { status: 404 });
+    if (!project.SiteDetailsCheckedAt)
+      return Response.json({ SiteDetailsAvailable: false });
+    return Response.json({
+      SiteDetailsAvailable: true,
+      SiteDetailsCheckedAt: project.SiteDetailsCheckedAt,
+      SiteClosed: project.SiteClosed,
+      Address: "24 Example Street, " + project.LaId,
+      Summary:
+        project.Name + " is a phased refurbishment for " + project.Client + ".",
+      SiteManagerFirstName: project.SiteContact?.name.split(" ")[0],
+      SiteManagerLastName: project.SiteContact?.name.split(" ")[1],
+      SiteManagerJobTitle: project.SiteContact?.role,
+      SiteManagerPhone: project.SiteContact ? "020 7946 0100" : undefined,
+    });
+  };
+}
+const readers = {
+  admin: previewReader("admin"),
+  viewer: previewReader("viewer"),
 };
-createRoot(document.getElementById("root")!).render(
-  <Register teams={teams} read={read} preview logout={() => {}} />,
-);
+const viewerTeams = teams.map(({ id, name }) => ({ id, name }));
+
+function Demo() {
+  const [viewer, setViewer] = useState(false);
+  return (
+    <Register
+      teams={viewer ? viewerTeams : teams}
+      read={viewer ? readers.viewer : readers.admin}
+      preview
+      previewControls={
+        <>
+          <fieldset className="flex gap-5 text-sm">
+            <legend className="mb-2 font-medium">Explore as</legend>
+            {["Admin", "Viewer"].map((label) => (
+              <label
+                key={label}
+                className="flex gap-2 items-center cursor-pointer"
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  checked={viewer === (label === "Viewer")}
+                  onChange={() => setViewer(label === "Viewer")}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-sm muted">
+            {viewer
+              ? "Read team notes and research without editing."
+              : "Edit a team note or review a potential buyer."}{" "}
+            Nothing is sent. Reload to reset.
+          </p>
+        </>
+      }
+      logout={() => {}}
+    />
+  );
+}
+createRoot(document.getElementById("root")!).render(<Demo />);

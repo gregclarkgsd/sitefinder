@@ -2,11 +2,11 @@ import { latestRequest, loadProjectFeed } from './projectSession.js';
 
 // One lifecycle per explicit selection. Never restore a cached list or
 // drawer on reconnect, even if a previous fetch ignores its abort signal.
-export function watchRegister({id, read, reset, show, recover=false, requireRole=false, page=window, doc=document}) {
+export function watchRegister({id, read, reset, show, recover=false, requireRole=false, networkRequired=true, page=window, doc=document}) {
   const requests=latestRequest();
   let stopped=false;
   let suspended=false;
-  let offline=page.navigator.onLine===false;
+  let offline=networkRequired && page.navigator.onLine===false;
   let timer;
   let attempts=0;
 
@@ -80,8 +80,8 @@ export function watchRegister({id, read, reset, show, recover=false, requireRole
   }
 
   const events={
-    offline:()=>{offline=true;clear(true)},
-    online:()=>{offline=false;reload()},
+    offline:()=>{if(networkRequired){offline=true;clear(true)}},
+    online:()=>{if(networkRequired){offline=false;reload()}},
     pagehide:()=>{suspended=true;clear(false)},
     pageshow:()=>{if(suspended){suspended=false;reload()}},
   };

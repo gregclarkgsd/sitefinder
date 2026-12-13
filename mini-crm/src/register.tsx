@@ -113,6 +113,7 @@ type Props = {
   subscribe?: Subscribe;
   logout: () => void;
   preview?: boolean;
+  previewControls?: React.ReactNode;
   stagingLabel?: string;
   accessNotice?: string;
   onSelect?: () => void;
@@ -122,6 +123,7 @@ export function Register({
   read,
   logout,
   preview,
+  previewControls,
   subscribe,
   stagingLabel,
   accessNotice,
@@ -145,6 +147,7 @@ export function Register({
               ? "SiteFinder preview · Fictional projects only"
               : stagingLabel || "SiteFinder · Project register"}
           </p>
+          {preview && previewControls}
           {teams.map((t) => (
             <Button
               key={t.id}
@@ -318,6 +321,7 @@ function Selected({
     return watchRegister({
       id: team.id,
       read,
+      networkRequired: !preview,
       requireRole: true,
       show: (
         rows: Project[],
@@ -342,7 +346,7 @@ function Selected({
         fail(error);
       },
     });
-  }, [team.id, read, revision, clearFilters]);
+  }, [team.id, read, revision, clearFilters, preview]);
   if (!projects)
     return (
       <main className="p-6 space-y-4">

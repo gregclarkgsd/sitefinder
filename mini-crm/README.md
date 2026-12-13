@@ -11,6 +11,16 @@ npm --prefix mini-crm run dev -- --port 5199 --strictPort
 
 Open http://127.0.0.1:5199/workspace/preview.html for the **fictional** two-workspace demo.
 
+For a double-clickable offline copy, run `npm --prefix mini-crm run demo`.
+Open `mini-crm/.local/SiteFinder.html` in a browser. No server, credentials
+or network required. This uses standard components even if NexaCRM is
+installed. It is separate from the signed-in build and never served by it.
+Pick Admin → Alder Finishes → New yesterday → Alder Mill. Edit the team
+note, close the drawer and switch to Birch Roofing → Birch Hall. Both jobs
+have ID 42 but separate notes. Switch back as Viewer to read the saved
+note without edit or review actions. Reload to discard all changes.
+The roles are simulated, not an authentication or database test.
+
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
 are examples in the preview. In **New yesterday** or **New in last 30 days**,
