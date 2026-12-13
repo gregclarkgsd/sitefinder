@@ -134,9 +134,18 @@ before the existing restore test. Neither script is a real-data importer.
 All three databases are **on the same disposable cluster**, not separate
 hosts. This private hold survives disconnects within the rehearsal; it
 is not a production quarantine, verified ownership, approved backup,
-machine-crash test or proof of secure erasure. The fixture and
-offline cluster may remain on disk; use fictional records only. A real
-exercise still requires independent review and explicit approval.
+machine-crash test or proof of secure erasure. The offline runner now
+stops PostgreSQL and removes only the private temporary directory it
+created. Its cleanup checks the path, original device/inode, owner, mode,
+PID file and socket markers. Older runs, uncatchable exits, a replaced
+directory or uncertain shutdown can leave files behind. No scanning or
+cleanup of previous runs. Use fictional records only. A real exercise
+still requires independent review and explicit approval.
+
+13 December: full offline rehearsal exited 0 including cleanup. Repeating
+with `PGUSER=offline_no_such_fixture_role` failed the first database
+connection, stopped the cluster, removed that run's files and returned
+the original exit 2. This tests ordinary error handling, not media erasure.
 
 ### Ownership decisions · 13 December 21:25 UTC
 
