@@ -29,6 +29,21 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:30 UTC · [Post-submission recovery](PHASE-0-RECOVERY.md#post-submission-recovery--13-december-2330-utc)
+  passed through the isolated PostgreSQL/PostgREST/Deno handler exercise.
+  Containment refused a busy writer. The idle retry and separate restore
+  retained the unresolved follow-up without enabling another submission.
+  This is a stopped state, not a rollback to an older sender or permission
+  to restart any service.
+- 23:24 UTC · [8d46aac](https://github.com/gregclarkgsd/sitefinder/actions/runs/49178305032)
+  passed four checks. Staging only: guarded account update applied and
+  source fingerprint matched the fresh definition. Render 03695c0, operator
+  render-ui --catchup --files passed both admins and both viewer selections
+  for register, research, notes, recovery, API/MCP and private files.
+  pairing-fixture passed six redirects and three logouts per simulated
+  provider, with no real provider access. Zero sessions, active workers
+  and queued/running research after each run. No timed expiry rerun.
+
 - 23:18 UTC · Offline account evidence fix. Added two malformed staff
   cases; the prior restore failed its single-member assertion. Require
   finite confirmation and, where present, ban end dates. Reject internal

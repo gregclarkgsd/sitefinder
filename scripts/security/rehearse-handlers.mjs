@@ -2,7 +2,7 @@
 // external network, Supabase project link or caller-supplied connection.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -98,6 +98,33 @@ async function exercise(pg,sql) {
   }
 }
 
+// Hold an importer transaction open on a separate connection. A failed
+// stop must leave the grants intact and require a fresh, explicit attempt.
+async function busyStop(pg, sql) {
+  const writer=spawn('docker',['exec','-i',pg,'psql','-XqAt','-v','ON_ERROR_STOP=1',
+    '-h','/socket','-d','sf_recovery'],{stdio:['pipe','pipe','inherit'],timeout:15000});
+  const closed=once(writer,'close');
+  try {
+    const lines=createInterface({input:writer.stdout})[Symbol.asyncIterator]();
+    writer.stdin.write(`begin;
+      set local idle_in_transaction_session_timeout='10s';
+      set local role service_role;
+      insert into public.ccs_sync_runs(status) values('running');
+      select 'in flight';\n`);
+    assert.equal((await lines.next()).value,'in flight');
+    assert.throws(()=>sql(stage('legacy-contain')),/could not obtain lock on relation "public\.ccs_sync_runs"/);
+    assert.equal(sql(`set local role service_role;
+      select has_table_privilege('public.ccs_sync_runs','insert')
+        and has_function_privilege('public.legacy_followup_queue()','execute')
+        and (select count(*) from legacy_dispatch.pending)=1`),'t');
+  } finally {
+    writer.stdin.end('rollback;\n');
+    assert.deepEqual(await closed,[0,null]);
+  }
+  assert.equal(sql("select count(*) from public.ccs_sync_runs where status='running'"),'0');
+  console.log('PASS busy importer refused containment, no partial change; writer rolled back');
+}
+
 try {
   const pg = start('--network','none','--user','postgres','--volume','/socket',
     '--tmpfs','/var/lib/postgresql/data:uid=999,gid=999,mode=700',
@@ -133,6 +160,51 @@ try {
   assert.equal(sql('select count(*) from public.ccs_projects p join public.ccs_project_schedule s using(project_id) where p.is_active and s.is_active'),'1446');
   assert.equal(sql('select count(*) from public.outreach_communications'),'1');
   assert.equal(sql("select count(*) from legacy_dispatch.pending where prior_message='fixture-receipt' and claimed_step=1"),'1');
+  await busyStop(pg,sql);
+  // Preserve all post-upgrade data, including the ambiguous outcome. A
+  // pre-upgrade restore would forget the submission and its reservation.
+  const key=randomBytes(32).toString('hex');
+  const fingerprint=db=>createHash('sha256').update(exec('pg_dump','-h','/socket','-d',db,
+    '--data-only','--restrict-key',key)).digest('hex');
+  const original=fingerprint('sf_recovery');
+  sql(stage('legacy-contain'));
+  const verify=db=>{
+    assert.equal(sql(stage('legacy-contained'),db),'1446');
+    assert.equal(fingerprint(db),original,'Recovery altered application evidence');
+    for (const query of [
+      'update public.outreach_leads set status=\'approved\' where false',
+      'insert into public.ccs_sync_runs(status) values (\'running\')',
+      'select public.legacy_followup_queue()',
+      'select public.finish_legacy_dispatch(gen_random_uuid(),null)',
+      'select count(*) from legacy_dispatch.receipts',
+    ]) assert.throws(()=>sql('set local role service_role; '+query,db),/permission denied/);
+  };
+  verify('sf_recovery');
+  // Use the already running REST server and its cached schema. The same
+  // service credentials that previously queued work must now fail closed.
+  const status=(method,path,auth,body='')=>Number(JSON.parse(docker(['exec','-i',pg,'perl','-e',relay],
+    JSON.stringify({method,path,headers:{'content-type':'application/json',
+      ...(auth?{authorization:'Bearer '+token}:{})},body}))).status);
+  assert.equal(status('GET','/ccs_project_schedule?limit=1',false),200);
+  assert.equal(status('POST','/rpc/legacy_followup_queue',true,'{}'),403);
+  assert.equal(status('POST','/ccs_sync_runs',true,'{"status":"running"}'),403);
+  assert.equal(status('GET','/outreach_mailbox_state?select=mailbox_email',true),403);
+  console.log('PASS existing REST connection: public dates only; queue, import and mailbox denied');
+  const backup='/var/lib/postgresql/data/incident.dump';
+  exec('pg_dump','-h','/socket','-Fc','-d','sf_recovery','-f',backup);
+  exec('createdb','-h','/socket','sf_incident');
+  exec('pg_restore','-h','/socket','-e','-1','-d','sf_incident',backup);
+  verify('sf_incident');
+  // Negative controls never commit: same number of leads and tickets but
+  // the wrong receipt, or a stale importer grant, must invalidate acceptance.
+  assert.throws(()=>sql("update legacy_dispatch.pending set prior_message='wrong';\n"+
+    stage('legacy-contained').replace('set transaction read only;',''),'sf_incident'),
+    /Unconfirmed follow-up evidence incomplete/);
+  assert.throws(()=>sql("grant update (status) on public.ccs_sync_runs to service_role;\n"+
+    stage('legacy-contained').replace('set transaction read only;',''),'sf_incident'),
+    /Restored writer or private access remains/);
+  verify('sf_incident');
+  console.log('PASS contained and restored: complete data, public dates, pending follow-up and no writer access');
 } finally {
   const failed = [];
   for (const id of owned) {

@@ -10,6 +10,40 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Post-submission recovery · 13 December 23:30 UTC
+
+Run `node scripts/security/rehearse-handlers.mjs` with the dependencies in
+the [release record](PHASE-0-RELEASE.md). This single-company fixture has
+no network, provider, cron or external clients. Do not run the SQL files
+on their own or use them as operational scripts.
+
+1. The sender records one simulated delivery and receives no answer for
+   its follow-up. A pre-upgrade archive alone would lose both outcomes.
+   Keep the later state. The lead needs reconciliation, not another attempt.
+2. A second database session holds an import open. The
+   [stop](../scripts/security/staging/legacy-contain.sql) refuses the lock
+   immediately, retaining the import and queue grants and unresolved ticket.
+   This is **not** a successful stop. After the fixture writer rolls back,
+   retry in a new transaction. The running REST server returns 200 for
+   public schedule reads and 403 for the queue, import and mailbox probes.
+3. Make a fresh custom archive in temporary memory and restore into an
+   empty database on the same cluster. Recheck the pre-stop data-only
+   dump hash, [access and receipt chain](../scripts/security/staging/legacy-contained.sql)
+   on both. 1,446 active dates; one confirmed communication, one private
+   receipt, one pending ticket for the same lead and actor. Changing its
+   prior message or granting status-column update on the import table
+   fails acceptance independently. Both changes roll back before recheck.
+
+**Operational limits:** this stops the simulated app roles, including
+inbound writes. It cannot stop already issued provider calls, revoke tokens,
+control other schedulers, rebuild Edge settings or recover later inbound
+events. An incident owner would need to isolate all callers, preserve
+inbound events and the last verified mailbox checkpoint separately, and
+reconcile every pending submission and opt-out before any restart.
+Do not copy this blanket permission change to a hosted database. Never
+roll back delivery evidence to restore service. Keep the prior writer
+disabled; recovery of safe reads does not establish a safe write path.
+
 ## Inventory and disposition
 
 Read-only public catalogue, 37 production tables. This is a table-level plan,
