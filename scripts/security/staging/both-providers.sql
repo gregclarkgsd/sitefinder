@@ -62,10 +62,15 @@ begin
       then raise exception 'Foreign claim'; end if;
     -- A different project can report activity after approval. Undo
     -- each scenario before continuing with the positive control.
-    foreach late_event in array array['unsubscribe','reply'] loop
+    foreach late_event in array array['unsubscribe','reply','missing_limit','zero_limit'] loop
+    continue when x.provider<>'gmail' and late_event in ('missing_limit','zero_limit');
     begin
       reset role;
-      if late_event='unsubscribe' then
+      if late_event='missing_limit' then
+        delete from sitefinder_authz.mail_allowances where tenant_id=x.tenant_id and account=x.mailbox;
+      elsif late_event='zero_limit' then
+        update sitefinder_authz.mail_allowances set rolling_limit=0 where tenant_id=x.tenant_id and account=x.mailbox;
+      elsif late_event='unsubscribe' then
         insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,last_unsubscribe_at)
           select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
             U&'\202f'||recipient_email||U&'\feff','skipped',now()

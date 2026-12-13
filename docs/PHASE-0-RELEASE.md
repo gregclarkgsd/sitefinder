@@ -29,6 +29,21 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:03 UTC · [da9c7e1 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49169573810)
+  passed four checks. Separately, the workspace [simulation](../scripts/security/staging/handoffs.sql)
+  now requires a positive per-tenant mailbox allowance before a Gmail claim.
+  No shared limit or default. In the offline command below, each contractor
+  independently claimed one slot; absent and zero limits both blocked.
+  On the race fixture, four concurrent sessions competing for the same buyer
+  claimed once. Four different buyers then competed for one remaining slot.
+  Before the allowance lock, multiple claims succeeded; now exactly one.
+  [Outstanding and uncertain claims](../scripts/security/staging/allowance-test.sql)
+  still counted after three days. A 23-hour confirmation counted and a
+  25-hour confirmation freed capacity. No automatic requeue or quota reset.
+  Counts cover only this ledger, not independent mailbox activity or legacy
+  sends. This is a rolling 24-hour simulated limit, **not** the legacy
+  London-calendar quota or a resolution of its production release hold.
+
 - 21:59 UTC · Simulated provider handoffs only. Reproduced a missed inbox
   reply before an Attio preview. Run `bash scripts/security/hosted/offline.sh`
   on the private PostgreSQL 17 fixture with Node 22. Across two tenants and

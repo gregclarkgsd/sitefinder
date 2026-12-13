@@ -47,6 +47,22 @@ create table sitefinder_authz.handoffs (
 create index handoff_contact_idx on sitefinder_authz.handoffs(tenant_id,recipient_hash,claimed_at)
   where provider='gmail' and state in ('claimed','uncertain','confirmed');
 
+-- Optional per-workspace mailbox policy. Missing or zero means no dispatch.
+-- Count outstanding claims even after 24h: silence isn't a delivery result.
+create table sitefinder_authz.mail_allowances (
+  tenant_id uuid not null,
+  account text not null,
+  provider text generated always as ('gmail'::text) stored,
+  rolling_limit integer not null check(rolling_limit>=0),
+  revision bigint not null default 0,
+  primary key(tenant_id,account),
+  foreign key(tenant_id,provider,account) references sitefinder_authz.provider_accounts(tenant_id,provider,account)
+);
+alter table sitefinder_authz.mail_allowances enable row level security;
+revoke all on sitefinder_authz.mail_allowances from public,anon,authenticated,service_role;
+create index handoff_allowance_idx on sitefinder_authz.handoffs(tenant_id,account,state,confirmed_at)
+  where provider='gmail' and state in ('claimed','uncertain','confirmed');
+
 -- Serialize opt-out inserts and claims on a tenant + normalized recipient.
 -- Use the same order for inbound history. Advisory locks end on commit.
 create function sitefinder_authz.contact_lock(t uuid, email text)
@@ -109,6 +125,7 @@ declare
   j sitefinder_authz.handoffs%rowtype;
   claim uuid;
   recipient text;
+  capacity integer;
 begin
   select * into d from sitefinder_authz.dispatchers
     where user_id=auth.uid() and sitefinder_authz.active_account(user_id) and tenant_id=t and provider=destination and expires_at>clock_timestamp()
@@ -121,6 +138,22 @@ begin
       and binding_id=d.binding_id and state='queued' for update;
   if not found then return null; end if;
   perform sitefinder_authz.contact_lock(t,recipient);
+  if destination='gmail' then
+    -- Serialize distinct buyers as well as identical recipients. The row
+    -- version forces stale repeatable-read transactions to abort rather
+    -- than count from an old snapshot. No lock spans an external call.
+    update sitefinder_authz.mail_allowances set revision=revision+1
+      where tenant_id=t and account=d.account and rolling_limit>0
+      returning rolling_limit into capacity;
+    if capacity is null or (select count(*) from sitefinder_authz.handoffs prior
+        where prior.tenant_id=t and prior.account=d.account and prior.provider='gmail'
+          and (prior.state in ('claimed','uncertain') or (prior.state='confirmed'
+            and prior.confirmed_at>=clock_timestamp()-interval '24 hours')))>=capacity then
+      update sitefinder_authz.handoffs set state='blocked'
+        where tenant_id=t and lead_id=lead and provider=destination;
+      return null;
+    end if;
+  end if;
   if d.expires_at<=clock_timestamp() or (destination='gmail' and exists(
       select from sitefinder_authz.handoffs prior where prior.tenant_id=t
         and prior.provider='gmail' and prior.recipient_hash=j.recipient_hash

@@ -183,7 +183,7 @@ done
 # Require real overlap, not just parallel process launches. psql's shell
 # command runs after the coordinator locks the start gate.
 "${base[@]}" -1 -f "$stage/race.sql"
-for suite in research handoff; do
+for suite in research handoff allowance; do
   export SF_CLAIM_SUITE="$suite"
   "${base[@]}" -c 'select pg_advisory_lock(82307)' \
     -c '\! bash scripts/security/staging/contend.sh' \
@@ -206,9 +206,12 @@ for suite in research handoff; do
 done
 "${base[@]}" -c "do \$\$
 begin
-  if (select count(*) from sitefinder_authz.handoffs where state='claimed')<>1 or
-     (select count(*) from sitefinder_authz.handoffs where state='blocked')<>1
+  if (select count(*) from sitefinder_authz.handoffs where state='claimed' and project_id in ('1','2'))<>1 or
+    (select count(*) from sitefinder_authz.handoffs where state='blocked' and project_id in ('1','2'))<>1
     then raise exception 'Expected exactly one handoff per buyer'; end if;
+  if (select count(*) from sitefinder_authz.handoffs where state='claimed')<>2 or
+    (select count(*) from sitefinder_authz.handoffs where state='blocked')<>4
+    then raise exception 'Mailbox allowance exceeded or unused'; end if;
   if (select count(*) from sitefinder_authz.claim_receipts)<>12 or
     (select count(*) from public.research_runs r join sitefinder_authz.claim_receipts c
       on r.id=c.job where r.status='running' and r.worker_binding is not null)<>12
@@ -216,3 +219,5 @@ begin
 end \$\$;"
 echo 'Four sessions, 12 shared jobs, exactly one successful claim per job'
 echo 'Four sessions, two projects, one claim for a shared recipient'
+echo 'Four different buyers, one remaining mailbox slot, exactly one extra claim'
+"${base[@]}" -f "$stage/allowance-test.sql"
