@@ -14,6 +14,36 @@ separate Chromium walkthrough. The operator resumed after the scheduled
 deadline. Readback: zero sessions, active workers or pending runs; four
 memberships intact. Do not repeat without approval.
 
+### Hosted browser interruption and worker exercise
+
+13 Dec, 11:12–11:19 UTC. Hosted Supabase, **loopback** app/API from
+86d9135, no Render deployment implied. Use the operator preflight, bind,
+verification, restore and close procedure below for each direction.
+Build with `SF_STANDARD_UI=1 npm run build:workspace` and use the same
+Chromium and Playwright environment as the workspace walkthrough. Replace
+the check command with one of:
+
+- `node scripts/security/hosted/operator.mjs check --reconnect` (remove Alder)
+- `node scripts/security/hosted/operator.mjs check --reconnect-birch` (remove Birch)
+
+These interrupt the isolated viewer browser's actual Realtime connection
+with a project open. A second viewer session stays subscribed. Require
+database readiness on reconnect, access denial, removal of the drawer
+and old workspace choice, and successful access to the other project.
+The verifier also withholds the selected private file during revocation.
+Check the remaining viewer membership is the expected one before restoring;
+restore-viewer.sql infers the missing side and requires both admins.
+No simultaneous operators or shared human sessions.
+
+Both directions passed. First combined Alder attempt stopped on a marker
+sequence assertion before removal; no evidence for which marker or why.
+Confirmed all four memberships, zero sessions and zero pending jobs before
+rerun with additional diagnostics. Retain the failed attempt; the rerun
+is not proof of reliable delivery. The app independently rechecks access.
+Final state: two tenants, two original notes, four memberships, two private
+objects, no sessions, live workers or open runs, 24 total runs (16 before
+this series; four attempts including the initial non-browser test).
+
 ### Historical baseline
 
 13 Dec 2026 00:55 UTC. After the hosted idle checks below, the

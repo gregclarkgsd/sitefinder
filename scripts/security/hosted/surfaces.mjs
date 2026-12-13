@@ -72,6 +72,9 @@ export async function marker(db,tenant_id) {
 export async function expectMarkers(seen,expected) {
   for(let tries=0;tries<100 && seen.length<expected.length;tries++)
     await new Promise(resolve=>setTimeout(resolve,100));
+  if(seen.length!==expected.length || seen.some((r,i)=>r.id!==expected[i].id)){
+    console.log('CHECK delivery order (expected index)',seen.map(r=>expected.findIndex(e=>e.id===r.id)), 'expected count',expected.length);
+  }
   assert.deepEqual(seen.map(r=>[r.id,r.tenant_id]),expected.map(r=>[r.id,r.tenant_id]));
 }
 

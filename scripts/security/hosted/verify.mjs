@@ -17,7 +17,8 @@ const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionIn
 const clients=[];
 let server;
 let step='configuration';
-async function verify({ref,key,accounts}) {
+async function verify({ref,key,accounts,reconnect=false,removedIndex=0}) {
+  assert.ok(removedIndex===0 || (removedIndex===1 && reconnect));
   const url=stageURL(ref);
   assert.match(key,/^sb_publishable_[A-Za-z0-9_-]+$/);
   assert.equal(accounts.length,5);
@@ -31,7 +32,7 @@ async function verify({ref,key,accounts}) {
   const graph=await gql.json();
   assert.equal(graph.data == null,true);
   assert.match(graph.errors[0].message,/pg_graphql extension is not enabled/i);
-  const api=await startApi(ref,key);
+  const api=await startApi(ref,key,undefined,reconnect,reconnect);
   server=api.server;
   const base=api.base;
   const tokens=[];
@@ -149,24 +150,31 @@ async function verify({ref,key,accounts}) {
   await research(clients,teams,request,label=>{step=label;});
   console.log('PASS worker and human workflow');
   step='same-session revocation';
-  await viewerRevocation(clients,teams,()=>revokeDuringFile(process,teams[0],
-    ()=>request(2,teams[0],'/api/workspace/file',403),
+  const kept=1-removedIndex, removedTeam=teams[removedIndex], retainedTeam=teams[kept];
+  const revoke=()=>revokeDuringFile(process,removedTeam,
+    ()=>request(2,removedTeam,'/api/workspace/file',403),
     async()=>{
-      const removed=await clients[0].from('tenant_members').delete()
-        .eq('tenant_id',teams[0]).eq('user_id',ids[2]).select('tenant_id');
-      assert.deepEqual(removed.data,[{tenant_id:teams[0]}]);
-    }));
+      const removed=await clients[removedIndex].from('tenant_members').delete()
+        .eq('tenant_id',removedTeam).eq('user_id',ids[2]).select('tenant_id');
+      assert.deepEqual(removed.data,[{tenant_id:removedTeam}]);
+    });
+  const exercise=()=>viewerRevocation([clients[removedIndex],clients[kept],observer],
+    [removedTeam,retainedTeam],revoke);
+  if(reconnect){
+    const {duringOutage}=await import('./viewer-outage.mjs');
+    await duringOutage({url,base,viewer:accounts[2],removedIndex,exercise,mark:label=>{step=label}});
+  }else await exercise();
   console.log('PASS membership removed while a verified fixture was in flight');
   console.log('PASS active viewer subscription revocation and reconnection');
-  await request(2,teams[0],'/api/workspace/access',403);
-  assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1],role:'viewer'});
+  await request(2,removedTeam,'/api/workspace/access',403);
+  assert.deepEqual(await request(2,retainedTeam,'/api/workspace/access',200),{workspace:retainedTeam,role:'viewer'});
   assert.deepEqual((await observer.from('project_notes').select('tenant_id,note')).data,
-    [{tenant_id:teams[1],note:notes[1]}]);
-  await request(2,teams[0],'/api/projects',403);
-  await request(2,teams[0],'/mcp',403,search);
-  assert.equal((await request(2,teams[1],'/api/projects/42',200)).Name,names[1]);
-  await request(2,teams[0],'/api/workspace/file',403);
-  assert.equal((await request(2,teams[1],'/api/workspace/file',200)).text,'Synthetic beta');
+    [{tenant_id:retainedTeam,note:notes[kept]}]);
+  await request(2,removedTeam,'/api/projects',403);
+  await request(2,removedTeam,'/mcp',403,search);
+  assert.equal((await request(2,retainedTeam,'/api/projects/42',200)).Name,names[kept]);
+  await request(2,removedTeam,'/api/workspace/file',403);
+  assert.equal((await request(2,retainedTeam,'/api/workspace/file',200)).text,'Synthetic '+['alpha','beta'][kept]);
   await denyDirectFiles(observer,teams);
   console.log('PASS viewer restrictions and immediate revocation, second membership intact');
   step='logout';
@@ -208,7 +216,7 @@ try {
   }
   assert.equal(step,'logout');
 } catch (error) {
-  const location=error.stack?.split('\n').find(line=>line.includes('/hosted/'))?.match(/\.mjs:\d+:\d+/)?.[0];
+  const location=error.stack?.split('\n').filter(line=>line.includes('/hosted/')).map(line=>line.match(/[a-z-]+\.mjs:\d+:\d+/)?.[0]).slice(0,4);
   if(location) console.error('CHECK '+location);
   console.error('FAILED at '+step);
   process.exitCode=1;

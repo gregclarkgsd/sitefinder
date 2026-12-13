@@ -1,5 +1,15 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 11:19 UTC · combined staging isolation
+
+[86d9135 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49102236290)
+passed four jobs. The [hosted revocation exercise](../scripts/security/hosted/README.md#hosted-browser-interruption-and-worker-exercise)
+passed in both directions on that application build with the new operator.
+One earlier marker sequence assertion failed. Browser and API were on
+loopback; hosted Auth, database, subscriptions and private Storage were real.
+Do not infer a Render or legacy function rollout. Provider, rights, masked
+restore and production reconciliation gates remain open.
+
 ## 13 December 2026, 09:57 UTC · Attio preflight, local only
 
 Both legacy sync paths check the current company and contact before
@@ -553,9 +563,9 @@ request bodies, environment values or tokens. No handler invoked.
    delivery off during rehearsal. Follow the [sandbox plan](PHASE-0-SANDBOX.md)
    only on separately approved accounts. Test wrong account, stale callback,
    duplicate claim, revoked access, suppression and uncertain delivery.
-5. **Engineering:** hosted read-only acceptance above passed. Still combine
-   live membership changes, in-flight reads, subscriptions, worker isolation
-   and recovery against both synthetic contractors. Verify idle cleanup.
+5. **Engineering:** hosted read-only acceptance above passed. Combined
+   isolation and cleanup passed on 13 Dec at 11:19 UTC (scope above).
+   Repeat the signed-in Render walkthrough on the candidate revision.
    Require green CI at the exact proposed
    head and separate approval for production. Start with reads, then the
    importer, with provider work gated independently. No outreach approval

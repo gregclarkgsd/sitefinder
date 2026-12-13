@@ -14,6 +14,8 @@ const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
   const history=process.argv[3]==='--history';
+  const reconnect=mode==='check' && ['--reconnect','--reconnect-birch'].includes(process.argv[3]) && process.argv.length===4;
+  const removedIndex=reconnect && process.argv[3]==='--reconnect-birch' ? 1 : 0;
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const rendered=mode==='render' || viewer || browserOnRender;
@@ -26,9 +28,9 @@ async function launch(mode){
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
-    process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
+    process.argv.length===3 || reconnect || (mode==='workspace' && history && process.argv.length===4));
   insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
-  if(mode==='workspace' || browserOnRender){
+  if(mode==='workspace' || browserOnRender || reconnect){
     const {accessSync}=await import('node:fs');
     if(!browserOnRender) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
     accessSync(process.env.SF_TEST_CHROMIUM);
@@ -115,9 +117,9 @@ async function launch(mode){
   step='isolated verifier';
   const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs'}[mode];
   const env={PATH:process.env.PATH};
-  if(mode==='workspace'||browserOnRender) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
+  if(mode==='workspace'||browserOnRender||reconnect) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
-  const barrier=mode==='check'?fileBarrier(child,teams[0]):null;
+  const barrier=mode==='check'?fileBarrier(child,teams[removedIndex],roles[removedIndex]):null;
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
   if(!browserOnRender) child.on('message',async ({type,id,tenant})=>{
     if(type!=='workspace-file'||!teams.includes(tenant)||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)) return;
@@ -132,7 +134,7 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,renderRevision:browserOnRender?revision:undefined})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,reconnect,removedIndex,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

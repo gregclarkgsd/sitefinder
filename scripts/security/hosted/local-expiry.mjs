@@ -193,10 +193,7 @@ try {
       console.log('CHECK revoke contractor',removedIndex);
       console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
         '--realtime',String(removedIndex),concurrent?'concurrent':'serial'],JSON.stringify(accounts)));
-      // Local-only reset: mirror the same strict guard for the second direction.
-      const restore=fixture('restore-viewer.sql').replace('{viewer}',identities.viewer);
-      sql(removedIndex===0?restore:restore.replace('tenant_id=b and user_id','tenant_id=a and user_id')
-        .replace("values(a,observer,'viewer')","values(b,observer,'viewer')"));
+      sql(fixture('restore-viewer.sql').replace('{viewer}',identities.viewer));
       if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
     }
   }else if(workspaceApp){

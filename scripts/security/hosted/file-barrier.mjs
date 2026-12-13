@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 
 const event='fixture-held';
-export function fileBarrier(child,tenant) {
+export function fileBarrier(child,tenant,role='alpha') {
+  assert.ok(role==='alpha'||role==='beta');
   let armed=false;
   child.on('message',msg=>{
     if(msg?.type==='hold-fixture' && msg.tenant===tenant) armed=true;
@@ -12,7 +13,7 @@ export function fileBarrier(child,tenant) {
   return async (reply,send)=>{
     if(!armed || reply.tenant!==tenant) return send(reply);
     armed=false;
-    if(reply.text!=='Synthetic alpha') return send({...reply,text:null});
+    if(reply.text!=='Synthetic '+role) return send({...reply,text:null});
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),8000);
     try{

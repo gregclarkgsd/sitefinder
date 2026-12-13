@@ -575,9 +575,10 @@ bindings remained. No hosted update or password rotation.
 5. [Hosted read-only walk](PHASE-0-RELEASE.md) passed on 008633b at 09:49 UTC:
    direct/API/MCP expiry, renewal and logout, plus Chromium private file,
    note, research and recovery for all four selections. Zero sessions,
-   active workers or open runs afterwards. Still combine in-flight
-   revocation, Realtime outage, worker tests and the tenant-aware client;
-   verify clean/upgrade paths at the release head. Require CI and approval.
+   active workers or open runs afterwards. The [hosted browser interruption](../scripts/security/hosted/README.md#hosted-browser-interruption-and-worker-exercise)
+   passed both directions using the loopback client, in-flight revocation,
+   real hosted Realtime and synthetic workers. One initial sequence failure
+   remains unexplained. Verify clean/upgrade paths and Render at the release head.
 
 ## Immediate containment
 
