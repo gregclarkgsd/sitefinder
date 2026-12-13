@@ -1,5 +1,30 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 07:37 UTC · hosted workspace passed, production on hold
+
+[Render deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf4lftg1s2s739eed6g)
+and [four passing CI jobs](https://github.com/gregclarkgsd/sitefinder/actions/runs/49082198649)
+match PR #25 at 5c17ff17ad4d70a5443363b7a388250d63b81854.
+Health and workspace config confirmed the exact revision, both read-only
+features on, temporary connections off. No changes to production or providers.
+
+| Hosted identity | Project 42 | Since my review | Private test file |
+| --- | --- | --- | --- |
+| Alder admin | Alder Mill · no contact logged | 1 | Synthetic alpha |
+| Birch admin | Birch Hall · call logged | 0 | Synthetic beta |
+| Viewer → Alder | Alder Mill · no contact logged | No personal cutoff | Synthetic alpha |
+| Viewer → Birch | Birch Hall · call logged | No personal cutoff | Synthetic beta |
+
+The [combined walkthrough](../scripts/security/hosted/README.md#combined-render-walkthrough)
+passed on Render and hosted Supabase. API, MCP and Chromium agreed.
+Each selection recovered its search after interrupted reads. Logged-out
+access failed; final sessions, active workers and pending runs were zero.
+This covers synthetic read paths; not writable reviews, a fresh worker or
+token-expiry rehearsal, legacy production, or any external provider.
+See [release order](#release-order-and-stop-conditions) before any rollout.
+
+## Earlier evidence · superseded where the hosted run above applies
+
 13 December 2026 02:16 UTC · [Staging-only private file bridge](../deploy/README.md#private-file-bridge)
 prepared locally. Standard workspace build and Deno type check passed.
 Run `node scripts/security/hosted/local-expiry.mjs` in the isolated setup.
@@ -9,8 +34,7 @@ Both admin logouts during the read withheld the file. Zero sessions or
 active workers remained. Real isolated Auth, database and REST; Storage
 simulated. Separate intercepted bridge check: seven cases per contractor
 (success, missing selection, revocation at either layer, substituted or
-oversized file and upstream failure). No hosted gateway or Render file
-proof yet. This is not general document storage.
+oversized file and upstream failure). This is not general document storage.
 
 13 December 2026, 02:10 UTC · **First scheduled import after the permissions
 change passed.** Read-only production check for 02:00 ≤ start < 02:10 UTC:
@@ -21,11 +45,11 @@ does not establish detail completeness, Render cache freshness, or signed-in
 access. The one-off reminder is retired.
 
 13 Dec 02:04 UTC · [Synthetic catch-up](PHASE-0-SECURITY.md#personal-register-reviews)
-prepared locally. No hosted review tables, change of Render settings,
-provider connection or approval to send. The new read-only demonstration
+prepared locally, then deployed at 07:36 UTC. No provider connection
+or approval to send. The new read-only demonstration
 does not certify the full tenant schema or writable personal review path.
 
-CI coverage: the four jobs on PR #25 at f938c91 do **not** compile the
+CI coverage: the four jobs on PR #25 at 5c17ff1 do **not** compile the
 new register. The root build targets the legacy app. Until workflow
 changes are authorised separately, require the standard UI build and
 manual staging revision check in [the deployment guide](../deploy/README.md)
@@ -40,8 +64,8 @@ Those require independent provider approval.
 | Track | Evidence | Next action |
 | --- | --- | --- |
 | Security [#24](https://github.com/gregclarkgsd/sitefinder/pull/24) | Open draft at f6a7a25, all four checks green. Earlier [hosted exercise](PHASE-0-SECURITY.md#approved-rerun--2301-utc) covered two synthetic contractors. | Keep the production reconciliation and scheduled import gates below. These checks do not cover the later app. |
-| Workspace register | [Draft #25](https://github.com/gregclarkgsd/sitefinder/pull/25) targets #24. All four CI jobs passed on dd4df8e. [Render](../deploy/README.md) serves that exact revision. | Keep manual deploys. Review the legacy Edge changes separately. |
-| Hosted staging | Synthetic history at 20261213004922. [Operator results](../scripts/security/hosted/README.md#deployed-render-service) cover two admin selections and two viewer selections. | No hosted imports or private files on Render. Keep external providers off. |
+| Workspace register | [Draft #25](https://github.com/gregclarkgsd/sitefinder/pull/25) targets #24. [Render](../deploy/README.md) moved from dd4df8e to 5c17ff1. | Keep manual deploys. Review the legacy Edge changes separately. |
+| Hosted staging | Synthetic history at 20261213004922, catch-up at 20261213073405. Two admin and two viewer selections passed on Render. | Keep imports synthetic, files read-only and external providers off. |
 | CRM and mail | [Sandbox mocks](PHASE-0-SANDBOX.md), not provider proof. | Only independently approved empty accounts. No sends, watches, CRM writes or customer onboarding. |
 
 ## Local follow-up · 13 December, 01:05 UTC

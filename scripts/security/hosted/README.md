@@ -6,6 +6,11 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Deployed Render service
 
+**Current: 13 Dec 2026 07:37 UTC.** Use the combined run below with
+both flags, not the earlier commands. Do not repeat without approval.
+
+### Historical baseline
+
 13 Dec 2026 00:55 UTC. After the hosted idle checks below, the
 approved synthetic_register_history migration was applied on staging.
 Readback: four RLS tables, member read policies, no anonymous reads
@@ -34,6 +39,17 @@ active workers or queued/running research runs. Not a real email test.
 
 ### Combined Render walkthrough
 
+13 Dec 07:37 UTC: exit 0 on 5c17ff17ad4d70a5443363b7a388250d63b81854,
+render-ui --catchup --files. One rotation each for the two synthetic
+admins and private viewer. The previous viewer password no longer works.
+Both admins and both viewer selections passed project, personal cutoff,
+note, research (eight results per team), MCP, private file and browser
+recovery checks. Wrong admin and unselected viewer reads denied; project
+and file access denied after logout. No provider connection or delivery.
+Post-run: two contractors, four memberships, two projects, two private
+fixtures, four import receipts and two reviews. Zero sessions, active
+workers, queued/running research runs or Storage policies.
+
 Only with explicit approval to rotate all three synthetic human passwords,
 including any private viewer login. Use the Playwright and SF_TEST_CHROMIUM
 setup below. Run **instead of** the separate render command, supplying the
@@ -47,16 +63,19 @@ This shares one rotation between the API/MCP run and Chromium. The browser
 uses the deployed workspace, not a local server. The runner checks the
 target revision and public configuration, exercises both admins and both
 viewer selections, interrupts project reads, checks research and disabled
-connections and signs out. No file bridge or provider credentials. Inspect
+connections and signs out. No provider credentials. Inspect
 staging for residual sessions and jobs afterwards, including on failure.
 
 13 Dec: the browser sequence passed for all four selections against the
 dd4df8e public app files/config with Auth, Realtime and workspace data
-simulated. No credential rotation. The combined real run remains pending.
+simulated. No credential rotation in that earlier rehearsal.
 
 ### Synthetic catch-up
 
-**Not applied.** The [fixture](register-catchup.sql) is a separate
+**Applied once on staging: 20261213073405.** Confirmed two RLS tables,
+two authenticated read policies, SELECT only and expected row counts.
+Security and performance advisors returned informational findings only.
+Do not reapply. The [fixture](register-catchup.sql) is a separate
 read-only projection, not the full offline importer or writable reviews
 schema. Only on ezkqrrufvstfvbtrdjao, after register-history.sql, before
 worker activation and with no active sessions. Confirm fingerprint and
@@ -65,7 +84,7 @@ workspace_imports and two workspace_register_reviews rows, RLS on both,
 only authenticated SELECT, no client writes. Review advisors and grants.
 Never combine with the offline schema or apply to production.
 
-After [explicit opt-in](../../../deploy/README.md#optional-catch-up-demonstration--pending-approval)
+After [explicit opt-in](../../../deploy/README.md#optional-catch-up-demonstration)
 and separate approval for three synthetic password rotations (including
 the private viewer), use this **instead of** the other Render walkthroughs:
 
@@ -79,7 +98,7 @@ personal cutoff in either workspace. Each still has job 42 under All
 projects. No Mark reviewed, no note edits, no dispatch. Check sessions,
 jobs and worker expiry on exit. The test does not create import receipts.
 
-### Private staging files · optional, not deployed
+### Private staging files
 
 This requires separate approval for the [staging function and Render
 switch](../../../deploy/README.md#private-file-bridge), and the usual

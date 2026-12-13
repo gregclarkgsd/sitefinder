@@ -2,19 +2,19 @@
 
 [Workspace](https://sitefinder-workspace-staging.onrender.com/workspace/) ·
 [Health](https://sitefinder-workspace-staging.onrender.com/health) ·
-[CI for deployed code](https://github.com/gregclarkgsd/sitefinder/actions/runs/49047923575)
+[CI for deployed code](https://github.com/gregclarkgsd/sitefinder/actions/runs/49082198649)
 
 First deployment 13 December 2026, 00:53 UTC. Free Frankfurt service,
 manual deploy, not managed by Blueprint. **Do not create another service.**
 Read the health revision, not the latest branch tip, to identify the release.
 
-13 December follow-up: health still identified dd4df8e, while the four
-PR checks were green on f938c91. The deployed frontend was exercised
-with simulated sign-in and data. This is not an authenticated end-to-end
-Render browser pass. For the next approved release use the combined
+13 December 2026 07:36 UTC: [manual deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf4lftg1s2s739eed6g)
+of 5c17ff17ad4d70a5443363b7a388250d63b81854 succeeded. Health and
+config matched. Both staging options below are read-only; temporary
+connections are off. All four signed-in selections passed the combined
 [staging walkthrough](../scripts/security/hosted/README.md#combined-render-walkthrough).
 
-### Combined candidate · not deployed
+### Combined candidate · earlier isolated rehearsal
 
 13 December 2026 02:19 UTC · 5c17ff17ad4d70a5443363b7a388250d63b81854
 passed an isolated walkthrough with both opt-ins. The hosted health
@@ -43,15 +43,13 @@ the branch is evidence of the tested version.
   show interrupted live updates. No hosted socket or delivery claim.
 
 The combined offline run used a temporary request bridge, not the hosted
-operator. Hosted acceptance still requires the [approved combined
-walkthrough](../scripts/security/hosted/README.md#private-staging-files--optional-not-deployed)
-against the same SHA with live staging Auth, Edge and private Storage.
-Before approval verify the SHA-256 of register-catchup.sql is
+operator. The separate hosted run above used staging Auth, Edge and
+private Storage. Verified SHA-256 of register-catchup.sql:
 54cf58753daece5b75584584154417f00dcd9707e679fe9600620b75cb3dd678
 and staging-private-file/handler.js is
 8fcb78338413e96c8d4e108ed0acfb5b3ef725b418ad8e5d0986ce392821ee1b.
 
-### Optional catch-up demonstration · pending approval
+### Optional catch-up demonstration
 
 13 Dec 02:08 UTC · exact local candidate 52d9eb790257b1abdfad20624d8c76bf32e02b65.
 Used git archive into a new private temporary directory, Node 22.23.2,
@@ -79,7 +77,7 @@ For private viewer access on a trusted Mac with the staging operator's
 Supabase CLI login, run from the repository root:
 
 ```sh
-node scripts/security/hosted/operator.mjs viewer dd4df8e93454418af636f20bdaebc0f942096336
+node scripts/security/hosted/operator.mjs viewer 5c17ff17ad4d70a5443363b7a388250d63b81854 --files
 ```
 
 This checks the deployed revision and staging project before prompting
@@ -90,7 +88,8 @@ rotate test passwords and can invalidate this login.
 
 ### Private file bridge
 
-Prepared locally, **not deployed**. Separate approval required. The
+Deployed v1 on 13 December, JWT verification enabled. Further changes
+or password rotations require separate approval. The
 only target is Site Finder Staging (ezkqrrufvstfvbtrdjao). With no sessions
 or active workers, confirm the two existing private text fixtures in
 sitefinder-phase-zero, zero Storage policies and the session expiry gate.
@@ -106,7 +105,7 @@ the UI is enabled; disabling Render alone does not remove the function.
 After approval, set SITEFINDER_STAGING_FILES=read-only on the existing
 staging service only, deploy the reviewed SHA and confirm the /workspace/config
 syntheticFile flag is true, temporaryConnections false. Use the
-[combined operator run](../scripts/security/hosted/README.md#private-staging-files--optional-not-deployed).
+[combined operator run](../scripts/security/hosted/README.md#private-staging-files).
 Confirm zero sessions and enabled workers. If unsuccessful, with rollback
 approval remove that Render option and redeploy, then remove only the
 staging-private-file function and verify it is no longer listed. Never
