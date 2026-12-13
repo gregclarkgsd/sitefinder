@@ -1,5 +1,30 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+## 13 December · 00:25 UTC · changes to an open workspace
+
+In the signed-in register the initial project response identifies the
+selected workspace and role. The existing visible-page access refresh
+(30 s interval, 10 s timeout) now compares both. This is not instant UI
+revocation. The API checks membership on requests; if a role changes
+during a project or note read its final check rejects the stale result.
+No new channel, policy, privilege or extra polling interval.
+
+Reproduction: open project 42, edit a note and leave it unsaved.
+Deliver an ordinary update, then switch the current member from admin
+to viewer. Expect the draft to survive the update only, the drawer to
+close on the next access refresh and the reopened note to be read-only.
+Restore admin and reopen. Remove membership entirely: the picker must
+explain the loss and offer only the other contractor, with no open drawer.
+Repeat with the workspaces reversed. Both directions passed with simulated
+membership and Realtime responses, using the compiled app, real workspace
+API and an accelerated refresh interval. No hosted account changes.
+
+The isolated --workspace run separately passed both admins and both
+viewer selections with no sessions or enabled workers left. It exercised
+fixed roles, not a hosted role change. The final UI and API build and
+workspace access suite passed. Do not deploy the role-aware client
+against an older API that omits role or workspace.
+
 ## 13 December · 00:13 UTC · site details and contact readiness
 
 The isolated importer now accepts a complete optional Detail object only

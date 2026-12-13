@@ -2,7 +2,7 @@ import { latestRequest, loadProjectFeed } from './projectSession.js';
 
 // One lifecycle per explicit selection. Never restore a cached list or
 // drawer on reconnect, even if a previous fetch ignores its abort signal.
-export function watchRegister({id, read, reset, show, recover=false, page=window, doc=document}) {
+export function watchRegister({id, read, reset, show, recover=false, requireRole=false, page=window, doc=document}) {
   const requests=latestRequest();
   let stopped=false;
   let suspended=false;
@@ -30,17 +30,27 @@ export function watchRegister({id, read, reset, show, recover=false, page=window
     return !response || [408,429,500,502,503,504].includes(response.status);
   }
 
-  function schedule(signal) {
+  const validRole=role=>['admin','member','viewer'].includes(role);
+
+  function schedule(signal,role) {
     timer=page.setTimeout(async()=>{
       if(signal.aborted)return;
       timer=page.setTimeout(()=>unavailable(signal,true),10_000);
       let response;
       try {
         response=await read(id,'access',signal);
-        if(!response.ok || (await response.json())?.workspace!==id)throw Error();
+        if(!response.ok)throw Error();
+        const access=await response.json();
+        if(access?.workspace!==id)throw Error();
         if(!signal.aborted){
           page.clearTimeout(timer);
-          schedule(signal);
+          // Refresh the whole selection, including open editors, on a role
+          // change. A viewer can still read projects but cannot retain edits.
+          if(requireRole && access.role!==role) {
+            if(!validRole(access.role))throw Error();
+            return reload();
+          }
+          schedule(signal,role);
         }
       } catch {
         unavailable(signal,retryable(response));
@@ -57,12 +67,13 @@ export function watchRegister({id, read, reset, show, recover=false, page=window
     let response;
     try {
       response=await read(id,'projects',signal);
-      const {projects,lastImport}=await loadProjectFeed(response);
+      const {projects,lastImport,workspace,role}=await loadProjectFeed(response);
       if(signal.aborted)return;
+      if(requireRole && (workspace!==id || !validRole(role)))throw Error();
       attempts=0;
       page.clearTimeout(timer);
-      show(projects,lastImport);
-      schedule(signal);
+      show(projects,lastImport,role);
+      schedule(signal,role);
     } catch {
       unavailable(signal,retryable(response));
     }

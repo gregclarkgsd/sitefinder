@@ -106,6 +106,8 @@ type Props = {
   logout: () => void;
   preview?: boolean;
   stagingLabel?: string;
+  accessNotice?: string;
+  onSelect?: () => void;
 };
 export function Register({
   teams,
@@ -114,6 +116,8 @@ export function Register({
   preview,
   subscribe,
   stagingLabel,
+  accessNotice,
+  onSelect,
 }: Props) {
   const [id, select] = useState("");
   const team = teams.find((t) => t.id === id);
@@ -123,6 +127,11 @@ export function Register({
         <section className="w-full max-w-md rounded-xl border p-6 space-y-3">
           <HardHat className="blue" />
           <h1 className="text-lg">Choose a workspace</h1>
+          {accessNotice && (
+            <p role="status" className="rounded-md bg-muted p-3">
+              {accessNotice}
+            </p>
+          )}
           <p className="muted">
             {preview
               ? "SiteFinder preview · Fictional projects only"
@@ -133,7 +142,10 @@ export function Register({
               key={t.id}
               variant="outline"
               className="justify-start w-full"
-              onClick={() => select(t.id)}
+              onClick={() => {
+                onSelect?.();
+                select(t.id);
+              }}
             >
               <Building2 />
               {t.name}
@@ -237,6 +249,9 @@ function Selected({
   const clearFilters = filters.clear;
   const [revision, refresh] = useState(0);
   const [projects, show] = useState<Project[] | null>(null);
+  const [role, setRole] = useState("");
+  const [roleChanged, notifyRoleChange] = useState(false);
+  const lastRole = useRef("");
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
@@ -286,7 +301,16 @@ function Selected({
     return watchRegister({
       id: team.id,
       read,
-      show: (rows: Project[], lastImport?: ImportReceipt) => {
+      requireRole: true,
+      show: (
+        rows: Project[],
+        lastImport: ImportReceipt | undefined,
+        currentRole: string,
+      ) => {
+        if (lastRole.current && lastRole.current !== currentRole)
+          notifyRoleChange(true);
+        lastRole.current = currentRole;
+        setRole(currentRole);
         setReceipt(lastImport);
         show(rows);
       },
@@ -325,6 +349,10 @@ function Selected({
     );
   return (
     <Board
+      key={role}
+      role={role}
+      roleChanged={roleChanged}
+      dismissNotice={() => notifyRoleChange(false)}
       {...{
         projects,
         receipt,
@@ -359,6 +387,9 @@ const views = [
 ] as const;
 type View = (typeof views)[number][0];
 function Board({
+  role,
+  roleChanged,
+  dismissNotice,
   receipt,
   filters,
   connection,
@@ -375,6 +406,9 @@ function Board({
 }: Omit<Props, "teams"> & {
   team: Team;
   projects: Project[];
+  role: string;
+  roleChanged: boolean;
+  dismissNotice: () => void;
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -547,7 +581,9 @@ function Board({
           </SidebarHeader>
           <SidebarContent className="nav-scroll flex-1 min-h-0">
             <nav>
-              <NavigationGroup groupLabel={team.name}>
+              <NavigationGroup
+                groupLabel={team.name + (role === "viewer" ? " · Viewer" : "")}
+              >
                 {sections.map(([name, Icon]) => (
                   <SidebarMenuItem key={name}>
                     <SidebarMenuButton
@@ -660,6 +696,20 @@ function Board({
           </Button>
         </header>
         <section className="body">
+          {roleChanged && (
+            <div
+              className="flex gap-3 items-center bg-muted px-3 py-2 rounded-lg mt-3"
+              role="status"
+            >
+              <span>
+                Your role in {team.name} changed to {role}. Open records were
+                closed. Unsaved changes were not kept.
+              </span>
+              <Button size="sm" variant="outline" onClick={dismissNotice}>
+                Dismiss
+              </Button>
+            </div>
+          )}
           {!preview && connection === "interrupted" && (
             <div
               className="flex flex-wrap items-center gap-2 text-xs amber py-2"

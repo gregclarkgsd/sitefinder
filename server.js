@@ -366,7 +366,7 @@ if (useWorkspaces) {
     }
   });
   app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
-    res.json({workspace:req.workspace.id});
+    res.json({workspace:req.workspace.id,role:req.workspace.role});
   });
   // Team notes are private. Never append them to public CCS detail or MCP output.
   app.get('/api/workspace/notes/:id',requireSiteFinderAuth,async(req,res)=>{
@@ -489,7 +489,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
-      ...(req.workspace ? {lastImport:receipt} : {}),
+      ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role} : {}),
       stale: req.workspace ? null : markersStale() || Boolean(scheduleCache.lastError),
       total: filtered.length, projects: filtered,
     });

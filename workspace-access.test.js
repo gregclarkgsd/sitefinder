@@ -124,7 +124,7 @@ test('distinct workspace sessions do not share results and revocation is immedia
   assert.equal((await request(base+'/api/projects')).status,401);
   await call('/api/projects',null,403);
   await call('/api/workspace/access',null,403);
-  for(const id of [a,b])assert.deepEqual(await call('/api/workspace/access',id,200),{workspace:id});
+  for(const id of [a,b])assert.deepEqual(await call('/api/workspace/access',id,200),{workspace:id,role:'viewer'});
   await call('/api/projects','unknown',403);
   await call('/mcp',userId,403);
   await call('/api/projects/42',userId,403);
@@ -160,7 +160,7 @@ test('distinct workspace sessions do not share results and revocation is immedia
   await call('/api/projects/42',b,404);
   allowed = [b];
   await call('/api/workspace/access',a,403);
-  assert.deepEqual(await call('/api/workspace/access',b,200),{workspace:b});
+  assert.deepEqual(await call('/api/workspace/access',b,200),{workspace:b,role:'viewer'});
   await call('/api/projects',a,403);
   assert.equal((await call('/api/projects',null,200)).projects[0].Name,b);
   const post = async (path,body,expected)=>{

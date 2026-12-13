@@ -175,9 +175,22 @@ function Workspace({
   end: (s: string) => Promise<void>;
 }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
+  const [deniedTeam, setDeniedTeam] = useState("");
   const [failed, setFailed] = useState(false);
   const [revision, retry] = useState(0);
   const token = session.access_token;
+  const handleAccess = useCallback(
+    (team: string, response: Response, signal: AbortSignal) => {
+      if (signal.aborted) return;
+      if (response.status === 401) void end("Session ended. Sign in again.");
+      else if (response.status === 403) {
+        setDeniedTeam(team);
+        setTeams(null);
+        retry((n) => n + 1);
+      }
+    },
+    [end],
+  );
   // Hints only: neither project nor membership data is trusted over a socket.
   // Re-read under the active user after each delivery or restored subscription.
   const subscribe = useCallback<Subscribe>(
@@ -269,14 +282,7 @@ function Workspace({
                   body: JSON.stringify({ decision }),
                 },
               );
-              if (!signal.aborted) {
-                if (response.status === 401)
-                  void end("Session ended. Sign in again.");
-                else if (response.status === 403) {
-                  setTeams(null);
-                  retry((n) => n + 1);
-                }
-              }
+              handleAccess(id, response, signal);
               return response;
             },
           })),
@@ -286,7 +292,7 @@ function Workspace({
       if (!request.signal.aborted) setFailed(true);
     });
     return () => request.abort();
-  }, [db, token, revision, end]);
+  }, [db, token, revision, handleAccess]);
   const read = useCallback<import("./projects").Read>(
     async (team, path, signal, edit) => {
       if (
@@ -314,16 +320,10 @@ function Workspace({
           "X-SiteFinder-Workspace": team,
         },
       });
-      if (!signal.aborted) {
-        if (result.status === 401) void end("Session ended. Sign in again.");
-        else if (result.status === 403) {
-          setTeams(null);
-          retry((n) => n + 1);
-        }
-      }
+      handleAccess(team, result, signal);
       return result;
     },
-    [token, teams, end],
+    [token, teams, handleAccess],
   );
   const logout = () => void end("Signed out.");
   if (!teams?.length)
@@ -333,7 +333,9 @@ function Workspace({
           {failed
             ? "Workspace access unavailable."
             : teams
-              ? "No workspace assigned. Contact your administrator."
+              ? deniedTeam
+                ? "Workspace access ended. Contact your administrator."
+                : "No workspace assigned. Contact your administrator."
               : "Loading workspaces…"}
         </p>
         {(failed || teams) && (
@@ -351,6 +353,14 @@ function Workspace({
       logout={logout}
       subscribe={subscribe}
       stagingLabel={stagingLabel}
+      accessNotice={
+        deniedTeam
+          ? teams.some((t) => t.id === deniedTeam)
+            ? "That action was not permitted. Choose a workspace to continue."
+            : "Your previous workspace is no longer available. Choose another workspace."
+          : undefined
+      }
+      onSelect={() => setDeniedTeam("")}
     />
   );
 }

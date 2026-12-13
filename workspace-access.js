@@ -38,9 +38,11 @@ export async function stillAdmin({db,id,userId,requested}) {
   return current?.id===id && current.role==='admin';
 }
 
-export async function stillSelected({db,id,userId,requested}) {
+export async function stillSelected({db,id,userId,requested,role}) {
   const current = await currentMembership(db,userId,requested);
-  return current?.id === id;
+  // Do not return rows paired with stale permissions, e.g. an edit flag
+  // calculated before the member became a viewer during a long read.
+  return current?.id === id && current.role === role;
 }
 
 // A preview requires more than membership: a viewer may still read projects

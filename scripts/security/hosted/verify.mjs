@@ -88,7 +88,7 @@ async function verify({ref,key,accounts}) {
       assert.deepEqual(result.data,[{tenant_id:own,note}]);
     }
     step='project API and MCP isolation '+i;
-    assert.deepEqual(await request(i,own,'/api/workspace/access',200),{workspace:own});
+    assert.deepEqual(await request(i,own,'/api/workspace/access',200),{workspace:own,role:'admin'});
     await request(i,other,'/api/workspace/access',403);
     await request(i,other,'/api/projects',403);
     await request(i,other,'/api/projects/42',403);
@@ -151,7 +151,7 @@ async function verify({ref,key,accounts}) {
   });
   console.log('PASS active viewer subscription revocation and reconnection');
   await request(2,teams[0],'/api/workspace/access',403);
-  assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1]});
+  assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1],role:'viewer'});
   assert.deepEqual((await observer.from('project_notes').select('tenant_id,note')).data,
     [{tenant_id:teams[1],note:notes[1]}]);
   await request(2,teams[0],'/api/projects',403);

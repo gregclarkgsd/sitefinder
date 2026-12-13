@@ -101,7 +101,7 @@ const read: Read = async (id, path, signal, edit) => {
   signal.throwIfAborted();
   if (!teams.some((t) => t.id === id))
     return new Response(null, { status: 403 });
-  if (path === "access") return Response.json({ workspace: id });
+  if (path === "access") return Response.json({ workspace: id, role: "admin" });
   if (path === "connections")
     return Response.json({ admin: true, available: [] });
   if (path === "research")
@@ -185,6 +185,8 @@ const read: Read = async (id, path, signal, edit) => {
     const capturedAt = date(-1) + "T02:00:00Z";
     return Response.json({
       projects,
+      workspace: id,
+      role: "admin",
       lastImport: {
         capturedAt,
         importedAt: date(-1) + "T02:02:00Z",
