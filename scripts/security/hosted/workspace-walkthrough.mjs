@@ -46,8 +46,8 @@ export async function walkWorkspace(node,accounts){
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
     await visit(context,accounts,{interrupt:v=>{outage=v},mark:v=>{phase=v}});
-  }catch{
-    console.error('Stopped in workspace',phase);
+  }catch(error){
+    console.error('Stopped in workspace',phase,error?.name==='TimeoutError'?'timeout':'check failed');
     throw Error('Workspace walkthrough failed');
   }finally{
     await browser.close();
@@ -69,8 +69,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
       }
       await p.getByLabel('Email').fill(account.email);
       await p.getByLabel('Password').fill(account.password);
+      mark('submit login '+i);
       await button('Sign in').click();
-      await p.getByText('Choose a workspace').waitFor();
+      mark('workspace selection after login '+i);
+      // Local sign-in can require multiple 12s bridge requests on cold Docker.
+      await p.getByText('Choose a workspace').waitFor(origin===app ? {timeout:26000} : {});
       if(i<2)assert.equal(await button(teams[1-i]).count(),0);
       for(const t of i===2?[0,1]:[i]){
         mark('load '+i+':'+t);

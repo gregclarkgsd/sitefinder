@@ -29,6 +29,17 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 20:29 UTC · [fa2c1e8 on free Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcffu66gekts73aup5ug)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49158833986),
+  health SHA and eight standard assets. Signed-in `operator.mjs render-ui`
+  with the full SHA and `--catchup --files` passed both admins and both
+  viewer selections in the UI, API and MCP. Only Birch's buyer appeared
+  under Recheck buyer. Private files, notes, research, quote dates and
+  recovery passed. Readback: 4 memberships, 46 runs, no active workers,
+  open runs or sessions. Isolated `local-expiry.mjs --workspace` passed
+  all four selections and cleanup after two interrupted runs (fixture
+  account setup, then first login). Local-only login wait extended;
+  original cause not established. No new timed expiry or worker run.
 - 20:15 UTC · [Legacy provider controls](OPERATIONAL-CRON-JOBS.md#candidate-only)
   tested offline with intercepted requests: 159 Node tests and 10 Deno tests
   (`deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`).

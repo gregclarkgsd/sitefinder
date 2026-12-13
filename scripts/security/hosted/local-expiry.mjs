@@ -26,6 +26,11 @@ function run(args,input,extra={},cmd='docker'){
   const result=spawnSync(cmd,args,{env,input,encoding:'utf8',timeout:90000,maxBuffer:4000000});
   // Never print raw logs, headers, SQL statements or session objects.
   if(result.status!==0) {
+    if(result.error?.code==='ETIMEDOUT')console.error('Local command timeout');
+    if(phase.startsWith('signup and logout ')){
+      const failed=result.stderr?.match(/^Fixture (signup|logout) HTTP (\d{3})$/m);
+      if(failed)console.error(failed[0]);
+    }
     const diagnostic=(result.stderr||'')+(result.stdout||'');
     const hint=diagnostic.match(/ERROR:\s+(?:relation|column|function|schema|role|type) "[\w. ]+" does not exist|permission denied for \w+ \w+|Cannot find (?:module|package) '[\w@./-]+'|Expected isolated staging baseline|no such image|connection refused|invalid mount config|Review staging identity state|already exists/i);
     if(hint)console.error(hint[0]);
@@ -131,11 +136,17 @@ try {
         method:'POST',headers:{'Content-Type':'application/json'},body:input
       });
       const data=await response.json();
-      if(!response.ok||!data.access_token)process.exit(1);
+      if(!response.ok||!data.access_token){
+        console.error('Fixture signup HTTP',response.status);
+        process.exit(1);
+      }
       const logout=await fetch('http://127.0.0.1:9999/logout?scope=local',{
         method:'POST',headers:{Authorization:'Bearer '+data.access_token}
       });
-      if(!logout.ok)process.exit(1);
+      if(!logout.ok){
+        console.error('Fixture logout HTTP',logout.status);
+        process.exit(1);
+      }
       console.log(data.user.id);`],JSON.stringify(account));
     if(!/^[a-f0-9-]{36}$/.test(uid))throw Error();
     accounts.push(account);
