@@ -47,3 +47,18 @@ export async function matchesApproval(lead, actor, request) {
 export function singleMailbox(value) {
   return typeof value === 'string' && /^[^@\s,;<>:\x00-\x1f\x7f]+@[^@\s,;<>:\x00-\x1f\x7f]+\.[a-z]{2,}$/i.test(value);
 }
+
+// Legacy drafts snapshot the listed contact, not a separately verified buyer.
+// Never combine an old address with a replacement manager's details or switch
+// the recipient under an existing approval. Missing fields in a projection
+// are distinct from a database NULL.
+export function matchesListedContact(lead, site) {
+  const normal = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return singleMailbox(lead?.recipient_email) && singleMailbox(site?.marker_email)
+    && lead.recipient_email.toLowerCase() === site.marker_email.toLowerCase()
+    && lead.recipient_name !== undefined && site.site_manager_name !== undefined
+    && (lead.recipient_name === null) === (site.site_manager_name === null)
+    && normal(lead.recipient_name) === normal(site.site_manager_name)
+    && Boolean(normal(lead.company_name))
+    && normal(lead.company_name) === normal(site.main_contractor ?? site.client);
+}

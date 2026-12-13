@@ -14,11 +14,16 @@ insert into public.outreach_mailbox_state(mailbox_email,connected_by,connected_a
   select 'sam.projects@gsdecorating.com',id,now() from auth.users;
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select 'dispatch'||n,'Fictional '||n,'fixture',false from generate_series(1,4) n;
+update public.ccs_projects set marker_email='buyer'||right(project_id,1)||'@example.test',
+  site_manager_name='Fixture',main_contractor='Example',site_closed=false,
+  detail_last_checked_at=now(),last_seen_at=now() where project_id like 'dispatch%';
 insert into public.outreach_leads(project_id,project_name,status,recipient_email,sender_email,
   approved_by,updated_by,approved_at,updated_at,send_claimed_at,attio_record_id)
   select 'dispatch'||n,'Fictional '||n,'sending','buyer'||n||'@example.test',mailbox_email,
     connected_by,connected_by,now(),now(),now(),'fictional'
   from public.outreach_mailbox_state cross join generate_series(1,4) n;
+update public.outreach_leads set recipient_name='Fixture',company_name='Example'
+  where project_id like 'dispatch%';
 insert into public.outreach_communications(project_id,direction,channel,status,recipient_email,
   sender_email,occurred_at,created_by)
   select 'site43','outbound','email','sent','other'||n||'@example.test',

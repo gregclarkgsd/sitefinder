@@ -23,6 +23,13 @@ begin
   if not public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Rejection failed'; end if;
   if public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Replayed rejection'; end if;
 
+  update public.ccs_projects set marker_email='replacement@example.test' where project_id='dispatch'||other;
+  if fixture.attempt(other) then raise exception 'Missed replacement contact'; end if;
+  update public.ccs_projects set marker_email='buyer'||other||'@example.test',main_contractor='New'
+    where project_id='dispatch'||other;
+  if fixture.attempt(other) then raise exception 'Missed replacement contractor'; end if;
+  update public.ccs_projects set main_contractor='Example' where project_id='dispatch'||other;
+
   -- A late opt-out must still block inside the serialized policy check.
   insert into public.outreach_suppressions(email,reason,created_by)
     values('buyer'||other||'@example.test','synthetic',hold.actor);

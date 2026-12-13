@@ -31,7 +31,7 @@ const formatDate = value => value
 
 const projectType = lead => lead.project_type || lead.project_name || 'New construction opportunity';
 
-export function OutreachPage({ leads, communications, suppressions, mailboxes = [], mailboxesLoading = false, mailboxError = '', connectMailbox, updateLead, approveAndSend, focusProjectId = '' }) {
+export function OutreachPage({ currentContact, leads, communications, suppressions, mailboxes = [], mailboxesLoading = false, mailboxError = '', connectMailbox, updateLead, approveAndSend, focusProjectId = '' }) {
   const [folder, setFolder] = useState('review');
   const [selectedId, setSelectedId] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -52,24 +52,25 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     () => new Set(suppressions.map(item => item.email.trim().toLowerCase())),
     [suppressions],
   );
-  const folders = useMemo(() => ([
-    { id: 'review', label: 'Needs review', icon: Inbox, count: leads.filter(lead => outreachFolderFor(lead) === 'review').length },
-    { id: 'ready', label: 'Ready to send', icon: Send, count: leads.filter(lead => outreachFolderFor(lead) === 'ready').length },
-    { id: 'waiting', label: 'Waiting for reply', icon: MessageCircle, count: leads.filter(lead => outreachFolderFor(lead) === 'waiting').length },
-    { id: 'followup', label: 'Follow-up due', icon: Clock3, count: leads.filter(lead => outreachFolderFor(lead) === 'followup').length },
-  ]), [leads]);
-  const visible = useMemo(
-    () => leads.filter(lead => outreachFolderFor(lead) === folder),
-    [folder, leads],
-  );
+  const isSuppressed = lead => suppressionEmails.has(lead?.recipient_email?.trim().toLowerCase());
+  const folderFor = lead => outreachFolderFor(lead,!isSuppressed(lead) && currentContact(lead));
+  const groups = {review:[], ready:[], waiting:[], followup:[]};
+  for (const lead of leads) groups[folderFor(lead)].push(lead);
+  const folders = [
+    { id: 'review', label: 'Needs review', icon: Inbox },
+    { id: 'ready', label: 'Ready to send', icon: Send },
+    { id: 'waiting', label: 'Waiting for reply', icon: MessageCircle },
+    { id: 'followup', label: 'Follow-up due', icon: Clock3 },
+  ].map(item => ({...item,count:groups[item.id].length}));
+  const visible = groups[folder];
   const selected = leads.find(lead => lead.id === selectedId) || visible[0] || null;
   const projectCommunications = selected
     ? communications.filter(item => item.project_id === selected.project_id)
     : [];
-  const suppressed = Boolean(selected?.recipient_email
-    && suppressionEmails.has(selected.recipient_email.trim().toLowerCase()));
+  const suppressed = isSuppressed(selected);
   const selectedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === senderEmail) || null;
   const initialSendEligible = canSendInitial(selected);
+  const contactHeld = (initialSendEligible || selected?.status==='followup_due') && !currentContact(selected);
   const timeline = selected ? outreachTimelineFor(selected) : [];
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     const focusedLead = leads.find(lead => lead.project_id === focusProjectId);
     if (!focusedLead) return;
     handledFocusProjectId.current = focusProjectId;
-    setFolder(outreachFolderFor(focusedLead));
+    setFolder(folderFor(focusedLead));
     setSelectedId(focusedLead.id);
   }, [focusProjectId, leads]);
 
@@ -161,7 +162,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
   };
 
   const approve = async () => {
-    if (!selected || !initialSendEligible) {
+    if (!selected || !initialSendEligible || contactHeld || suppressed) {
       setNoticeKind('error');
       setNotice('This outreach status is not eligible for an initial email.');
       return;
@@ -282,7 +283,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
                   </select>
                 </label>
                 <span>To: <strong>{selected.recipient_email || 'No email available'}</strong></span>
-                {selected.recipient_email && !suppressed && <em><ShieldCheck size={14}/> Available</em>}
+                {initialSendEligible && selected.recipient_email && !suppressed && !contactHeld && <em><ShieldCheck size={14}/> Available</em>}
               </div>
               <label>Subject<input value={subject} onChange={event => setSubject(event.target.value)} readOnly={!editing}/></label>
               <label>Message<textarea rows="10" value={body} onChange={event => setBody(event.target.value)} readOnly={!editing}/></label>
@@ -292,6 +293,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
               </div>}
               {draftNotice && <div className="draft-feedback success" role="status"><Check size={15}/><span>{draftNotice}</span></div>}
               {draftError && <div className="draft-feedback error" role="alert"><ShieldX size={15}/><span>{draftError}</span></div>}
+              {contactHeld && !suppressed && <div className="suppressed-warning" role="alert"><ShieldX size={17}/><strong>Approval paused. Open the project and check the latest contact and contractor against this draft.</strong></div>}
               {suppressed && <div className="suppressed-warning"><ShieldX size={17}/><strong>This address is on the do-not-contact list.</strong></div>}
             </section>
 
@@ -301,7 +303,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
                     <input type="checkbox" disabled={saving || draftSaving} checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
                     <span><strong>If there is no reply, follow up in 5 days</strong><small>A final follow-up is due after 10 days. Any reply stops the chase.</small></span>
                   </label>
-                  <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
+                  <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || contactHeld || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
                 </section>
               : <section className={`outreach-status-guidance status-${selected.status}`} role="status">
                   <ShieldCheck size={17}/>
@@ -314,7 +316,9 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
 
             <div className="next-step">
               <strong>What you need to do next:</strong>
-              <span>{needsSenderReview(selected)
+              <span>{suppressed ? 'Do not contact this address.' : contactHeld
+                ? 'Keep this draft on hold. Check the listed contact and contractor on the project.'
+                : needsSenderReview(selected)
                 ? 'Open the original thread in the sending mailbox. Ask the mailbox administrator to reconcile the message before resuming.'
                 : initialSendEligible
                 ? 'Review the email above. If you are happy, approve it. Replies and follow-ups will be recorded in SiteFinder.'

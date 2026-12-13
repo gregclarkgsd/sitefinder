@@ -1,10 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {matchesListedContact} from '../supabase/functions/_shared/initial-contact.js';
 import {
   canSendInitial,
   outreachFolderFor,
   outreachTimelineFor,
 } from './outreachState.js';
+
+test('stale site contacts return to review without rewriting outreach history', () => {
+  const lead={status:'approved',recipient_name:'Sam Test',recipient_email:'buyer@example.test',company_name:'Example'};
+  const site={site_manager_name:'Sam Test',marker_email:'Buyer@example.test',main_contractor:'EXAMPLE'};
+  const folder=project=>outreachFolderFor(lead,matchesListedContact(lead,project));
+  assert.equal(folder(site),'ready');
+  assert.equal(folder({...site,main_contractor:null,client:'Example'}),'ready');
+  for(const change of [{marker_email:null},{marker_email:'new@example.test'},
+    {site_manager_name:'Sam Other'},{site_manager_name:undefined},{main_contractor:'Other'}]){
+    assert.equal(folder({...site,...change}),'review');
+  }
+  assert.equal(outreachFolderFor({status:'followup_due'},false),'review');
+  assert.equal(outreachFolderFor({status:'sent'},false),'waiting');
+});
 
 test('only queued, approved and failed drafts are eligible for an initial send', () => {
   for (const status of ['queued', 'approved', 'failed']) {

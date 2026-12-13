@@ -29,6 +29,36 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:55 UTC · Legacy importer → queue → reviewed handoff → sender, **offline only**.
+  A changed contact previously reached simulated submission. Require the listed
+  address, manager and company snapshot before an approved-lead CRM handoff
+  and delivery (including follow-ups), again after claiming, and inside the
+  mailbox reservation. Hold for human review rather than silently replacing
+  a recipient. Does not verify a buyer, protect an in-flight external call
+  or authorise alternative recipients. No hosted schema or handler changes.
+  The [integrated rehearsal](../scripts/security/rehearse-handlers.mjs)
+  uses Node 22, Deno 2.8.1 with the locked dependencies cached and local
+  Docker with the pinned PostgreSQL 17 and PostgREST 16.1 images cached.
+  Run `node scripts/security/rehearse-handlers.mjs` from the repo. The
+  [Deno driver](../scripts/security/legacy-handlers.ts) runs without network,
+  file or environment permissions. It feeds synthetic CCS, Auth and Gmail
+  replies; the SDK sends actual REST requests via a pipe to the isolated
+  database. The successful CRM handoff is seeded, not executed.
+  1,445 baseline → 1,446 with the committed response dropped → repeat:
+  one queued lead, three completed runs, 1,446 active schedule matches.
+  Changed address refused by both services. Restored contact: one simulated
+  submission and receipt, replay held. Simulated uncertain follow-up retained
+  the reservation without an extra receipt, replay held. Largest fictional
+  request 7,507,213 bytes. Not evidence of hosted gateway limits or latency.
+  Separately run `node scripts/security/rehearse-ledger.mjs` to repeat
+  four-way contention and the changed buyer/contractor reservation checks.
+  The legacy inbox moves stale approvals and due follow-ups to review,
+  hides Available and blocks approval. Component render checked for queued,
+  approved and due cases with the contact check returning false. Node 22:
+  165 tests and build passed, Deno 2.8.1: 12 tests passed. Rehearsal uses
+  a disposable signed service JWT on the loopback bridge (no hosted gateway
+  or real Auth). Legacy only; not a workspace, production or provider release.
+
 - 22:40 UTC · [Legacy import publication proposal](../scripts/security/staging/legacy-import.sql)
   only in the disposable restore. The old schema admitted two running
   attempts and a separately committed project and queued lead survived a

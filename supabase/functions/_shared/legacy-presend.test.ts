@@ -9,11 +9,13 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
   const sender = 'fixture@gsdecorating.com';
   const actor = '34567db0-b55a-483f-9ce9-1b1122abe171';
   const site = {is_active:true, site_closed:false, outreach_disposition:'open',
+    marker_email:'buyer@example.test',site_manager_name:'Test Buyer',main_contractor:'Test Ltd',
     last_seen_at:stamp, detail_last_checked_at:stamp, detail_error:null};
   const base = {
     id:'10000000-0000-4000-8000-000000000042', project_id:'site42',
     status:'approved', approved_by:actor, approved_at:stamp, updated_at:stamp,
     sender_email:sender, recipient_email:'buyer@example.test', email_subject:'Test',
+    recipient_name:'Test Buyer',company_name:'Test Ltd',
     email_body:'Fixture', attio_record_id:'test', attio_synced_at:stamp,
     ccs_projects:site, follow_up_step:0, follow_up_enabled:true,
   };
@@ -43,7 +45,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
         gmail_message_id:'first',gmail_thread_id:'thread',next_follow_up_at:stamp} : base;
       const body = {lead_id:base.id,revision:stamp,...(follow
         ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base)})};
-      for (const scenario of ['dry_run','lead_ids','revoked','banned','other_sender','other_owner',
+      for (const scenario of ['new_contact','new_contractor','late_contact','dry_run','lead_ids','revoked','banned','other_sender','other_owner',
           'late_owner','late_ban','denied','quota','busy','unavailable','unknown',
           'rejected','log_failed','finish_failed','cleared']) {
         env.SITEFINDER_LEGACY_DELIVERY_OPERATORS = scenario==='revoked'?'':actor;
@@ -88,12 +90,14 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
                 email_confirmed_at:stamp,is_anonymous:false,banned_until:scenario==='banned' ||
                  (scenario==='late_ban' && calls.includes('sending'))?'2099-01-01':null});
             case '/rest/v1/outreach_leads': {
-              if (req.method==='GET') return Response.json(lead);
+              if (req.method==='GET') return Response.json({...lead,ccs_projects:scenario==='new_contact'
+                ? {...site,marker_email:'replacement@example.test'} : scenario==='new_contractor'
+                ? {...site,main_contractor:'Other Ltd'} : site});
               const update = await req.json();
               calls.push(update.status);
               return row({...lead,...update});
             }
-            case '/rest/v1/ccs_projects': return row(site);
+            case '/rest/v1/ccs_projects': return row(scenario==='late_contact'?{...site,site_manager_name:'New Buyer'}:site);
             case '/rest/v1/ccs_sync_runs': return row({status:'completed',started_at:stamp,completed_at:stamp});
             case '/rest/v1/outreach_mailbox_state':
               return row(scenario==='other_owner' || (scenario==='late_owner' && calls.includes('sending'))
@@ -121,6 +125,11 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           body:JSON.stringify({...body,...extra})});
         const response = await handlers[0](req);
         const result = await response.json();
+        if(scenario.startsWith('new_')){
+          assert.deepEqual(calls,[],scenario);
+          assert.equal(response.status,409);
+          continue;
+        }
         const reserved=['policy','refresh','profile','sending','HEAD','reserve'];
         if (['busy','unavailable','unknown','rejected','log_failed','finish_failed'].includes(scenario)) {
           const stopped=scenario==='busy'||scenario==='unavailable';

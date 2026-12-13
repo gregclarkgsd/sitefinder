@@ -14,7 +14,7 @@ import { projectHistory, teamRecords, outreachRecords, communicationHistory } fr
 import { importWarning, currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
 import { supabase } from './supabase';
 import { projectIdFromSearch, projectSearchUrl } from './projectLinks';
-import { requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
+import { matchesListedContact, requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
 import { ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
 import { ProjectTable, ProjectDrawer, fmtDate, value, timingLabel, programmeLabel } from './ProjectRecords';
 import { ProjectInbox } from './ProjectInbox.jsx';
@@ -356,10 +356,16 @@ function App({session,cloudEnabled}){
     setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,...updates}:item));
     return true
   };
+  const currentContact=lead=>{
+    if(!cloudEnabled)return true;
+    const site=history[lead.project_id];
+    return siteReady(lead.project_id) && site.site_closed===false &&
+      site.outreach_disposition==='open' && matchesListedContact(lead,site);
+  };
   const approveAndSendOutreach=async(lead,changes)=>{
     if(!outreachReady||!canSendInitial(lead))return {ok:false,sent:false,approved:false,error:'This outreach status is not eligible for an initial email.'};
-    if(!siteReady(lead.project_id))
-      return {ok:false,sent:false,approved:false,error:'Check the imported site details before approval.'};
+    if(!currentContact(lead))
+      return {ok:false,sent:false,approved:false,error:'Check the current site contact and contractor before approval.'};
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
     if(!cloudEnabled)return {ok:true,sent:false,approved:true};
@@ -444,7 +450,7 @@ function App({session,cloudEnabled}){
       {activeView==='tasks'&&<TaskDashboard tasks={tasks} projects={projects} openProject={open} toggleTask={toggleTask} deleteTask={deleteTask}/>}
       {activeView==='outreach'&&contactNotice}
       {activeView==='outreach'&&feedNotice}
-      {activeView==='outreach'&&outreachReady&&<OutreachPage leads={outreachLeads} communications={communications} suppressions={suppressions} mailboxes={mailboxes} mailboxesLoading={mailboxesLoading} mailboxError={mailboxError} connectMailbox={connectMailbox} updateLead={updateOutreach} approveAndSend={approveAndSendOutreach} focusProjectId={outreachFocusProjectId}/>}
+      {activeView==='outreach'&&outreachReady&&<OutreachPage currentContact={currentContact} leads={outreachLeads} communications={communications} suppressions={suppressions} mailboxes={mailboxes} mailboxesLoading={mailboxesLoading} mailboxError={mailboxError} connectMailbox={connectMailbox} updateLead={updateOutreach} approveAndSend={approveAndSendOutreach} focusProjectId={outreachFocusProjectId}/>}
       {activeView==='research'&&<ResearchAgentPage cloudEnabled={cloudEnabled} session={session} projects={projects}/>}
       {activeView==='contractors'&&<Contractors stats={contractorStats} onSelect={name=>{updateDraftFilter('contractor',name);setFilters(x=>({...x,contractor:name}));goToView('projects')}}/>}
     </main>

@@ -1,5 +1,5 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
-import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
+import { approvalDigest, matchesApproval, matchesListedContact, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { currentApprover, scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
@@ -270,7 +270,7 @@ Deno.serve(async req => {
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
-    .select('*,ccs_projects(is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error)')
+    .select('*,ccs_projects(is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error,marker_email,site_manager_name,main_contractor,client)')
     .eq('id', leadId)
     .single();
   if (leadError || !lead) return json({ error: 'Outreach lead not found' }, 404);
@@ -278,6 +278,8 @@ Deno.serve(async req => {
   if (!canContactSite(project) || !await latestImportCovers(db,[project]))
     return json({error:'Review the project status before sending'},409);
   const isFollowUp = isCron;
+  if (!matchesListedContact(lead,project))
+    return json({error:'Review the current site contact and contractor before sending.',email_sent:false},409);
   // A scheduler credential is not permission to keep sending on behalf
   // of a removed or suspended approver.
   if (isFollowUp) operator = await currentApprover(db, lead.approved_by);
@@ -418,9 +420,10 @@ Deno.serve(async req => {
   const check = await db.from('outreach_suppressions')
     .select('id').eq('email', recipient).maybeSingle();
   const site = await db.from('ccs_projects')
-    .select('is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error')
+    .select('is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error,marker_email,site_manager_name,main_contractor,client')
     .eq('project_id',lead.project_id).maybeSingle();
   if (check.error || check.data || site.error || !canContactSite(site.data) ||
+      !matchesListedContact(claim.lead,site.data) ||
       site.data?.last_seen_at !== project.last_seen_at || !await latestImportCovers(db,[site.data]) ||
       !await stillConnected(db, mailbox) ||
       (await currentApprover(db, actorId))?.email !== senderEmail ||

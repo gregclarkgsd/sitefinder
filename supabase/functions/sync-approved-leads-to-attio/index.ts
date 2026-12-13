@@ -1,7 +1,7 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { scopedOperator } from '../_shared/legacy-scopes.ts';
 import { AttioClient, recordReference } from '../_shared/attio.ts';
-import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
+import { matchesApproval, matchesListedContact, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { canonicalCcsSiteId, canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
@@ -207,6 +207,8 @@ Deno.serve(async (req: Request) => {
     const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
     if (!canContactSite(project) || !await latestImportCovers(db,[project]))
       return json({error:'Review the project status before syncing this lead'},409);
+    if (!matchesListedContact(lead,project))
+      return json({error:'Review the current site contact and contractor before syncing this lead.'},409);
     const email = normaliseEmail(lead.recipient_email);
     const {data: suppression, error: unavailable} = await db.from('outreach_suppressions')
       .select('id').eq('email', email).maybeSingle();

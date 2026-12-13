@@ -9,7 +9,7 @@ const byProject = data => Object.fromEntries(data.filter(row => row.project_id).
 
 export async function projectHistory(db) {
   const [history, sync, enrichment, links] = await Promise.all([
-    rows(db,'ccs_projects','project_id,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline,is_active,site_start_date,site_end_date,site_closed,outreach_disposition,address,site_manager_name,site_manager_job_title,site_manager_phone,marker_email,last_visit_date,detail_last_checked_at,detail_error','project_id'),
+    rows(db,'ccs_projects','project_id,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline,is_active,site_start_date,site_end_date,site_closed,outreach_disposition,main_contractor,client,address,site_manager_name,site_manager_job_title,site_manager_phone,marker_email,last_visit_date,detail_last_checked_at,detail_error','project_id'),
     db.from('ccs_sync_runs').select('started_at,completed_at,total_projects,new_projects,changed_projects,detail_projects,detail_errors,status')
       .order('id',{ascending:false}).limit(1).maybeSingle(),
     rows(db,'ccs_project_enrichment','*','project_id'),

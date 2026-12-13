@@ -14,7 +14,8 @@ export function canSendInitial(status) {
     && !hasPriorContact(lead);
 }
 
-export function outreachFolderFor(lead) {
+export function outreachFolderFor(lead, cleared = true) {
+  if (!cleared && ['approved','followup_due'].includes(lead?.status)) return 'review';
   if (lead?.status === 'approved' && canSendInitial(lead)) return 'ready';
   if (lead?.status === 'followup_due') return 'followup';
   if (lead?.status === 'sent') return 'waiting';

@@ -59,6 +59,17 @@ begin
       and connected_by=p_actor and connected_at=p_connected and is_active)
     then return null; end if;
 
+  -- Recheck the listed contact inside the reservation transaction. Fail
+  -- closed on a concurrent catalogue write; no lock survives the RPC.
+  perform 1 from public.ccs_projects c where c.project_id=r.project_id
+    and c.is_active and not c.site_closed and c.outreach_disposition='open'
+    and c.detail_error is null and c.detail_last_checked_at=c.last_seen_at
+    and lower(c.marker_email)=lower(r.recipient_email)
+    and lower(trim(c.site_manager_name)) is not distinct from lower(trim(r.recipient_name))
+    and lower(trim(coalesce(c.main_contractor,c.client)))=nullif(lower(trim(r.company_name)),'')
+    for share nowait;
+  if not found then return null; end if;
+
   -- A competing receipt may have committed since the Edge policy check.
   policy:=public.phase3_presend_check(array[p_lead],p_sender,false,'reserve_legacy_dispatch',0);
   if policy->'pass' is distinct from 'true'::jsonb or policy->'daily_cap' is distinct from '60'::jsonb
