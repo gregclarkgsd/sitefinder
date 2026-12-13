@@ -4,6 +4,21 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Combined revocation — 13 December 2026 09:52 UTC · isolated only
+
+`node scripts/security/hosted/local-expiry.mjs --concurrent` on Node 22,
+network-disabled Docker (see [runbook](../scripts/security/hosted/README.md#offline-first)).
+For each removal direction the same five sessions exercised both worker
+claims, synthetic candidate review and the shared viewer's project,
+research and file reads. During each outage the viewer lost one membership
+after the file handler authorised the request but before its simulated
+Storage response returned. Both responses were empty 403s. All six human
+socket reconnects completed automatically. The original viewer token saw
+only the remaining company's markers, database row, file, research, API
+and MCP results. Both restores passed; no sessions, enabled worker
+bindings or test containers remained. No live Storage, hosted account,
+browser or provider in this run. Not a production release decision.
+
 ## Concurrent Realtime startup — local only, 22:43 UTC
 
 The new [concurrent test](../scripts/security/hosted/README.md#offline-first)

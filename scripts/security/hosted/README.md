@@ -185,9 +185,12 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
 - `node scripts/security/hosted/local-expiry.mjs --realtime` runs a separate
   outage test. Also cache public.ecr.aws/supabase/postgres:17.6.1.167
   (for wal2json) and public.ecr.aws/supabase/realtime:v2.130.0. An empty
-  cluster runs the platform's own Realtime bootstrap. The three users have
-  300-second tokens. The local gateway drops all three sockets, holds them
-  disconnected through a viewer membership removal, then allows the SDK
+  cluster runs the platform's own Realtime bootstrap. Three humans and
+  two workers have 300-second tokens. Complete both synthetic research
+  workflows; verify viewer reads via API, MCP, research and the fixture file
+  handler before and after removal. The local gateway drops all three
+  human sockets, holds them disconnected through a viewer membership
+  removal during a simulated Storage read, then allows the SDK
   to reconnect on its existing channels. Expect a channel error for each
   interrupted socket, then both channel and database acknowledgement,
   scoped INSERT markers and rechecked project visibility. It signs out,

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {connect} from 'node:net';
 import {setTimeout as wait} from 'node:timers/promises';
-import {marker,expectMarkers,watchMarkers,subscriptions} from './surfaces.mjs';
+import {marker,expectMarkers,watchMarkers,subscriptions,research} from './surfaces.mjs';
+import {fileCheck} from './verify-private-file.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 
@@ -16,7 +17,8 @@ async function until(check){
   throw Error('Timed out');
 }
 
-export async function verifyRecovery({gateway,accounts,client,removedIndex,concurrent}){
+export async function verifyRecovery({gateway,accounts,client,base,removedIndex,concurrent}){
+  assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   const paths=new Map();
   gateway.on('upgrade',(req,socket,head)=>{
     const url=new URL(req.url,'http://127.0.0.1');
@@ -43,7 +45,7 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex,concu
   });
   const connections=[];
   try{
-    for(const account of accounts.slice(0,3)){
+    for(const account of accounts){
       const id=randomUUID();
       const db=client(undefined,{params:{fixture:id}});
       const {data,error}=await db.auth.signInWithPassword(account);
@@ -53,8 +55,34 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex,concu
       paths.set(id,state);
       await db.realtime.setAuth(state.token);
     }
+    const humans=connections.slice(0,3);
+    async function request(actor,team,path,status,body){
+      const headers={Authorization:'Bearer '+connections[actor].token,'X-SiteFinder-Workspace':team};
+      if(body)Object.assign(headers,{'Content-Type':'application/json',Accept:'application/json, text/event-stream'});
+      const res=await fetch(base+path,{method:body?'POST':'GET',headers,body:JSON.stringify(body),
+        redirect:'error',signal:AbortSignal.timeout(8000)});
+      assert.equal(res.status,status);
+      const data=await res.json();
+      if(status<400)return data;
+      assert.doesNotMatch(JSON.stringify(data),/Alder|Birch|Synthetic Buyer/i);
+    }
+    const search={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_projects',arguments:{limit:5}}};
+    async function viewerAccess(i,allowed){
+      const name=['Alder Mill','Birch Hall'][i],team=teams[i];
+      const status=allowed?200:403;
+      await fileCheck(connections[2].token,team,status);
+      const result=await request(2,team,'/api/projects',status);
+      const agent=await request(2,team,'/mcp',status,search);
+      const buyers=await request(2,team,'/api/workspace/research',status);
+      if(allowed){
+        assert.deepEqual(result.projects.map(p=>p.Name),[name]);
+        assert.deepEqual(JSON.parse(agent.result.content[0].text).projects.map(p=>p.project_name),[name]);
+        assert.ok(buyers.results.length>0 && buyers.results.every(row=>row.domain===['alder.test','birch.test'][i]));
+        assert.equal(buyers.canReview,false);
+      }
+    }
     console.log('CHECK initial subscriptions',concurrent?'simultaneous':'serial');
-    for(const state of connections){
+    for(const state of humans){
       const {db}=state;
       watchMarkers(db,state.seen,(status,reason)=>{
         if(status==='READY')state.ready++;
@@ -73,7 +101,7 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex,concu
         state.seen.length=state.expected.length=0;
       }
     }
-    if(concurrent)await until(()=>connections.every(c=>c.joins===1&&c.ready===1&&c.db.realtime.isConnected()));
+    if(concurrent)await until(()=>humans.every(c=>c.joins===1&&c.ready===1&&c.db.realtime.isConnected()));
     const viewer=connections[2],remaining=1-removedIndex;
     const record=async i=>{
       const row=await marker(connections[i].db,teams[i]);
@@ -84,34 +112,41 @@ export async function verifyRecovery({gateway,accounts,client,removedIndex,concu
     async function check(){
       // Ordered positive controls follow every forbidden insertion.
       for(const i of [removedIndex,remaining,removedIndex,remaining])await record(i);
-      for(const c of connections){
+      for(const c of humans){
         try{await expectMarkers(c.seen,c.expected)}
         finally{console.log('CHECK markers',connections.indexOf(c),c.seen.length,c.expected.length)}
       }
     }
-    assert.ok(connections.every(c=>c.joins===1&&c.ready===1&&c.errors===0));
+    assert.ok(humans.every(c=>c.joins===1&&c.ready===1&&c.errors===0));
+    await research(connections.map(c=>c.db),teams,request,step=>console.log('CHECK',step));
+    for(const i of [0,1])await viewerAccess(i,true);
     await check();
     console.log('CHECK initial markers');
-    for(const c of connections){
+    for(const c of humans){
       c.blocked=true;
       c.socket.destroy();
     }
-    await until(()=>connections.every(c=>c.errors>0&&c.socket.destroyed&&!c.db.realtime.isConnected()));
-    const removed=await connections[removedIndex].db.from('tenant_members').delete()
-      .eq('tenant_id',teams[removedIndex]).eq('user_id',viewer.user).select('tenant_id');
-    assert.deepEqual(removed.data,[{tenant_id:teams[removedIndex]}]);
+    await until(()=>humans.every(c=>c.errors>0&&c.socket.destroyed&&!c.db.realtime.isConnected()));
+    await fileCheck(viewer.token,teams[removedIndex],403,async()=>{
+      const removed=await connections[removedIndex].db.from('tenant_members').delete()
+        .eq('tenant_id',teams[removedIndex]).eq('user_id',viewer.user).select('tenant_id');
+      assert.deepEqual(removed.data,[{tenant_id:teams[removedIndex]}]);
+    });
     revoked=true;
     console.log('CHECK viewer removed during outage');
-    for(const c of connections)c.blocked=false;
-    await until(()=>connections.every(c=>c.joins===2&&c.ready>=2&&c.db.realtime.isConnected()));
+    for(const c of humans)c.blocked=false;
+    await until(()=>humans.every(c=>c.joins===2&&c.ready>=2&&c.db.realtime.isConnected()));
+    await viewerAccess(removedIndex,false);
+    await viewerAccess(remaining,true);
+    console.log('PASS workers, in-flight file revocation, API, MCP and research after reconnect');
     await check();
-    for(const [i,c] of connections.entries()){
+    for(const [i,c] of humans.entries()){
       const rows=await c.db.from('ccs_projects').select('tenant_id');
       assert.deepEqual(rows.data,[{tenant_id:teams[i===2?remaining:i]}]);
       assert.equal(c.joins,2);
       assert.equal(c.db.getChannels().length,1);
     }
-    for(const c of connections)await c.db.removeAllChannels();
+    for(const c of humans)await c.db.removeAllChannels();
     await subscriptions(connections.map(c=>c.db),teams);
     console.log('PASS automatic Realtime recovery, scoped markers and viewer revocation');
   }finally{
