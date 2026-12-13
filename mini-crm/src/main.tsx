@@ -324,7 +324,7 @@ function Workspace({
       if (
         (edit && !path.startsWith("notes/")) ||
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|file|research|connections(?:\/(?:attio|gmail)\/verify|\/(?:gmail|attio)\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+        !/^(?:access|file|research|connections(?:\/attio\/compare|\/(?:attio|gmail)\/verify|\/(?:gmail|attio)\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
         )
       )
@@ -333,7 +333,9 @@ function Workspace({
       const result = await fetch("/api/" + route, {
         method: edit
           ? "PUT"
-          : path.endsWith("/verify") || path.includes("/pair/")
+          : path.endsWith("/compare") ||
+              path.endsWith("/verify") ||
+              path.includes("/pair/")
             ? "POST"
             : "GET",
         body: edit ? JSON.stringify(edit) : undefined,

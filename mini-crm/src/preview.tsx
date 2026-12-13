@@ -2,6 +2,11 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Register } from "./register";
 import {
+  compareFixture,
+  testDomain,
+  testEmail,
+} from "../../src/attioComparison.js";
+import {
   day,
   type Read,
   type Project,
@@ -106,6 +111,45 @@ function previewReader(role: "admin" | "viewer"): Read {
       return new Response(null, { status: 403 });
     if (path === "access") return Response.json({ workspace: id, role });
     if (path === "connections") return Response.json({ admin, available: [] });
+    if (path === "connections/attio/compare" && admin) {
+      const workspace =
+        id === "alder"
+          ? "10000000-0000-4000-8000-000000000001"
+          : "10000000-0000-4000-8000-000000000002";
+      const company = "30000000-0000-4000-8000-000000000042";
+      const linked = id === "alder";
+      const companies = [
+        {
+          id: { workspace_id: workspace, record_id: company },
+          values: { domains: [{ active_until: null, domain: testDomain }] },
+        },
+      ];
+      const people = [
+        {
+          id: {
+            workspace_id: workspace,
+            record_id: "40000000-0000-4000-8000-000000000042",
+          },
+          values: {
+            email_addresses: [{ active_until: null, email_address: testEmail }],
+            company: [
+              {
+                active_until: null,
+                target_object: "companies",
+                target_record_id: linked
+                  ? company
+                  : "30000000-0000-4000-8000-000000000043",
+              },
+            ],
+          },
+        },
+      ];
+      return Response.json({
+        provider: "attio",
+        verified: true,
+        comparison: compareFixture(workspace, companies, people),
+      });
+    }
     if (path === "research")
       return Response.json({
         canReview: admin,

@@ -21,6 +21,11 @@ have ID 42 but separate notes. Switch back as Viewer to read the saved
 note without edit or review actions. Reload to discard all changes.
 The roles are simulated, not an authentication or database test.
 
+In **Connections → Compare company and person**, compare the same fictional
+email and domain as each admin. Alder shows the employer link; Birch requires
+manual review. A viewer has no comparison action. This offline demo makes
+no provider requests. [Sandbox limits](../docs/PHASE-0-SANDBOX.md#test-contact-comparison).
+
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
 are examples in the preview. In **New yesterday** or **New in last 30 days**,

@@ -24,6 +24,7 @@ export default defineConfig({
         "../src/workspaceRegister.js",
         "../src/projectSession.js",
         "../src/projectInbox.js",
+        "../src/attioComparison.js",
       ].map((file) => fileURLToPath(new URL(file, import.meta.url))),
     },
   },

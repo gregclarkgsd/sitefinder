@@ -40,6 +40,32 @@ its own name and two unconfigured accounts. With injected provider responses
 both matched their own identities and rejected swapped, revoked and over-scoped
 credentials. Real credentials, consent, callbacks and hosted verification pending.
 
+## Test contact comparison
+
+13 December, 01:03 UTC · offline only. Run `npm --prefix mini-crm run demo`
+and open `mini-crm/.local/SiteFinder.html`. As Admin choose Connections →
+Compare company and person. Both example contractors find the same domain
+and work email. Alder has a matching employer reference. Birch has a
+conflicting link. Neither viewer can run this. Browser walkthrough passed.
+
+Separate from Verify identity, disabled by default and excluded from the
+Render entry point. Only on a separately approved, isolated HTTPS sandbox:
+SITEFINDER_SANDBOX_COMPARE=enabled plus the bindings above. Requires both
+record_permission:read and object_configuration:read. An admin with a
+current session can POST /api/workspace/connections/attio/compare without
+parameters. After [identity](https://docs.attio.com/rest-api/endpoint-reference/meta/identify)
+verification, [queries](https://docs.attio.com/rest-api/endpoint-reference/records/list-records)
+use [exact filters](https://docs.attio.com/rest-api/guides/filtering-and-sorting)
+for example.test and same@example.test only. Check current values, workspace
+and [company reference](https://docs.attio.com/rest-api/attribute-types/attribute-types-record-reference).
+Only classifications leave the server. An empty approved workspace should
+show no exact matches; that does not prove a contact is new or safe to add.
+
+Injected provider replies for both IDs covered linked, different employer,
+empty, multiple, lost admin before people lookup, missing scope, swapped
+workspace and wrong email. Last four failed without returning a match.
+No external read, provider writes, fixture seeding or sends authorised here.
+
 ## Package enquiries · 13 December, 00:17 UTC
 
 In the fictional preview, open Alder Mill or Birch Hall → Outreach →

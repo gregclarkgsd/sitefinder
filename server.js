@@ -68,6 +68,8 @@ const pairingForGoogle=serveRegister && siteFinderOrigin.startsWith('https://') 
   process.env.SITEFINDER_SANDBOX_GOOGLE==='enabled' ? connections?.pairing : undefined;
 const attioPairing=serveRegister && siteFinderOrigin.startsWith('https://') &&
   process.env.SITEFINDER_SANDBOX_ATTIO==='enabled' ? connections?.attioPairing : undefined;
+const compareTestContact=Boolean(serveRegister && !stagingRevision && connections &&
+  siteFinderOrigin.startsWith('https://') && process.env.SITEFINDER_SANDBOX_COMPARE==='enabled');
 if (serveRegister && (process.env.SITEFINDER_LOOPBACK === 'enabled'
   ? siteFinderOrigin !== localOrigin
   : !siteFinderOrigin.startsWith('https://') || new URL(siteFinderOrigin).origin !== siteFinderOrigin || siteFinderOrigin === legacyOrigin)) {
@@ -372,16 +374,22 @@ if (useWorkspaces) {
   app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
     const {id,role}=req.workspace;
     res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id,req.pairingActor)??[] : [],
+      compareTestContact:compareTestContact && role==='admin' && req.pairingActor ? true : undefined,
       attioPairing:role==='admin' ? attioPairing?.status(id,req.pairingActor) : undefined,
       gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.pairingActor) : undefined});
   });
-  app.post('/api/workspace/connections/:provider/verify',requireSiteFinderAuth,async(req,res)=>{
+  app.post(['/api/workspace/connections/:provider/verify','/api/workspace/connections/:provider/compare'],requireSiteFinderAuth,async(req,res)=>{
+    const compare=req.path.toLowerCase().replace(/\/$/,'').endsWith('/compare');
+    if(compare && (!compareTestContact || req.params.provider!=='attio' || !req.pairingActor ||
+      Object.keys(req.query).length || req.body!=null || req.get('transfer-encoding') ||
+      Number(req.get('content-length') || 0)!==0))return res.sendStatus(403);
     if(req.get('origin')!==siteFinderOrigin || req.workspace.role!=='admin' ||
        req.get('X-SiteFinder-Workspace')!==req.workspace.id || !connections) {
       return res.sendStatus(403);
     }
     try {
-      const result=await connections.verify(req.workspace.id,req.params.provider,req.pairingActor);
+      const result=await connections.verify(req.workspace.id,req.params.provider,req.pairingActor,
+        compare ? ()=>stillAdmin(req.workspace) : undefined);
       if(!await stillAdmin(req.workspace)){
         connections.release(req.workspace.id,req.pairingActor);
         return res.sendStatus(403);

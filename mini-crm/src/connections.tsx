@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Building2, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Read, Team } from "./projects";
+import { AttioCheck } from "./attio-check";
 
 const providers = {
   attio: {
@@ -25,6 +26,7 @@ type PairState =
 type State = {
   admin: boolean;
   available: Provider[];
+  compareTestContact?: boolean;
   gmailPairing?: PairState;
   attioPairing?: PairState;
 };
@@ -169,6 +171,8 @@ function Connection({
   provider,
   team,
   read,
+  preview,
+  compare,
   enabled,
   pairing,
   refresh,
@@ -177,6 +181,8 @@ function Connection({
   team: Team;
   read: Read;
   enabled: boolean;
+  preview?: boolean;
+  compare?: boolean;
   pairing?: PairState;
   refresh: () => void;
 }) {
@@ -256,6 +262,9 @@ function Connection({
         <p role="status" className="text-sm">
           {message}
         </p>
+      )}
+      {provider === "attio" && (preview || (enabled && compare)) && (
+        <AttioCheck preview={preview} team={team.id} read={read} />
       )}
     </article>
   );
@@ -354,8 +363,8 @@ export function Connections({
       </div>
       <div className="max-w-4xl space-y-4 py-5">
         <p className="muted">
-          {preview ? "Fictional preview. No accounts connected. " : ""}Identity
-          checks only. CRM updates and email delivery are off here.
+          {preview ? "Fictional preview. No accounts connected. " : ""}
+          CRM updates and email delivery are off here.
         </p>
         {state === undefined ? (
           <p role="status">Loading connections…</p>
@@ -372,8 +381,10 @@ export function Connections({
           <div className="grid gap-4 lg:grid-cols-2">
             {(["attio", "gmail"] as const).map((provider) => (
               <Connection
-                key={provider}
+                key={team.id + ":" + provider}
                 provider={provider}
+                preview={preview}
+                compare={state.compareTestContact === true}
                 team={team}
                 read={read}
                 enabled={!preview && state.available.includes(provider)}

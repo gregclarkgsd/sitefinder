@@ -1,6 +1,12 @@
 // Server only. No legacy credentials, user-supplied account selection or dispatch.
 import { z } from "zod";
 import { createHash, randomBytes } from "node:crypto";
+import {
+  compareFixture,
+  matchCompanies,
+  testDomain,
+  testEmail,
+} from "./src/attioComparison.js";
 
 const nonce = () => randomBytes(32).toString("base64url");
 const digest = (value) =>
@@ -268,7 +274,8 @@ export function sandboxConnections(url, config, send = fetch) {
             : accounts[id].gmail.refreshToken),
       );
     },
-    async verify(id, provider, actor) {
+    async verify(id, provider, actor, compareAuthorised) {
+      if (compareAuthorised && (provider !== "attio" || !actor)) return null;
       if (!teams.includes(id) || !["attio", "gmail"].includes(provider))
         return null;
       const key = id + ":" + provider;
@@ -288,8 +295,44 @@ export function sandboxConnections(url, config, send = fetch) {
         };
         if (provider === "attio") {
           const original = account.token;
-          await identifyAttio(verifyRequest, account);
+          const scopes = await identifyAttio(verifyRequest, account);
           ensure(account.token === original);
+          if (compareAuthorised) {
+            ensure(scopes.includes("object_configuration:read"));
+            const query = async (object, filter) => {
+              ensure(await compareAuthorised());
+              ensure(account.token === original);
+              const response = await request(
+                verifyRequest,
+                "https://api.attio.com/v2/objects/" + object + "/records/query",
+                {
+                  method: "POST",
+                  headers: {
+                    ...bearer(original).headers,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({ filter, limit: 2, offset: 0 }),
+                },
+              );
+              ensure(
+                account.token === original && access.attio.permits(id, actor),
+              );
+              return response.data;
+            };
+            const companies = await query("companies", {
+              domains: { domain: { $eq: testDomain } },
+            });
+            matchCompanies(account.workspace, companies); // Stop on unexpected records before querying people.
+            const people = await query("people", {
+              email_addresses: { email_address: { $eq: testEmail } },
+            });
+            return {
+              provider,
+              verified: true,
+              at: new Date().toISOString(),
+              comparison: compareFixture(account.workspace, companies, people),
+            };
+          }
         } else {
           const original = account.refreshToken;
           await identifyGoogle(verifyRequest, account, accounts.google);
@@ -433,6 +476,7 @@ async function identifyAttio(send, account) {
         ["record_permission:read", "object_configuration:read"].includes(scope),
       ),
   );
+  return scopes;
 }
 
 async function identifyGoogle(send, account, client) {
