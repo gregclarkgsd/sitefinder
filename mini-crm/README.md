@@ -145,9 +145,12 @@ quoting stage supplies a review date. A general sales task, email date,
 trade quarter or award to a different contractor cannot set one. A held
 job stays in Needs review and its outbound action stays hidden. Check the
 tender board for the actual return date, buyer and award. For the same
-list through workspace MCP use `search_projects` with `quote_review` set
-to `all`, `due` (today and overdue in London) or `undated`. Use this instead
-of `action_due_by`, which excludes held records.
+list use `GET /api/projects?quote_review=today` or workspace MCP
+`search_projects` with `{"quote_review":"today"}`. Both support `overdue`,
+`today`, `upcoming`, `undated`, `all` and `due` (today plus overdue).
+Dates use London time. Earliest deadlines come first, undated last.
+Missing history stops the filtered query; refresh before drawing conclusions.
+Use this instead of `action_due_by`, which excludes held records.
 
 Select **Overdue**, **Today**, **Upcoming** or **No date** to narrow the
 quote table. Counts reflect the other filters, so you can switch between

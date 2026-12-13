@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { buyerRole, buyerResearch, matchesContact, matchesPackage, matchesSiteFinish, siteFinishQuarter } from './src/projectInbox.js';
+import { buyerRole, buyerResearch, matchesContact, matchesPackage, matchesQuote, matchesSiteFinish, siteFinishQuarter } from './src/projectInbox.js';
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
@@ -12,6 +12,56 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 const a = '20000000-0000-0000-0000-000000000001';
 const b = '20000000-0000-0000-0000-000000000002';
 const userId = '10000000-0000-0000-0000-000000000001';
+
+test('quote review uses London midnight across both clock changes and never borrows an email date', () => {
+  const quote = at=>({Contact:{quoteReview:{at}}});
+  for (const [today,previous,start] of [
+    ['2026-03-30','2026-03-29T22:59:59Z','2026-03-29T23:00:00Z'],
+    ['2026-10-26','2026-10-25T23:59:59Z','2026-10-26T00:00:00Z'],
+  ]) {
+    assert.ok(matchesQuote(quote(previous),'overdue',today));
+    assert.ok(matchesQuote(quote(start),'today',today));
+    assert.ok(!matchesQuote(quote(start),'overdue',today));
+    assert.ok(matchesQuote(quote('bad date'),'undated',today));
+    assert.ok(!matchesQuote({Contact:{next:{at:start}}},'all',today));
+  }
+});
+
+test('workspace agent orders quote reviews before paging and reports history outages',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-07-01T23:30:00Z')});
+  for(const team of ['Alder','Birch']){
+    const projects = [null,'2026-07-03T10:00:00Z','2026-07-01T23:00:00Z','2026-07-01T22:59:59Z']
+      .map((at,i)=>({Id:String(42+i),Name:team+' '+i,
+        Contact:{group:'review',label:'Do not contact',quoteReview:at?{at}:{source:'package',at}}}));
+    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
+    const agent=new Client({name:'quotes',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const call=(quote_review,args={})=>agent.callTool({name:'search_projects',arguments:{quote_review,...args}});
+    for(const [filter,expected] of Object.entries({
+      all:['45','44','43','42'],due:['45','44'],today:['44'],overdue:['45'],upcoming:['43'],undated:['42'],
+    })){
+      const result=await call(filter);
+      assert.ok(!result.isError);
+      const rows=JSON.parse(result.content[0].text).projects;
+      assert.deepEqual(rows.map(row=>row.site_id),expected);
+      assert.ok(rows.every(row=>row.project_name.startsWith(team) && row.needs_review && !row.next_action));
+    }
+    const page=JSON.parse((await call('all',{limit:1,offset:1})).content[0].text);
+    assert.equal(page.total_matches,4);
+    assert.equal(page.projects[0].quote_review.team_date,'2026-07-02');
+    assert.equal(page.projects[0].quote_review.timing,'Today');
+    assert.ok((await call('invalid')).isError);
+    for(const contact of [undefined,{group:'review',label:'History unavailable'}]){
+      projects[0].Contact=contact;
+      const result=await call('due');
+      assert.ok(result.isError);
+      assert.match(result.content[0].text,/Quote history unavailable/);
+    }
+  }
+});
 
 test('company and site lists use consistent buyer titles without promoting generic surveyors', () => {
   for (const [role, titles] of Object.entries({

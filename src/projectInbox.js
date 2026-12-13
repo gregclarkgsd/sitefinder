@@ -41,6 +41,29 @@ export function quoteTiming(project, today = londonDay(Date.now())) {
   return date < today ? 'Overdue' : date === today ? 'Today' : 'Upcoming';
 }
 
+const quoteBuckets = {overdue:'Overdue', today:'Today', upcoming:'Upcoming', undated:'No date'};
+export const quoteFilters = ['all', 'due', ...Object.keys(quoteBuckets)];
+
+export function matchesQuote(project, filter, today) {
+  if (filter === undefined) return true;
+  const timing = quoteTiming(project, today);
+  if (!timing) return false;
+  if (filter === 'all') return true;
+  if (filter === 'due') return timing === 'Today' || timing === 'Overdue';
+  return timing === quoteBuckets[filter];
+}
+
+// Order the complete review list before pagination. A missing team deadline
+// must never outrank an overdue quote, even on a newly arrived project.
+function quoteOrder(project) {
+  const at = Date.parse(project.Contact?.quoteReview?.at);
+  return Number.isFinite(at) ? at : Infinity;
+}
+export function compareQuotes(a, b) {
+  return quoteOrder(a) - quoteOrder(b) ||
+    (discoveryTime(b) ?? -Infinity) - (discoveryTime(a) ?? -Infinity) || 0;
+}
+
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {

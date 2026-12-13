@@ -34,7 +34,8 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
-import { buyerFilters, matchesBuyer, matchesPackage, matchesSiteFinish, projectSearchText, siteQuarterPattern } from './src/projectInbox.js';
+import { buyerFilters, compareQuotes, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
+  projectSearchText, quoteFilters, registerCoverage, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -576,6 +577,10 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const stage = req.query.main_contract_stage;
     const start = req.query.trade_start_quarter;
     const buyer = req.query.buyer_research;
+    const quote = req.query.quote_review;
+    if (quote !== undefined && (!req.workspace || !historyEnabled || !quoteFilters.includes(quote))) {
+      return res.status(400).json({error:'Invalid or unavailable quote review filter.'});
+    }
     if (buyer !== undefined && (!req.workspace || !historyEnabled || !buyerFilters.includes(buyer) ||
         (!packageEnabled && ['recorded','recheck'].includes(buyer)))) {
       return res.status(400).json({error:'Invalid or unavailable buyer filter.'});
@@ -605,6 +610,11 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt) {
       return res.status(503).json({error:'Import changed during read. Refresh the register.'});
     }
+    if (quote && registerCoverage(all).missingHistory) {
+      return res.status(503).set('Cache-Control','private, no-store')
+        .json({error:'Quote history unavailable. Refresh before reviewing quotes.'});
+    }
+    const reviewDay = quote ? londonDay(Date.now()) : undefined;
     const filtered = all.filter(x => {
       const haystack = req.workspace ? projectSearchText(x) : [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
@@ -612,8 +622,10 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         && matchesSiteFinish(x, quarter)
         && matchesPackage(x,stage,start)
         && matchesBuyer(x,buyer)
+        && matchesQuote(x,quote,reviewDay)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
+    if (quote) filtered.sort(compareQuotes);
     if (req.workspace && !(await stillSelected(req.workspace))) {
       return res.status(403).json({error:'Workspace access changed'});
     }

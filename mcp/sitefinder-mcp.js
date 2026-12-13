@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  buyerFilters, matchesBuyer, matchesPackage, matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
+  buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -30,7 +30,7 @@ export const inDateRange = (value, from, to) => {
   return (!from || date >= from) && (!to || date <= to);
 };
 
-function publicProject(project,workspace,related) {
+function publicProject(project,workspace,related,reviewDay) {
   return {
     site_id: siteNumber(project.Id),
     project_name: clean(project.Name),
@@ -61,7 +61,7 @@ function publicProject(project,workspace,related) {
       quote_review: project.Contact?.quoteReview ? {
         source: project.Contact.quoteReview.source === 'package' ? 'package' : 'quoting',
         team_date: londonDay(project.Contact.quoteReview.at) || null,
-        timing: quoteTiming(project),
+        timing: quoteTiming(project,reviewDay),
         note: 'Internal review only. Verify submission on the tender board. Not permission to contact.',
       } : null,
       site_contact: project.SiteContact?.name || null,
@@ -137,7 +137,7 @@ export function createSiteFinderMcpServer(options = {}) {
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside review holds. Recorded = sourced package buyer. Recheck = sourced buyer but award differs from listing or quote; confirm with winner. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
-        quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage or package quotes without a won/lost decision. Only quoting-stage team dates count. Internal review, not outreach.'),
+        quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),
@@ -175,14 +175,18 @@ export function createSiteFinderMcpServer(options = {}) {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
       const related = client.workspace ? contractorHistory(feed.projects) : null;
+      const coverage = client.workspace ? registerCoverage(feed.projects) : null;
+      if (quote_review && coverage?.missingHistory)
+        throw Error('Quote history unavailable. Refresh before reviewing quotes.');
       if ((main_contract_stage || trade_start_quarter || ['recorded','recheck'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
       if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
         throw Error('No personal review available in this workspace. Choose a date range.');
-      if (new_since==='review' && registerCoverage(feed.projects).missingDiscovery)
+      if (new_since==='review' && coverage?.missingDiscovery)
         throw Error('Discovery dates are incomplete. Cannot confirm what arrived since review.');
-      const [from, to] = inboxRange({period:new_since}, londonDay(Date.now()));
+      const today = londonDay(Date.now());
+      const [from, to] = inboxRange({period:new_since}, today);
       const match = (value, filter) => !filter || (client.workspace && exact_match
         ? clean(value) === filter : lower(value).includes(lower(filter)));
       const matches = (feed.projects || []).filter(project => {
@@ -202,11 +206,7 @@ export function createSiteFinderMcpServer(options = {}) {
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact && !matchesContact(project,contact)) return false;
           if (!matchesBuyer(project,buyer_research)) return false;
-          if (quote_review) {
-            const timing = quoteTiming(project);
-            if (!timing || (quote_review === 'due' && !['Today','Overdue'].includes(timing))
-              || (quote_review === 'undated' && timing !== 'No date')) return false;
-          }
+          if (!matchesQuote(project,quote_review,today)) return false;
           if (related_activity && !related.has(project.Id)) return false;
         }
         const haystack = client.workspace ? projectSearchText(project)
@@ -219,12 +219,9 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       if (client.workspace) {
-        const reviewAt = p => Date.parse(p.Contact?.quoteReview?.at);
-        const order = p => Number.isFinite(reviewAt(p)) ? reviewAt(p) : Infinity;
-        matches.sort((a,b)=> (quote_review && (order(a)-order(b))) ||
+        matches.sort(quote_review ? compareQuotes : (a,b)=>
           (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
       }
-      const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
@@ -239,7 +236,7 @@ export function createSiteFinderMcpServer(options = {}) {
         total_matches: matches.length,
         offset,
         returned: Math.min(limit, Math.max(0, matches.length - offset)),
-        projects: matches.slice(offset, offset + limit).map(project=>publicProject(project,client.workspace,related?.get(project.Id))),
+        projects: matches.slice(offset, offset + limit).map(project=>publicProject(project,client.workspace,related?.get(project.Id),today)),
       });
     } catch (error) {
       return errorResult(error);

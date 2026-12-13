@@ -230,6 +230,7 @@ export async function visit({
     if (!active) {
       for (const t of selected) {
         await request(t, "/api/projects", [401, 403]);
+        if (catchup) await request(t, "/api/projects?quote_review=all", [401, 403]);
         if (files) await request(t, "/api/workspace/file", [401, 403]);
         if (expiry) {
           for (const path of [
@@ -246,6 +247,7 @@ export async function visit({
     }
     const denied = i === 2 ? null : 1 - i;
     await request(denied, "/api/projects", 403);
+    if (catchup) await request(denied, "/api/projects?quote_review=all", 403);
     await request(denied, "/mcp", 403);
     if (files) await request(denied, "/api/workspace/file", 403);
     for (const t of selected) {
@@ -274,13 +276,19 @@ export async function visit({
         const item = feed.projects[0].Package;
         assert.deepEqual(feed.projects[0].Contact.quoteReview,
           t ? {source:"package",at:null} : undefined);
-        for (const quote_review of ["all","due","undated"]) {
+        await request(t, "/api/projects?quote_review=invalid",400);
+        await request(t, "/api/projects?quote_review=all&quote_review=due",400);
+        for (const quote_review of ["all","due","overdue","today","upcoming","undated"]) {
+          const included = t && ["all","undated"].includes(quote_review);
+          const list = await request(t,"/api/projects?quote_review="+quote_review);
+          assert.deepEqual(list.projects.map(p=>p.Name), included ? [names[t]] : []);
+          assert.equal(list.total,list.projects.length);
           query.params.arguments = {quote_review};
           const response = await request(t,"/mcp",200,JSON.stringify(query));
           const rows = JSON.parse(response.result.content[0].text).projects;
           assert.deepEqual(rows.map(p => [p.project_name,p.quote_review.source,
             p.quote_review.team_date,p.quote_review.timing,p.package_evidence.priced_for]),
-            t && quote_review !== "due" ? [[names[t],"package",null,"No date","Hillmere Projects"]] : []);
+            included ? [[names[t],"package",null,"No date","Hillmere Projects"]] : []);
         }
         const stage = ["tender","live"][t];
         const start = ["unknown","2027-Q2"][t];
