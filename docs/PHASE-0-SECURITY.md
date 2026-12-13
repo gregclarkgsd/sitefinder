@@ -1,5 +1,18 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+## 13 December · 00:28 UTC · register and agent catch-up
+
+Compiled browser and in-memory MCP, synthetic responses only. For each
+workspace give projects 42–48 the same site role, Quantity Surveyor.
+Use yesterday for 42–47, mark 47 baseline and 48 future. Set the first
+five to no contact, contacted, missing history, queued, contacted with
+review hold. Search the role under New yesterday and compare the project
+names with search_projects(new_since="yesterday") for each contact filter.
+Both teams returned 5 total, 1 no contact, 1 queued, 2 contacted and 2
+review; 1 unknown discovery and 1 unknown history across seven. Filtering
+Works excluded Works Ltd in exact mode, leaving four. Workspace build
+and 11 existing API/register tests passed. No hosted confirmation.
+
 ## 13 December · 00:25 UTC · changes to an open workspace
 
 In the signed-in register the initial project response identifies the

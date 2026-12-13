@@ -25,6 +25,7 @@ import {
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { day, displayDate, programme, title, type Project } from "./projects";
+import { discoveryTime } from "../../src/projectInbox.js";
 
 export function heading<T = Project>(label: string, Icon: LucideIcon) {
   return ({ column }: HeaderContext<T, unknown>) => {
@@ -90,14 +91,14 @@ export function ProjectGrid({
       },
       {
         id: "seen",
-        accessorFn: (p) =>
-          p.FirstSeenAt && Date.parse(p.FirstSeenAt) <= Date.now()
-            ? Date.parse(p.FirstSeenAt)
-            : undefined,
+        accessorFn: (p) => discoveryTime(p),
         sortUndefined: "last",
         sortingFn: "basic",
         header: heading("First seen", CalendarClock),
-        cell: ({ row }) => displayDate(row.original.FirstSeenAt),
+        cell: ({ row, getValue }) =>
+          getValue() === undefined
+            ? "—"
+            : displayDate(row.original.FirstSeenAt),
       },
       {
         accessorKey: "MainContractor",

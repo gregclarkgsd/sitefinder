@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { londonDay, siteCheckNeeded } from '../src/projectInbox.js';
+import {
+  discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, registerCoverage, siteCheckNeeded,
+} from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -40,9 +42,11 @@ function publicProject(project,workspace) {
     completion_date: project.SiteEndDate || null,
     site_closed: project.SiteClosed ?? null,
     ...(workspace ? {
-      first_seen_at: project.FirstSeenAt || null,
+      first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       project_contact_history: project.Contact?.label || 'History unavailable',
+      needs_review: matchesContact(project,'review'),
+      contact_logged: matchesContact(project,'contacted') ? true : matchesContact(project,'review') ? null : false,
       last_contact: project.Contact?.last ?? null,
       next_action: project.Contact?.next ?? null,
       site_contact: project.SiteContact?.name || null,
@@ -97,13 +101,15 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('search_projects', {
     title: 'Search SiteFinder projects',
-    description: 'Search active CCS construction projects by project, contractor, client or location. In a workspace, results are newest first. Unknown history is never counted as uncontacted.',
+    description: 'Search active CCS projects. Workspace results are newest first. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
     inputSchema: {
-      query: z.string().trim().max(200).optional().describe('Free-text search across project, contractor, client, local authority and CCS site ID'),
+      query: z.string().trim().max(200).optional().describe('Search project, contractor, client, local authority, CCS site ID and, in a workspace, site contact or job title'),
       contractor: z.string().trim().max(200).optional().describe('Exact or partial main-contractor name'),
       client: z.string().trim().max(200).optional().describe('Exact or partial client name'),
       location: z.string().trim().max(200).optional().describe('Exact or partial local-authority/location name'),
       ...(client.workspace ? {
+        new_since: z.enum(['yesterday','7','30','90']).optional().describe('Only post-baseline discoveries: yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
@@ -130,7 +136,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    seen_from, seen_to, contact, action_due_by, missing_site_contact, site_check_needed, site_role,
+    new_since, exact_match, seen_from, seen_to, contact, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -139,35 +145,45 @@ export function createSiteFinderMcpServer(options = {}) {
     offset,
   }) => {
     try {
+      if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
-      const today=londonDay(Date.now());
+      const [from, to] = inboxRange({period:new_since}, londonDay(Date.now()));
+      const match = (value, filter) => !filter || (client.workspace && exact_match
+        ? clean(value) === filter : lower(value).includes(lower(filter)));
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
-          const day=londonDay(project.FirstSeenAt);
+          const day=londonDay(discoveryTime(project));
+          if (new_since && (!newDiscovery(project) || !inDateRange(day,from,to))) return false;
           if (!inDateRange(day,seen_from,seen_to)) return false;
           if (missing_site_contact!==undefined && missing_site_contact!==!project.SiteContact?.name) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
-          if (contact==='new_uncontacted') {
-            if (!day || day>today || Date.parse(project.FirstSeenAt)>Date.now() || project.DiscoveredAfterBaseline!==true || status!=='none') return false;
-          } else if (contact && status!==contact && !(contact==='contacted' && project.Contact?.contacted)) return false;
+          if (contact && !matchesContact(project,contact)) return false;
         }
-        const haystack = lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));
+        const haystack = client.workspace ? projectSearchText(project)
+          : lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));
         return (!query || haystack.includes(lower(query)))
-          && (!contractor || lower(project.MainContractor).includes(lower(contractor)))
+          && match(project.MainContractor,contractor)
           && (!clientFilter || lower(project.Client).includes(lower(clientFilter)))
-          && (!location || lower(project.LaId).includes(lower(location)))
+          && match(project.LaId,location)
           && inDateRange(project.SiteStartDate, startFrom, startTo)
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       if (client.workspace) matches.sort((a,b)=>
-        (Date.parse(b.FirstSeenAt)||0)-(Date.parse(a.FirstSeenAt)||0));
+        (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
+      const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
-        ...(client.workspace ? {last_import:feed.lastImport ?? null} : {}),
+        ...(client.workspace ? {last_import:feed.lastImport ?? null,
+          workspace_coverage:{
+            projects:coverage.projects,
+            unknown_discovery:coverage.missingDiscovery,
+            unknown_contact_history:coverage.missingHistory,
+          },
+        } : {}),
         feed_stale: feed.stale ?? null,
         total_matches: matches.length,
         offset,

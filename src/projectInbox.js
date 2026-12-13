@@ -9,6 +9,37 @@ export function londonDay(time) {
 }
 export const emptyInbox = {view:'all',period:'',since:'',until:'',includeQueued:true};
 
+// The agent and the register use the same discovery and contact evidence.
+// A held record can have previous contact; it must never become a new lead.
+export function discoveryTime(project, now = Date.now()) {
+  const time = Date.parse(project.FirstSeenAt);
+  return time <= now ? time : undefined;
+}
+export function newDiscovery(project, now = Date.now()) {
+  return project.DiscoveredAfterBaseline === true && discoveryTime(project,now) !== undefined;
+}
+export function projectSearchText(p) {
+  return [p.Name, p.Client, p.MainContractor, p.LaId, p.Id, p.SiteContact?.name, p.SiteContact?.role]
+    .join(' ').toLowerCase();
+}
+export function registerCoverage(projects) {
+  let missingDiscovery = 0, missingHistory = 0;
+  for (const p of projects) {
+    if (discoveryTime(p) === undefined || typeof p.DiscoveredAfterBaseline !== 'boolean') missingDiscovery++;
+    if (!p.Contact || p.Contact.label === 'History unavailable') missingHistory++;
+  }
+  return {projects: projects.length, missingDiscovery, missingHistory};
+}
+export function matchesContact(p, filter) {
+  const record = p.Contact;
+  if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
+  if (filter === 'queued') return record?.group === 'queued';
+  if (filter === 'review') return !record || record.group === 'review';
+  if (filter === 'new_uncontacted') return newDiscovery(p) && record?.group === 'none' &&
+    !record.contacted && !record.last && p.SiteClosed === false && !siteCheckNeeded(p);
+  return false;
+}
+
 // Separate a missing or unverified site record from an inspected record
 // with no published name. Closed sites aren't prospecting tasks.
 export function siteCheckNeeded(project) {

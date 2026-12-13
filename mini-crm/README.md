@@ -13,10 +13,21 @@ Open http://127.0.0.1:5199/workspace/preview.html for the **fictional** two-work
 
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
-are examples in the preview. In **New in last 30 days**, select **No
-contact logged**. For another interval, use **New, no contact** and
+are examples in the preview. In **New yesterday** or **New in last 30 days**,
+compare All new, No contact logged, In queue, Contacted and Needs review.
+An earlier call and a later hold can put a project in both of the last two.
+Do not sum the counts. For another interval, use **New, no contact** and
 choose Yesterday, 7, 30, 90 days or custom dates. These views use
 discovery time, not job start date or when the feed was refreshed.
+
+For the equivalent agent search in the selected workspace, call
+`search_projects` with `{"new_since":"30","contact":"new_uncontacted"}`.
+Omit contact for All new, or use queued, contacted or review. Use
+`new_since: "yesterday"` for the previous UK calendar day. Plain
+seen_from/seen_to also search the initial import. Set exact_match to true
+for a contractor or location dropdown match. Check workspace_coverage:
+unknown dates and unverified history are counts across the workspace
+before filtering. Missing evidence is not proof of no previous contact.
 
 The signed-in app reports unknown freshness unless the database has
 workspace import receipts and the server has SITEFINDER_WORKSPACE_IMPORTS

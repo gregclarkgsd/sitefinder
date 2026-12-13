@@ -37,7 +37,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
-import { inboxRange, siteCheckNeeded } from "../../src/projectInbox.js";
+import {
+  inboxRange,
+  siteCheckNeeded,
+  newDiscovery,
+  projectSearchText,
+  registerCoverage,
+  matchesContact,
+  discoveryTime,
+} from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
 import { Connections } from "./connections";
@@ -186,6 +194,15 @@ const sections = [
 ] as const;
 type Section = (typeof sections)[number][0];
 
+const contactFilters = [
+  ["all", "All new"],
+  ["new_uncontacted", "No contact logged"],
+  ["queued", "In queue"],
+  ["contacted", "Contacted"],
+  ["review", "Needs review"],
+] as const;
+type ContactFilter = (typeof contactFilters)[number][0];
+
 function useFilters() {
   const [section, navigate] = useState<Section>("Projects");
   const [subset, scope] = useState<{ label: string; ids: Set<string> } | null>(
@@ -194,7 +211,7 @@ function useFilters() {
   const [query, search] = useState("");
   const [view, select] = useState<View>("All projects");
   const [range, showRange] = useState(false);
-  const [onlyUncontacted, setOnlyUncontacted] = useState(false);
+  const [contactFilter, setContactFilter] = useState<ContactFilter>("all");
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
@@ -206,7 +223,7 @@ function useFilters() {
     from("");
     to("");
     showRange(false);
-    setOnlyUncontacted(false);
+    setContactFilter("all");
     setFirm("");
     setLocation("");
     select("All projects");
@@ -222,8 +239,8 @@ function useFilters() {
     select,
     range,
     showRange,
-    onlyUncontacted,
-    setOnlyUncontacted,
+    contactFilter,
+    setContactFilter,
     since,
     from,
     untilSeen,
@@ -429,8 +446,8 @@ function Board({
     select,
     range,
     showRange,
-    onlyUncontacted,
-    setOnlyUncontacted,
+    contactFilter,
+    setContactFilter,
     since,
     from,
     untilSeen,
@@ -459,7 +476,9 @@ function Board({
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const catchUp = view === "New yesterday" || view === "New in last 30 days";
-  const prospects = view === "New, no contact" || (catchUp && onlyUncontacted);
+  const prospects =
+    view === "New, no contact" ||
+    (catchUp && contactFilter === "new_uncontacted");
   const until = new Date(Date.parse(today) + 89 * 86400000)
     .toISOString()
     .slice(0, 10);
@@ -471,41 +490,25 @@ function Board({
     },
     [clear, open],
   );
-  const fresh = useCallback(
-    (p: Project) => {
-      const seen = day(p.FirstSeenAt);
-      return (
-        p.DiscoveredAfterBaseline === true &&
-        seen !== undefined &&
-        seen <= today &&
-        Date.parse(p.FirstSeenAt!) <= Date.now()
-      );
-    },
-    [today],
-  );
   const groups = useMemo(
     () => ({
-      "New, no contact": projects.filter(
-        (p) => fresh(p) && p.Contact?.group === "none",
+      "New, no contact": projects.filter((p) =>
+        matchesContact(p, "new_uncontacted"),
       ),
-      Contacted: projects.filter(
-        (p) => p.Contact?.group === "contacted" || p.Contact?.contacted,
-      ),
-      "In queue": projects.filter((p) => p.Contact?.group === "queued"),
+      Contacted: projects.filter((p) => matchesContact(p, "contacted")),
+      "In queue": projects.filter((p) => matchesContact(p, "queued")),
       "Due or overdue": projects.filter((p) => {
         const date = day(p.Contact?.next?.at);
         return date && date <= today && p.Contact?.group !== "review";
       }),
-      "Needs review": projects.filter(
-        (p) => !p.Contact || p.Contact.group === "review",
-      ),
+      "Needs review": projects.filter((p) => matchesContact(p, "review")),
       "All projects": projects,
       "New yesterday": projects.filter(
-        (p) => fresh(p) && day(p.FirstSeenAt) === yesterday,
+        (p) => newDiscovery(p) && day(p.FirstSeenAt) === yesterday,
       ),
       "New in last 30 days": projects.filter((p) => {
         const date = day(p.FirstSeenAt);
-        return fresh(p) && date && date >= month && date <= today;
+        return newDiscovery(p) && date && date >= month && date <= today;
       }),
       "Finishing in 90 days": projects.filter(
         (p) =>
@@ -519,7 +522,7 @@ function Board({
       ),
       "Site checks needed": projects.filter(siteCheckNeeded),
     }),
-    [projects, today, yesterday, month, until, fresh],
+    [projects, today, yesterday, month, until],
   );
   const companies = useMemo(
     () => distinct(projects.map((p) => p.MainContractor)),
@@ -534,34 +537,31 @@ function Board({
       groups[view].filter(
         (p) =>
           (!subset || subset.ids.has(p.Id)) &&
+          (!(since || untilSeen) || discoveryTime(p) !== undefined) &&
           (!since || (day(p.FirstSeenAt) ?? "") >= since) &&
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
-          [
-            p.Name,
-            p.Client,
-            p.MainContractor,
-            p.LaId,
-            p.Id,
-            p.SiteContact?.name,
-            p.SiteContact?.role,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
+          projectSearchText(p).includes(query.trim().toLowerCase()),
       ),
     [groups, view, firm, location, query, since, untilSeen, subset],
   );
-  const hasDates = projects.some(
-    (p) => day(p.FirstSeenAt) && p.DiscoveredAfterBaseline != null,
-  );
-  const hasContacts = projects.some((p) => p.Contact);
-  const uncontacted = useMemo(
-    () => selection.filter((p) => p.Contact?.group === "none"),
-    [selection],
-  );
-  const filtered = catchUp && onlyUncontacted ? uncontacted : selection;
+  const coverage = useMemo(() => registerCoverage(projects), [projects]);
+  const hasDates = coverage.missingDiscovery < projects.length;
+  const hasContacts = coverage.missingHistory < projects.length;
+  const worklists = useMemo(() => {
+    const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
+    if (catchUp)
+      for (const [key] of contactFilters) {
+        if (key !== "all")
+          lists.set(
+            key,
+            selection.filter((p) => matchesContact(p, key)),
+          );
+      }
+    return lists;
+  }, [selection, catchUp]);
+  const filtered = worklists.get(contactFilter) ?? selection;
   return (
     <>
       <Sidebar>
@@ -809,27 +809,52 @@ function Board({
                 </div>
               </div>
               <ImportSummary receipt={receipt} />
+              {(coverage.missingDiscovery > 0 ||
+                coverage.missingHistory > 0) && (
+                <p
+                  role="status"
+                  className="text-sm mt-3 p-3 rounded-md bg-muted"
+                >
+                  {coverage.missingDiscovery > 0 && (
+                    <>
+                      Discovery unknown for {coverage.missingDiscovery} of{" "}
+                      {projects.length} projects. These are excluded from new
+                      jobs.{" "}
+                    </>
+                  )}
+                  {coverage.missingHistory > 0 && (
+                    <>
+                      Contact history unknown for {coverage.missingHistory} of{" "}
+                      {projects.length} projects. Check Needs review before
+                      contacting anyone.
+                    </>
+                  )}
+                </p>
+              )}
               {catchUp && (
                 <div className="tools filters pb-3 text-xs">
-                  <Button
-                    variant={onlyUncontacted ? "outline" : "secondary"}
-                    size="sm"
-                    aria-pressed={!onlyUncontacted}
-                    onClick={() => setOnlyUncontacted(false)}
-                  >
-                    All new · {selection.length}
-                  </Button>
-                  <Button
-                    variant={onlyUncontacted ? "secondary" : "outline"}
-                    size="sm"
-                    aria-pressed={onlyUncontacted}
-                    disabled={!hasContacts}
-                    onClick={() => setOnlyUncontacted(true)}
-                  >
-                    No contact logged · {hasContacts ? uncontacted.length : "—"}
-                  </Button>
+                  {contactFilters.map(([key, label]) => {
+                    const unavailable =
+                      !hasContacts && key !== "all" && key !== "review";
+                    return (
+                      <Button
+                        key={key}
+                        variant={
+                          contactFilter === key ? "secondary" : "outline"
+                        }
+                        size="sm"
+                        aria-pressed={contactFilter === key}
+                        disabled={unavailable && contactFilter !== key}
+                        onClick={() => setContactFilter(key)}
+                      >
+                        {label} ·{" "}
+                        {unavailable ? "—" : worklists.get(key)?.length}
+                      </Button>
+                    );
+                  })}
                   <span className="muted">
-                    First seen in SiteFinder, after the initial import.
+                    First seen after the initial import. Contacted jobs can also
+                    need review.
                   </span>
                 </div>
               )}
@@ -1013,17 +1038,6 @@ function Board({
                 <p className="mb-3 muted">
                   No confirmed site status or check date. Review the source and
                   buyer before contacting anyone.
-                </p>
-              )}
-              {!hasDates && projects.length > 0 && (
-                <p className="mb-3 muted">
-                  First-seen dates unavailable for this workspace. New-project
-                  counts are unknown.
-                </p>
-              )}
-              {!hasContacts && projects.length > 0 && (
-                <p className="mb-3 muted">
-                  No verified contact history. These projects need review.
                 </p>
               )}
               <ProjectGrid
