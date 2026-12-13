@@ -11,6 +11,7 @@ export type Team = {
   name: string;
   syntheticFile?: boolean;
   review?: Review;
+  markReviewed?: (capturedAt: string, signal: AbortSignal) => Promise<Response>;
   sample?: {
     trade: string;
     projectId: string;

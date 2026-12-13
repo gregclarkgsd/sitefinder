@@ -27,6 +27,14 @@ export function discoveryTime(project, now = Date.now()) {
 export function newDiscovery(project, now = Date.now()) {
   return project.DiscoveredAfterBaseline === true && discoveryTime(project,now) !== undefined;
 }
+// Postgres serialises up to six fractional digits. A second import can
+// arrive within the same millisecond. Preserve the tail lost by Date.parse.
+export function discoveredAfter(project, cutoff) {
+  if (!newDiscovery(project) || !cutoff) return false;
+  const tail = value => Number((String(value).match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6));
+  const delta = Date.parse(project.FirstSeenAt) - Date.parse(cutoff);
+  return delta > 0 || (delta === 0 && tail(project.FirstSeenAt) > tail(cutoff));
+}
 export function projectSearchText(p) {
   return [p.Name, p.Client, p.MainContractor, p.LaId, p.Id, p.SiteContact?.name, p.SiteContact?.role]
     .join(' ').toLowerCase();

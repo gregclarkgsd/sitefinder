@@ -1,5 +1,41 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+## Personal register reviews
+
+13 Dec, local candidate. Requires [import receipts](../scripts/tenancy/import-ccs.sql)
+and [personal reviews](../scripts/tenancy/register-reviews.sql) on the
+full isolated schema, not a production migration. Do not enable on the
+hosted synthetic projection. The API requires all three flags
+SITEFINDER_WORKSPACE_HISTORY, SITEFINDER_WORKSPACE_IMPORTS and
+SITEFINDER_WORKSPACE_REVIEWS set to enabled; read-only Render excludes
+the feature. No CRM, delivery or project mutations. A review means that
+the user acknowledged a batch, not that every row was opened.
+
+- Reproduce on the blank network-disabled PostgreSQL 17 sf_restore
+  after staging/rehearse.sh. Begin a transaction, include staging/identity.sql,
+  create the restricted writer as in the catalogue exercise below, include
+  the two overlays above and use the three identities, two tenants and four
+  memberships from staging/isolation.sql. Seed two workspace_imports per
+  contractor with distinct capture and import times. As authenticated,
+  set request.jwt.claims sub independently for each identity. Each admin
+  and the shared user as member could insert only their latest capture,
+  read only their own receipt and join its import time. Foreign, viewer,
+  older and reassignment writes denied. Removing the member discarded
+  only that membership's review. Rolled back and stopped the cluster.
+- Local HTTP API and MCP with simulated Auth and REST: two workspaces,
+  same job IDs. Discoveries equal to the saved import, one microsecond
+  later and a baseline record. Only the later discovery matched. Save
+  via POST /api/workspace/register-review with the exact capturedAt from
+  the current receipt: zero remaining. Wrong origin, viewer, supplied
+  user ID and outdated capture rejected. Another user had no point,
+  not a zero count. The register build and 10 workspace/access cases
+  passed. Offline demo exercised both lists, filters and viewer controls.
+- Outstanding: end-to-end PostgREST embedding and Auth across two real
+  sessions, concurrent hosted import, review retention/expiry and grants
+  review. A personal cutoff covers only recorded post-baseline discoveries;
+  it does not prove source coverage. Current design is append-only with
+  one receipt per acknowledged batch per member, deleted on removal.
+
 ## 13 December · 00:28 UTC · register and agent catch-up
 
 Compiled browser and in-memory MCP, synthetic responses only. For each

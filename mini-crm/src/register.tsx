@@ -49,6 +49,7 @@ import {
   registerCoverage,
   matchesContact,
   discoveryTime,
+  discoveredAfter,
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
@@ -73,6 +74,7 @@ type ImportReceipt = {
   accepted: number;
   added: number;
   changed: number;
+  reviewedThrough?: string | null;
 };
 const stamp = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -83,7 +85,58 @@ const stamp = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London",
   timeZoneName: "short",
 });
-function ImportSummary({ receipt }: { receipt?: ImportReceipt }) {
+function ImportSummary({
+  receipt,
+  team,
+  allowReview,
+  reload,
+}: {
+  receipt?: ImportReceipt;
+  team: Team;
+  allowReview: boolean;
+  reload: () => void;
+}) {
+  const request = useRef<AbortController | null>(null);
+  const [saving, save] = useState(false);
+  const [notice, notify] = useState("");
+  useEffect(() => () => request.current?.abort(), []);
+  async function mark() {
+    if (
+      !allowReview ||
+      !team.markReviewed ||
+      !receipt ||
+      request.current ||
+      !window.confirm(
+        "Move your review point for all projects in " +
+          team.name +
+          " register reviewed through " +
+          stamp.format(Date.parse(receipt.importedAt)) +
+          "? Only your own view changes.",
+      )
+    )
+      return;
+    const controller = new AbortController();
+    request.current = controller;
+    save(true);
+    try {
+      const response = await team.markReviewed(
+        receipt.capturedAt,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+      );
+      if (controller.signal.aborted) return;
+      if (response.status === 409)
+        return notify(
+          "A newer import is available. Refresh before marking reviewed.",
+        );
+      if (response.status !== 204) throw Error();
+      reload();
+    } catch {
+      if (!controller.signal.aborted)
+        notify("Review not confirmed. Refresh to check your saved point.");
+    } finally {
+      if (!controller.signal.aborted) save(false);
+    }
+  }
   if (!receipt)
     return (
       <p className="text-xs muted pt-3">
@@ -91,19 +144,42 @@ function ImportSummary({ receipt }: { receipt?: ImportReceipt }) {
       </p>
     );
   return (
-    <details className="text-xs muted pt-3">
-      <summary className="cursor-pointer w-fit">
-        Last import · {stamp.format(Date.parse(receipt.importedAt))} ·{" "}
-        {receipt.baseline
-          ? "Initial import"
-          : receipt.added + " new · " + receipt.changed + " updated"}
-      </summary>
-      <p className="mt-2">
-        Source snapshot: {stamp.format(Date.parse(receipt.capturedAt))}.{" "}
-        {receipt.accepted} projects in this batch across the workspace, before
-        filters. Refresh reloads saved projects only.
-      </p>
-    </details>
+    <div className="flex flex-wrap gap-3 items-center text-xs muted pt-3">
+      <details>
+        <summary className="cursor-pointer w-fit">
+          Last import · {stamp.format(Date.parse(receipt.importedAt))} ·{" "}
+          {receipt.baseline
+            ? "Initial import"
+            : receipt.added + " new · " + receipt.changed + " updated"}
+        </summary>
+        <p className="mt-2">
+          Source snapshot: {stamp.format(Date.parse(receipt.capturedAt))}.{" "}
+          {receipt.accepted} projects in this batch across the workspace, before
+          filters. Refresh reloads saved projects only.
+        </p>
+      </details>
+      {receipt.reviewedThrough !== undefined && (
+        <>
+          <span>
+            {receipt.reviewedThrough
+              ? "My review through " +
+                stamp.format(Date.parse(receipt.reviewedThrough))
+              : "No personal review yet"}
+          </span>
+          {allowReview && receipt.reviewedThrough !== receipt.importedAt && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving || !!notice}
+              onClick={mark}
+            >
+              {saving ? "Saving…" : "Mark reviewed"}
+            </Button>
+          )}
+          {notice && <span role="alert">{notice}</span>}
+        </>
+      )}
+    </div>
   );
 }
 export type Subscribe = (
@@ -443,6 +519,7 @@ function Selected({
 
 const views = [
   ["All projects", HardHat, "Projects"],
+  ["Since my review", CalendarCheck, "Projects"],
   ["New yesterday", CalendarPlus, "Companies"],
   ["New in last 30 days", CalendarClock, "Tasks"],
   ["Finishing in 90 days", CalendarCheck, "People"],
@@ -528,7 +605,11 @@ function Board({
     today,
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
-  const catchUp = view === "New yesterday" || view === "New in last 30 days";
+  const cutoff = receipt?.reviewedThrough;
+  const catchUp =
+    view === "Since my review" ||
+    view === "New yesterday" ||
+    view === "New in last 30 days";
   const prospects =
     view === "New, no contact" ||
     (catchUp && contactFilter === "new_uncontacted");
@@ -571,6 +652,7 @@ function Board({
       }),
       "Needs review": projects.filter((p) => matchesContact(p, "review")),
       "All projects": projects,
+      "Since my review": projects.filter((p) => discoveredAfter(p, cutoff)),
       "New yesterday": projects.filter(
         (p) => newDiscovery(p) && day(p.FirstSeenAt) === yesterday,
       ),
@@ -590,7 +672,7 @@ function Board({
       ),
       "Site checks needed": projects.filter(siteCheckNeeded),
     }),
-    [projects, today, yesterday, month, until],
+    [projects, today, yesterday, month, until, cutoff],
   );
   const companies = useMemo(
     () => distinct(projects.map((p) => p.MainContractor)),
@@ -670,40 +752,44 @@ function Board({
                 ))}
               </NavigationGroup>
               <NavigationGroup groupLabel="Project views">
-                {views.map(([label, Icon, page]) => (
-                  <SidebarMenuItem key={label}>
-                    <SidebarMenuButton
-                      className="w-full"
-                      aria-current={
-                        section === "Projects" && !subset && view === label
-                          ? "page"
-                          : undefined
-                      }
-                      onClick={() => {
-                        clear();
-                        select(label);
-                        showRange(label === "New, no contact");
-                        setOpenMobile(false);
-                      }}
-                    >
-                      <Icon data-page={page} />
-                      {label}
-                      <span className="count">
-                        {(!hasDates && label.startsWith("New")) ||
-                        (!hasContacts &&
-                          [
-                            "Contacted",
-                            "In queue",
-                            "New, no contact",
-                            "Due or overdue",
-                            "Quotes to review",
-                          ].includes(label))
-                          ? "—"
-                          : groups[label].length}
-                      </span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
+                {views
+                  .filter(([label]) => label !== "Since my review" || !!cutoff)
+                  .map(([label, Icon, page]) => (
+                    <SidebarMenuItem key={label}>
+                      <SidebarMenuButton
+                        className="w-full"
+                        aria-current={
+                          section === "Projects" && !subset && view === label
+                            ? "page"
+                            : undefined
+                        }
+                        onClick={() => {
+                          clear();
+                          select(label);
+                          showRange(label === "New, no contact");
+                          setOpenMobile(false);
+                        }}
+                      >
+                        <Icon data-page={page} />
+                        {label}
+                        <span className="count">
+                          {(label === "Since my review" &&
+                            coverage.missingDiscovery > 0) ||
+                          (!hasDates && label.startsWith("New")) ||
+                          (!hasContacts &&
+                            [
+                              "Contacted",
+                              "In queue",
+                              "New, no contact",
+                              "Due or overdue",
+                              "Quotes to review",
+                            ].includes(label))
+                            ? "—"
+                            : groups[label].length}
+                        </span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
               </NavigationGroup>
             </nav>
           </SidebarContent>
@@ -895,7 +981,34 @@ function Board({
                   </Button>
                 </div>
               </div>
-              <ImportSummary receipt={receipt} />
+              <ImportSummary
+                receipt={receipt}
+                team={team}
+                reload={reload}
+                allowReview={Boolean(
+                  team.markReviewed &&
+                  role !== "viewer" &&
+                  !subset &&
+                  !since &&
+                  !untilSeen &&
+                  !firm &&
+                  !location &&
+                  !query &&
+                  (view === "All projects" ||
+                    (view === "Since my review" &&
+                      !!cutoff &&
+                      contactFilter === "all")) &&
+                  projects.length &&
+                  !coverage.missingDiscovery &&
+                  !coverage.missingHistory &&
+                  !pendingUpdate,
+                )}
+              />
+              {view === "Since my review" && !cutoff && (
+                <p role="alert">
+                  Review unavailable. Reset the view and choose a date range.
+                </p>
+              )}
               {(coverage.missingDiscovery > 0 ||
                 coverage.missingHistory > 0) && (
                 <p

@@ -434,6 +434,14 @@ function Workspace({
               id,
               name,
               syntheticFile,
+              markReviewed: (capturedAt, signal) =>
+                workspaceRequest(
+                  id,
+                  "workspace/register-review",
+                  signal,
+                  "POST",
+                  JSON.stringify({ capturedAt }),
+                ),
               async review(candidate, decision, signal) {
                 if (
                   !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(candidate)

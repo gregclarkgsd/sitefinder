@@ -32,7 +32,7 @@ import {
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
-import { stillAdmin, lastImport } from './workspace-access.js';
+import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -57,6 +57,8 @@ const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvb
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
   ? process.env.SITEFINDER_STAGING_REVISION : undefined;
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl);
+const personalReviews = historyEnabled && receiptsEnabled && !stagingRevision &&
+  process.env.SITEFINDER_WORKSPACE_REVIEWS === 'enabled';
 const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const researchIngestToken = process.env.RESEARCH_AGENT_INGEST_TOKEN;
@@ -403,6 +405,24 @@ if (useWorkspaces) {
   app.get('/api/workspace/access', requireSiteFinderAuth, (req,res) => {
     res.json({workspace:req.workspace.id,role:req.workspace.role});
   });
+  if (personalReviews) app.post('/api/workspace/register-review', requireSiteFinderAuth, async (req,res) => {
+    const {db,id,role} = req.workspace;
+    if (req.get('origin')!==siteFinderOrigin || req.get('X-SiteFinder-Workspace')!==id ||
+        !['admin','member'].includes(role)) return res.sendStatus(403);
+    const captured = req.body?.capturedAt;
+    if (typeof captured!=='string' || !Number.isFinite(Date.parse(captured)) ||
+        Object.keys(req.body).length!==1) return res.sendStatus(400);
+    try {
+      if ((await lastImport(req.workspace))?.capturedAt!==captured) return res.sendStatus(409);
+      const {error}=await db.from('workspace_register_reviews')
+        .insert({tenant_id:id,captured_at:captured});
+      // Duplicate receipt: another tab already recorded this same review.
+      if (error && !['23505','42501'].includes(error.code)) throw error;
+      if (!await stillSelected(req.workspace)) return res.sendStatus(403);
+      if (error?.code==='42501') return res.sendStatus(409);
+      return res.status(204).end();
+    } catch { return res.status(502).json({error:'Review could not be confirmed'}); }
+  });
   // Team notes are private. Never append them to public CCS detail or MCP output.
   app.get('/api/workspace/notes/:id',requireSiteFinderAuth,async(req,res)=>{
     const {id,db}=req.workspace;
@@ -498,6 +518,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
     const receipt = req.workspace && receiptsEnabled ? await lastImport(req.workspace) : null;
+    if (receipt && personalReviews && ['admin','member'].includes(req.workspace.role))
+      receipt.reviewedThrough=await reviewedThrough(req.workspace);
     const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled) : await enrichedMarkers();
     if (req.workspace && historyEnabled) {
       try {

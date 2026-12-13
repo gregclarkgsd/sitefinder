@@ -73,6 +73,21 @@ export async function lastImport({db,id}) {
     accepted:r.accepted,added:r.new_projects,changed:r.changed_projects};
 }
 
+// The source capture identifies the batch. FirstSeenAt is recorded by the
+// database during import, so compare it to the saved *import* time instead.
+export async function reviewedThrough({db,id,userId}) {
+  const {data,error}=await db.from('workspace_register_reviews')
+    .select('tenant_id,user_id,workspace_imports!inner(imported_at)')
+    .eq('tenant_id',id).eq('user_id',userId)
+    .order('captured_at',{ascending:false}).limit(1).maybeSingle();
+  if (error) throw Error('Review unavailable');
+  if (!data) return null;
+  const stamp=data.workspace_imports?.imported_at;
+  if (data.user_id!==userId || data.tenant_id!==id || !(Date.parse(stamp)<=Date.now()))
+    throw Error('Invalid review receipt');
+  return stamp;
+}
+
 // The upstream feed isn't the register contract. Never pass through raw JSON,
 // CRM identifiers, recipients or upstream claims about a workspace's activity.
 const markerFields = ['Name','MainContractor','MainContractorId','Client','ClientId','LaId','Latitude','Longitude'];

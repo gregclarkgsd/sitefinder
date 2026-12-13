@@ -17,6 +17,7 @@ import {
 import "./index.css";
 
 const decisions = new Map<string, Decision>();
+const reviews = new Map<string, string>();
 const teams: Team[] = [
   { id: "alder", name: "Alder Finishes", trade: "painting and decorating" },
   { id: "birch", name: "Birch Roofing", trade: "roofing" },
@@ -26,6 +27,13 @@ const teams: Team[] = [
   let inbox: Enquiry | undefined;
   return {
     ...team,
+    async markReviewed(capturedAt, signal) {
+      signal.throwIfAborted();
+      if (capturedAt !== date(-1) + "T02:00:00Z")
+        return new Response(null, { status: 409 });
+      reviews.set(team.id, date(-1) + "T02:02:00Z");
+      return new Response(null, { status: 204 });
+    },
     sample: {
       trade,
       projectId,
@@ -255,6 +263,9 @@ function previewReader(role: "admin" | "viewer"): Read {
         workspace: id,
         role,
         lastImport: {
+          ...(admin
+            ? { reviewedThrough: reviews.get(id) ?? date(-4) + "T02:02:00Z" }
+            : {}),
           capturedAt,
           importedAt: date(-1) + "T02:02:00Z",
           baseline: false,

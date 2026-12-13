@@ -31,6 +31,22 @@ then simulate a reply and an opt-out. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
+**Since my review** is a personal catch-up list. In the demo choose
+Admin → Alder Finishes → Since my review. Two new jobs, one with no
+logged contact. Return to All new → Mark reviewed. That records the
+whole import (including other pages); no notes, contact statuses or
+other people's lists change. Switch to Birch: it still has two jobs.
+The preview resets on reload. In the signed-in implementation, a
+member's personal point follows their account within one workspace.
+Viewers stay read-only. Start with unfiltered All projects if you
+haven't set a review yet. Missing discovery or contact history,
+or applying filters, prevents advancing the point in the register.
+
+For agents, search_projects accepts `{"new_since":"review"}` optionally
+with `"contact":"new_uncontacted"`. The agent cannot change the review.
+Requires the [offline review overlay](../docs/PHASE-0-SECURITY.md#personal-register-reviews).
+Off on hosted staging. No browser storage or shared team cutoff.
+
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
 are examples in the preview. In **New yesterday** or **New in last 30 days**,

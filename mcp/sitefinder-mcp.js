@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  contractorHistory, discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -119,7 +119,7 @@ export function createSiteFinderMcpServer(options = {}) {
       client: z.string().trim().max(200).optional().describe('Exact or partial client name'),
       location: z.string().trim().max(200).optional().describe('Exact or partial local-authority/location name'),
       ...(client.workspace ? {
-        new_since: z.enum(['yesterday','7','30','90']).optional().describe('Only post-baseline discoveries: yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        new_since: z.enum(['review','yesterday','7','30','90']).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
@@ -161,13 +161,19 @@ export function createSiteFinderMcpServer(options = {}) {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
       const related = client.workspace ? contractorHistory(feed.projects) : null;
+      if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
+        throw Error('No personal review available in this workspace. Choose a date range.');
+      if (new_since==='review' && registerCoverage(feed.projects).missingDiscovery)
+        throw Error('Discovery dates are incomplete. Cannot confirm what arrived since review.');
       const [from, to] = inboxRange({period:new_since}, londonDay(Date.now()));
       const match = (value, filter) => !filter || (client.workspace && exact_match
         ? clean(value) === filter : lower(value).includes(lower(filter)));
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
           const day=londonDay(discoveryTime(project));
-          if (new_since && (!newDiscovery(project) || !inDateRange(day,from,to))) return false;
+          if (new_since==='review') {
+            if (!discoveredAfter(project,feed.lastImport.reviewedThrough)) return false;
+          } else if (new_since && (!newDiscovery(project) || !inDateRange(day,from,to))) return false;
           if (!inDateRange(day,seen_from,seen_to)) return false;
           if (missing_site_contact!==undefined && missing_site_contact!==!project.SiteContact?.name) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
