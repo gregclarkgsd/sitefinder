@@ -6,8 +6,13 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Deployed Render service
 
-**Current: 13 Dec 2026 07:37 UTC.** Use the combined run below with
-both flags, not the earlier commands. Do not repeat without approval.
+**Current: 13 Dec 2026 09:49 UTC.** The [timed combined run](#natural-expiry-during-the-combined-walkthrough)
+passed on 008633b6e77299a6a38b81f7c406282dce549426. All three flags
+enabled, one rotation per human. Both admins and both viewer selections
+passed natural expiry, renewal, original token denial and logout, then the
+separate Chromium walkthrough. The operator resumed after the scheduled
+deadline. Readback: zero sessions, active workers or pending runs; four
+memberships intact. Do not repeat without approval.
 
 ### Historical baseline
 

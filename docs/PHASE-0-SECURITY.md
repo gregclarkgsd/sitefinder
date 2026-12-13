@@ -572,9 +572,12 @@ bindings remained. No hosted update or password rotation.
 4. Resolve the migration ledger, Edge source and environment differences,
    service credentials and provider scopes in a reviewed release plan.
    No repair or database push authorised.
-5. Verify actual tenant-aware web client, in-flight revocation and expiry,
-   private file delivery, automatic outage recovery and clean/upgrade paths
-   together before onboarding. Require remote CI and release approval.
+5. [Hosted read-only walk](PHASE-0-RELEASE.md) passed on 008633b at 09:49 UTC:
+   direct/API/MCP expiry, renewal and logout, plus Chromium private file,
+   note, research and recovery for all four selections. Zero sessions,
+   active workers or open runs afterwards. Still combine in-flight
+   revocation, Realtime outage, worker tests and the tenant-aware client;
+   verify clean/upgrade paths at the release head. Require CI and approval.
 
 ## Immediate containment
 

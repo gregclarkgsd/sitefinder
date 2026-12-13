@@ -1,5 +1,14 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 09:49 UTC · staging accepted for synthetic reads
+
+Deployed and verified **008633b** only. The [hosted walkthrough](../scripts/security/hosted/README.md#natural-expiry-during-the-combined-walkthrough)
+exited 0 at 09:48:50. Supabase readback 09:49:00: five users, two
+contractors, four memberships, two projects; zero sessions, active workers
+or open research runs. Render still served the expected revision and ready
+workspace. Production and providers unchanged. Follow-ups 1c34f21,
+9a946c4, c2e5ac9 and 27d660e are local, not part of this acceptance.
+
 ## 13 December 2026, 09:02 UTC · legacy cache candidate, local only
 
 The prior five-minute marker timer skipped fresh records until their
@@ -30,8 +39,13 @@ Initial state: five synthetic users, four memberships, two jobs and no
 sessions, active workers or pending runs. Rotated the three human passwords
 once; render-ui --catchup --files --expiry passed initial admin and
 dual-viewer checks (eight research rows per company, correct notes, file,
-contact history, personal cutoffs and MCP). Natural expiry due 09:32:47 UTC.
-Renewal, logout, Chromium and cleanup are not established by these reads.
+contact history, personal cutoffs and MCP). The 09:32:47 UTC threshold
+passed before the operator resumed. Original bearers denied before and
+after same-session renewal; renewed bearers worked and were then denied
+after logout before their own expiry. Direct reads, API and MCP covered.
+Chromium subsequently passed list, note, research, private file and
+interrupted-read recovery for both admins and both viewer selections.
+Not proof of a browser refresh at the instant of expiry or a socket outage.
 
 ## 13 December 2026, 08:31 UTC · production feed readback
 
@@ -524,9 +538,10 @@ request bodies, environment values or tokens. No handler invoked.
    delivery off during rehearsal. Follow the [sandbox plan](PHASE-0-SANDBOX.md)
    only on separately approved accounts. Test wrong account, stale callback,
    duplicate claim, revoked access, suppression and uncertain delivery.
-5. **Engineering:** run the hosted staging expiry and isolation repeat,
-   full tenant-aware web path, private files and outage recovery for both
-   contractors. Verify idle cleanup. Require green CI at the exact proposed
+5. **Engineering:** hosted read-only acceptance above passed. Still combine
+   live membership changes, in-flight reads, subscriptions, worker isolation
+   and recovery against both synthetic contractors. Verify idle cleanup.
+   Require green CI at the exact proposed
    head and separate approval for production. Start with reads, then the
    importer, with provider work gated independently. No outreach approval
    is implied by access to the app.
