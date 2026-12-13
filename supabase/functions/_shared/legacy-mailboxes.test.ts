@@ -51,7 +51,12 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
           }
         }
         if (pathname === '/rest/v1/outreach_mailbox_state') {
-          if (req.method === 'GET') return Response.json(prior ? [prior] : []);
+          if (req.method === 'GET') {
+            if (q.get('select')?.includes('display_name') &&
+                (q.get('connected_by') !== 'eq.'+user.id || q.get('mailbox_email') !== 'eq.'+user.email))
+              unexpected.push('unscoped mailbox list');
+            return Response.json(prior ? [prior] : []);
+          }
           if (req.method === 'POST' || (req.method === 'PATCH' && q.get('connected_by') === 'eq.'+user.id)) {
             writes.push(await req.json());
             return req.method === 'PATCH' ? row({mailbox_email:user.email}) : new Response(null,{status:201});
@@ -99,6 +104,10 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       assert.equal(response.headers.get('cache-control'),'no-store');
       assert.equal(response.headers.get('referrer-policy'),'no-referrer');
     };
+    assert.equal((await post('begin')).status,403);
+    assert.equal((await post('list')).status,403);
+    env.SITEFINDER_LEGACY_MAILBOX_OPERATORS = user.id;
+    assert.equal((await post('list')).status,200);
     assert.equal((await post('begin')).status,503);
     env.SITEFINDER_LEGACY_MAILBOX_SETUP = 'enabled';
     assert.equal((await post('begin')).status,503);
@@ -108,6 +117,12 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       assert.equal((await post('begin')).status,503);
     }
     env.SITEFINDER_URL = site+'/';
+    const revoked = await begin();
+    delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
+    assert.equal((await post('watch',user.email,handlers[1])).status,403);
+    result(await callback(revoked));
+    assert.deepEqual(calls.splice(0),['operator']);
+    env.SITEFINDER_LEGACY_MAILBOX_OPERATORS = user.id;
     const first = await begin();
     delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
     assert.equal((await callback(first)).status,503);
@@ -119,7 +134,8 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     assert.equal((await callback(first)).status,400);
     assert.deepEqual(calls,[]);
     for (current of [{...user,id:'other'}, {...user,deleted_at:'2026-01-02'},
-      {...user,banned_until:'2099-01-01'}, {...user,email_confirmed_at:null}]) {
+      {...user,banned_until:'2099-01-01'}, {...user,email_confirmed_at:null},
+      {...user,email_confirmed_at:'2099-01-01'}]) {
       result(await callback(await begin()));
       assert.deepEqual(calls.splice(0),['operator']);
     }
@@ -145,6 +161,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     prior = {...writes[0],gmail_history_id:'99'};
     result(await callback(await begin()),'connected');
     assert.equal(writes[1].gmail_history_id,undefined);
+    delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
     delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
     assert.equal((await post('disconnect')).status,200);
     assert.equal(writes[2].refresh_token_ciphertext,null);

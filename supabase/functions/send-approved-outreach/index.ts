@@ -1,6 +1,7 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
-import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { currentApprover, scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
 import { canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -250,7 +251,7 @@ Deno.serve(async req => {
   const leadId = requestBody.lead_id;
   if (typeof leadId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leadId))
     return json({ error: 'Valid lead_id required' }, 400);
-  let authenticatedUserId = '';
+  let operator: ReturnType<typeof scopedOperator> = null;
   if (!isCron) {
     const authorization = req.headers.get('Authorization') || '';
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -258,11 +259,10 @@ Deno.serve(async req => {
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    const operator = !userError && legacyOperator(userData.user);
+    operator = userError ? null : scopedOperator(userData.user, 'delivery');
     if (!operator) {
-      return json({ error: 'Authorised GSD account required' }, 403);
+      return json({ error: 'Authorised GSD account required', email_sent:false }, 403);
     }
-    authenticatedUserId = operator.id;
   }
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
@@ -276,9 +276,16 @@ Deno.serve(async req => {
   if (!canContactSite(project) || !await latestImportCovers(db,[project]))
     return json({error:'Review the project status before sending'},409);
   const isFollowUp = isCron;
-  const actorId = authenticatedUserId || String(lead.approved_by || '');
+  // A scheduler credential is not permission to keep sending on behalf
+  // of a removed or suspended approver.
+  if (isFollowUp) operator = await currentApprover(db, lead.approved_by);
+  if (!operator || operator.id !== lead.approved_by ||
+      typeof lead.sender_email !== 'string' || operator.email !== lead.sender_email.toLowerCase()) {
+    return json({error:'Current approval from the sending account required',email_sent:false},403);
+  }
+  const actorId = operator.id;
   if (!actorId || !lead.updated_at || !(Date.parse(lead.approved_at) <= Date.now()) ||
-      (!isFollowUp && !await matchesApproval(lead, authenticatedUserId, requestBody))) {
+      (!isFollowUp && !await matchesApproval(lead, actorId, requestBody))) {
     return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
   }
   if (!lead.attio_record_id || lead.attio_sync_error ||
@@ -293,9 +300,11 @@ Deno.serve(async req => {
     .from('outreach_mailbox_state')
     .select('*')
     .eq('mailbox_email', senderEmail)
+    .eq('connected_by', actorId)
     .eq('is_active', true)
     .maybeSingle();
-  if (mailboxError || !mailbox) return json({ error: 'The selected GSD mailbox is not connected' }, 409);
+  if (mailboxError || !mailbox || mailbox.connected_by !== actorId)
+    return json({ error: 'The selected GSD mailbox is not connected to this operator',email_sent:false }, 409);
 
   const recipient = cleanHeader(lead.recipient_email).toLowerCase();
   if (!singleMailbox(lead.recipient_email)) {
@@ -412,6 +421,7 @@ Deno.serve(async req => {
   if (check.error || check.data || site.error || !canContactSite(site.data) ||
       site.data?.last_seen_at !== project.last_seen_at || !await latestImportCovers(db,[site.data]) ||
       !await stillConnected(db, mailbox) ||
+      (await currentApprover(db, actorId))?.email !== senderEmail ||
       claim.lead.attio_record_id !== lead.attio_record_id ||
       claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
     const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';

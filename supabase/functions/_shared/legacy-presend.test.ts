@@ -7,11 +7,12 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
   const originalFetch = globalThis.fetch;
   const stamp = new Date().toISOString();
   const sender = 'fixture@gsdecorating.com';
+  const actor = '34567db0-b55a-483f-9ce9-1b1122abe171';
   const site = {is_active:true, site_closed:false, outreach_disposition:'open',
     last_seen_at:stamp, detail_last_checked_at:stamp, detail_error:null};
   const base = {
     id:'10000000-0000-4000-8000-000000000042', project_id:'site42',
-    status:'approved', approved_by:'operator', approved_at:stamp, updated_at:stamp,
+    status:'approved', approved_by:actor, approved_at:stamp, updated_at:stamp,
     sender_email:sender, recipient_email:'buyer@example.test', email_subject:'Test',
     email_body:'Fixture', attio_record_id:'test', attio_synced_at:stamp,
     ccs_projects:site, follow_up_step:0, follow_up_enabled:true,
@@ -22,7 +23,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
   const key = await crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes.encode('fixture'));
-  const mailbox = {mailbox_email:sender,connected_at:stamp,
+  const mailbox = {mailbox_email:sender,connected_at:stamp,connected_by:actor,
     refresh_token_iv:btoa(String.fromCharCode(...iv)),
     refresh_token_ciphertext:btoa(String.fromCharCode(...new Uint8Array(encrypted)))};
   const env:Record<string,string> = {SITEFINDER_ACCESS_MODE:'legacy',SITEFINDER_LEGACY_DELIVERY:'enabled',
@@ -42,7 +43,9 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
         gmail_message_id:'first',gmail_thread_id:'thread',next_follow_up_at:stamp} : base;
       const body = {lead_id:base.id,revision:stamp,...(follow
         ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base)})};
-      for (const scenario of ['dry_run','lead_ids','denied','quota','cleared']) {
+      for (const scenario of ['dry_run','lead_ids','revoked','banned','other_sender','other_owner',
+          'late_owner','late_ban','denied','quota','cleared']) {
+        env.SITEFINDER_LEGACY_DELIVERY_OPERATORS = scenario==='revoked'?'':actor;
         const calls:string[] = [];
         globalThis.fetch = async (input,init) => {
           const req = new Request(input,init);
@@ -68,7 +71,10 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           }
           const row = (v:unknown)=>Response.json(req.headers.get('accept')==='application/json'?[v]:v);
           switch (url.pathname) {
-            case '/auth/v1/user': return Response.json({id:'operator',email:sender,email_confirmed_at:stamp,is_anonymous:false});
+            case follow || calls.includes('sending') ? '/auth/v1/admin/users/'+actor : '/auth/v1/user':
+              return Response.json({id:actor,email:scenario==='other_sender'?'other@gsdecorating.com':sender,
+                email_confirmed_at:stamp,is_anonymous:false,banned_until:scenario==='banned' ||
+                 (scenario==='late_ban' && calls.includes('sending'))?'2099-01-01':null});
             case '/rest/v1/outreach_leads': {
               if (req.method==='GET') return Response.json(lead);
               const update = await req.json();
@@ -77,7 +83,9 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             }
             case '/rest/v1/ccs_projects': return row(site);
             case '/rest/v1/ccs_sync_runs': return row({status:'completed',started_at:stamp,completed_at:stamp});
-            case '/rest/v1/outreach_mailbox_state': return row(mailbox);
+            case '/rest/v1/outreach_mailbox_state':
+              return row(scenario==='other_owner' || (scenario==='late_owner' && calls.includes('sending'))
+                ? {...mailbox,connected_by:null}:mailbox);
             case '/rest/v1/outreach_suppressions': return Response.json([]);
             case '/rest/v1/rpc/phase3_presend_check': {
               calls.push('policy');
@@ -108,12 +116,20 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           assert.equal(result.gmail_message_id,'fixture-receipt');
           continue;
         }
+        if (scenario.startsWith('late_')) {
+          assert.deepEqual(calls,['policy','refresh','profile','sending','reconciliation_required']);
+          assert.equal(response.status,409);
+          assert.equal(result.email_sent,false);
+          assert.equal(result.reconciliation_persisted,true);
+          continue;
+        }
         assert.deepEqual(calls,scenario==='quota'
           ? ['policy','refresh','profile','sending','HEAD','reconciliation_required']
           : scenario==='denied'?['policy']:[],scenario);
         assert.equal(result.email_sent,false);
         assert.doesNotMatch(JSON.stringify(result),/private audit detail/);
-        assert.equal(response.status,['denied','quota'].includes(scenario)?409:400);
+        assert.equal(response.status,['denied','quota','other_owner'].includes(scenario)?409:
+          ['banned','revoked','other_sender'].includes(scenario)?403:400,scenario);
         if (scenario==='quota') assert.equal(result.reconciliation_persisted,true);
       }
     }

@@ -1,4 +1,5 @@
-import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -29,14 +30,14 @@ Deno.serve(async req => {
   const suppliedCronSecret = req.headers.get('x-sitefinder-cron-secret');
   const isCron = Boolean(suppliedCronSecret && suppliedCronSecret === jobKey('watch'));
   if (suppliedCronSecret !== null && !isCron) return json({ error: 'Unauthorised' }, 401);
-  let operator: ReturnType<typeof legacyOperator> = null;
+  let operator: ReturnType<typeof scopedOperator> = null;
   if (!isCron) {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    operator = userError ? null : legacyOperator(userData.user);
+    operator = userError ? null : scopedOperator(userData.user, 'mailbox');
     if (!operator) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }

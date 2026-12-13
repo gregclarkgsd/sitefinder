@@ -29,6 +29,19 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:16 UTC · [Legacy operator scopes](OPERATIONAL-CRON-JOBS.md#legacy-operator-permissions-candidate-only)
+  candidate only. With a simulated confirmed staff user and no grant, the
+  manual project handler reached selection validation (400); now it stops
+  at 403. Separate grants cover project, lead, mailbox and delivery access.
+  Both send paths held late mailbox changes and suspended approvers after
+  claim, without submission. Revoked setup denied callback and watch but
+  left owner disconnect available. Node 22: 162 tests and build passed.
+  Deno: 11 offline tests passed with intercepted HTTP. No account grants,
+  Edge deployment or real provider calls. These are legacy-only changes
+  and do not replace workspace roles or release an integration.
+- [bcbebb1 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49170988040)
+  passed all four jobs. The populated archive run below was separate.
+
 - 22:12 UTC · [Populated legacy repair rehearsal](SUPABASE-MIGRATION-REPAIR.md#disposable-ledger-rehearsal--13-december-2026)
   passed offline with 26 drift tests. Both repair paths preserved the
   application dump and effective access checks. A fresh database restored

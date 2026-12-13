@@ -4,7 +4,7 @@ import { readPages } from './read-pages.js';
 
 export function activeMailboxes(db: any) {
   return readPages((options: object) => db.from('outreach_mailbox_state')
-    .select('mailbox_email,connected_at,gmail_history_id,refresh_token_ciphertext,refresh_token_iv',options)
+    .select('mailbox_email,connected_at,connected_by,gmail_history_id,refresh_token_ciphertext,refresh_token_iv',options)
     .eq('is_active', true), 'mailbox_email');
 }
 

@@ -5,7 +5,7 @@ export function legacyOperator(user) {
       user.is_anonymous !== false ||
       user.deleted_at != null ||
       (user.banned_until != null && !(Date.parse(user.banned_until) <= Date.now())) ||
-      typeof user.email_confirmed_at !== 'string' || !Number.isFinite(Date.parse(user.email_confirmed_at)) ||
+      typeof user.email_confirmed_at !== 'string' || !(Date.parse(user.email_confirmed_at) <= Date.now()) ||
       typeof user.email !== 'string' || !/^[^@\s]+@gsdecorating\.com$/i.test(user.email)) {
     return null;
   }

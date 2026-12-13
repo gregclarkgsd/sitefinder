@@ -1,4 +1,5 @@
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { scopedOperator } from '../_shared/legacy-scopes.ts';
 import { verifyGmailAddress } from '../_shared/legacy-gmail-identity.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -48,13 +49,13 @@ async function encryptRefreshToken(refreshToken: string) {
   };
 }
 
-async function authorisedUser(req: Request, supabaseUrl: string, anonKey: string) {
+async function authenticatedUser(req: Request, supabaseUrl: string, anonKey: string) {
   const client = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
     auth: { persistSession: false },
   });
   const { data, error } = await client.auth.getUser();
-  return error ? null : legacyOperator(data.user);
+  return error ? null : data.user;
 }
 
 function setupReturn() {
@@ -115,7 +116,7 @@ Deno.serve(async req => {
     try {
       if (oauthState.return_to !== destination || !oauthState.requested_by) return setupResult(destination, 'error');
       const {data, error} = await db.auth.admin.getUserById(oauthState.requested_by);
-      const operator = error ? null : legacyOperator(data.user);
+      const operator = error ? null : scopedOperator(data.user, 'mailbox');
       if (!operator || operator.id !== oauthState.requested_by) return setupResult(destination, 'error');
       const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
         redirect: 'error',
@@ -205,15 +206,20 @@ Deno.serve(async req => {
   }
 
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  const user = await authorisedUser(req, supabaseUrl, anonKey);
-  if (!user) return json({ error: 'Authorised GSD account required' }, 403);
+  const account = await authenticatedUser(req, supabaseUrl, anonKey);
+  if (!account) return json({ error: 'Authorised GSD account required' }, 403);
   const requestBody = await req.json().catch(() => ({}));
-  const action = String(requestBody.action || 'list');
+  const action = String(requestBody?.action || 'list');
+  // Removing a setup grant must never prevent the owner disconnecting.
+  const user = action === 'disconnect' ? legacyOperator(account) : scopedOperator(account, 'mailbox');
+  if (!user) return json({ error: 'Authorised GSD account required' }, 403);
 
   if (action === 'list') {
     const { data, error } = await db
       .from('outreach_mailbox_state')
       .select('mailbox_email,display_name,is_active,connected_at,watch_expiration,last_error')
+      .eq('connected_by', user.id)
+      .eq('mailbox_email', user.email)
       .eq('is_active', true)
       .order('mailbox_email');
     if (error) return json({ error: error.message }, 502);

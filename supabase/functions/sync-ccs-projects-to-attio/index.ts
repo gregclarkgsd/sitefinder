@@ -1,5 +1,6 @@
 import { programmeEstimate } from '../_shared/programme.js';
-import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
+import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
 import { ccsIdentityIndex, isExplicitlyEnabled, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -1045,7 +1046,7 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !legacyOperator(userData.user)) {
+    if (userError || !scopedOperator(userData.user, 'project')) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
   }

@@ -40,12 +40,13 @@ test('API, MCP and research credentials stay separate', async t => {
       if (target.pathname === '/auth/v1/user') {
         const auth = new Headers(init.headers).get('authorization');
         const user = {id:'fixture', email:'fixture@GSDecorating.com',
-          is_anonymous:false, email_confirmed_at:'2026-12-12T12:00:00Z'};
+          is_anonymous:false, email_confirmed_at:new Date(clock - 60_000).toISOString()};
         switch (auth) {
           case 'Bearer synthetic-user': return Response.json(user);
           case 'Bearer anonymous': return Response.json({...user, is_anonymous:true});
           case 'Bearer unknown-type': return Response.json({...user, is_anonymous:undefined});
           case 'Bearer invalid-date': return Response.json({...user, email_confirmed_at:'invalid'});
+          case 'Bearer pending-date': return Response.json({...user,email_confirmed_at:new Date(clock+60_000).toISOString()});
           case 'Bearer unconfirmed': return Response.json({...user, email_confirmed_at:null,
             user_metadata:{email_verified:true}});
           case 'Bearer no-id': return Response.json({...user, id:null});
@@ -81,7 +82,7 @@ test('API, MCP and research credentials stay separate', async t => {
   await check('/api/projects/123',401);
   await check('/mcp',401,undefined,'POST');
   await check('/mcp',403,token,'POST',{Origin:'https://other.invalid'});
-  for (const bearer of ['other-user','anonymous','unknown-type','unconfirmed','invalid-date','no-id','malformed']) {
+  for (const bearer of ['other-user','anonymous','unknown-type','unconfirmed','invalid-date','pending-date','no-id','malformed']) {
     await check('/api/projects',401,bearer);
     await check('/mcp',401,bearer,'POST');
     await check('/api/research/runs',401,bearer,'POST');

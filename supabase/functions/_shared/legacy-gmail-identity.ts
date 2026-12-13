@@ -66,13 +66,13 @@ async function refresh(mailbox: any) {
 export async function stillConnected(db: any, mailbox: any): Promise<boolean> {
   try {
     const {data, error} = await db.from('outreach_mailbox_state')
-      .select('mailbox_email,connected_at')
+      .select('mailbox_email,connected_at,connected_by')
       .eq('mailbox_email', mailbox.mailbox_email)
       .eq('connected_at', mailbox.connected_at)
       .eq('is_active', true)
       .maybeSingle();
     return !error && data?.mailbox_email === mailbox.mailbox_email &&
-      data.connected_at === mailbox.connected_at;
+      data.connected_at === mailbox.connected_at && data.connected_by === mailbox.connected_by;
   } catch {
     return false;
   }

@@ -50,6 +50,33 @@ off and the importer unscheduled. Do not enable sends without working reply
 tracking. Setup and manual watch/disconnect are owner-only; shared or
 unattributed mailbox connections need separate review before cutover.
 
+### Legacy operator permissions (candidate only)
+
+A confirmed, non-anonymous staff login is not a provider grant. In addition
+to the switches above, the candidate checks separate **server-only** lists
+of authorised Auth user IDs. Each list is comma-separated lowercase UUIDs
+without spaces, duplicates or wildcards. Missing or invalid lists deny that
+operation. Leave them unset during rehearsal. Do not populate from company
+domain, metadata, job history or a default owner. Never commit real IDs.
+
+| Setting | Permitted action |
+| --- | --- |
+| SITEFINDER_LEGACY_PROJECT_OPERATORS | Manual project inspection or sync, not automatic mirroring |
+| SITEFINDER_LEGACY_LEAD_OPERATORS | Handoff of own approved lead with matching sender |
+| SITEFINDER_LEGACY_MAILBOX_OPERATORS | Own mailbox list, setup, callback and manual watch |
+| SITEFINDER_LEGACY_DELIVERY_OPERATORS | Own approved initial send or continuing approval for scheduled follow-ups |
+
+A verified owner can still disconnect after grant removal. For outbound
+mail, both the operator ID and email must match the current connection.
+The scheduler must resolve the approver through Auth, not trust a stored
+ID. Both paths recheck the account and connection after claiming. An
+uncertain result at that point holds the claim for review. This is not a
+transaction with the provider; do not rely on instantaneous revocation
+across deployed instances. Removing a grant does not revoke OAuth tokens,
+terminate active watches, restrict direct database access or change any
+machine credential. Require explicit owner and scope review, approval and
+a tested rotation/rollback plan before configuring these settings.
+
 | Caller → recipient | Required separate server setting | Scope |
 | --- | --- | --- |
 | Nightly job → CCS importer | CCS_SYNC_TOKEN | POST, x-sync-token; never forwarded to the CRM |
