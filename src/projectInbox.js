@@ -40,6 +40,43 @@ export function matchesContact(p, filter) {
   return false;
 }
 
+// Project activity is not a conversation with the contractor. Correlate
+// sites only within one authorised feed, never by a shared trading name.
+export function contractorId(project) {
+  const id = project.MainContractorId;
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return String(id);
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : undefined;
+}
+
+export function contractorHistory(projects) {
+  const byFirm = new Map();
+  for (const p of projects) {
+    const id = contractorId(p);
+    if (!id || !matchesContact(p, 'contacted')) continue;
+    const group = byFirm.get(id) || {count:0, first:null, second:null};
+    group.count++;
+    const time = Date.parse(p.Contact.last?.at);
+    if (time <= Date.now()) {
+      const entry = {time, project:p};
+      if (!group.first || group.first.time < time) {
+        group.second = group.first;
+        group.first = entry;
+      } else if (!group.second || group.second.time < time) group.second = entry;
+    }
+    byFirm.set(id,group);
+  }
+  const results = new Map();
+  for (const p of projects) {
+    const group = byFirm.get(contractorId(p));
+    if (!group) continue;
+    const count = group.count - Number(matchesContact(p,'contacted'));
+    if (!count) continue;
+    const latest = group.first?.project.Id === p.Id ? group.second : group.first;
+    results.set(p.Id, {count, latest:latest?.project});
+  }
+  return results;
+}
+
 // Separate a missing or unverified site record from an inspected record
 // with no published name. Closed sites aren't prospecting tasks.
 export function siteCheckNeeded(project) {

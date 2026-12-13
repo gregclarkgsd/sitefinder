@@ -186,6 +186,11 @@ function previewReader(role: "admin" | "viewer"): Read {
         Id: String(42 + i),
         Name,
         MainContractor,
+        MainContractorId:
+          100 +
+          (id === "alder" ? london : yorkshire).findIndex(
+            ([, name]) => name === MainContractor,
+          ),
         SiteContact:
           i % 4 === 3
             ? undefined

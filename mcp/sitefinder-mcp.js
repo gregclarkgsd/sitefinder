@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, registerCoverage, siteCheckNeeded,
+  contractorHistory, discoveryTime, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -29,7 +29,7 @@ export const inDateRange = (value, from, to) => {
   return (!from || date >= from) && (!to || date <= to);
 };
 
-function publicProject(project,workspace) {
+function publicProject(project,workspace,related) {
   return {
     site_id: siteNumber(project.Id),
     project_name: clean(project.Name),
@@ -45,6 +45,12 @@ function publicProject(project,workspace) {
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       project_contact_history: project.Contact?.label || 'History unavailable',
+      ...(related ? {other_jobs_with_same_main_contractor: {
+        jobs_with_contact: related.count,
+        latest_dated_site_id: related.latest ? siteNumber(related.latest.Id) : null,
+        latest_dated_activity: related.latest?.Contact?.last ?? null,
+        note: 'Other project activity only; not proof of contact with the contractor or this project.',
+      }} : {}),
       needs_review: matchesContact(project,'review'),
       contact_logged: matchesContact(project,'contacted') ? true : matchesContact(project,'review') ? null : false,
       last_contact: project.Contact?.last ?? null,
@@ -113,6 +119,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional(),
+        related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('True if no named site contact is on file, including unverified sites'),
         site_check_needed: z.boolean().optional().describe('True for sites not marked closed without a confirmed status or check date'),
@@ -136,7 +143,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    new_since, exact_match, seen_from, seen_to, contact, action_due_by, missing_site_contact, site_check_needed, site_role,
+    new_since, exact_match, seen_from, seen_to, contact, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -147,6 +154,7 @@ export function createSiteFinderMcpServer(options = {}) {
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
+      const related = client.workspace ? contractorHistory(feed.projects) : null;
       const [from, to] = inboxRange({period:new_since}, londonDay(Date.now()));
       const match = (value, filter) => !filter || (client.workspace && exact_match
         ? clean(value) === filter : lower(value).includes(lower(filter)));
@@ -161,6 +169,7 @@ export function createSiteFinderMcpServer(options = {}) {
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact && !matchesContact(project,contact)) return false;
+          if (related_activity && !related.has(project.Id)) return false;
         }
         const haystack = client.workspace ? projectSearchText(project)
           : lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));
@@ -188,7 +197,7 @@ export function createSiteFinderMcpServer(options = {}) {
         total_matches: matches.length,
         offset,
         returned: Math.min(limit, Math.max(0, matches.length - offset)),
-        projects: matches.slice(offset, offset + limit).map(project=>publicProject(project,client.workspace)),
+        projects: matches.slice(offset, offset + limit).map(project=>publicProject(project,client.workspace,related?.get(project.Id))),
       });
     } catch (error) {
       return errorResult(error);

@@ -11,6 +11,15 @@
 | Hosted staging | Synthetic history at 20261213004922. [Operator results](../scripts/security/hosted/README.md#deployed-render-service) cover two admin selections and two viewer selections. | No hosted imports or private files on Render. Keep external providers off. |
 | CRM and mail | [Sandbox mocks](PHASE-0-SANDBOX.md), not provider proof. | Only independently approved empty accounts. No sends, watches, CRM writes or customer onboarding. |
 
+## Local follow-up · 13 December, 01:05 UTC
+
+PR #25 at f938c91: four successful checks. Render health still reports
+dd4df8e. Later local changes are **not** on either revision. They include
+the legacy sync guard below, a [synthetic match comparison](PHASE-0-SANDBOX.md#test-contact-comparison)
+and the [related job workflow](../mini-crm/README.md) shared with agent
+search. The standard workspace build and offline demo compiled.
+They don't change the hosted database or authorise a provider connection.
+
 ## Legacy importer and Attio compatibility · review only
 
 The 13 December staging release did not deploy any Edge functions.

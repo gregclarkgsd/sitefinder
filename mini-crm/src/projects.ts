@@ -19,6 +19,7 @@ export type Team = {
   };
 };
 export type Enquiry = { subject: string; body: string };
+export type RelatedActivity = { count: number; latest?: Project };
 export type Read = (
   id: string,
   path: string,

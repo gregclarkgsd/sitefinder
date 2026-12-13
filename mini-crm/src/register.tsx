@@ -39,6 +39,8 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   inboxRange,
+  contractorId,
+  contractorHistory,
   siteCheckNeeded,
   newDiscovery,
   projectSearchText,
@@ -58,6 +60,7 @@ import {
   type Team,
   type Read,
   type Project,
+  type RelatedActivity,
 } from "./projects";
 export type { Team } from "./projects";
 type Connection = "connecting" | "connected" | "interrupted";
@@ -486,13 +489,27 @@ function Board({
   const until = new Date(Date.parse(today) + 89 * 86400000)
     .toISOString()
     .slice(0, 10);
+  const related = useMemo<Map<string, RelatedActivity>>(
+    () => contractorHistory(projects),
+    [projects],
+  );
   const company = useCallback(
-    (name: string) => {
+    (p: Project) => {
       clear();
       open(null);
-      setFirm(name);
+      const id = contractorId(p);
+      if (!id) setFirm(p.MainContractor ?? "");
+      else
+        scope({
+          label: p.MainContractor || "Contractor projects",
+          ids: new Set(
+            projects
+              .filter((other) => contractorId(other) === id)
+              .map((other) => other.Id),
+          ),
+        });
     },
-    [clear, open],
+    [clear, open, projects, scope],
   );
   const groups = useMemo(
     () => ({
@@ -1054,6 +1071,7 @@ function Board({
                       : "register"
                 }
                 data={filtered}
+                related={related}
                 today={today}
                 open={open}
                 company={company}
@@ -1065,6 +1083,7 @@ function Board({
               key={chosen.Id}
               pendingUpdate={pendingUpdate}
               project={chosen}
+              related={related.get(chosen.Id)}
               workspace={team}
               read={read}
               today={today}

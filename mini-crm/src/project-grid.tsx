@@ -25,7 +25,8 @@ import {
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { day, displayDate, programme, title, type Project } from "./projects";
-import { discoveryTime } from "../../src/projectInbox.js";
+import { contractorId, discoveryTime } from "../../src/projectInbox.js";
+import type { RelatedActivity } from "./projects";
 
 export function heading<T = Project>(label: string, Icon: LucideIcon) {
   return ({ column }: HeaderContext<T, unknown>) => {
@@ -52,6 +53,7 @@ const tones: Record<string, string> = {
 };
 export function ProjectGrid({
   data,
+  related,
   today,
   open,
   company,
@@ -61,7 +63,8 @@ export function ProjectGrid({
   data: Project[];
   today: string;
   open: (p: Project) => void;
-  company: (name: string) => void;
+  company: (p: Project) => void;
+  related: Map<string, RelatedActivity>;
 }) {
   const columns = useMemo<ColumnDef<Project>[]>(
     () => [
@@ -106,14 +109,27 @@ export function ProjectGrid({
         header: heading("Main contractor", Building2),
         cell: ({ row }) => {
           const name = row.original.MainContractor;
+          const other = related.get(row.original.Id);
           return name ? (
-            <button
-              className="name"
-              title={"Show projects for " + name}
-              onClick={() => company(name)}
-            >
-              <span>{name}</span>
-            </button>
+            <div>
+              <button
+                className="name"
+                title={
+                  (contractorId(row.original)
+                    ? "Show projects for "
+                    : "Match name only: ") + name
+                }
+                onClick={() => company(row.original)}
+              >
+                <span>{name}</span>
+              </button>
+              {other && (
+                <small className="muted">
+                  Contact on {other.count} other{" "}
+                  {other.count === 1 ? "job" : "jobs"}
+                </small>
+              )}
+            </div>
           ) : (
             "—"
           );
@@ -230,7 +246,7 @@ export function ProjectGrid({
         cell: () => <ChevronRight className="mx-auto muted" size={15} />,
       },
     ],
-    [today, open, company],
+    [today, open, company, related],
   );
   const table = useReactTable({
     columns,

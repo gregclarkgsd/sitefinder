@@ -3,11 +3,13 @@ import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
+import { contractorId } from "../../src/projectInbox.js";
 import {
   displayDate,
   programme,
   title,
   type Project,
+  type RelatedActivity,
   type Detail,
   type Team,
   type Read,
@@ -181,6 +183,7 @@ function TeamNote({
 
 export function ProjectDrawer({
   project: p,
+  related,
   pendingUpdate,
   workspace,
   read,
@@ -194,7 +197,8 @@ export function ProjectDrawer({
   read: Read;
   today: string;
   close: () => void;
-  company: (s: string) => void;
+  company: (p: Project) => void;
+  related?: RelatedActivity;
 }) {
   const team = workspace.id;
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -336,6 +340,25 @@ export function ProjectDrawer({
             )}
           </dl>
         )}
+        {related && (
+          <div className="my-3 rounded-lg border p-3 text-sm">
+            <strong>
+              Same main contractor · {related.count} other{" "}
+              {related.count === 1 ? "job" : "jobs"} with contact
+            </strong>
+            {related.latest && (
+              <p>
+                Latest dated activity: {title(related.latest)} ·{" "}
+                {related.latest.Contact?.last?.label} ·{" "}
+                {displayDate(related.latest.Contact?.last?.at)}
+              </p>
+            )}
+            <small>
+              Check who your team spoke to. The contact may be a different
+              person or company.
+            </small>
+          </div>
+        )}
         {p.Contact?.group === "none" && (
           <p className="muted">Check the CRM before making contact.</p>
         )}
@@ -347,11 +370,10 @@ export function ProjectDrawer({
           pendingUpdate={pendingUpdate}
         />
         {p.MainContractor && (
-          <Button
-            className="mt-6 w-full"
-            onClick={() => company(p.MainContractor!)}
-          >
-            View all projects for this contractor
+          <Button className="mt-6 w-full" onClick={() => company(p)}>
+            {contractorId(p)
+              ? "View all projects for this contractor"
+              : "View projects matching this name"}
           </Button>
         )}
       </div>

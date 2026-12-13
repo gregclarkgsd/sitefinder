@@ -35,6 +35,20 @@ Do not sum the counts. For another interval, use **New, no contact** and
 choose Yesterday, 7, 30, 90 days or custom dates. These views use
 discovery time, not job start date or when the feed was refreshed.
 
+In **New yesterday**, open Alder Mill (or Birch Hall). Under Outreach the
+project still has no logged contact, but the same main contractor has a
+call on Foundry Court (or Victoria Mills). **View all projects for this
+contractor** opens that group across the full workspace. With no usable
+CCS contractor ID, the button only searches by name. Site contact evidence
+doesn't establish which company or individual was reached.
+
+For an agent shortlist use `search_projects` with
+`{"contact":"new_uncontacted","related_activity":true}`. Only positive
+activity on a different job under the same positive numeric CCS main
+contractor ID counts. No match is not proof of a new relationship.
+Offline admin and viewer walkthroughs passed for both contractors. In-memory
+MCP searches excluded same-name records with a different or absent ID.
+
 For the equivalent agent search in the selected workspace, call
 `search_projects` with `{"new_since":"30","contact":"new_uncontacted"}`.
 Omit contact for All new, or use queued, contacted or review. Use
