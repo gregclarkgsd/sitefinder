@@ -130,6 +130,32 @@ those 9.
    truncated, or duplicate versions; missing local columns; changed filenames;
    and changed mappings. It never connects to Supabase or performs a repair.
 
+## Disposable ledger rehearsal · 13 December 2026
+
+Run `node scripts/security/rehearse-ledger.mjs` with Node 22, local PostgreSQL
+17 tools and the locked Supabase CLI 2.110.0. The fixture takes no arguments,
+uses a new private socket and random database role, disables TCP and
+passes no Supabase credentials or linked project. The CLI prints “remote
+database” for an explicit connection URL even though the database is local.
+It uses only copies of the 30 named, hash-checked files. Neither pending
+migration is included. The 03f0057 checkout itself contains 32 files; do
+not use that checkout for a hosted repair.
+
+The real CLI produced these results on a fictional ledger:
+
+| Path | Checked ledger rows | Recovery evidence |
+| --- | --- | --- |
+| Stop after adding the 21 versions | 29 → 50 → 29 | Reverting only the additions restored every original row. |
+| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | Restoring the private fixture snapshot in one transaction matched the original in both directions. |
+
+Each observation checks CLI JSON against the expected version topology,
+hashes the copied SQL and requires an empty public schema. A separate psql
+read verifies the exact versions and retained metadata at each step. Both restores
+compare versions, names and statement arrays, including duplicates, not
+only row counts. The original statements and names are synthetic. This
+does not establish live schema equivalence, provide a real backup, approve
+an incident procedure or grant permission to repair any hosted project.
+
 ## Human-only repair procedure
 
 The repository pins Supabase CLI `2.110.0`. On the authorised operator's

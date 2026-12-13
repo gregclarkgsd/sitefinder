@@ -29,6 +29,19 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 18:20 UTC · [ac547c9 on Render](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfe2f0473hc73ac6ppg)
+  passed [four CI jobs](https://github.com/gregclarkgsd/sitefinder/actions/runs/49145541180).
+  Revision readback and all eight standard assets matched. 155 Node tests.
+  Hosted operator `render-ui ac547c900367ad8437f80452cfb71e8ed9621d97 --catchup --files`
+  passed for both admins and both viewer selections, including missing
+  finish dates, API/MCP filters, notes, files, recovery and buyer research.
+  No timed expiry rerun. Readback: four memberships, two expected notes,
+  two objects, zero sessions, active workers or open jobs. Dated Q1/Q2
+  and malformed dates tested separately offline with `finish-preview.mjs`.
+  Site finish is not the trade start, buying date or a contract award.
+  Both [disposable migration recoveries](SUPABASE-MIGRATION-REPAIR.md)
+  also passed; no live ledger changes. Continue synthetic rebuild only.
+
 - 18:05 UTC · [5a0a46d deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdrmd6e07s73ce92ug)
   matched [all four checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49143947967)
   and all eight standard workspace assets. Node 22: 154 tests passed.

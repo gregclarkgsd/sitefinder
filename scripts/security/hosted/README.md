@@ -38,7 +38,12 @@ and pending runs on exit. If interrupted, reconcile before repeating.
 
 ## Deployed Render service
 
-**Current: 13 Dec 2026 12:13 UTC.** The combined Render walkthrough
+See the [release record](../../../docs/PHASE-0-RELEASE.md) for the latest
+tested revision. The combined walkthrough with --catchup --files checks
+both synthetic projects under missing or unverified site finish. For valid
+and malformed date cases use the offline finish-preview fixture.
+
+**Earlier: 13 Dec 2026 12:13 UTC.** The combined Render walkthrough
 passed on ace4abb8d8a14a01f69dbf44ccef3f3518399dc6 with --catchup --files.
 No timed expiry flag in this run. See the [release record](../../../docs/PHASE-0-RELEASE.md).
 
