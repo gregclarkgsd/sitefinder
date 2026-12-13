@@ -16,6 +16,19 @@ Render browser pass. For the next approved release use the combined
 
 ### Optional catch-up demonstration · pending approval
 
+13 Dec 02:08 UTC · exact local candidate 52d9eb790257b1abdfad20624d8c76bf32e02b65.
+Used git archive into a new private temporary directory, Node 22.23.2,
+SF_STANDARD_UI=1, root npm ci --omit=dev --ignore-scripts and mini-crm
+npm ci --include=dev --ignore-scripts, both offline from the npm cache.
+No ignored UI package or existing node_modules. npm run build:workspace
+passed (643 kB JS, 186 kB gzip; bundle size warning). In the network-disabled
+[rehearsal](../docs/PHASE-0-SECURITY.md#personal-register-reviews), both
+admins and both shared viewer selections passed the API, MCP, browser,
+research and outage walkthrough with this standard bundle. Direct and
+API review writes were denied. No enabled workers or sessions remained.
+Not Linux Render build proof, not hosted login, not evidence for later
+commits. Keep the proposed revision pinned when pushing and deploying.
+
 Only after the [two read-only tables](../scripts/security/hosted/README.md#synthetic-catch-up)
 are approved and verified on the existing staging project, set
 SITEFINDER_STAGING_CATCHUP to read-only on the existing staging web service
