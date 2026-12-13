@@ -13,6 +13,17 @@ const digest = (value) =>
   createHash("sha256").update(value).digest("base64url");
 const lifetime = 5 * 60_000;
 
+// Consent, identity matching and comparison can each span several calls.
+// Check session-backed membership between them, then recheck local ownership
+// in case a disconnect happened while the database read was in flight.
+function guardedProvider(send, authorised, ownsGrant) {
+  return async (url, options) => {
+    ensure(ownsGrant() && (await authorised()));
+    ensure(ownsGrant() && !options.signal.aborted);
+    return send(url, options);
+  };
+}
+
 // Only after getUser. This is a cache partition, not authorisation.
 // Using a grant also requires current admin membership; release can only
 // discard the caller's own grants and does not contact either provider.
@@ -189,10 +200,7 @@ function temporaryPairing(accounts, busy, send, provider) {
       if (!item?.code || busy.has(key) || paired.has(id)) return false;
       busy.add(key);
       try {
-        const exchange = (url, options) => {
-          ensure(active(id, item));
-          return send(url, options);
-        };
+        const exchange = guardedProvider(send, authorised, () => active(id, item));
         const account = accounts[id][provider];
         const grant = await request(
           exchange,
@@ -274,8 +282,9 @@ export function sandboxConnections(url, config, send = fetch) {
             : accounts[id].gmail.refreshToken),
       );
     },
-    async verify(id, provider, actor, compareAuthorised) {
-      if (compareAuthorised && (provider !== "attio" || !actor)) return null;
+    async verify(id, provider, actor, authorised, compare = false) {
+      if (typeof authorised !== "function" || (compare && (provider !== "attio" || !actor)))
+        return null;
       if (!teams.includes(id) || !["attio", "gmail"].includes(provider))
         return null;
       const key = id + ":" + provider;
@@ -289,18 +298,16 @@ export function sandboxConnections(url, config, send = fetch) {
         return null;
       busy.add(key);
       try {
-        const verifyRequest = (url, options) => {
-          ensure(access[provider].permits(id, actor));
-          return send(url, options);
-        };
+        const verifyRequest = guardedProvider(send, authorised, () =>
+          access[provider].permits(id, actor),
+        );
         if (provider === "attio") {
           const original = account.token;
           const scopes = await identifyAttio(verifyRequest, account);
           ensure(account.token === original);
-          if (compareAuthorised) {
+          if (compare) {
             ensure(scopes.includes("object_configuration:read"));
             const query = async (object, filter) => {
-              ensure(await compareAuthorised());
               ensure(account.token === original);
               const response = await request(
                 verifyRequest,

@@ -339,6 +339,14 @@ if (useWorkspaces) {
       return res.sendStatus(503);
     }
   });
+  function providerAccess(req,res) {
+    return async () => {
+      if (res.destroyed) return false;
+      const current = await stillAdmin(req.workspace);
+      if (!current) connections.release(req.workspace.id,req.pairingActor);
+      return current && !res.destroyed;
+    };
+  }
   for(const [provider,path,pairing] of [['gmail','google',pairingForGoogle],['attio','attio',attioPairing]]){
     if(!pairing)continue;
     const base='/workspace/'+path;
@@ -378,7 +386,7 @@ if (useWorkspaces) {
           return res.json({url:result.url});
         }
         case 'cancel':return res.status(pairing.cancel(id,token)?204:409).end();
-        case 'finish':return res.status(await pairing.finish(id,token,()=>stillAdmin(req.workspace))?204:409).end();
+        case 'finish':return res.status(await pairing.finish(id,token,providerAccess(req,res))?204:409).end();
         case 'disconnect':return res.status(pairing.disconnect(id,token)?204:409).end();
         default:return res.sendStatus(404);
       }
@@ -401,12 +409,10 @@ if (useWorkspaces) {
       return res.sendStatus(403);
     }
     try {
+      const authorised=providerAccess(req,res);
       const result=await connections.verify(req.workspace.id,req.params.provider,req.pairingActor,
-        compare ? ()=>stillAdmin(req.workspace) : undefined);
-      if(!await stillAdmin(req.workspace)){
-        connections.release(req.workspace.id,req.pairingActor);
-        return res.sendStatus(403);
-      }
+        authorised,compare);
+      if(!await authorised())return res.sendStatus(403);
       if(!result)return res.sendStatus(409);
       res.json(result);
     } catch {

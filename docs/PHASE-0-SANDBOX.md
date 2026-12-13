@@ -178,3 +178,31 @@ release and check no grant remains. Both contractors passed with intercepted
 Auth and provider responses, including rejection of a return after release.
 The browser covered picker logout, the API covered the grant lifecycle.
 No real consent, externally hosted callback or provider revocation tested.
+
+### Sign-out during connection setup · 13 December 02:06 UTC
+
+Local candidate: pairing, verification and the fixed Attio comparison
+re-read the session's admin membership before each provider request, not
+just at the end of the operation. Recheck local pairing ownership after
+the membership read. If membership is gone, discard that user's temporary
+grants in the selected workspace. A failed membership lookup stops the
+operation; it is not proof that consent has been revoked. There is still
+a window after the last check and an in-flight call cannot be recalled.
+
+Ad hoc rehearsal using the network-disabled local-expiry workspace
+fixture with GoTrue, PostgREST, the compiled workspace, Express routes and
+intercepted provider replies. Use the two test admins, different dummy
+account IDs, no preloaded tokens. Return the matching cookie and state
+to the callback, then finish in the same session. For each team and
+provider run three fresh sessions:
+
+1. Sign out locally from inside the first mock token response. Finish
+   refused the connection; no profile request followed.
+2. Finish successfully. Sign out from inside the first response during
+   Gmail verify or Attio compare. Both routes returned 403; no further
+   identity or record lookup followed.
+3. With no interruption, finish, verify Gmail or compare the fixed
+   Attio fixture and disconnect. Both returned verified results.
+
+All 12 scenarios passed. Zero sessions or enabled workers remained.
+This did not use provider accounts, real messages, or hosted sign-ins.

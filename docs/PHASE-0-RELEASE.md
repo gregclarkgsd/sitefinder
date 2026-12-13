@@ -5,6 +5,14 @@ prepared locally. No hosted review tables, change of Render settings,
 provider connection or approval to send. The new read-only demonstration
 does not certify the full tenant schema or writable personal review path.
 
+CI coverage: the four jobs on PR #25 at f938c91 do **not** compile the
+new register. The root build targets the legacy app. Until workflow
+changes are authorised separately, require the standard UI build and
+manual staging revision check in [the deployment guide](../deploy/README.md)
+in addition to green checks. The read-only service does not enable the
+[connection changes](PHASE-0-SANDBOX.md#sign-out-during-connection-setup--13-december-0206-utc).
+Those require independent provider approval.
+
 ## 13 December 2026, 00:55 UTC · live staging handover
 
 **Production stays on hold.** Keep the release tracks separate:
