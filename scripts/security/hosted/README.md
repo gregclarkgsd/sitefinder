@@ -343,6 +343,8 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
 - `bash scripts/security/hosted/offline.sh` runs the separate legacy and
   membership scenarios, fresh and restored staging, provider simulations,
   shared-queue concurrency and worker contract on a private local socket.
+  It disconnects before the workspace undo and before the receipt commit
+  in separate transactions, checks for partial data, then retries cleanly.
   Optionally set SF_PGTAP_SQL to a reviewed pgTAP SQL installation script.
   Native clusters stop on exit and leave temporary directories for inspection.
 

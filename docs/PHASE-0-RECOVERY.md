@@ -69,6 +69,21 @@ and no restored contractors, users or projects. The original dataset,
 address map and receipt-to-input mapping do not survive the exercise.
 These receipts cannot locate real records or recover an interrupted run.
 
+### Client disconnect and retry · 13 December 18:23 UTC
+
+The same offline command now exits the PostgreSQL client with an open
+transaction twice, on separate attempts: after both contractors saw their
+seven records but before undo, and after inserting all 68 receipts but
+before committing them. A [new connection](../scripts/security/staging/check-interruption.sql)
+found no users, memberships, contractors, business rows, tenant column
+on projects or review schema after either exit. A clean retry against that
+same database restored 14, held 54, rolled back and recorded all 68
+restricted receipts. This checks PostgreSQL transaction cleanup on client
+disconnect, not a machine crash or an ambiguous commit. A failed attempt
+has no durable receipt; do not assume it completed or resume mid-batch.
+
+### Suppression and identifier handling
+
 The source also checks each lead's recipient against the normalised
 suppression list. The snapshot carries a required boolean on lead rows,
 not a recipient, address token or matching suppression ID. Two lead-only

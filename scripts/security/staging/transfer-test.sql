@@ -267,6 +267,12 @@ begin
     reset role;
   end loop;
 end $$;
+-- Exit the client without issuing ROLLBACK after both views saw their
+-- records. PostgreSQL must unwind the data and schema when the socket closes.
+\if :{?disconnect_transfer}
+  \echo disconnecting-with-transfer-uncommitted
+  \q
+\endif
 -- Preserve the outcome, never the row data, across the simulated undo.
 select jsonb_agg(jsonb_build_object('receipt_id',receipt_id,'kind',kind,'hold',hold)) as receipts
 from pg_temp.transfer

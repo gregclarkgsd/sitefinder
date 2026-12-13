@@ -68,6 +68,15 @@ echo 'Upgrade ACLs unchanged; incomplete access rejected'
 pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
 createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
+restore=(psql -X -q -v ON_ERROR_STOP=1 -d sf_restore)
+for point in transfer receipts; do
+  result=$("${restore[@]}" -v "disconnect_$point=1" -f "$stage/transfer-test.sql")
+  [[ "$result" == *"disconnecting-with-$point-uncommitted"* ]] || {
+    echo "Did not reach $point interruption" >&2; exit 1;
+  }
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  echo "Client disconnected during $point; no partial restore or receipts"
+done
 psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/transfer-test.sql"
 psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/check-receipts.sql"
 echo 'Legacy transfer: masking, both contractor views, rollback and restricted receipts verified'

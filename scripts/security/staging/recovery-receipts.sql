@@ -24,4 +24,13 @@ alter table recovery_review.receipts enable row level security;
 revoke all on recovery_review.receipts from public,anon,authenticated,service_role;
 insert into recovery_review.receipts(receipt_id,kind,hold)
   select * from jsonb_to_recordset(:'receipts'::jsonb) r(receipt_id uuid,kind text,hold text);
+\if :{?disconnect_receipts}
+  do $$ begin
+    if (select count(*) from recovery_review.receipts)<>68 then
+      raise exception 'Expected the full uncommitted receipt set';
+    end if;
+  end $$;
+  \echo disconnecting-with-receipts-uncommitted
+  \q
+\endif
 commit;
