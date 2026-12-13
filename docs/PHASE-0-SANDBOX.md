@@ -206,3 +206,22 @@ provider run three fresh sessions:
 
 All 12 scenarios passed. Zero sessions or enabled workers remained.
 This did not use provider accounts, real messages, or hosted sign-ins.
+
+### Expiring setup links and temporary connections · 13 December 07:49 UTC
+
+Local only. The pairing owner receives a remaining duration from the
+server, not an account identifier. The Connections page discards the old
+status and reloads it on expiry, including the 5-minute consent link.
+An elapsed timer never refreshes a provider token or retries a write.
+Only server checks decide whether a grant is still usable.
+
+Rehearsal: use an intercepted provider transport for each synthetic admin
+and both providers. Advance the server clock by five minutes after start;
+the stale return is rejected. Pair again and verify a second actor sees
+busy, no lifetime and no available credential. At 30 minutes, verify
+returns no grant without a provider request. All four combinations passed.
+In Chromium, return paired with a short remaining duration, verify once,
+then return ready on the next status read. Confirm the verification message
+and verify button clear. Start again with a short-lived URL; check it
+disappears without opening it. Four combinations passed using simulated
+status responses. No real consent, account access or hosted deployment.

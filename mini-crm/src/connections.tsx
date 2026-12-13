@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Building2, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Read, Team } from "./projects";
@@ -30,7 +30,21 @@ type State = {
   compareTestContact?: boolean;
   gmailPairing?: PairState;
   attioPairing?: PairState;
+  gmailRemainingMs?: number;
+  attioRemainingMs?: number;
 };
+
+// Server durations avoid clock skew. Count from before the request so
+// a slow response cannot extend the visible life of a grant.
+function deadline(start: number, remaining: number, minutes: number) {
+  if (
+    !Number.isSafeInteger(remaining) ||
+    remaining < 0 ||
+    remaining > minutes * 60000
+  )
+    throw Error();
+  return start + remaining;
+}
 
 function AccountPairing({
   provider,
@@ -49,6 +63,15 @@ function AccountPairing({
   const brand = mail ? "Google" : "Attio";
   const target = providers[provider].target;
   const [link, setLink] = useState("");
+  const [linkDeadline, setLinkDeadline] = useState<number>();
+  useEffect(() => {
+    if (linkDeadline === undefined) return;
+    const timer = window.setTimeout(
+      refresh,
+      Math.max(0, linkDeadline - performance.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [linkDeadline, refresh]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [lifetime] = useState(() => new AbortController());
@@ -57,6 +80,7 @@ function AccountPairing({
     setPending(true);
     setError("");
     try {
+      const start = performance.now();
       const res = await read(
         team.id,
         "connections/" + provider + "/pair/" + action,
@@ -64,7 +88,8 @@ function AccountPairing({
       );
       if (!res.ok) throw Error();
       if (action === "start") {
-        const url = new URL((await res.json()).url);
+        const result = await res.json();
+        const url = new URL(result.url);
         if (
           url.origin + url.pathname !==
           (mail
@@ -72,6 +97,9 @@ function AccountPairing({
             : "https://app.attio.com/authorize")
         )
           throw Error();
+        const expires = deadline(start, result.remainingMs, 5);
+        if (expires <= performance.now()) return refresh();
+        setLinkDeadline(expires);
         setLink(url.href);
       } else refresh();
     } catch {
@@ -331,11 +359,16 @@ export function Connections({
 }) {
   const [state, set] = useState<State | null>();
   const [attempt, retry] = useState(0);
+  const refresh = useCallback(() => {
+    set(undefined);
+    retry((n) => n + 1);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
-    set(undefined);
+    let timer: number | undefined;
     async function load() {
       try {
+        const start = performance.now();
         const res = await read(
           team.id,
           "connections",
@@ -348,14 +381,35 @@ export function Connections({
           typeof result.admin !== "boolean"
         )
           throw Error();
-        if (!controller.signal.aborted) set(result);
+        if (controller.signal.aborted) return;
+        const expiries: number[] = [];
+        for (const provider of ["attio", "gmail"]) {
+          const pairing = result[provider + "Pairing"];
+          if (["waiting", "returned", "denied", "paired"].includes(pairing))
+            expiries.push(
+              deadline(
+                start,
+                result[provider + "RemainingMs"],
+                pairing === "paired" ? 30 : 5,
+              ),
+            );
+        }
+        if (expiries.length) {
+          const delay = Math.min(...expiries) - performance.now();
+          timer = window.setTimeout(refresh, Math.max(250, delay));
+          if (delay <= 0) return;
+        }
+        set(result);
       } catch {
         if (!controller.signal.aborted) set(null);
       }
     }
     void load();
-    return () => controller.abort();
-  }, [team.id, read, attempt]);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [team.id, read, attempt, refresh]);
   return (
     <>
       <div className="toolbar">
@@ -374,7 +428,7 @@ export function Connections({
         ) : !state ? (
           <p role="alert">
             Connections unavailable.{" "}
-            <Button variant="outline" onClick={() => retry((n) => n + 1)}>
+            <Button variant="outline" onClick={refresh}>
               Try again
             </Button>
           </p>
@@ -384,7 +438,7 @@ export function Connections({
           <div className="grid gap-4 lg:grid-cols-2">
             {(["attio", "gmail"] as const).map((provider) => (
               <Connection
-                key={team.id + ":" + provider}
+                key={team.id + ":" + provider + ":" + attempt}
                 provider={provider}
                 preview={preview}
                 compare={state.compareTestContact === true}
@@ -398,7 +452,7 @@ export function Connections({
                       ? state.gmailPairing
                       : state.attioPairing
                 }
-                refresh={() => retry((n) => n + 1)}
+                refresh={refresh}
               />
             ))}
           </div>

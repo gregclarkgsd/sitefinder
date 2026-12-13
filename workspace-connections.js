@@ -98,6 +98,13 @@ function temporaryPairing(accounts, busy, send, provider) {
       clear(id, owned(id, actor));
       disconnect(id, actor);
     },
+    // Only the owning session sees the remaining lifetime. Never return a
+    // provider credential, external account identifier or callback state.
+    remainingMs(id, actor) {
+      if (!actor || !eligible.has(id)) return;
+      const item = current(id) ?? owned(id, actor);
+      if (item?.actor === actor) return Math.max(0, item.expires - Date.now());
+    },
     status(id, token) {
       if (!eligible.has(id) || !token) return;
       const grant = current(id);

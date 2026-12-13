@@ -383,7 +383,7 @@ if (useWorkspaces) {
           if(!result)return res.sendStatus(409);
           const state=new URL(result.url).searchParams.get('state');
           res.cookie(name(state),result.cookie,{...cookie,maxAge:300000});
-          return res.json({url:result.url});
+          return res.json({url:result.url,remainingMs:pairing.remainingMs(id,token)});
         }
         case 'cancel':return res.status(pairing.cancel(id,token)?204:409).end();
         case 'finish':return res.status(await pairing.finish(id,token,providerAccess(req,res))?204:409).end();
@@ -397,7 +397,9 @@ if (useWorkspaces) {
     res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id,req.pairingActor)??[] : [],
       compareTestContact:compareTestContact && role==='admin' && req.pairingActor ? true : undefined,
       attioPairing:role==='admin' ? attioPairing?.status(id,req.pairingActor) : undefined,
-      gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.pairingActor) : undefined});
+      gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.pairingActor) : undefined,
+      attioRemainingMs:role==='admin' ? attioPairing?.remainingMs(id,req.pairingActor) : undefined,
+      gmailRemainingMs:role==='admin' ? pairingForGoogle?.remainingMs(id,req.pairingActor) : undefined});
   });
   app.post(['/api/workspace/connections/:provider/verify','/api/workspace/connections/:provider/compare'],requireSiteFinderAuth,async(req,res)=>{
     const compare=req.path.toLowerCase().replace(/\/$/,'').endsWith('/compare');
