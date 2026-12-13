@@ -1,0 +1,41 @@
+-- Already in the private disposable restore, no external access.
+do $$ begin
+  if current_database()<>'sf_recovery' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' then raise exception 'Offline only'; end if;
+  if exists(select from (values('anon'),('authenticated')) t(who)
+     where has_schema_privilege(who,'legacy_dispatch','usage')
+       or has_table_privilege(who,'legacy_dispatch.pending','select,insert,update,delete')
+       or has_function_privilege(who,'public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text)','execute')
+       or has_function_privilege(who,'public.finish_legacy_dispatch(uuid,text)','execute'))
+    then raise exception 'Client access to reservation'; end if;
+end $$;
+-- This fixed policy mailbox is ONLY a string in a detached test database.
+insert into public.outreach_mailbox_state(mailbox_email,connected_by,connected_at)
+  select 'sam.projects@gsdecorating.com',id,now() from auth.users;
+insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
+  select 'dispatch'||n,'Fictional '||n,'fixture',false from generate_series(1,4) n;
+insert into public.outreach_leads(project_id,project_name,status,recipient_email,sender_email,
+  approved_by,updated_by,approved_at,updated_at,send_claimed_at,attio_record_id)
+  select 'dispatch'||n,'Fictional '||n,'sending','buyer'||n||'@example.test',mailbox_email,
+    connected_by,connected_by,now(),now(),now(),'fictional'
+  from public.outreach_mailbox_state cross join generate_series(1,4) n;
+insert into public.outreach_communications(project_id,direction,channel,status,recipient_email,
+  sender_email,occurred_at,created_by)
+  select 'site43','outbound','email','sent','other'||n||'@example.test',
+    case when n=59 then upper(mailbox_email) else mailbox_email end,now(),connected_by
+  from public.outreach_mailbox_state cross join generate_series(1,59) n;
+create function fixture.attempt(n int,day_start timestamptz default date_trunc('day',now(),'Europe/London'))
+returns boolean language sql security invoker set search_path='' as $$
+  select public.reserve_legacy_dispatch(l.id,l.send_claimed_at,l.updated_at,l.sender_email,
+    day_start,l.updated_by,m.connected_at,l.project_id,l.recipient_email) is not null
+  from public.outreach_leads l join public.outreach_mailbox_state m on m.mailbox_email=l.sender_email
+  where l.project_id='dispatch'||n;
+$$;
+grant usage on schema fixture to service_role;
+set local role service_role;
+do $$ begin
+  if fixture.attempt(1,now()-interval '2 days') then raise exception 'Stale day'; end if;
+  if (select count(*) from public.outreach_leads l where l.project_id like 'dispatch%'
+      and (public.phase3_presend_check(array[l.id],l.sender_email,false,'test',0)->>'pass')::boolean)<>4
+    then raise exception 'Expected four concurrent preflight passes at 59'; end if;
+end $$;

@@ -29,6 +29,33 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 22:34 UTC · Legacy dispatch reservation, **offline only**. Before the
+  change a simulated busy mailbox still reached submission. Both manual
+  and follow-up handlers now require a one-use ticket. The SQL is an
+  [isolated proposal](../scripts/security/staging/legacy-dispatch.sql),
+  NOT installed or in migrations. Missing RPC means no send. Never deploy
+  the sender alone. The ticket stays pending on timeout, lost receipt or
+  changed state. There is no automatic expiry. A definitive rejection
+  requires a restored lead; success requires the matching communication.
+  With Node 22 and PostgreSQL 17 run `node scripts/security/rehearse-ledger.mjs`.
+  After ledger checks only the disposable restore gets the proposal.
+  Four leads passed preflight at 59; four independent PostgreSQL sessions
+  got one ticket. Unknown hold, stale day, late suppression, rejection,
+  stale receipt, replay and refusal at 60 passed. Node 164 and Deno 11
+  tests and build passed using the commands in the 14:41 entry. HTTP
+  interception and database tests are separate, not an integrated send.
+  Old writers cannot be assumed to honour the ticket. Keep delivery off
+  pending reconciliation of pre-existing claims, exclusive caller cutover,
+  operational recovery for unresolved tickets, reviewed database change,
+  rollback, provider acceptance and explicit approval. No workspace changes.
+
+- 22:27 UTC · [03695c0 on Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfhm5nb9u1s739je5tg)
+  matched all eight files and [four CI jobs](https://github.com/gregclarkgsd/sitefinder/actions/runs/49171818370).
+  Hosted operator `render-ui` with this revision and `--catchup --files`
+  passed both admins and both viewer selections (shortlist, API, MCP,
+  research, private files, notes, recovery). No sessions, active workers
+  or open jobs before or after. No new timed expiry or production test.
+
 - 22:20 UTC · Workspace shortlist candidate. API now supports the
   [personal catch-up and contact filters](../mini-crm/README.md) used by
   MCP. Node 22 `npm test` (163) and standard workspace build passed. Local

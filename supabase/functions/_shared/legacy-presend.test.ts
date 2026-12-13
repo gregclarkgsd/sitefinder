@@ -44,7 +44,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
       const body = {lead_id:base.id,revision:stamp,...(follow
         ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base)})};
       for (const scenario of ['dry_run','lead_ids','revoked','banned','other_sender','other_owner',
-          'late_owner','late_ban','denied','quota','cleared']) {
+          'late_owner','late_ban','denied','quota','busy','unavailable','unknown',
+          'rejected','log_failed','finish_failed','cleared']) {
         env.SITEFINDER_LEGACY_DELIVERY_OPERATORS = scenario==='revoked'?'':actor;
         const calls:string[] = [];
         globalThis.fetch = async (input,init) => {
@@ -60,6 +61,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           }
           if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/messages/send')) {
             calls.push('submission');
+            if (scenario==='unknown') throw Error('Simulated network failure');
+            if (scenario==='rejected') return new Response(null,{status:400});
             return Response.json({id:'fixture-receipt',threadId:'thread'});
           }
           if (url.origin === 'https://gmail.googleapis.com' && url.pathname.endsWith('/messages/fixture-receipt')) {
@@ -71,6 +74,15 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           }
           const row = (v:unknown)=>Response.json(req.headers.get('accept')==='application/json'?[v]:v);
           switch (url.pathname) {
+            case '/rest/v1/rpc/reserve_legacy_dispatch':
+              calls.push('reserve');
+              if(scenario==='unavailable') return new Response(null,{status:404});
+              return Response.json(scenario==='busy'?null:'00000000-0000-4000-8000-000000000002');
+            case '/rest/v1/rpc/finish_legacy_dispatch': {
+              const finish=await req.json();
+              calls.push('finish:'+finish.p_message);
+              return Response.json(scenario!=='finish_failed');
+            }
             case follow || calls.includes('sending') ? '/auth/v1/admin/users/'+actor : '/auth/v1/user':
               return Response.json({id:actor,email:scenario==='other_sender'?'other@gsdecorating.com':sender,
                 email_confirmed_at:stamp,is_anonymous:false,banned_until:scenario==='banned' ||
@@ -98,7 +110,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             }
             case '/rest/v1/outreach_communications':
               calls.push(req.method);
-              if (req.method==='POST') return new Response(null,{status:201});
+              if (req.method==='POST') return new Response(null,{status:scenario==='log_failed'?503:201});
               return new Response(null,{headers:{'content-range':scenario==='quota'?'0-59/60':'0-58/59'}});
             default: throw Error('Unexpected fixture path');
           }
@@ -109,8 +121,22 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           body:JSON.stringify({...body,...extra})});
         const response = await handlers[0](req);
         const result = await response.json();
+        const reserved=['policy','refresh','profile','sending','HEAD','reserve'];
+        if (['busy','unavailable','unknown','rejected','log_failed','finish_failed'].includes(scenario)) {
+          const stopped=scenario==='busy'||scenario==='unavailable';
+          const rejected=scenario==='rejected';
+          assert.deepEqual(calls,[...reserved,...(stopped?[]:['submission']),
+            ...(['finish_failed','log_failed'].includes(scenario)?['sent','POST']:[]),
+            ...(rejected?[lead.status,'finish:null']:scenario==='finish_failed'
+              ?['finish:fixture-receipt']:['reconciliation_required'])],scenario);
+          assert.equal(response.status,stopped?409:502);
+          assert.equal(result.email_sent,scenario==='unknown'?null:!stopped&&!rejected);
+          assert.equal(result.retry_safe,rejected);
+          assert.equal(result.reconciliation_required,!rejected);
+          continue;
+        }
         if (scenario==='cleared') {
-          assert.deepEqual(calls,['policy','refresh','profile','sending','HEAD','submission','sent','POST']);
+          assert.deepEqual(calls,[...reserved,'submission','sent','POST','finish:fixture-receipt']);
           assert.equal(response.status,200);
           assert.equal(result.email_sent,true);
           assert.equal(result.gmail_message_id,'fixture-receipt');

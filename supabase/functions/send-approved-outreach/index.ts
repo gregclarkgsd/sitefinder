@@ -13,6 +13,8 @@ import {
   isUnknownGmailFailureStatus,
   legacyClearance,
   legacyQuotaAvailable,
+  reserveLegacyDispatch,
+  finishLegacyDispatch,
 } from '../_shared/outreach-send-safety.js';
 
 const corsHeaders = {
@@ -431,7 +433,10 @@ Deno.serve(async req => {
       reconciliation_required:true, reconciliation_persisted:reconciliation.persisted,
     },409);
   }
-  if (!await legacyQuotaAvailable(db, senderEmail, clearedDay)) {
+  const ticket = await legacyQuotaAvailable(db, senderEmail, clearedDay)
+    ? await reserveLegacyDispatch(db, claim, senderEmail, clearedDay, actorId, mailbox.connected_at)
+    : null;
+  if (!ticket) {
     const message = 'Daily send allowance could not be confirmed. No email submitted. Review the claim.';
     const reconciliation = await markSendReconciliation(db, claim, actorId, message);
     return json({
@@ -450,7 +455,7 @@ Deno.serve(async req => {
     }, true);
   } catch (error) {
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    if (error instanceof GmailRequestError && error.outcomeUnknown) {
+    if (!(error instanceof GmailRequestError) || error.outcomeUnknown) {
       const reconciliation = await markSendReconciliation(
         db,
         claim,
@@ -491,16 +496,17 @@ Deno.serve(async req => {
         lead_status: reconciliation.persisted ? 'reconciliation_required' : 'unknown',
       }, 502);
     }
+    const released = await finishLegacyDispatch(db, ticket, null);
     return json({
-      error: message,
+      error: released ? message : 'Submission rejected. Review the mailbox reservation before retrying.',
       email_sent: false,
-      retry_safe: true,
-      reconciliation_required: false,
+      retry_safe: released,
+      reconciliation_required: !released,
       lead_id: lead.id,
     }, 502);
   }
 
-  if (!sent?.id) {
+  if (typeof sent?.id !== 'string' || !sent.id.trim() || sent.id === claim.lead.gmail_message_id) {
     const message = 'Gmail accepted the send request but returned no message identifier';
     const reconciliation = await markSendReconciliation(
       db,
@@ -639,6 +645,13 @@ Deno.serve(async req => {
     }, 502);
   }
 
+  if (!await finishLegacyDispatch(db, ticket, sent.id)) {
+    return json({
+      error: 'Email sent and recorded. Verify the mailbox reservation before continuing.',
+      email_sent: true, retry_safe: false, reconciliation_required: true,
+      gmail_message_id: sent.id, lead_id: lead.id, lead_status: 'sent',
+    }, 502);
+  }
   return json({
     ok: true,
     email_sent: true,

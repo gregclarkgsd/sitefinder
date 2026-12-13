@@ -1,0 +1,129 @@
+-- Offline candidate against the frozen single-company schema, not a migration.
+-- Never install this in workspace mode or expose the private table via REST.
+do $$ begin
+  if current_database()<>'sf_recovery' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' or to_regclass('public.tenants') is not null
+    or exists(select from pg_extension where extname in ('pg_cron','pg_net'))
+    then raise exception 'Disposable legacy restore only'; end if;
+end $$;
+
+create schema legacy_dispatch;
+revoke all on schema legacy_dispatch from public, anon, authenticated;
+grant usage on schema legacy_dispatch to service_role;
+create table legacy_dispatch.pending (
+  sender text primary key check (sender=lower(trim(sender)) and sender<>''),
+  ticket uuid unique not null default gen_random_uuid(),
+  lead_id uuid unique not null,
+  claimed_at timestamptz not null,
+  prior_message text,
+  claimed_step integer not null,
+  actor uuid not null,
+  project_id text not null,
+  recipient text not null,
+  reserved_at timestamptz not null default clock_timestamp()
+);
+alter table legacy_dispatch.pending enable row level security;
+revoke all on legacy_dispatch.pending from public, anon, authenticated, service_role;
+grant select,insert,delete on legacy_dispatch.pending to service_role;
+
+-- One in-flight request per mailbox, not a transaction held across Gmail.
+-- Never age out a pending ticket, including at midnight or on a worker crash.
+create function public.reserve_legacy_dispatch(p_lead uuid,p_claim timestamptz,p_version timestamptz,
+  p_sender text,p_day timestamptz,p_actor uuid,p_connected timestamptz,p_project text,p_recipient text)
+returns uuid language plpgsql security invoker set search_path='' as $$
+declare
+  r public.outreach_leads%rowtype;
+  token uuid;
+  policy jsonb;
+  used bigint;
+begin
+  if current_setting('transaction_isolation')<>'read committed' or
+      p_day is distinct from date_trunc('day',clock_timestamp(),'Europe/London')
+      or p_sender is null or p_sender<>lower(trim(p_sender))
+      or p_claim is null or p_claim<clock_timestamp()-interval '2 minutes'
+      or p_claim>clock_timestamp()+interval '5 seconds'
+    then return null; end if;
+  if not pg_try_advisory_xact_lock(73914,hashtext(p_sender)) then return null; end if;
+  if exists(select from legacy_dispatch.pending where sender=p_sender or lead_id=p_lead)
+    then return null; end if;
+  select * into r from public.outreach_leads where id=p_lead and status='sending'
+    and send_claimed_at=p_claim and updated_at=p_version and approved_by=p_actor
+    and approved_at is not null and updated_by=p_actor and lower(sender_email)=p_sender
+    and project_id=p_project and nullif(trim(recipient_email),'')=p_recipient and send_error is null
+    and last_reply_at is null and last_bounce_at is null and last_unsubscribe_at is null
+    and reply_message_id is null and reply_outcome is null
+    and attio_record_id is not null and attio_sync_error is null for update nowait;
+  if not found or exists(select from public.outreach_suppressions
+      where lower(trim(email))=lower(trim(r.recipient_email)))
+    or not exists(select from public.outreach_mailbox_state where mailbox_email=p_sender
+      and connected_by=p_actor and connected_at=p_connected and is_active)
+    then return null; end if;
+
+  -- A competing receipt may have committed since the Edge policy check.
+  policy:=public.phase3_presend_check(array[p_lead],p_sender,false,'reserve_legacy_dispatch',0);
+  if policy->'pass' is distinct from 'true'::jsonb or policy->'daily_cap' is distinct from '60'::jsonb
+    or policy->>'sender_email' is distinct from p_sender
+    or (policy->>'london_day_start')::timestamptz is distinct from p_day
+    then return null; end if;
+  -- Count every email including follow-ups, and also initial sends with
+  -- no corresponding communication at their recorded send time.
+  select count(*) into used from (
+    select 1 from public.outreach_communications c where lower(trim(c.sender_email))=p_sender
+      and direction='outbound' and channel='email' and status='sent' and occurred_at>=p_day
+    union all
+    select 1 from public.outreach_leads l where lower(trim(l.sender_email))=p_sender
+      and sent_at>=p_day and not exists(select from public.outreach_communications c
+        where c.outreach_lead_id=l.id and lower(trim(c.sender_email))=p_sender
+        and c.direction='outbound' and c.channel='email' and c.status='sent' and c.occurred_at=l.sent_at)
+  ) deliveries;
+  if used>=60 or p_day<>date_trunc('day',clock_timestamp(),'Europe/London') then return null; end if;
+  insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step)
+    values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step)
+    on conflict do nothing returning ticket into token;
+  return token;
+end $$;
+
+-- A null message is only for a definitive rejection after the exact
+-- pre-claim state has been restored. Unknown outcomes never call finish.
+create function public.finish_legacy_dispatch(p_ticket uuid,p_message text)
+returns boolean language plpgsql security invoker set search_path='' as $$
+declare
+  pending legacy_dispatch.pending%rowtype;
+  lead public.outreach_leads%rowtype;
+begin
+  -- Tickets are immutable. The final conditional DELETE arbitrates two
+  -- finishers; the service has no UPDATE grant on this table.
+  select * into pending from legacy_dispatch.pending where ticket=p_ticket;
+  if not found then return false; end if;
+  select * into lead from public.outreach_leads where id=pending.lead_id
+    and project_id=pending.project_id and lower(sender_email)=pending.sender
+    and lower(recipient_email)=pending.recipient and updated_by=pending.actor
+    and approved_by=pending.actor and send_claimed_at is null and send_error is null
+    and updated_at>=pending.claimed_at for update nowait;
+  if not found then return false; end if;
+  if p_message is null then
+    if lead.status not in ('approved','sent','followup_due') or
+      lead.gmail_message_id is distinct from pending.prior_message or
+      lead.follow_up_step<>greatest(0,pending.claimed_step-1) or
+      (lead.status='approved' and (lead.gmail_message_id is not null or lead.sent_at is not null)) or
+      (lead.status<>'approved' and (lead.sent_at is null or lead.sent_at>=pending.claimed_at
+        or lead.gmail_message_id is null or lead.next_follow_up_at is null)) or
+      exists(select from public.outreach_communications where outreach_lead_id=lead.id
+        and direction='outbound' and occurred_at>=pending.claimed_at)
+      then return false; end if;
+  elsif p_message='' or p_message=pending.prior_message or lead.status<>'sent'
+    or lead.follow_up_step<>pending.claimed_step or lead.gmail_message_id is distinct from p_message
+    or not exists(select from public.outreach_communications where outreach_lead_id=lead.id
+      and direction='outbound' and channel='email' and status='sent' and provider='gmail'
+      and provider_message_id=p_message and occurred_at>=pending.claimed_at
+      and sender_email=pending.sender and recipient_email=pending.recipient
+      and created_by=pending.actor and project_id=pending.project_id)
+    then return false;
+  end if;
+  delete from legacy_dispatch.pending where ticket=p_ticket;
+  return found;
+end $$;
+revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text),
+  public.finish_legacy_dispatch(uuid,text) from public,anon,authenticated;
+grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text),
+  public.finish_legacy_dispatch(uuid,text) to service_role;

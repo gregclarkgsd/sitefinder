@@ -1,7 +1,8 @@
 // Disposable fixture only. No project link, external backup, hosted database,
 // caller-provided connection or real ledger statements.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
@@ -146,6 +147,22 @@ try {
   verify('before');
   assert.equal(originalMatches(),'t');
   console.log('PASS both recoveries matched original versions, names and statement arrays');
+  // Only the disposable restored copy, after all repair and rollback checks.
+  const restored = psql('sf_recovery');
+  const fixture = name => run('psql',[...restored,'-1','-f',join(stage,name+'.sql')]);
+  fixture('legacy-dispatch');
+  fixture('legacy-dispatch-fixture');
+  const races = await Promise.allSettled([1,2,3,4].map(n=>promisify(execFile)('psql',[
+    ...restored,'-c','set role service_role; select fixture.attempt('+n+')'],
+    {cwd,env,encoding:'utf8',timeout:10000})));
+  const results = races.map(r=>{
+    if(r.status==='rejected') throw r.reason;
+    return r.value.stdout.trim();
+  });
+  assert.deepEqual(results.sort(),['f','f','f','t']);
+  console.log('PASS four distinct preflights at 59, one durable reservation');
+  fixture('legacy-dispatch-outcomes');
+  console.log('PASS unknown, rejection, receipt, replay and last-slot checks');
 } finally {
   run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
   assert.match(cwd,/^\/tmp\/sf-ledger-[a-zA-Z0-9]{6}$/);

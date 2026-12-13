@@ -1,0 +1,53 @@
+-- Terminal-state tests in the same disposable database as the race.
+do $$ begin
+  if current_database()<>'sf_recovery' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' then raise exception 'Offline only'; end if;
+end $$;
+update legacy_dispatch.pending set reserved_at=now()-interval '3 days';
+set local role service_role;
+do $$
+declare
+  hold legacy_dispatch.pending%rowtype;
+  other int;
+begin
+  select * into strict hold from legacy_dispatch.pending;
+  other:=case when hold.project_id='dispatch1' then 2 else 1 end;
+  if fixture.attempt(other) or public.finish_legacy_dispatch(hold.ticket,null)
+    or public.finish_legacy_dispatch(hold.ticket,'missing')
+    then raise exception 'Released an unresolved reservation'; end if;
+
+  -- Definitive rejection: exact initial claim reset, matching ticket only.
+  update public.outreach_leads set status='approved',send_claimed_at=null,updated_at=now()
+    where id=hold.lead_id;
+  if public.finish_legacy_dispatch(gen_random_uuid(),null) then raise exception 'Wrong ticket'; end if;
+  if not public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Rejection failed'; end if;
+  if public.finish_legacy_dispatch(hold.ticket,null) then raise exception 'Replayed rejection'; end if;
+
+  -- A late opt-out must still block inside the serialized policy check.
+  insert into public.outreach_suppressions(email,reason,created_by)
+    values('buyer'||other||'@example.test','synthetic',hold.actor);
+  if fixture.attempt(other) then raise exception 'Missed suppression'; end if;
+  delete from public.outreach_suppressions where email='buyer'||other||'@example.test';
+
+  -- Simulate a follow-up after an older first send. The old receipt must
+  -- not close the new reservation. Its first-touch time stays unchanged.
+  update public.outreach_leads set sent_at=now()-interval '10 days',
+    gmail_message_id='first', follow_up_step=1 where project_id='dispatch'||other;
+  if fixture.attempt(other) is not true then raise exception 'Expected replacement'; end if;
+  select * into strict hold from legacy_dispatch.pending;
+  update public.outreach_leads set status='sent',send_claimed_at=null,
+    gmail_message_id='second',updated_at=now() where id=hold.lead_id;
+  if public.finish_legacy_dispatch(hold.ticket,'second') or public.finish_legacy_dispatch(hold.ticket,null)
+    then raise exception 'Missing communication allowed release'; end if;
+  insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,
+      provider,provider_message_id,sender_email,recipient_email,occurred_at,created_by)
+    values(hold.project_id,hold.lead_id,'outbound','email','sent','gmail','second',
+      hold.sender,hold.recipient,now(),hold.actor);
+  if public.finish_legacy_dispatch(hold.ticket,'first') then raise exception 'Stale message'; end if;
+  if not public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Receipt rejected'; end if;
+  if public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Replayed message'; end if;
+  if exists(select from legacy_dispatch.pending) then raise exception 'Remaining reservation'; end if;
+  select substring(project_id from '[0-9]+$')::int into strict other
+    from public.outreach_leads where status='sending' order by project_id limit 1;
+  if fixture.attempt(other) is not false then raise exception 'Exceeded last slot'; end if;
+end $$;
