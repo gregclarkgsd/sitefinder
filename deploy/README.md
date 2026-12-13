@@ -2,13 +2,19 @@
 
 [Workspace](https://sitefinder-workspace-staging.onrender.com/workspace/) ·
 [Health](https://sitefinder-workspace-staging.onrender.com/health) ·
-[CI for deployed code](https://github.com/gregclarkgsd/sitefinder/actions/runs/49087243084)
+[CI for deployed code](https://github.com/gregclarkgsd/sitefinder/actions/runs/49103131232)
 
 First deployment 13 December 2026, 00:53 UTC. Free Frankfurt service,
 manual deploy, not managed by Blueprint. **Do not create another service.**
 Read the health revision, not the latest branch tip, to identify the release.
 
-13 December 2026, 08:32 UTC: [manual deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf5fiom7kps73d9hda0)
+13 December 2026, verified at 12:13 UTC: [manual deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf8da6tlv9c73cntk60)
+of ace4abb8d8a14a01f69dbf44ccef3f3518399dc6. Both admins and both viewer
+selections passed the signed-in walkthrough. Workspace history, catch-up
+and private fixtures read-only; external connections off. The legacy
+cache and Edge candidates are not running in this service.
+
+Earlier, 13 December 2026, 08:32 UTC: [manual deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf5fiom7kps73d9hda0)
 of 008633b6e77299a6a38b81f7c406282dce549426. Health and configuration
 matched, read-only history, catch-up and files enabled, provider setup off.
 See the [release record](../docs/PHASE-0-RELEASE.md) for acceptance status.

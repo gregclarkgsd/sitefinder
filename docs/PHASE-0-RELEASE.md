@@ -1,5 +1,29 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 12:18 UTC · Render verified, synthetic only
+
+The [deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf8da6tlv9c73cntk60)
+and [green CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49103131232)
+match ace4abb8d8a14a01f69dbf44ccef3f3518399dc6. The hosted walkthrough
+passed at 12:13 UTC: both admins and both viewer selections, 12 research
+rows per contractor, correct history, catch-up, files, notes, API, MCP,
+browser recovery and logout. The one-hour expiry run was on 008633b.
+
+[Deployed viewer revocation](../scripts/security/hosted/README.md#hosted-browser-interruption-and-worker-exercise)
+passed both directions with the updated test operator. Initially both
+pre-removal events arrived but in reverse order; after serial confirmation
+each reconnect cleared the revoked drawer, retained the other workspace
+and denied the removed file, project and MCP request on Render. Worker
+and delayed file tests used a loopback API with hosted Supabase.
+Final readback: five users, four memberships, two projects, two restored
+notes, two private fixtures, 30 synthetic runs (24 before), zero sessions,
+active workers or pending jobs. Staging advisors: informational only.
+
+No production change, external account or delivery. Neither provider pair
+exists yet. Keep the [sandbox requirements](PHASE-0-SANDBOX.md), historical
+ownership, source rights, authorised masked restore, migration ledger and
+deployed function reconciliation open. [Release order](#release-order-and-stop-conditions).
+
 ## 13 December 2026, 11:19 UTC · combined staging isolation
 
 [86d9135 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49102236290)

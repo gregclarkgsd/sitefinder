@@ -78,29 +78,46 @@ export async function expectMarkers(seen,expected) {
   assert.deepEqual(seen.map(r=>[r.id,r.tenant_id]),expected.map(r=>[r.id,r.tenant_id]));
 }
 
-// The final allowed marker is an ordered positive control for the denied one.
+// Deliveries to different tenants can arrive in either order. Confirm each
+// initial marker separately. After revocation, also require an independent
+// receipt for the denied marker before issuing the viewer's positive control.
 export async function viewerRevocation(clients,teams,revoke) {
-  const viewer=clients[2],seen=[];
-  async function pair() {
-    const a=await marker(clients[0],teams[0]);
-    const b=await marker(clients[1],teams[1]);
-    return [a,b];
+  const viewer=clients[2],seen=[],owner=clients[0],ownerSeen=[],ownerExpected=[];
+  async function confirmOwner(){
+    ownerExpected.push(await marker(owner,teams[0]));
+    await expectMarkers(ownerSeen,ownerExpected);
+    return ownerExpected.at(-1);
+  }
+  async function confirmRetained(visible,prior){
+    await confirmOwner();
+    const allowed=await marker(clients[1],teams[1]);
+    const expected=[...prior,allowed];
+    await expectMarkers(visible,expected);
+    // Keep listening through another delivery on the retained side. Never
+    // discard or filter a late foreign event before comparing exact IDs.
+    expected.push(await marker(clients[1],teams[1]));
+    await expectMarkers(visible,expected);
+    return expected;
   }
   try {
-    await observe(viewer,seen);
-    const before=await pair();
+    await Promise.all([observe(owner,ownerSeen),observe(viewer,seen)]);
+    const before=[await confirmOwner()];
+    await expectMarkers(seen,before);
+    before.push(await marker(clients[1],teams[1]));
     await expectMarkers(seen,before);
     await revoke();
-    const [,allowed]=await pair();
-    await expectMarkers(seen,[...before,allowed]);
+    const retained=await confirmRetained(seen,before);
     await viewer.removeAllChannels();
     assert.equal(viewer.realtime.isConnected(),false);
+    await expectMarkers(seen,retained);
     const after=[];
     await observe(viewer,after);
-    const [,again]=await pair();
-    await expectMarkers(after,[again]);
+    const expected=await confirmRetained(after,[]);
+    await Promise.all([viewer.removeAllChannels(),owner.removeAllChannels()]);
+    await expectMarkers(after,expected);
+    await expectMarkers(ownerSeen,ownerExpected);
   } finally {
-    await viewer.removeAllChannels();
+    await Promise.all([viewer.removeAllChannels(),owner.removeAllChannels()]);
   }
 }
 

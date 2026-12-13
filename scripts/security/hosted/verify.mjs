@@ -17,7 +17,7 @@ const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionIn
 const clients=[];
 let server;
 let step='configuration';
-async function verify({ref,key,accounts,reconnect=false,removedIndex=0}) {
+async function verify({ref,key,accounts,reconnect=false,removedIndex=0,checkRevision}) {
   assert.ok(removedIndex===0 || (removedIndex===1 && reconnect));
   const url=stageURL(ref);
   assert.match(key,/^sb_publishable_[A-Za-z0-9_-]+$/);
@@ -32,7 +32,7 @@ async function verify({ref,key,accounts,reconnect=false,removedIndex=0}) {
   const graph=await gql.json();
   assert.equal(graph.data == null,true);
   assert.match(graph.errors[0].message,/pg_graphql extension is not enabled/i);
-  const api=await startApi(ref,key,undefined,reconnect,reconnect);
+  const api=await startApi(ref,key,undefined,reconnect&&!checkRevision,reconnect);
   server=api.server;
   const base=api.base;
   const tokens=[];
@@ -162,7 +162,8 @@ async function verify({ref,key,accounts,reconnect=false,removedIndex=0}) {
     [removedTeam,retainedTeam],revoke);
   if(reconnect){
     const {duringOutage}=await import('./viewer-outage.mjs');
-    await duringOutage({url,base,viewer:accounts[2],removedIndex,exercise,mark:label=>{step=label}});
+    await duringOutage({url,base,viewer:accounts[2],removedIndex,exercise,mark:label=>{step=label},
+      checkRevision,key,viewerToken:tokens[2]});
   }else await exercise();
   console.log('PASS membership removed while a verified fixture was in flight');
   console.log('PASS active viewer subscription revocation and reconnection');

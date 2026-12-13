@@ -14,8 +14,13 @@ const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
   const history=process.argv[3]==='--history';
-  const reconnect=mode==='check' && ['--reconnect','--reconnect-birch'].includes(process.argv[3]) && process.argv.length===4;
-  const removedIndex=reconnect && process.argv[3]==='--reconnect-birch' ? 1 : 0;
+  const direction=process.argv[3];
+  const check=mode==='check' && ['--reconnect','--reconnect-birch'].includes(direction);
+  const reconnect=check && [4,5].includes(process.argv.length);
+  const removedIndex=reconnect && direction==='--reconnect-birch' ? 1 : 0;
+  const deployedCheck=reconnect && process.argv.length===5;
+  const checkRevision=deployedCheck?process.argv[4]:undefined;
+  if(deployedCheck)insist(/^[a-f0-9]{40}$/.test(checkRevision));
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const rendered=mode==='render' || viewer || browserOnRender;
@@ -32,7 +37,7 @@ async function launch(mode){
   insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
   if(mode==='workspace' || browserOnRender || reconnect){
     const {accessSync}=await import('node:fs');
-    if(!browserOnRender) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
+    if(!browserOnRender && !deployedCheck) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
     accessSync(process.env.SF_TEST_CHROMIUM);
     const {createRequire}=await import('node:module');
     createRequire(import.meta.url).resolve('playwright');
@@ -86,6 +91,11 @@ async function launch(mode){
     return;
   }
   insist(users.size===5);
+  if(deployedCheck){
+    step='Render isolation target';
+    const {verifyTarget}=await import('./render.mjs');
+    insist(await verifyTarget({url,key,revision:checkRevision,files:true}));
+  }
   let deployed,catchup=false;
   if(rendered){
     step='Render revision and configuration';
@@ -134,7 +144,7 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,reconnect,removedIndex,renderRevision:browserOnRender?revision:undefined})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

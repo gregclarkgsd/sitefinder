@@ -6,7 +6,11 @@ Never run the hosted steps in CI or against a project with real users.
 
 ## Deployed Render service
 
-**Current: 13 Dec 2026 09:49 UTC.** The [timed combined run](#natural-expiry-during-the-combined-walkthrough)
+**Current: 13 Dec 2026 12:13 UTC.** The combined Render walkthrough
+passed on ace4abb8d8a14a01f69dbf44ccef3f3518399dc6 with --catchup --files.
+No timed expiry flag in this run. See the [release record](../../../docs/PHASE-0-RELEASE.md).
+
+**Earlier: 13 Dec 2026 09:49 UTC.** The [timed combined run](#natural-expiry-during-the-combined-walkthrough)
 passed on 008633b6e77299a6a38b81f7c406282dce549426. All three flags
 enabled, one rotation per human. Both admins and both viewer selections
 passed natural expiry, renewal, original token denial and logout, then the
@@ -15,6 +19,26 @@ deadline. Readback: zero sessions, active workers or pending runs; four
 memberships intact. Do not repeat without approval.
 
 ### Hosted browser interruption and worker exercise
+
+**Render variant, 13 Dec 12:18 UTC:** after the same idle checks and
+worker binding below, append the exact 40-character deployed SHA to
+either reconnect command. Use a separate clean run per direction. Example:
+
+```sh
+node scripts/security/hosted/operator.mjs check --reconnect ace4abb8d8a14a01f69dbf44ccef3f3518399dc6
+```
+
+This pins Render health, configuration, browser, viewer project, file
+and MCP requests. No build folder needed in this mode. The interrupted
+socket belongs to the deployed browser; the active subscription is a
+second viewer session. Worker actions and the controlled in-flight file
+delay remain on the operator's loopback API using hosted Supabase.
+The published file endpoint is tested before and after revocation,
+not delayed in transit. Restore and close after each direction.
+Both directions passed on ace4abb. An earlier attempt received both
+initial markers in reverse order before any removal. The operator now
+waits for each receipt separately and confirms the removed side's
+marker on an independent owner subscription.
 
 13 Dec, 11:12–11:19 UTC. Hosted Supabase, **loopback** app/API from
 86d9135, no Render deployment implied. Use the operator preflight, bind,

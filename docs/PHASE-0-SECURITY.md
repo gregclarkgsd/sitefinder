@@ -577,8 +577,10 @@ bindings remained. No hosted update or password rotation.
    note, research and recovery for all four selections. Zero sessions,
    active workers or open runs afterwards. The [hosted browser interruption](../scripts/security/hosted/README.md#hosted-browser-interruption-and-worker-exercise)
    passed both directions using the loopback client, in-flight revocation,
-   real hosted Realtime and synthetic workers. One initial sequence failure
-   remains unexplained. Verify clean/upgrade paths and Render at the release head.
+   real hosted Realtime and synthetic workers. At 12:18 UTC the deployed
+   ace4abb client also passed both directions after correcting an initial
+   marker ordering assumption. See the release record for precise coverage.
+   Revalidate the final production candidate separately.
 
 ## Immediate containment
 
