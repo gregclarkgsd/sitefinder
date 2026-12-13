@@ -369,6 +369,7 @@ export function verifyMigrationSnapshot(snapshot, localFilenames, state = 'befor
   if (errors.length) throw new Error(`Migration ${state} fingerprint does not match:\n- ${errors.join('\n- ')}`);
   return {
     state,
+    strength,
     remoteCount: expectedRemoteForState(state).length,
     localCount: localFiles.length,
     localOnlyMigration: REQUIRED_LOCAL_ONLY_MIGRATION,
@@ -404,6 +405,9 @@ function cli() {
   if (nonFiles.length) throw new Error(`Migration directory contains non-file SQL entries: ${nonFiles.join(', ')}`);
   const localFilenames = migrationEntries.map((entry) => entry.name);
   const report = verifyMigrationSnapshot(snapshot, localFilenames, state);
+  if (frozen >= 0 && report.strength !== 'timestamp') {
+    throw new Error('Frozen repair requires a migration list. A mapping is a separate audit record, not a ledger snapshot.');
+  }
   verifyBaselineBytes(migrationsDirectory);
   if (frozen >= 0 && (report.pendingMigrations.length || report.pairedOutsideBaseline.length)) {
     throw new Error('Frozen repair requires only the 30 baseline files. Stop; do not repair from this checkout.');

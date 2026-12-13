@@ -71,14 +71,18 @@ test('frozen CLI checks SQL bytes and excludes extra migrations in every repair 
   for (const file of expectedLocalFiles) {
     copyFileSync(join('supabase/migrations', file), join(root, file));
   }
-  function run(state, extra = '', frozen = true) {
-    writeFileSync(snapshot, stateTable(state) + extra);
+  function run(state, extra = '', frozen = true, listing = stateTable(state)) {
+    writeFileSync(snapshot, listing + extra);
     return spawnSync(process.execPath, [
       'scripts/verify-supabase-migration-drift.mjs', ...(frozen ? ['--frozen'] : []),
       '--state', state, snapshot, root,
     ], { encoding: 'utf8' });
   }
   const states = ['before', 'intermediate', 'after'];
+  const mapping = run('before', '', true, exactSnapshot);
+  assert.notEqual(mapping.status, 0);
+  assert.match(mapping.stderr, /requires a migration list/);
+  assert.equal(run('before', '', false, exactSnapshot).status, 0);
   for (const state of states) {
     const result = run(state);
     assert.equal(result.status, 0, result.stderr);
@@ -131,6 +135,23 @@ test('accepts and distinguishes intermediate and after repair states', () => {
   const after = stateTable('after');
   assert.equal(verifyMigrationSnapshot(intermediate, expectedLocalFiles, 'intermediate').remoteCount, 50);
   assert.equal(verifyMigrationSnapshot(after, expectedLocalFiles, 'after').remoteCount, 30);
+});
+
+test('partial additions or removals never qualify for a repair or recovery checkpoint', () => {
+  const additions = [...expectedLocalVersions].sort();
+  const assertStop = (added, removed) => {
+    const migrations = [
+      ...alreadyPairedVersions.map(local => ({local, remote: local})),
+      ...additions.map((local, i) => ({local, remote: i < added ? local : ''})),
+      ...expectedOldRemote.slice(removed).map(remote => ({local: '', remote})),
+    ];
+    for (const state of ['before', 'intermediate', 'after']) {
+      assert.throws(() => verifyMigrationSnapshot(JSON.stringify({migrations}), expectedLocalFiles, state),
+        /remote history:/, `added=${added}, removed=${removed}, state=${state}`);
+    }
+  };
+  for (let i = 1; i < additions.length; i++) assertStop(i, 0);
+  for (let i = 1; i < expectedOldRemote.length; i++) assertStop(additions.length, i);
 });
 
 test('rejects impossible paired and unpaired CLI row topology in every state', () => {

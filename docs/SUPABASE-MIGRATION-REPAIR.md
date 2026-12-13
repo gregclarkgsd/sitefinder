@@ -113,7 +113,9 @@ those 9.
      --frozen --state before /secure/path/migration-list-before.json
    ```
 
-   A JSON snapshot may use the explicit, audit-friendly shape:
+   Recapture the CLI listing from the verified target for every decision.
+   The offline guard cannot verify its origin or freshness. A separate
+   semantic mapping for diagnostic review **without** `--frozen` may use:
 
    ```json
    {
@@ -125,8 +127,9 @@ those 9.
 
    The tool accepts the CLI's JSON output and ANSI/backtick-decorated
    `LOCAL │ REMOTE │ TIME` tables. It requires the real before-state shape:
-   20 remote-only rows and 21 local-only rows. A JSON mapping is the stronger
-   semantic audit record. The guard rejects missing, added, malformed,
+   20 remote-only rows, 21 local-only rows and nine pairs. A JSON mapping
+   alone cannot establish the ledger state, even with the exact 29 expected
+   entries. The frozen guard rejects it. The guard rejects missing, added, malformed,
    truncated, or duplicate versions; missing local columns; changed filenames;
    and changed mappings. It never connects to Supabase or performs a repair.
 
@@ -140,6 +143,12 @@ database” for an explicit connection URL even though the database is local.
 It uses only copies of the 30 named, hash-checked files. Neither pending
 migration is included. The 03f0057 checkout itself contains 32 files; do
 not use that checkout for a hosted repair.
+
+The separate `node --test verify-supabase-migration-drift.test.js` check
+rejects each incomplete prefix of the two batches (20 additions scenarios,
+19 removal scenarios) at all three checkpoints, including a partial addition
+that happens to leave 30 rows. No repair or normal recovery is safe from
+an unrecognised state; stop for incident review.
 
 The real CLI produced these results on a fictional ledger:
 
