@@ -23,6 +23,8 @@ Deno.serve(async req => {
   if (blocked) return blocked;
   const startedAt = Date.now();
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled')
+    return json({ error: 'Legacy email delivery is disabled' }, 503);
   const cronSecret = Deno.env.get('OUTREACH_CRON_SECRET');
   if (!cronSecret || req.headers.get('x-sitefinder-cron-secret') !== cronSecret) {
     return json({ error: 'Unauthorised' }, 401);
@@ -34,7 +36,7 @@ Deno.serve(async req => {
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const { data: due, error, count } = await db
     .from('outreach_leads')
-    .select('id,follow_up_step,gmail_message_id', { count: 'exact' })
+    .select('id,follow_up_step,gmail_message_id,updated_at', { count: 'exact' })
     .in('status', ['sent', 'followup_due'])
     .eq('follow_up_enabled', true)
     .lt('follow_up_step', 2)
@@ -60,7 +62,7 @@ Deno.serve(async req => {
           'Content-Type': 'application/json',
           'x-sitefinder-cron-secret': cronSecret,
         },
-        body: JSON.stringify({ lead_id: lead.id, mode: 'followup' }),
+        body: JSON.stringify({ lead_id: lead.id, mode: 'followup', revision: lead.updated_at, step: lead.follow_up_step }),
         signal: AbortSignal.timeout(requestTimeout),
       });
       const responseText = await response.text();
@@ -69,6 +71,11 @@ Deno.serve(async req => {
         body = responseText ? JSON.parse(responseText) : {};
       } catch {
         body = { error: `Send function returned a non-JSON response (${response.status})` };
+      }
+      if (body?.ok === true && (body.lead_id !== lead.id ||
+          body.follow_up_step !== lead.follow_up_step + 1 ||
+          !body.gmail_message_id || body.gmail_message_id === lead.gmail_message_id)) {
+        throw new Error('Follow-up receipt does not match the requested step');
       }
       results.push({
         lead_id: lead.id,
@@ -91,6 +98,9 @@ Deno.serve(async req => {
           : {}),
       });
     }
+    // A failed or uncertain message stops this run; never advance to the
+    // next recipient when the sending service cannot confirm its state.
+    if (!results.at(-1)?.ok) break;
   }
   const totalDue = Number(count ?? due?.length ?? 0);
   const summary = summariseFollowupResults(results, totalDue);

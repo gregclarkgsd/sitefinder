@@ -67,7 +67,9 @@ test('outreach requires all three reads; successful empty records remain distinc
 });
 
 test('a first send must have no previous activity at both approval and claim', () => {
-  const fields = ['gmail_message_id','gmail_thread_id','sent_at','last_reply_at'];
+  const fields = ['gmail_message_id','gmail_thread_id','gmail_rfc_message_id','sent_at',
+    'next_follow_up_at','last_reply_at','last_bounce_at','last_unsubscribe_at',
+    'reply_message_id','reply_outcome','send_claimed_at','send_error'];
   const guards = [];
   requireNoPriorContact({is(field,value){guards.push(field);assert.equal(value,null);return this}});
   assert.deepEqual(guards,fields);

@@ -1,4 +1,5 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { canonicalCcsSiteId } from '../_shared/sync-safety.js';
@@ -63,7 +64,11 @@ async function queryRecords(token: string, object: string, filter: Record<string
     method: 'POST',
     body: JSON.stringify({ filter, limit: 10 }),
   });
-  return Array.isArray(body?.data) ? body.data : [];
+  if (!Array.isArray(body?.data) || body.data.length > 1 ||
+      body.data.some((row: unknown) => !recordId(row))) {
+    throw new Error('Attio search was incomplete or ambiguous. Review the match before creating a record.');
+  }
+  return body.data;
 }
 
 async function createRecord(token: string, object: string, values: Record<string, unknown>) {
@@ -71,7 +76,8 @@ async function createRecord(token: string, object: string, values: Record<string
     method: 'POST',
     body: JSON.stringify({ data: { values } }),
   });
-  return body?.data;
+  if (!recordId(body?.data)) throw new Error('Attio did not confirm the new record');
+  return body.data;
 }
 
 async function findOrCreateCompany(token: string, companyName: string, email: string) {
@@ -175,6 +181,9 @@ Deno.serve(async (req: Request) => {
   if (blocked) return blocked;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled' ||
+      Deno.env.get('SITEFINDER_LEGACY_LEAD_SYNC') !== 'enabled')
+    return json({ error: 'Legacy outreach handoff is disabled' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -192,13 +201,16 @@ Deno.serve(async (req: Request) => {
   });
   const { data: userData, error: userError } = await userClient.auth.getUser();
   const userEmail = String(userData.user?.email || '').toLowerCase();
-  if (userError || !userEmail.endsWith('@gsdecorating.com')) {
+  if (userError || !userData.user?.email_confirmed_at || userData.user.is_anonymous ||
+      !userEmail.endsWith('@gsdecorating.com')) {
     return json({ error: 'Authorised GSD account required' }, 403);
   }
 
   let leadId = '';
+  let requestBody;
   try {
-    leadId = String((await req.json()).lead_id || '');
+    requestBody = await req.json();
+    leadId = String(requestBody.lead_id || '');
   } catch {
     return json({ error: 'Invalid request body' }, 400);
   }
@@ -209,9 +221,13 @@ Deno.serve(async (req: Request) => {
     .from('outreach_leads')
     .select(`
       id, project_id, project_name, recipient_email, recipient_name,
-      company_name, status, approved_at,
+      company_name, status, approved_at, approved_by, updated_at,
+      sender_email, email_subject, email_body, follow_up_enabled, follow_up_step,
+      gmail_message_id, gmail_thread_id, gmail_rfc_message_id, sent_at, next_follow_up_at,
+      last_reply_at, last_bounce_at, last_unsubscribe_at, reply_message_id, reply_outcome,
+      send_claimed_at, send_error,
       ccs_projects (
-        main_contractor, client, local_authority, address,
+        is_active, site_closed, outreach_disposition, main_contractor, client, local_authority, address,
         site_manager_name, site_manager_phone, marker_email,
         site_start_date, site_end_date, summary
       )
@@ -220,13 +236,24 @@ Deno.serve(async (req: Request) => {
     .single();
 
   if (leadError || !lead) return json({ error: 'Approved lead not found' }, 404);
-  if (!['approved', 'sent', 'replied'].includes(lead.status)) {
-    return json({ error: 'Lead must be approved before Attio sync' }, 409);
+  if (!await matchesApproval(lead, userData.user.id, requestBody) ||
+      !lead.sender_email.toLowerCase().endsWith('@gsdecorating.com')) {
+    return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
   }
 
+  const currentApproval = (query: any) => requireNoPriorContact(query
+    .eq('id', lead.id).eq('status', 'approved').eq('updated_at', lead.updated_at)
+    .eq('approved_by', lead.approved_by).eq('approved_at', lead.approved_at)
+    .eq('follow_up_step', 0));
   try {
     const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
-    const email = normaliseEmail(lead.recipient_email || project?.marker_email);
+    if (project?.is_active !== true || project.site_closed !== false || project.outreach_disposition !== 'open')
+      return json({error:'Review the project status before syncing this lead'},409);
+    const email = normaliseEmail(lead.recipient_email);
+    const {data: suppression, error: unavailable} = await db.from('outreach_suppressions')
+      .select('id').eq('email', email).maybeSingle();
+    if (unavailable || suppression)
+      return json({error:'Do-not-contact clearance required before Attio handoff'},409);
     const personName = normaliseName(lead.recipient_name || project?.site_manager_name);
     const companyName = normaliseName(lead.company_name || project?.main_contractor);
 
@@ -293,7 +320,7 @@ Deno.serve(async (req: Request) => {
     if (!projectRecordId) throw new Error('Attio returned no Project record identifier');
     const projectWebUrl = String(attioBody?.data?.web_url || '').trim() || null;
     const syncedAt = new Date().toISOString();
-    const { data: persistedLead, error: persistenceError } = await db.from('outreach_leads').update({
+    const { data: persistedLead, error: persistenceError } = await currentApproval(db.from('outreach_leads').update({
       attio_record_id: projectRecordId,
       attio_project_record_id: projectRecordId,
       attio_web_url: projectWebUrl,
@@ -303,7 +330,7 @@ Deno.serve(async (req: Request) => {
       attio_synced_at: syncedAt,
       attio_sync_error: null,
       updated_at: syncedAt,
-    }).eq('id', lead.id).select('id').maybeSingle();
+    })).select('id,updated_at').maybeSingle();
     if (persistenceError || !persistedLead) {
       throw new Error(
         `Attio Project ${projectRecordId} was written, but SiteFinder could not persist the link: ${
@@ -315,6 +342,7 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true,
       lead_id: lead.id,
+      revision: persistedLead.updated_at,
       attio_record_id: projectRecordId,
       attio_company_record_id: companyId || null,
       attio_person_record_id: personId || null,
@@ -328,10 +356,10 @@ Deno.serve(async (req: Request) => {
     });
   } catch (error) {
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    const { error: errorPersistenceError } = await db.from('outreach_leads').update({
+    const { error: errorPersistenceError } = await currentApproval(db.from('outreach_leads').update({
       attio_sync_error: message,
       updated_at: new Date().toISOString(),
-    }).eq('id', lead.id);
+    }));
     return json({
       error: message,
       ...(errorPersistenceError

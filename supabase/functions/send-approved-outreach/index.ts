@@ -1,4 +1,4 @@
-import { hasPriorContact, requireNoPriorContact } from '../_shared/initial-contact.js';
+import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -172,17 +172,21 @@ async function claimSend(
   let query = db
     .from('outreach_leads')
     .update(claimState.updates)
-    .eq('id', lead.id);
+    .eq('id', lead.id)
+    .eq('approved_by', lead.approved_by)
+    .eq('approved_at', lead.approved_at)
+    .eq('follow_up_enabled', lead.follow_up_enabled)
+    .eq('updated_at', lead.updated_at);
   if (isFollowUp) {
+    for (const field of stopFields) query = query.is(field, null);
     query = query
       .eq('status', lead.status)
+      .eq('gmail_thread_id', lead.gmail_thread_id)
+      .eq('gmail_message_id', lead.gmail_message_id)
       .eq('follow_up_step', Number(lead.follow_up_step || 0))
       .eq('next_follow_up_at', lead.next_follow_up_at);
   } else {
-    query = requireNoPriorContact(query.eq('status', 'approved'));
-  }
-  if (lead.updated_at) {
-    query = query.eq('updated_at', lead.updated_at);
+    query = requireNoPriorContact(query.eq('status', 'approved').eq('follow_up_step', 0));
   }
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw error;
@@ -251,6 +255,8 @@ Deno.serve(async req => {
   if (blocked) return blocked;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled')
+    return json({ error: 'Legacy email delivery is disabled' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -265,6 +271,20 @@ Deno.serve(async req => {
     && Deno.env.get('OUTREACH_CRON_SECRET')
     && cronSecret === Deno.env.get('OUTREACH_CRON_SECRET'),
   );
+  if (req.headers.has('x-sitefinder-cron-secret') && !isCron)
+    return json({ error: 'Unauthorised' }, 401);
+  let requestBody;
+  try {
+    requestBody = await req.json();
+  } catch {
+    return json({ error: 'Invalid request body' }, 400);
+  }
+  // The legacy scheduler cannot grant approval or initiate a conversation.
+  if (requestBody?.mode !== (isCron ? 'followup' : 'initial'))
+    return json({ error: 'Unsupported delivery request' }, 403);
+  const leadId = requestBody.lead_id;
+  if (typeof leadId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leadId))
+    return json({ error: 'Valid lead_id required' }, 400);
   let authenticatedUserId = '';
   if (!isCron) {
     const authorization = req.headers.get('Authorization') || '';
@@ -274,37 +294,35 @@ Deno.serve(async req => {
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
     const userEmail = String(userData.user?.email || '').toLowerCase();
-    if (userError || !userEmail.endsWith('@gsdecorating.com')) {
+    if (userError || !userData.user?.email_confirmed_at || userData.user.is_anonymous ||
+        !userEmail.endsWith('@gsdecorating.com')) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
     authenticatedUserId = String(userData.user?.id || '');
   }
 
-  let leadId = '';
-  let mode = 'initial';
-  try {
-    const requestBody = await req.json();
-    leadId = String(requestBody.lead_id || '');
-    mode = requestBody.mode === 'followup' ? 'followup' : 'initial';
-  } catch {
-    return json({ error: 'Invalid request body' }, 400);
-  }
-  if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json({ error: 'Valid lead_id required' }, 400);
-
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
-    .select('*')
+    .select('*,ccs_projects(is_active,site_closed,outreach_disposition)')
     .eq('id', leadId)
     .single();
   if (leadError || !lead) return json({ error: 'Outreach lead not found' }, 404);
-  const actorId = authenticatedUserId || String(lead.approved_by || lead.created_by || '');
-  if (!actorId) return json({ error: 'Outreach lead has no accountable GSD owner' }, 409);
-  if (!lead.attio_record_id) {
+  const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
+  if (project?.is_active !== true || project.site_closed !== false || project.outreach_disposition !== 'open')
+    return json({error:'Review the project status before sending'},409);
+  const isFollowUp = isCron;
+  const actorId = authenticatedUserId || String(lead.approved_by || '');
+  if (!actorId || !lead.updated_at || !(Date.parse(lead.approved_at) <= Date.now()) ||
+      (!isFollowUp && !await matchesApproval(lead, authenticatedUserId, requestBody))) {
+    return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
+  }
+  if (!lead.attio_record_id || lead.attio_sync_error ||
+      (!isFollowUp && Date.parse(lead.attio_synced_at) !== Date.parse(lead.updated_at))) {
     return json({ error: 'Complete the approved Attio Project handoff before sending email' }, 409);
   }
   const senderEmail = cleanHeader(lead.sender_email).toLowerCase();
-  if (!senderEmail.endsWith('@gsdecorating.com')) {
+  if (!singleMailbox(lead.sender_email) || !senderEmail.endsWith('@gsdecorating.com')) {
     return json({ error: 'Choose a connected GSD sending mailbox first' }, 409);
   }
   const { data: mailbox, error: mailboxError } = await db
@@ -316,7 +334,7 @@ Deno.serve(async req => {
   if (mailboxError || !mailbox) return json({ error: 'The selected GSD mailbox is not connected' }, 409);
 
   const recipient = cleanHeader(lead.recipient_email).toLowerCase();
-  if (!recipient || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) {
+  if (!singleMailbox(lead.recipient_email)) {
     return json({ error: 'A valid recipient email is required' }, 409);
   }
   const { data: suppression, error: suppressionError } = await db
@@ -338,21 +356,17 @@ Deno.serve(async req => {
     return json({ error: suppression ? `Do not contact: ${suppression.reason}` : `Lead is ${lead.status}` }, 409);
   }
 
-  const isFollowUp = mode === 'followup';
-  if (!isFollowUp && lead.status !== 'approved') {
-    return json({ error: 'The first email must be approved before sending' }, 409);
-  }
-  if (!isFollowUp && hasPriorContact(lead)) {
-    return json({ error: 'Prior email activity exists. Review the thread before contacting again.' }, 409);
-  }
   if (isFollowUp) {
-    if (!lead.follow_up_enabled || !['sent', 'followup_due'].includes(lead.status)) {
+    if (lead.follow_up_enabled !== true || !['sent', 'followup_due'].includes(lead.status) ||
+        !lead.gmail_message_id || !lead.gmail_thread_id || stopFields.some(field => lead[field] != null) ||
+        requestBody.revision !== lead.updated_at || requestBody.step !== lead.follow_up_step) {
       return json({ error: 'Follow-up is not enabled for this lead' }, 409);
     }
-    if (!lead.next_follow_up_at || new Date(lead.next_follow_up_at) > new Date()) {
+    if (!(Date.parse(lead.sent_at) < Date.parse(lead.next_follow_up_at) &&
+          Date.parse(lead.next_follow_up_at) <= Date.now())) {
       return json({ error: 'Follow-up is not due yet' }, 409);
     }
-    if (Number(lead.follow_up_step || 0) >= 2) {
+    if (![0, 1].includes(lead.follow_up_step)) {
       return json({ error: 'The approved follow-up sequence is complete' }, 409);
     }
   }
@@ -414,6 +428,20 @@ Deno.serve(async req => {
     }, 409);
   }
 
+  // The access-token request may have taken several seconds. Re-read
+  // suppression and compare the row actually claimed, even if an older
+  // writer changed a draft without advancing updated_at.
+  const check = await db.from('outreach_suppressions')
+    .select('id').eq('email', recipient).maybeSingle();
+  if (check.error || check.data || claim.lead.attio_record_id !== lead.attio_record_id ||
+      claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
+    const message = 'Clearance or reviewed details changed. No Gmail request made. Review before retrying.';
+    const reconciliation = await markSendReconciliation(db, claim, actorId, message);
+    return json({
+      lead_id:lead.id, error:message, email_sent:false, retry_safe:false,
+      reconciliation_required:true, reconciliation_persisted:reconciliation.persisted,
+    },409);
+  }
   let sent;
   try {
     sent = await gmailRequest(accessToken, '/messages/send', {
@@ -595,7 +623,7 @@ Deno.serve(async req => {
         gmail_thread_id: sent.threadId || lead.gmail_thread_id,
         gmail_rfc_message_id: messageIdHeader || lead.gmail_rfc_message_id,
         follow_up_step: followUpStep,
-        next_follow_up_at: nextFollowUpAt,
+        next_follow_up_at: null,
       },
       'sent',
       String(persistedLead.updated_at || ''),

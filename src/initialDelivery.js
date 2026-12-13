@@ -1,0 +1,61 @@
+import { approvalDigest, matchesApproval } from '../supabase/functions/_shared/initial-contact.js';
+
+// Use the persisted approval (including the database timestamp representation).
+// The CRM handoff must return the next revision of this exact lead.
+export async function deliverApprovedDraft(invoke, reviewed, saved) {
+  let link;
+  try {
+    const approval = await approvalDigest(reviewed);
+    const request = {lead_id: reviewed.id, revision: saved.updated_at, approval};
+    if (!await matchesApproval(saved, reviewed.approved_by, request)) {
+      return {error:'Approval changed. Refresh and review the draft again. No email was requested.'};
+    }
+    const crm = await invoke('sync-approved-leads-to-attio', {body: request});
+    const receipt = crm?.data;
+    if (crm?.error || receipt?.error || receipt?.ok !== true || receipt.lead_id !== reviewed.id ||
+        !receipt.attio_record_id || !Number.isFinite(Date.parse(receipt.revision))) {
+      return {error:'Check the Attio link and refresh the project. No email was requested.'};
+    }
+    link = {
+      attio_record_id: receipt.attio_record_id,
+      attio_company_record_id: receipt.attio_company_record_id || null,
+      attio_person_record_id: receipt.attio_person_record_id || null,
+      attio_synced_at: receipt.attio_synced_at,
+      attio_sync_error: null,
+      updated_at: receipt.revision,
+    };
+    const {data,error} = await invoke('send-approved-outreach', {
+      body: {...request, revision:receipt.revision, mode:'initial'},
+    });
+    const result = error?.context ? await error.context.clone().json() : data;
+    if (result?.lead_id === reviewed.id && result.reconciliation_required === true) {
+      const confirmed = result.email_sent === true && typeof result.gmail_message_id === 'string' &&
+        Boolean(result.gmail_message_id.trim());
+      if (confirmed) return {
+        link, sent:true, reconciliationRequired:true, receipt:result,
+        error:'Gmail reports the email was sent, but the record is incomplete. Do not retry. Reconcile the project first.',
+      };
+      if (result.email_sent === false && !result.gmail_message_id) return {
+        link, reconciliationRequired:true,
+        error:'The send was stopped. Check the project and do-not-contact list before taking any further action.',
+      };
+    }
+    if (result?.lead_id === reviewed.id && result.reconciliation_required === false) {
+      if (!error && !result.error && result.ok === true && result.email_sent === true && result.retry_safe === false &&
+          typeof result.gmail_message_id === 'string' && result.gmail_message_id.trim()) {
+        return {link, sent:true, receipt:result};
+      }
+      if (result.email_sent === false && result.retry_safe === true && !result.gmail_message_id && !result.ok) {
+        return {link, error:'Gmail did not send the email. Refresh and review the draft before trying again.'};
+      }
+    }
+  } catch {
+    if (!link) return {error:'Attio sync could not be confirmed. Check the project before retrying. No email was requested.'};
+  }
+  // A timeout or malformed response may follow a successful send. Never
+  // manufacture a sent timestamp or leave a one-click retry on this screen.
+  return {
+    link, reconciliationRequired:true,
+    error:'Delivery could not be confirmed. Do not retry. Check Gmail and reconcile this project first.',
+  };
+}

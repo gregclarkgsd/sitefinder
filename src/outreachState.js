@@ -5,6 +5,7 @@ const INITIAL_SEND_STATUSES = new Set(['queued', 'approved', 'failed']);
 export function canSendInitial(status) {
   const lead = status && typeof status === 'object' ? status : { status };
   return INITIAL_SEND_STATUSES.has(String(lead.status || ''))
+    && (lead.follow_up_step ?? 0) === 0
     && !hasPriorContact(lead);
 }
 

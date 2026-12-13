@@ -129,7 +129,8 @@ export function classifyFollowupResponse(httpStatus, responseOk, body) {
       : null;
   const reconciliationRequired = body?.reconciliation_required === true;
   const retrySafe = body?.retry_safe === true;
-  const ok = Boolean(responseOk && body?.ok === true && emailSent === true);
+  const ok = Boolean(responseOk && body?.ok === true && emailSent === true
+    && !reconciliationRequired && !retrySafe && !body?.error);
   const outcome = ok
     ? 'sent'
     : reconciliationRequired

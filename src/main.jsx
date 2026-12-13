@@ -6,6 +6,7 @@ import './mobile.css';
 import AuthGate from './AuthGate';
 import { CommunicationTimeline, OutreachPage } from './Outreach';
 import { ResearchAgentPage } from './ResearchAgent';
+import { deliverApprovedDraft } from './initialDelivery.js';
 import { canSendInitial } from './outreachState';
 import { apiFetch } from './api';
 import { projectSession, loadProjectFeed, latestRequest } from './projectSession';
@@ -314,21 +315,20 @@ function App({session,cloudEnabled}){
   const updateOutreach=async(lead,changes)=>{
     const now=new Date().toISOString(), updates={...changes,updated_at:now};
     if(changes.status==='approved'&&cloudEnabled)updates.approved_by=session.user.id;
-    const previous=lead;
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,...updates}:item));
     if(cloudEnabled){
       let write=supabase.from('outreach_leads').update({...updates,updated_by:session.user.id})
         .eq('id',lead.id).eq('status',lead.status);
       if(lead.updated_at)write=write.eq('updated_at',lead.updated_at);
-      if(changes.status==='approved')write=requireNoPriorContact(write);
+      if(['approved','queued'].includes(changes.status))write=requireNoPriorContact(write.eq('follow_up_step',0));
       const {data,error:outreachError}=await write.select().single();
       if(outreachError||!data){
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?previous:item));
         setError('Outreach could not be updated. Reload to check the latest record.');
         return false;
       }
       setOutreachLeads(current=>current.map(item=>item.id===lead.id?data:item));
+      return data;
     }
+    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,...updates}:item));
     return true
   };
   const approveAndSendOutreach=async(lead,changes)=>{
@@ -336,30 +336,20 @@ function App({session,cloudEnabled}){
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
     if(!cloudEnabled)return {ok:true,sent:false,approved:true};
-    const attioResult=await syncOutreachToAttio(lead);
-    if(!attioResult.ok)return {ok:false,sent:false,approved:true,error:`Draft approved, but Attio could not be updated: ${attioResult.error}. No email was sent.`};
-    const {data,error:sendError}=await supabase.functions.invoke('send-approved-outreach',{body:{lead_id:lead.id,mode:'initial'}});
-    if(sendError||data?.error){
-      let responseData=data;
-      if(sendError?.context){const responseBody=await sendError.context.clone().json().catch(()=>null);responseData=responseBody||responseData}
-      const message=responseData?.error||sendError?.message||'GSD mailbox connection is not ready';
-      const reconciliationRequired=responseData?.reconciliation_required===true;
-      const emailSent=responseData?.email_sent===true||Boolean(responseData?.gmail_message_id);
-      if(reconciliationRequired){
-        const updatedAt=new Date().toISOString();
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'reconciliation_required',...(emailSent?{sent_at:item.sent_at||updatedAt}:{}),gmail_message_id:responseData?.gmail_message_id||item.gmail_message_id,gmail_thread_id:responseData?.gmail_thread_id||item.gmail_thread_id,updated_at:updatedAt}:item));
-        const outcome=emailSent?'Gmail reports that the email was sent':'SiteFinder could not confirm whether Gmail sent the email';
-        return {ok:false,sent:emailSent,emailSent:responseData?.email_sent,approved:true,reconciliationRequired:true,error:`${outcome}, and the record needs reconciliation: ${message}. Do not retry; check Gmail and reconcile the record first.`};
-      }
-      if(emailSent){
-        const sentAt=new Date().toISOString();
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'reconciliation_required',sent_at:item.sent_at||sentAt,gmail_message_id:responseData?.gmail_message_id||item.gmail_message_id,gmail_thread_id:responseData?.gmail_thread_id||item.gmail_thread_id,updated_at:sentAt}:item));
-        return {ok:false,sent:true,emailSent:true,approved:true,reconciliationRequired:true,error:`The email may have been sent, but SiteFinder could not finish saving its status: ${message}. Do not retry this email; check Gmail and reconcile the record first.`};
-      }
-      return {ok:false,sent:false,approved:true,error:`Draft approved, but no email was sent: ${message}`};
+    const reviewed={...lead,...changes,approved_by:session.user.id};
+    const outcome=await deliverApprovedDraft(
+      (name,options)=>supabase.functions.invoke(name,options),reviewed,approved,
+    );
+    if(!outcome.sent || outcome.reconciliationRequired){
+      setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'
+        ? {...item,...outcome.link,...(outcome.reconciliationRequired?{status:'reconciliation_required'}:{}),
+          ...(outcome.sent?{gmail_message_id:outcome.receipt.gmail_message_id,gmail_thread_id:outcome.receipt.gmail_thread_id}:{})}
+        : item));
+      return {ok:false,sent:outcome.sent===true,approved:true,error:outcome.error,reconciliationRequired:outcome.reconciliationRequired};
     }
+    const data=outcome.receipt;
     const sentAt=new Date().toISOString();
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'sent',sent_at:sentAt,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:sentAt}:item));
+    setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'?{...item,...outcome.link,status:'sent',sent_at:sentAt,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:sentAt}:item));
     try {
       const historyRows=await communicationHistory(supabase,lead.project_id);
       setCommunications(current=>[...current.filter(item=>item.project_id!==lead.project_id),...historyRows]);
@@ -367,13 +357,6 @@ function App({session,cloudEnabled}){
       setContactState('failed');
     }
     return {ok:true,sent:true,approved:true};
-  };
-  const syncOutreachToAttio=async lead=>{
-    if(!cloudEnabled)return {ok:true};
-    const {data,error:syncError}=await supabase.functions.invoke('sync-approved-leads-to-attio',{body:{lead_id:lead.id}});
-    if(syncError||data?.error){const message=data?.error||syncError?.message||'Attio sync failed';setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,attio_sync_error:message}:item));return {ok:false,error:message}}
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,attio_record_id:data.attio_record_id,attio_company_record_id:data.attio_company_record_id||null,attio_person_record_id:data.attio_person_record_id||null,attio_synced_at:data.attio_synced_at,attio_sync_error:null}:item));
-    return {ok:true}
   };
   const logCommunication=async(p,channel)=>{
     const label=channel==='phone'?'Call notes':'Communication note', body=window.prompt(label,'');

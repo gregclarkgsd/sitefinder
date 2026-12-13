@@ -101,6 +101,55 @@ made no connection change. Both renewal routes handled success, provider
 error and absent history without writing the cursor. The scheduled route
 denied absent or wrong secrets and a request carrying workspace selection.
 
+## Manual first contact · 13 December 01:25 UTC · local candidate only
+
+**Do not deploy over v17.** #11 at f257417c matches the historical
+scheduled initial route except outer whitespace. It stamps a fixed sender,
+can change queued leads to approved, applies fixed regional and historical
+rules and counts a day using a fixed summer offset. Do not import that route
+or recreate its cron. The old caller would now fail at the sender **after**
+it may have updated leads. Verify the scheduler is suspended and reconcile
+pending approvals before any authorised cutover. Current scheduler state
+is not proved by source comparison.
+
+The local candidate changes the legacy browser, approved-lead Attio handoff,
+sender and follow-up processor together. Do not mix versions. Keep
+`SITEFINDER_LEGACY_DELIVERY` and `SITEFINDER_LEGACY_LEAD_SYNC` unset.
+The three handlers default off even in legacy mode. These switches do not
+disable other handlers or the existing production deployment.
+
+- No sender fallback. Follow-ups are opt-in on approval, not inherited from
+  a queued row's database default. Editing a draft clears its approval.
+- A confirmed user must match the recorded approver, reviewed fields and
+  current revision. The SHA-256 comparison detects draft changes across
+  the CRM round trip; it is not signed approval. The returned CRM revision
+  is required by the sender. Re-check suppression after claiming.
+- Cron can only request a due follow-up on an existing thread at the exact
+  step and revision. No implicit initial mode. A failed item stops the batch.
+  Distinguish unconfirmed delivery from confirmed mail with missing history.
+  Neither is an invitation to retry.
+
+Reproduction: `npm run build`, `deno test --cached-only --frozen supabase/functions/_shared/integration-gates.test.ts`
+and `node --test src/outreachState.test.js src/registerSafety.test.js supabase/functions/_shared/gmail-reliability.test.js supabase/functions/_shared/outreach-send-safety.test.js`.
+Build passed, nine legacy entries refused workspace requests, 25 Node cases passed.
+Additional in-memory walkthrough: intercept Deno.serve, Deno.env.get and fetch
+before importing the three handlers. With no network permissions and fake
+credentials, invoke deliverApprovedDraft on an approved site42 with the
+same timestamp in Z and +00:00 formats. One simulated send. Change body or
+recipient after CRM, duplicate domain match, close project, block recipient,
+change revision during CRM, alter recipient at claim or suppress after claim:
+zero mail submissions in each case. Mock a send timeout vs successful Gmail
+receipt then rejected communication insert: both required reconciliation,
+only the latter reported sent. A due follow-up advanced once, replay failed;
+the next item was deferred after a failed first item in a two-row batch.
+
+Remaining release risks: legacy browser writes are not independently
+attested approvals, earlier follow-up flags have no reliable opt-in provenance,
+and the CRM write, claim, suppression lookup and mail receipt are not one
+transaction. Require active operator and provider identity checks, verified
+opt-ins, quota and copy review, and independent provider rehearsals before
+enabling delivery. These are not hosted tests or workspace sending features.
+
 ## Production comparison · 12 December 2026, 22:47 UTC
 
 Review plan only. Not a release, approval,

@@ -41,14 +41,14 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
   const [draftNotice, setDraftNotice] = useState('');
   const [draftError, setDraftError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [followUp, setFollowUp] = useState(true);
+  const [followUp, setFollowUp] = useState(false);
   const [senderEmail, setSenderEmail] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeKind, setNoticeKind] = useState('success');
   const handledFocusProjectId = useRef('');
 
   const suppressionEmails = useMemo(
-    () => new Set(suppressions.map(item => item.email.toLowerCase())),
+    () => new Set(suppressions.map(item => item.email.trim().toLowerCase())),
     [suppressions],
   );
   const folders = useMemo(() => ([
@@ -66,7 +66,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     ? communications.filter(item => item.project_id === selected.project_id)
     : [];
   const suppressed = Boolean(selected?.recipient_email
-    && suppressionEmails.has(selected.recipient_email.toLowerCase()));
+    && suppressionEmails.has(selected.recipient_email.trim().toLowerCase()));
   const selectedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === senderEmail) || null;
   const initialSendEligible = canSendInitial(selected);
   const timeline = selected ? outreachTimelineFor(selected) : [];
@@ -79,7 +79,8 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     setSubject(nextSubject);
     setBody(nextBody);
     setEditSnapshot({ subject: nextSubject, body: nextBody });
-    setFollowUp(selected.follow_up_enabled ?? true);
+    // Legacy queued rows default to true; that is not a person's decision.
+    setFollowUp(false);
     setEditing(false);
     setNotice('');
     setNoticeKind('success');
@@ -90,7 +91,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
   useEffect(() => {
     if (!selected) return;
     const assignedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === selected.sender_email);
-    setSenderEmail(assignedMailbox?.mailbox_email || mailboxes[0]?.mailbox_email || '');
+    setSenderEmail(assignedMailbox?.mailbox_email || '');
   }, [selected?.id, selected?.sender_email, mailboxes]);
 
   useEffect(() => {
@@ -132,16 +133,28 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     setDraftSaving(true);
     setDraftNotice('');
     setDraftError('');
-    const ok = await saveLead({
-      email_subject: subject,
-      email_body: body,
-    });
-    setDraftSaving(false);
+    let ok;
+    try {
+      ok = await saveLead({
+        status: 'queued',
+        approved_at: null,
+        approved_by: null,
+        follow_up_enabled: false,
+        email_subject: subject,
+        email_body: body,
+      });
+    } catch {
+      setDraftError('Save not confirmed. Copy your edits and refresh before trying again.');
+      return;
+    } finally {
+      setDraftSaving(false);
+    }
     if (!ok) {
       setDraftError('The draft could not be saved. Your edits are still on screen; check the connection and try again.');
       return;
     }
     setEditSnapshot({ subject, body });
+    setFollowUp(false);
     setEditing(false);
     setDraftNotice('Draft saved.');
   };
@@ -161,10 +174,18 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
       follow_up_enabled: followUp,
       sender_email: senderEmail,
     };
-    const result = approveAndSend
-      ? await approveAndSend(selected, changes)
-      : { ok: await updateLead(selected, changes), sent: false };
-    setSaving(false);
+    let result;
+    try {
+      result = approveAndSend
+        ? await approveAndSend(selected, changes)
+        : { ok: await updateLead(selected, changes), sent: false };
+    } catch {
+      setNoticeKind('error');
+      setNotice('The approval result is unknown. Do not retry. Refresh and check the project and Gmail first.');
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (result?.approved || result?.ok) {
       setFolder(result.reconciliationRequired ? 'review' : result.sent ? 'waiting' : 'ready');
       setSelectedId(selected.id);
@@ -172,7 +193,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     if (result?.ok) {
       setNoticeKind('success');
       setNotice(result.sent
-        ? 'Email sent from the GSD mailbox. Replies and follow-ups will be logged automatically.'
+        ? followUp ? 'Email sent. Follow-ups requested.' : 'Email sent. No automatic follow-ups requested.'
         : 'Approved safely. This email is ready, but it will not send until the GSD mailbox connection is enabled.');
       setEditing(false);
     } else {
@@ -204,7 +225,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
         <nav aria-label="Outreach status folders">
           {folders.map(item => {
             const Icon = item.icon;
-            return <button key={item.id} aria-current={folder === item.id ? 'page' : undefined} className={folder === item.id ? 'active' : ''} onClick={() => { setFolder(item.id); setSelectedId(null); }}>
+            return <button key={item.id} disabled={saving || draftSaving} aria-current={folder === item.id ? 'page' : undefined} className={folder === item.id ? 'active' : ''} onClick={() => { setFolder(item.id); setSelectedId(null); }}>
               <Icon size={19}/><span>{item.label}</span><b>{item.count}</b>
             </button>;
           })}
@@ -213,7 +234,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
         <div className="conversation-list" aria-label={`Projects in ${folders.find(item => item.id === folder)?.label || folder}`}>
           {visible.length === 0
             ? <p>No projects in this folder.</p>
-            : visible.map(lead => <button key={lead.id} aria-current={selected?.id === lead.id ? 'true' : undefined} className={selected?.id === lead.id ? 'active' : ''} onClick={() => setSelectedId(lead.id)}>
+            : visible.map(lead => <button key={lead.id} disabled={saving || draftSaving} aria-current={selected?.id === lead.id ? 'true' : undefined} className={selected?.id === lead.id ? 'active' : ''} onClick={() => setSelectedId(lead.id)}>
               <i/>
               <span><strong>{lead.company_name || lead.project_name}</strong><small>{lead.project_name}</small></span>
               <time>{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(lead.updated_at || lead.created_at))}</time>
@@ -248,11 +269,12 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
             <section className="email-draft">
               <div className="email-draft-title">
                 <h3>Email draft</h3>
-                {!editing && initialSendEligible && <button aria-expanded="false" onClick={beginEditing}><Pencil size={14}/> Edit</button>}
+                {!editing && initialSendEligible && <button disabled={saving} aria-expanded="false" onClick={beginEditing}><Pencil size={14}/> Edit</button>}
               </div>
               <div className="email-address-line">
                 <label className="sender-picker">From:
-                  <select value={senderEmail} onChange={event => setSenderEmail(event.target.value)} disabled={mailboxesLoading || mailboxes.length === 0 || Boolean(selected.gmail_message_id)}>
+                  <select value={senderEmail} onChange={event => setSenderEmail(event.target.value)} disabled={saving || mailboxesLoading || mailboxes.length === 0 || Boolean(selected.gmail_message_id)}>
+                    {mailboxes.length > 0 && <option value="">Choose a mailbox</option>}
                     {mailboxes.length === 0
                       ? <option value="">No mailbox connected</option>
                       : mailboxes.map(mailbox => <option key={mailbox.mailbox_email} value={mailbox.mailbox_email}>{mailbox.display_name ? `${mailbox.display_name} — ` : ''}{mailbox.mailbox_email}</option>)}
@@ -275,7 +297,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
             {initialSendEligible
               ? <section className="outreach-send-row">
                   <label className="followup-setting">
-                    <input type="checkbox" checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
+                    <input type="checkbox" disabled={saving || draftSaving} checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
                     <span><strong>If there is no reply, follow up in 5 days</strong><small>A final follow-up is due after 10 days. Any reply stops the chase.</small></span>
                   </label>
                   <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
