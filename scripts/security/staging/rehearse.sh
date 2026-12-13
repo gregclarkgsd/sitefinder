@@ -84,6 +84,15 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   [[ "$failure" == *'permission denied for table outreach_leads'* ]] || exit 1
   createdb sf_archive
   node "$stage/history-contract.js"
+  # Replace an address with a padded alias without changing the row count.
+  "${history_db[@]}" -c "update public.outreach_suppressions set email=U&'\00a0blocked@example.test' where email='other@example.test'"
+  if failure=$("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql" 2>&1); then
+    echo 'Malformed suppression accepted' >&2
+    exit 1
+  fi
+  [[ "$failure" == *'History suppression needs review'* ]] || exit 1
+  "${history_db[@]}" -c "update public.outreach_suppressions set email='other@example.test' where email=U&'\00a0blocked@example.test'"
+  echo 'Padded suppression rejected before masking'
   "${restore[@]}" -f "$stage/check-interruption.sql"
   # Two valid foreign keys that contradict each other must not be silently joined.
   "${history_db[@]}" -c "update public.outreach_reply_outcomes set project_id='fiction-1'"

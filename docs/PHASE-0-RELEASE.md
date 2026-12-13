@@ -29,6 +29,14 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:15 UTC · [Expanded private history rehearsal](PHASE-0-RECOVERY.md#expanded-fictional-cohort--13-december-2315-utc).
+  Node 22 and PostgreSQL 17, `bash scripts/security/hosted/offline.sh`
+  exited 0, including both contractors and disposal. 11,182 fictional
+  records held, restored and compared. No app records released from that
+  archive. A separate wrong-project reply and a malformed opt-out stopped
+  at source. No production access, changes to deployed code or new grants
+  outside the temporary fixture. A masked real run remains unapproved.
+
 - 23:06 UTC · Follow-up queue amendment, **offline only**. The candidate
   scheduler now requires the service-only legacy_followup_queue RPC in
   the same private receipt proposal as dispatch. It excludes missing or

@@ -5,7 +5,7 @@ select encode(sha256(convert_to(string_agg(to_jsonb(m)::text,E'\n' order by toke
 from (
   select kind,token,project,lead,false as "missingParent",
     jsonb_strip_nulls(jsonb_build_object(
-      'raw',raw,'markerHold',marker_hold,'ownership',ownership,
+      'raw',raw,'markerHold',marker_hold,'ownership',ownership,'missingCreator',missing_creator,'entity',entity,
       'paired',paired,'incomplete',incomplete,'recipientHold',recipient_hold,
       'partyHold',party_hold,'activity',activity)) as flags
   from :held_relation

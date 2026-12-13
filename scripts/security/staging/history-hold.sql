@@ -15,6 +15,10 @@ create table history_hold.shape (
   activity text check(activity in ('call','reply','outbound','unknown')),
   party_hold boolean,
   ownership text check(ownership in ('consistent','conflict','missing','inactive','disputed','restricted','unreviewed')),
+  missing_creator boolean,
+  entity text check(entity in ('company','person','project','deal')),
+  check ((kind='link')=(entity is not null)),
+  check ((kind in ('lead','communication','suppression'))=(missing_creator is not null)),
   check ((kind='project')=(ownership is not null)),
   check ((kind='project')=(raw is not null) and (kind='project')=(marker_hold is not null)),
   check ((kind='lead')=(paired is not null) and (kind='lead')=(incomplete is not null)

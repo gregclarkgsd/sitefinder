@@ -29,6 +29,15 @@ do $$ begin
     ) e left join public.outreach_leads l on l.id=e.outreach_lead_id
     where l.id is null or l.project_id is distinct from e.project_id
   ) then raise exception 'History link mismatch'; end if;
+  -- Stop before masking: a blank or duplicate opt-out would be impossible
+  -- to reconcile once the address itself has been discarded.
+  if exists (
+    select email from public.outreach_suppressions
+    group by email
+    having count(*)<>1 or email is null or email<>lower(email)
+      or email !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+      or email ~ U&'[\00a0\1680\2000-\200a\2028\2029\202f\205f\3000\feff]'
+  ) then raise exception 'History suppression needs review'; end if;
 end $$;
 
 -- Same trim set as the register, including non-ASCII whitespace in C locale.
@@ -120,11 +129,12 @@ evidence(kind,project_id,token,lead_id,flags) as (
     'ownership',ownership) from projects
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
-    'recipientHold',suppressed or unsubscribed or b.recipient is not null)
+    'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)
   from leads l left join blocked b using(recipient)
   union all
   select 'communication',project_id,gen_random_uuid(),outreach_lead_id,
-    jsonb_build_object('partyHold',channel<>'note' and b.recipient is not null,'activity',case
+    jsonb_build_object('missingCreator',created_by is null,
+      'partyHold',channel<>'note' and b.recipient is not null,'activity',case
       when occurred_at is null or not isfinite(occurred_at) or occurred_at>now() then 'unknown'
       when channel='phone' and status='logged' then 'call'
       when channel='email' and direction='inbound' and status in ('received','replied') then 'reply'
@@ -134,12 +144,14 @@ evidence(kind,project_id,token,lead_id,flags) as (
   left join blocked b on b.recipient=nullif(lower(btrim(
     case when direction='inbound' then sender_email else recipient_email end,ws)),'')
   union all select 'reply',project_id,gen_random_uuid(),outreach_lead_id,'{}' from public.outreach_reply_outcomes
-  union all select 'suppression',null,gen_random_uuid(),null,'{}' from public.outreach_suppressions
+  union all select 'suppression',null,gen_random_uuid(),null,
+    jsonb_build_object('missingCreator',created_by is null) from public.outreach_suppressions
   union all select 'note',project_id,gen_random_uuid(),null,'{}' from public.project_notes
   union all select 'save',project_id,gen_random_uuid(),null,'{}' from public.saved_projects
   union all select 'task',project_id,gen_random_uuid(),null,'{}' from public.project_tasks
   union all select 'tracking',project_id,gen_random_uuid(),null,'{}' from public.lead_tracking
-  union all select 'link',project_id,gen_random_uuid(),null,'{}' from public.attio_sync_links
+  union all select 'link',project_id,gen_random_uuid(),null,
+    jsonb_build_object('entity',entity_type) from public.attio_sync_links
   union all select 'enrichment',project_id,gen_random_uuid(),null,'{}' from public.ccs_project_enrichment
 ), masked as materialized (
   select e.kind,e.token,p.token as project,l.token as lead,

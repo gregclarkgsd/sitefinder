@@ -105,7 +105,7 @@ before the existing restore test. Neither script is a real-data importer.
    Require finite nonfuture send time and nonblank Gmail ID on the same
    lead. This does not prove delivery, consent or ownership. A project
    without a pair is **not** classified as untouched.
-3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,932
+3. [Validate](../scripts/security/staging/history-contract.js): reconcile 11,182
    synthetic rows, all held, with independent counts per kind. Reject a
    truncated batch, duplicate token, unexpected field or mismatched reply.
    Keep an unassigned call and company/person links unassigned. Reject
@@ -113,8 +113,9 @@ before the existing restore test. Neither script is a real-data importer.
 4. [Receive](../scripts/security/staging/review-history.sql): typed temporary
    rows over stdin, separate login without access to the source database.
    Both a disconnect and a retry with new tokens and explicit rollback leave
-   the archive empty. The valid batch has 2,000 raw projects, three with paired evidence, nine with
-   contact holds and two with both. This includes explicit suppressions
+   the archive empty. The valid batch has 2,000 raw projects, 1,403 with
+   paired evidence (1,413 leads), 89 with contact holds and 82 with both.
+   This includes explicit suppressions
    (including a separate site matching a suppressed lead without an
    unsubscribe timestamp) and message-only matches on the inbound sender or outbound recipient,
    never the receiving team mailbox. No workspace rows are written.
@@ -147,7 +148,26 @@ with `PGUSER=offline_no_such_fixture_role` failed the first database
 connection, stopped the cluster, removed that run's files and returned
 the original exit 2. This tests ordinary error handling, not media erasure.
 
-### Ownership decisions · 13 December 21:25 UTC
+### Expanded fictional cohort · 13 December 23:15 UTC
+
+The same command now covers 2,000 leads, 310 communications, 82 opt-outs,
+5,102 CRM links, 80 replies, 1,600 enrichments, five tracking rows and
+one each of notes, saves and tasks alongside the projects. These are
+deliberately invented counts, not a reconciliation of actual customer rows.
+Of 80 secondary recipients on jobs with a different buyer's receipt, 20
+opt-outs would be missed by looking only at the marker. A padded alias
+stops the snapshot before any evidence leaves. This is a basic format
+check, not email validation. Keep all 597 projects lacking paired
+evidence out of any automatic classification as uncontacted.
+
+Keep 1,751 company and 1,751 person links unassigned even when source keys
+resemble project IDs. Retain a missing-creator flag on 1,978 leads, 81
+communications and 82 opt-outs; this does not attribute those records.
+On ten sites a known author on one sent lead must not fill in the other.
+Exchanging two link categories or two author flags after masking failed
+the digest check despite unchanged totals. The sealed restore matched.
+
+### Ownership decisions · expanded 13 December 23:15 UTC
 
 The read-only fixture has an independent project decision list and staff
 roster. A match can corroborate a reviewed team but cannot appoint one.
@@ -155,10 +175,10 @@ For 2,000 fictional projects the receiving database found:
 
 | Decision signal | Projects |
 | --- | ---: |
-| Missing or unreviewed decision | 1,984 |
+| Missing or unreviewed decision | 1,894 |
 | Disputed decision or ambiguous project ID | 3 |
 | Source use not confirmed | 1 |
-| Missing author | 2 |
+| Missing author | 92 |
 | Inactive account | 1 |
 | Conflicting evidence | 5 |
 | Consistent with review | 4 |

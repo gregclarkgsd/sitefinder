@@ -19,7 +19,7 @@ create temporary table held (like history_hold.shape including all) on commit dr
 
 do $$ declare summary record;
 begin
-  if (select count(*) from pg_temp.held)<>3932
+  if (select count(*) from pg_temp.held)<>11182
     or (select count(distinct kind) from pg_temp.held)<>11
     or exists(select from pg_temp.held x left join pg_temp.held p on p.token=x.project
       left join pg_temp.held l on l.token=x.lead
@@ -29,8 +29,14 @@ begin
   if (select jsonb_object_agg(ownership,n) from (
         select ownership,count(*) as n from pg_temp.held where kind='project' group by ownership
       ) totals) is distinct from
-      '{"consistent":4,"conflict":5,"missing":2,"inactive":1,"disputed":3,"restricted":1,"unreviewed":1984}'::jsonb
+      '{"consistent":4,"conflict":5,"missing":92,"inactive":1,"disputed":3,"restricted":1,"unreviewed":1894}'::jsonb
     then raise exception 'Unexpected attribution categories'; end if;
+  if (select count(*) from pg_temp.held where entity in ('company','person') and project is null)<>3502
+    or (select count(*) from pg_temp.held where entity='project' and project is not null)<>1600
+    or (select count(*) from pg_temp.held where missing_creator and kind='lead')<>1978
+    or (select count(*) from pg_temp.held where missing_creator and kind='communication')<>81
+    or (select count(*) from pg_temp.held where missing_creator and kind='suppression')<>82
+    then raise exception 'Unexpected unassigned links or authors'; end if;
   with jobs as (
     select p.token,p.raw,bool_or(l.paired) as sent,
       p.marker_hold or coalesce(bool_or(coalesce(l.recipient_hold,l.party_hold)),false) as blocked
@@ -41,7 +47,7 @@ begin
     count(*) filter(where sent) as paired_count,count(*) filter(where blocked) as blocked_count,
     count(*) filter(where sent and blocked) as overlap_count into summary from jobs;
   if (summary.total,summary.raw_count,summary.paired_count,summary.blocked_count,summary.overlap_count)
-    is distinct from (2000::bigint,2000::bigint,3::bigint,9::bigint,2::bigint)
+    is distinct from (2000::bigint,2000::bigint,1403::bigint,89::bigint,82::bigint)
     then raise exception 'Unexpected project evidence totals'; end if;
 end $$;
 -- Single sealed rehearsal: even a retry with all-new tokens must stop.

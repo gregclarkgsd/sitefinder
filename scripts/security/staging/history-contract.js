@@ -10,12 +10,12 @@ if (!PGHOST?.startsWith('/') || PGPORT !== '5432' || !statSync(join(PGHOST,'.s.P
 }
 
 const expected = {
-  project: 2000, lead: 1910, communication: 7, suppression: 2, link: 3,
-  reply: 1, note: 1, task: 1, tracking: 5, save: 1, enrichment: 1,
+  project: 2000, lead: 2000, communication: 310, suppression: 82, link: 5102,
+  reply: 80, note: 1, task: 1, tracking: 5, save: 1, enrichment: 1600,
 };
 const size = Object.values(expected).reduce((a,b) => a+b);
 const ownershipCounts = {
-  consistent:4, conflict:5, missing:2, inactive:1, disputed:3, restricted:1, unreviewed:1984,
+  consistent:4, conflict:5, missing:92, inactive:1, disputed:3, restricted:1, unreviewed:1894,
 };
 const uuid = value => typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
@@ -54,15 +54,18 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'markerHold,ownership,raw', lead:'incomplete,paired,recipientHold', communication:'activity,partyHold'};
+    const fields = {project:'markerHold,ownership,raw', lead:'incomplete,missingCreator,paired,recipientHold',
+      communication:'activity,missingCreator,partyHold', suppression:'missingCreator', link:'entity'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
     if (row.kind === 'project') {
       const {ownership,markerHold,raw} = row.flags;
       check(typeof ownership === 'string' && Object.hasOwn(ownershipCounts,ownership) &&
         typeof markerHold === 'boolean' && typeof raw === 'boolean', 'invalid ownership signal');
+    } else if (row.kind === 'link') {
+      check(['company','person','project','deal'].includes(row.flags.entity),'unknown link type');
     } else if (row.kind === 'communication') {
-      check(typeof row.flags.partyHold === 'boolean' &&
+      check(typeof row.flags.partyHold === 'boolean' && typeof row.flags.missingCreator === 'boolean' &&
         ['call','reply','outbound','unknown'].includes(row.flags.activity), 'unknown activity');
     } else {
       check(Object.values(row.flags).every(v => typeof v === 'boolean'), 'invalid flag');
@@ -95,23 +98,37 @@ function verifyFixture(rows) {
   check(Object.values(counts).every(n => n === 0),'staff and decision totals');
   check(ownership(of('task')[0]) === 'consistent' &&
     of('tracking').map(ownership).sort().join() === 'conflict,conflict,consistent,disputed,disputed' &&
-    ownership(of('enrichment')[0]) === 'unreviewed', 'staff checks must not create an owner');
+    of('enrichment').filter(r => ownership(r) === 'unreviewed').length === 1510,
+    'staff checks must not create an owner');
+  for (const [kind,count] of Object.entries({lead:1978,communication:81,suppression:82})) {
+    check(of(kind).filter(r => r.flags.missingCreator).length === count,'missing authors: '+kind);
+  }
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
   const held = new Set(leads.filter(l => l.flags.recipientHold).map(l => l.project));
   const markers = of('project').filter(p => p.flags.markerHold);
-  check(markers.length === 2 && markers.every(p=>!held.has(p.token)), 'marker-only contact holds');
-  check(held.size === 5 && [...sent].filter(key => held.has(key)).length === 2, 'alternate recipient or unsubscribe');
-  check(sent.size === 3 && leads.filter(l => l.flags.paired).length === 3, 'paired sends');
+  check(markers.length === 62 && markers.filter(p=>!held.has(p.token)).length === 2, 'marker-only contact holds');
+  check(held.size === 85 && [...sent].filter(key => held.has(key)).length === 82, 'alternate recipient or unsubscribe');
+  check(sent.size === 1403 && leads.filter(l => l.flags.paired).length === 1413, 'paired sends');
+  const alternate = leads.filter(l => l.flags.recipientHold && !l.flags.paired &&
+    sent.has(l.project) && ownership(l) === 'missing');
+  check(new Set(alternate.map(l => l.project)).size === 80 && alternate.length === 80 &&
+    alternate.filter(l => !byToken.get(l.project).flags.markerHold).length === 20, 'secondary recipients');
+  const mixed = leads.filter(l => !l.flags.missingCreator && ownership(l) === 'missing' && l.flags.paired);
+  const missing = new Set(leads.filter(l => l.flags.missingCreator && l.flags.paired).map(l => l.project));
+  check(mixed.length === 10 && mixed.every(l => missing.has(l.project)), 'mixed authors on paired sends');
   const uncertain = leads.filter(l => l.flags.incomplete);
   check(uncertain.length === 4 && new Set(uncertain.map(l => l.project)).size === 3 &&
     uncertain.every(l => !sent.has(l.project)), 'blank, future or split evidence');
   const linked = of('link').filter(r => r.project !== null);
-  const first = of('enrichment')[0].project;
-  check(linked.length === 1 && linked[0].project === first, 'invented company or person association');
+  const enriched = new Set(of('enrichment').map(r => r.project));
+  const first = of('enrichment').find(r => ownership(r) === 'unreviewed' && held.has(r.project))?.project;
+  check(linked.length === 1600 && new Set(linked.map(r => r.project)).size === 1600 &&
+    linked.every(r => r.flags.entity === 'project' && enriched.has(r.project)) &&
+    ['company','person'].every(type => of('link').filter(r => !r.project && r.flags.entity === type).length === 1751),
+    'invented company or person association');
   check(sent.has(first) && held.has(first) &&
     leads.some(l => l.project === first && !l.flags.paired && l.flags.recipientHold) &&
     leads.some(l => l.project === first && l.flags.paired && !l.flags.recipientHold), 'split recipient hold');
-  const reply = of('reply')[0];
   const comms = of('communication');
   const blockedComms = comms.filter(c => c.flags.partyHold);
   check(ownership(blockedComms.find(c => c.flags.activity === 'outbound')) === 'conflict' &&
@@ -121,46 +138,50 @@ function verifyFixture(rows) {
     blockedComms.map(c => c.flags.activity).sort().join() === 'outbound,reply' &&
     comms.some(c => !c.flags.partyHold && !c.lead && c.flags.activity === 'reply'),
     'message-only suppression or wrong party');
-  check(sent.has(reply.project) && !held.has(reply.project) &&
-    comms.some(c => c.flags.activity === 'reply' && c.lead === reply.lead) &&
-    ['note','task','save'].every(kind => of(kind)[0].project === reply.project), 'reply history');
+  const replies = new Set(comms.filter(c => c.flags.activity === 'reply' && c.lead).map(c => c.lead));
+  check(replies.size === 80 && of('reply').every(r => sent.has(r.project) && !held.has(r.project) &&
+    replies.has(r.lead)) && of('reply').some(r =>
+      ['note','task','save'].every(kind => of(kind)[0].project === r.project)), 'reply history');
   const calls = comms.filter(c => c.flags.activity === 'call');
-  check(calls.length === 2 && calls.some(c => c.project === null) &&
+  check(calls.length === 226 && calls.filter(c => c.project === null).length === 1 &&
     calls.some(c => c.project === of('tracking').find(r => ownership(r) === 'consistent').project) &&
     comms.some(c => c.flags.activity === 'unknown'), 'orphan or future call');
   return byToken;
 }
 
+const swaps = {
+  decisions:['project','ownership','consistent','conflict'],
+  suppression:['communication','partyHold',true,false],
+  author:['lead','missingCreator',true,false],
+  link:['link','entity','person','company'],
+};
 // Send only validated UUIDs, closed categories and booleans to a second
 // database. Nothing from the source is interpolated into SQL or argv.
 function review({rows,digest}, mode) {
   verifyFixture(rows);
-  const lines = rows.map(({kind,token,project,lead,flags:f}) =>
-    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,f.ownership].join(','));
-  if (mode === 'decisions') {
-    const i = rows.findIndex(row => row.flags.ownership === 'consistent');
-    const j = rows.findIndex(row => row.flags.ownership === 'conflict');
-    lines[i] = lines[i].replace(/,consistent$/,',conflict');
-    lines[j] = lines[j].replace(/,conflict$/,',consistent');
+  const input = rows.slice();
+  if (Object.hasOwn(swaps,mode)) {
+    const [kind,key,a,b] = swaps[mode];
+    for (const [from,to] of [[a,b],[b,a]]) {
+      const i = rows.findIndex(row => row.kind === kind && row.flags[key] === from);
+      check(i >= 0,'missing swap control');
+      input[i] = {...rows[i],flags:{...rows[i].flags,[key]:to}};
+    }
   }
   if (mode === 'call') {
     const i = rows.findIndex(r => r.flags.activity === 'call' && r.project);
-    const j = rows.findIndex(r => r.flags.activity === 'unknown');
-    lines[i] = lines[i].replace(rows[i].project,rows[j].project);
+    input[i] = {...rows[i],project:rows.find(r => r.flags.activity === 'unknown').project};
   }
-  if (mode === 'suppression') {
-    const i = rows.findIndex(r => r.flags.partyHold);
-    const j = rows.findIndex(r => r.flags.partyHold === false && r.flags.activity === 'reply' && !r.lead);
-    lines[i] = lines[i].replace(/,true,$/,',false,');
-    lines[j] = lines[j].replace(/,false,$/,',true,');
-  }
+  const lines = input.map(({kind,token,project,lead,flags:f}) =>
+    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,
+      f.ownership,f.missingCreator,f.entity].join(','));
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-v','decision_digest='+digest,
     '-v','interrupt='+Number(mode === 'disconnect'),'-v','persist='+Number(mode !== 'rollback'),
     '-f','scripts/security/staging/review-history.sql',
   ], {encoding:'utf8',input:lines.join('\n')+'\n'});
-  if (['decisions','call','suppression'].includes(mode)) {
+  if (Object.hasOwn(swaps,mode) || mode === 'call') {
     check(result.status === 3 && result.stderr.includes('History evidence mismatch'),
       mode+' change not rejected by source digest');
   } else if (mode === 'duplicate') {
@@ -198,7 +219,7 @@ function audit(db,digest,sealed=false) {
 const snapshot = read();
 const first = snapshot.rows;
 const tokens = verifyFixture(first);
-for (const mode of ['decisions','call','suppression','disconnect']) {
+for (const mode of [...Object.keys(swaps),'call','disconnect']) {
   review(snapshot,mode);
   audit('sf_restore');
 }
@@ -237,4 +258,4 @@ expectReject(first.with(pi,{...first[pi],flags:{...first[pi].flags,ownership:'ap
 const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
-console.log('Read-only history: '+size+' held; 3 paired sends, 9 contact holds, 2 overlapping; decisions, calls and holds bound; separate restore matched');
+console.log('Read-only history: '+size+' held; 1403 projects with paired sends, 89 contact holds, 82 overlapping; separate restore matched');

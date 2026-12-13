@@ -66,6 +66,36 @@ insert into public.project_tasks(project_id,project_name,title,created_by,update
   select project_id,project_name,'private',saved_by,saved_by from public.saved_projects;
 insert into public.lead_tracking(project_id,stage) values ('fiction-10','contacted');
 
+-- Fictional bulk cohort, separate from the edge cases above. Project numbers
+-- also appear as company/person source keys, never as inferred foreign keys.
+insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
+  select null,kind,'fiction-'||n,slug from generate_series(2,1751) n
+  cross join (values ('company','companies'),('person','people')) v(kind,slug)
+  union all select 'fiction-'||n,'project','fiction-'||n,'projects' from generate_series(100,1698) n;
+insert into public.ccs_project_enrichment(project_id)
+  select 'fiction-'||n from generate_series(100,1698) n;
+update public.outreach_leads l set status='sent',sent_at=now(),gmail_message_id='receipt-'||n
+  from generate_series(100,1499) n where l.project_id='fiction-'||n;
+-- 80 secondary recipients opted out. Only 60 would be caught by checking
+-- the site marker. Ten other projects have two independent send receipts.
+insert into public.outreach_suppressions(email,reason)
+  select 'alternate-'||n||'@example.test','private' from generate_series(100,179) n;
+update public.ccs_projects p set marker_email='ALTERNATE-'||n||'@example.test'
+  from generate_series(100,159) n where p.project_id='fiction-'||n;
+insert into public.outreach_leads(project_id,project_name,recipient_email,status,sent_at,gmail_message_id)
+  select 'fiction-'||n,'private','alternate-'||n||'@example.test',
+    case when n<180 then 'queued' else 'sent' end,
+    case when n>=180 then now() end,case when n>=180 then 'second-'||n end
+  from generate_series(100,189) n;
+insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,occurred_at,body,created_by)
+  select l.project_id,l.id,'inbound','email','received',now(),'private',null::uuid
+  from generate_series(200,278) n join public.outreach_leads l on l.project_id='fiction-'||n
+  union all select 'fiction-'||n,null,'internal','phone','logged',now(),'private',id
+  from generate_series(279,502) n cross join auth.users;
+insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_message_id,outcome,confidence,evidence)
+  select l.id,l.project_id,'response-'||n,'manual_review',0,'private'
+  from generate_series(200,278) n join public.outreach_leads l on l.project_id='fiction-'||n;
+
 -- Reviewer decisions are separate from activity. These inputs exist only
 -- in this disposable database; they are never a production grants recipe.
 create schema history_input;
@@ -80,6 +110,12 @@ insert into history_input.decisions
     n<>20,n<>21 from generate_series(9,24) n where n<>19;
 insert into history_input.decisions values ('fiction-22','unmapped',true,true),
   ('42','alpha',true,true),('site42','beta',true,true);
+-- A reviewed team and a known primary author cannot fill in a missing
+-- secondary author on the same site.
+insert into history_input.decisions
+  select 'fiction-'||n,'alpha',true,true from generate_series(100,189) n;
+update public.outreach_leads set created_by='10000000-0000-4000-8000-000000000001'
+  where gmail_message_id in (select 'receipt-'||n from generate_series(180,189) n);
 insert into auth.users(id,email,email_confirmed_at,banned_until) values
   ('10000000-0000-4000-8000-000000000002','second@example.test',now(),null),
   ('10000000-0000-4000-8000-000000000003','former@example.test',now(),now()+interval '1 day'),
@@ -142,7 +178,8 @@ grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_
 grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
   on public.outreach_communications to sf_history_reader;
 grant select(project_id,outreach_lead_id) on public.outreach_reply_outcomes to sf_history_reader;
-grant select(email) on public.outreach_suppressions to sf_history_reader;
+grant select(email,created_by) on public.outreach_suppressions to sf_history_reader;
+grant select(entity_type) on public.attio_sync_links to sf_history_reader;
 grant select(project_id) on public.saved_projects,public.project_notes,public.project_tasks,
   public.lead_tracking,public.attio_sync_links,public.ccs_project_enrichment to sf_history_reader;
 do $$ declare rel regclass;
