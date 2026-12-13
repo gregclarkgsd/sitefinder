@@ -6,8 +6,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
   AttioAttribute,
   AttioClient,
-  AttioError,
-  AttioRecord,
   errorMessage,
   findAttribute,
   normaliseSlug,
@@ -703,8 +701,8 @@ async function resolveCompany(
   const mapped = await findLink(db, 'company', sourceKey);
   if (mapped?.attio_record_id) return mapped;
 
-  const existing = await attio.queryRecords('companies', { name: cleanName }, 2);
-  const record = existing[0] || await attio.createRecord('companies', { name: cleanName });
+  const existing = await attio.uniqueRecord('companies', { name: cleanName });
+  const record = existing ?? await attio.createRecord('companies', { name: cleanName });
   await saveLink(db, {
     entityType: 'company',
     sourceKey,
@@ -751,21 +749,6 @@ async function resolvePerson(
   return { attio_record_id: record.id.record_id, attio_web_url: record.web_url || null };
 }
 
-async function findProjectRecord(
-  attio: AttioClient,
-  object: string,
-  attribute: AttioAttribute,
-  projectId: string,
-) {
-  const number = ccsNumber(projectId);
-  const primaryValue = attribute.type === 'number' ? Number(number) : number;
-  let records = await attio.queryRecords(object, { [attribute.api_slug]: primaryValue }, 2);
-  if (!records.length && attribute.type !== 'number') {
-    records = await attio.queryRecords(object, { [attribute.api_slug]: projectId }, 2);
-  }
-  return records[0] || null;
-}
-
 async function upsertProjectRecord(
   attio: AttioClient,
   object: string,
@@ -775,7 +758,7 @@ async function upsertProjectRecord(
   contractor: LinkRow | null,
   client: LinkRow | null,
   person: LinkRow | null,
-  mappedRecordId: string | null,
+  existingRecordId: string | null,
 ) {
   const values: Record<string, unknown> = {};
   put(values, attributes, ['name', 'project'], project.project_name);
@@ -870,29 +853,10 @@ async function upsertProjectRecord(
     project.site_manager_name,
   );
 
-  const idAttribute = findAttribute(attributes, ['ccs_site_id', 'ccs id', 'ccs number']);
-  if (!idAttribute) throw new Error('Projects object has no CCS Site ID attribute');
   await ensureSelectValues(attio, object, attributes, values);
-  const discovered = mappedRecordId
-    ? null
-    : await findProjectRecord(attio, object, idAttribute, project.project_id);
-  const existingRecordId = mappedRecordId || discovered?.id.record_id || null;
-
-  try {
-    return existingRecordId
-      ? await attio.updateRecord(object, existingRecordId, values)
-      : await attio.createRecord(object, optionalValues(values));
-  } catch (error) {
-    const stageAttribute = findAttribute(attributes, ['stage']);
-    if (!(error instanceof AttioError) || !stageAttribute || !(stageAttribute.api_slug in values)) {
-      throw error;
-    }
-    const withoutStage = { ...values };
-    delete withoutStage[stageAttribute.api_slug];
-    return existingRecordId
-      ? await attio.updateRecord(object, existingRecordId, withoutStage)
-      : await attio.createRecord(object, optionalValues(withoutStage));
-  }
+  return existingRecordId
+    ? await attio.updateRecord(object, existingRecordId, values)
+    : await attio.createRecord(object, optionalValues(values));
 }
 
 async function syncProject(
@@ -905,6 +869,11 @@ async function syncProject(
   const enrichment = deriveEnrichment(project);
   const detail = project.detail_data || {};
   const projectLink = await findLink(db, 'project', project.project_id);
+  const idAttribute = findAttribute(attributes, ['ccs_site_id', 'ccs id', 'ccs number']);
+  if (!idAttribute?.is_writable) throw new Error('Projects object needs a writable CCS Site ID attribute');
+  const existingId = await attio.projectRecordId(
+    projectObject, idAttribute, ccsNumber(project.project_id), projectLink?.attio_record_id,
+  );
   const contractor = await resolveCompany(
     db,
     attio,
@@ -965,7 +934,7 @@ async function syncProject(
     contractor,
     client,
     person,
-    projectLink?.attio_record_id || null,
+    existingId,
   );
   await saveLink(db, {
     entityType: 'project',

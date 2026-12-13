@@ -241,6 +241,22 @@ no network grants, dummy credentials, mock database, no provider):
 
 ## Legacy importer and Attio compatibility · review only
 
+13 December, 09:06 UTC · local follow-up to 008633b. For the legacy
+project-sync path, read both text forms of a CCS number before related
+record writes. Stop that job on conflicting results, a stale stored
+project link or a non-writable identifier. Do not pick the first of
+multiple companies. Reject malformed record IDs. The shared Attio client
+only retries reads and record searches. No second write with the stage
+removed. A failed or uncertain write needs reconciliation before replay.
+
+Deno 2.8.1: `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+passed five tests including simulated ambiguous, missing and inconsistent
+matches, timeout, 429, 503 and missing write acknowledgement. No live
+provider. Not transactional: schema setup and other records may already
+have changed when a later step fails. Existing company/person links and
+name-only matches still need review. Production sender, lead handoff,
+workspace API and provider settings are unaffected.
+
 The 13 December staging release deployed only the synthetic private-file
 reader, not the legacy Edge functions.
 The local project-sync candidate **changes the manual batch contract**:

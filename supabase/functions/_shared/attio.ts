@@ -22,6 +22,13 @@ type RequestOptions = {
   body?: unknown;
 };
 
+function confirmedRecord(record: AttioRecord, expectedId?: string) {
+  const id = record?.id?.record_id;
+  if (typeof id !== 'string' || !id.trim() || (expectedId && id !== expectedId))
+    throw new Error('Unconfirmed Attio record. Reconcile before retrying.');
+  return record;
+}
+
 export class AttioError extends Error {
   status: number;
   body: unknown;
@@ -44,10 +51,16 @@ export class AttioClient {
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     let lastError: unknown;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    // A timeout or gateway error can occur after a write has succeeded.
+    // Retry only reads, including Attio's POST-based record lookup.
+    const read = !options.method || options.method === 'GET' ||
+      (options.method === 'POST' && path.endsWith('/records/query'));
+    const attempts = read ? 4 : 1;
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         const response = await fetch(`${ATTIO_API}${path}`, {
           method: options.method || 'GET',
+          redirect: 'error',
           headers: {
             Authorization: `Bearer ${this.token}`,
             'Content-Type': 'application/json',
@@ -68,7 +81,7 @@ export class AttioClient {
         if (error instanceof AttioError && error.status < 500 && error.status !== 429) throw error;
         lastError = error;
       }
-      await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
+      if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
@@ -89,12 +102,36 @@ export class AttioClient {
     return body.data.filter(attribute => !attribute.is_archived);
   }
 
-  async queryRecords(object: string, filter: Record<string, unknown>, limit = 2) {
+  async uniqueRecord(object: string, filter: Record<string, unknown>) {
     const body = await this.request<{ data: AttioRecord[] }>(
       `/objects/${encodeURIComponent(object)}/records/query`,
-      { method: 'POST', body: { filter, limit } },
+      { method: 'POST', body: { filter, limit: 2 } },
     );
-    return body.data;
+    if (!Array.isArray(body?.data) || body.data.length > 1)
+      throw new Error('Incomplete or ambiguous Attio match. Review before syncing.');
+    return body.data.length ? confirmedRecord(body.data[0]) : null;
+  }
+
+  async projectRecordId(
+    object: string, attribute: Pick<AttioAttribute, 'type' | 'api_slug'>,
+    number: string, mapped?: string | null,
+  ) {
+    const numeric = attribute.type === 'number';
+    if (!/^\d+$/.test(number) || (!numeric && attribute.type !== 'text') ||
+        (numeric && (!Number.isSafeInteger(Number(number)) || String(Number(number)) !== number)))
+      throw new Error('Cannot match this CCS ID safely.');
+    const aliases = numeric ? [Number(number)] : [number, 'site' + number];
+    let matched = null;
+    for (const value of aliases) {
+      const record = await this.uniqueRecord(object, { [attribute.api_slug]: value });
+      if (!record) continue;
+      if (matched && matched !== record.id.record_id)
+        throw new Error('Conflicting Attio projects for this CCS ID.');
+      matched = record.id.record_id;
+    }
+    if (mapped && mapped !== matched)
+      throw new Error('Saved project link no longer matches the CCS ID. Review before syncing.');
+    return matched;
   }
 
   async createRecord(object: string, values: Record<string, unknown>) {
@@ -102,7 +139,7 @@ export class AttioClient {
       `/objects/${encodeURIComponent(object)}/records`,
       { method: 'POST', body: { data: { values } } },
     );
-    return body.data;
+    return confirmedRecord(body?.data);
   }
 
   async updateRecord(object: string, recordId: string, values: Record<string, unknown>) {
@@ -110,7 +147,7 @@ export class AttioClient {
       `/objects/${encodeURIComponent(object)}/records/${encodeURIComponent(recordId)}`,
       { method: 'PATCH', body: { data: { values } } },
     );
-    return body.data;
+    return confirmedRecord(body?.data, recordId);
   }
 
   async replaceRecordValues(object: string, recordId: string, values: Record<string, unknown>) {
@@ -118,7 +155,7 @@ export class AttioClient {
       `/objects/${encodeURIComponent(object)}/records/${encodeURIComponent(recordId)}`,
       { method: 'PUT', body: { data: { values } } },
     );
-    return body.data;
+    return confirmedRecord(body?.data, recordId);
   }
 
   async assertRecord(object: string, matchingAttribute: string, values: Record<string, unknown>) {
@@ -126,7 +163,7 @@ export class AttioClient {
       `/objects/${encodeURIComponent(object)}/records?matching_attribute=${encodeURIComponent(matchingAttribute)}`,
       { method: 'PUT', body: { data: { values } } },
     );
-    return body.data;
+    return confirmedRecord(body?.data);
   }
 
   async createAttribute(
