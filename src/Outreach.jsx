@@ -16,6 +16,7 @@ import {
   ShieldX,
 } from 'lucide-react';
 import './outreach.css';
+import { blockedRecipients, recordedAt } from './projectInbox.js';
 import {
   canSendInitial,
   needsSenderReview,
@@ -49,8 +50,8 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
   const handledFocusProjectId = useRef('');
 
   const suppressionEmails = useMemo(
-    () => new Set(suppressions.map(item => item.email.trim().toLowerCase())),
-    [suppressions],
+    () => blockedRecipients(leads,suppressions),
+    [leads,suppressions],
   );
   const isSuppressed = lead => suppressionEmails.has(lead?.recipient_email?.trim().toLowerCase());
   const folderFor = lead => outreachFolderFor(lead,!isSuppressed(lead) && currentContact(lead));
@@ -60,7 +61,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
     { id: 'review', label: 'Needs review', icon: Inbox },
     { id: 'ready', label: 'Ready to send', icon: Send },
     { id: 'waiting', label: 'Waiting for reply', icon: MessageCircle },
-    { id: 'followup', label: 'Follow-up due', icon: Clock3 },
+    { id: 'followup', label: 'Review follow-up', icon: Clock3 },
   ].map(item => ({...item,count:groups[item.id].length}));
   const visible = groups[folder];
   const selected = leads.find(lead => lead.id === selectedId) || visible[0] || null;
@@ -70,7 +71,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
   const suppressed = isSuppressed(selected);
   const selectedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === senderEmail) || null;
   const initialSendEligible = canSendInitial(selected);
-  const contactHeld = (initialSendEligible || selected?.status==='followup_due') && !currentContact(selected);
+  const contactHeld = (initialSendEligible || ['sent','followup_due'].includes(selected?.status)) && !currentContact(selected);
   const timeline = selected ? outreachTimelineFor(selected) : [];
 
   useEffect(() => {
@@ -301,15 +302,16 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
               ? <section className="outreach-send-row">
                   <label className="followup-setting">
                     <input type="checkbox" disabled={saving || draftSaving} checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
-                    <span><strong>If there is no reply, follow up in 5 days</strong><small>A final follow-up is due after 10 days. Any reply stops the chase.</small></span>
+                    <span><strong>Request follow-ups if there is no reply</strong><small>Target days 5 and 10. Requires an active scheduler and fresh send checks.</small></span>
                   </label>
                   <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || contactHeld || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
                 </section>
               : <section className={`outreach-status-guidance status-${selected.status}`} role="status">
                   <ShieldCheck size={17}/>
-                  {needsSenderReview(selected)
+                  {suppressed ? <div><strong>Do not contact</strong><span>Outreach is on hold for this address.</span></div>
+                    : needsSenderReview(selected)
                     ? <div><strong>Check the sender in Gmail</strong><span>Follow-up paused. Check who wrote the message and any opt-out before contacting anyone. This message has not been counted as a buyer reply.</span></div>
-                    : <div><strong>{outreachStatusLabel(selected.status)}</strong><span>{outreachStatusGuidance(selected.status)}</span></div>}
+                    : <div><strong>{outreachStatusLabel(selected)}</strong><span>{outreachStatusGuidance(selected)}</span></div>}
                 </section>}
 
             {notice && <div role={noticeKind === 'error' ? 'alert' : 'status'} className={`outreach-success ${noticeKind === 'error' ? 'error' : ''}`}>{noticeKind === 'error' ? <ShieldX size={17}/> : <Check size={17}/>}<span>{notice}</span></div>}
@@ -321,7 +323,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
                 : needsSenderReview(selected)
                 ? 'Open the original thread in the sending mailbox. Ask the mailbox administrator to reconcile the message before resuming.'
                 : initialSendEligible
-                ? 'Review the email above. If you are happy, approve it. Replies and follow-ups will be recorded in SiteFinder.'
+                ? 'Check the recipient, prior contact and message before approval.'
                 : 'Use the status above to decide the next sales action. SiteFinder keeps the Gmail communication history with this project.'}</span>
             </div>
 
@@ -338,6 +340,6 @@ export function CommunicationTimeline({ communications }) {
     .toSorted((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at))
     .map(item => <article key={item.id}>
       <div className="communication-icon">{item.channel === 'phone' ? <Phone size={15}/> : item.channel === 'email' ? <Mail size={15}/> : <MessageSquareText size={15}/>}</div>
-      <div><strong>{item.subject || `${item.direction === 'inbound' ? 'Incoming' : 'Logged'} ${item.channel}`}</strong><p>{item.body || 'No notes added.'}</p><small>{formatDate(item.occurred_at)} · {outreachStatusLabel(item.status)}</small></div>
+      <div><strong>{item.subject || `${item.direction === 'inbound' ? 'Incoming' : 'Logged'} ${item.channel}`}</strong><p>{item.body || 'No notes added.'}</p><small>{recordedAt(item.occurred_at, Date.now()) ? formatDate(item.occurred_at) : 'Check activity time'} · {item.status || 'Unknown'}</small></div>
     </article>)}</div>;
 }

@@ -566,7 +566,7 @@ Deno.serve(async req => {
     .eq('status', 'sending')
     .eq('send_claimed_at', claim.claimedAt)
     .eq('updated_at', claim.version)
-    .select('id,updated_at')
+    .select('id,updated_at,sent_at')
     .maybeSingle();
   if (updateError || !persistedLead) {
     const message = `Email was sent, but lead status could not be finalised: ${
@@ -662,6 +662,8 @@ Deno.serve(async req => {
     retry_safe: false,
     reconciliation_required: false,
     lead_id: lead.id,
+    sent_at: persistedLead.sent_at,
+    revision: persistedLead.updated_at,
     gmail_message_id: sent.id,
     gmail_thread_id: sent.threadId || lead.gmail_thread_id,
     follow_up_step: followUpStep,

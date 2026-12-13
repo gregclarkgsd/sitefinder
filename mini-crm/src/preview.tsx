@@ -104,7 +104,7 @@ const contacts: Project["Contact"][] = [
     group: "contacted",
     label: "Email sent",
     last: { at: date(-5)!, label: "Email sent" },
-    next: { at: date(0)!, label: "Email follow-up" },
+    next: { at: date(0)!, label: "Review follow-up" },
   },
 ];
 const roles = [

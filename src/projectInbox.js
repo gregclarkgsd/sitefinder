@@ -240,20 +240,61 @@ export function inboxRange({period,since,until}, today) {
 
 // Use the same evidence for the project label and the dated activity list.
 // A scheduled time or an undated provider state cannot confirm a conversation.
-export function recordedAt(value, now) {
-  return typeof value === 'string' && Date.parse(value) <= now;
+function contactTime(value) {
+  // PostgREST timestamptz or ISO UTC, not a year or a rolled-over date.
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value) ||
+      !siteDate(value.slice(0,10))) return NaN;
+  return Date.parse(value);
 }
+
+export function recordedAt(value, now) {
+  return contactTime(value) <= now;
+}
+
+const present = id => typeof id === 'string' && Boolean(id.trim());
+
+// A stored lead is evidence of the first send, not delivery or the time
+// of a later chase. Each new send overwrites the ID but not sent_at.
+export function pairedSend(lead, now) {
+  return present(lead.gmail_message_id) && recordedAt(lead.sent_at, now);
+}
+
+export function followUpForReview(lead, now) {
+  const due = contactTime(lead.next_follow_up_at);
+  return ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
+    && lead.follow_up_enabled === true && [0,1].includes(lead.follow_up_step)
+    && present(lead.gmail_thread_id) && due > Date.parse(lead.sent_at)
+    && (lead.status !== 'followup_due' || due <= now)
+    && lead.last_reply_at == null && lead.last_bounce_at == null && lead.last_unsubscribe_at == null;
+}
+
+export function needsHistoryReview(lead, now) {
+  if (['sent','followup_due'].includes(lead.status)) {
+    return !pairedSend(lead, now) || lead.last_reply_at != null || lead.last_bounce_at != null ||
+      lead.last_unsubscribe_at != null ||
+      ((lead.status === 'followup_due' || lead.next_follow_up_at != null) && !followUpForReview(lead, now));
+  }
+  if (lead.status === 'replied') return !pairedSend(lead, now) || !recordedAt(lead.last_reply_at, now)
+    || Date.parse(lead.last_reply_at) < Date.parse(lead.sent_at);
+  return lead.sent_at != null || lead.gmail_message_id != null || lead.gmail_thread_id != null ||
+    lead.last_reply_at != null || lead.next_follow_up_at != null;
+}
+
+export function blockedRecipients(leads, suppressions) {
+  const blocked = new Set(suppressions.map(s=>email(s.email)).filter(Boolean));
+  for (const lead of leads) {
+    const recipient = email(lead.recipient_email);
+    if (recipient && (lead.last_unsubscribe_at != null || lead.status==='suppressed')) blocked.add(recipient);
+  }
+  return blocked;
+}
+
+const email = v=>String(v||'').trim().toLowerCase();
 
 // Project evidence, never company-wide. This is a work list, not consent to send.
 export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}, now = Date.now()) {
-  const email = v=>String(v||'').trim().toLowerCase();
-  const blocked = new Set(suppressions.map(s=>email(s.email)).filter(Boolean));
-  // Either hold can predate the suppression row. This is a contact stop,
-  // not a claim that a suppression proves an explicit unsubscribe.
-  for (const lead of leads) {
-    const recipient = email(lead.recipient_email);
-    if (recipient && (lead.last_unsubscribe_at || lead.status==='suppressed')) blocked.add(recipient);
-  }
+  const blocked = blockedRecipients(leads,suppressions);
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
     manual:tracking[Id]?.stage==='contacted',
@@ -268,17 +309,13 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
     r.review ||= Boolean(lead.last_bounce_at);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
-    const sent = recordedAt(lead.sent_at, now);
+    const sent = pairedSend(lead, now);
     const reply = recordedAt(lead.last_reply_at, now);
     const queued = ['approved','queued','reviewing'].includes(lead.status);
     r.reply ||= reply;
     r.sent ||= sent;
     r.queued ||= queued;
-    if ((!sent && (lead.sent_at != null || lead.gmail_message_id || lead.gmail_thread_id ||
-          ['sent','followup_due','replied'].includes(lead.status))) ||
-        (!reply && (lead.last_reply_at != null || lead.status==='replied')) ||
-        (queued && (sent || reply || lead.next_follow_up_at)) ||
-        (reply && (!sent || Date.parse(lead.last_reply_at) < Date.parse(lead.sent_at)))) r.review=true;
+    r.review ||= needsHistoryReview(lead, now);
   }
   for (const c of communications) {
     const r=records.get(c.project_id);

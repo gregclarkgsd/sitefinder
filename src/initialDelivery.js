@@ -1,4 +1,5 @@
 import { approvalDigest, matchesApproval } from '../supabase/functions/_shared/initial-contact.js';
+import { pairedSend, recordedAt } from './projectInbox.js';
 
 // Use the persisted approval (including the database timestamp representation).
 // The CRM handoff must return the next revision of this exact lead.
@@ -46,8 +47,11 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
         return {link, reconciliationRequired:true,
           error:'No email sent. Review the sender, contact history and daily allowance before retrying.'};
       }
+      const now = Date.now();
       if (!error && !result.error && result.ok === true && result.email_sent === true && result.retry_safe === false &&
-          typeof result.gmail_message_id === 'string' && result.gmail_message_id.trim()) {
+          result.follow_up_step === 0 && pairedSend(result, now) && recordedAt(result.revision, now) &&
+          Date.parse(result.sent_at) >= Date.parse(receipt.revision) &&
+          Date.parse(result.revision) >= Date.parse(result.sent_at)) {
         return {link, sent:true, receipt:result};
       }
       if (result.email_sent === false && result.retry_safe === true && !result.gmail_message_id && !result.ok) {

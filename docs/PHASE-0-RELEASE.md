@@ -29,6 +29,19 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:38 UTC · Contact evidence candidate. On Node 22, `npm test`
+  (170 passed), `npm run build`, `SF_STANDARD_UI=1 npm run build:workspace`
+  (bundle size warning), Deno shared tests (12 passed) and
+  `node scripts/security/rehearse-handlers.mjs` passed. Alder and Birch
+  projections now require a dated, paired lead send before showing initial
+  activity or a follow-up review. Separate dated calls and communication
+  events remain independent. No provider delivery or consent inferred.
+  The legacy browser and sender must be reviewed together: an old success
+  response without a persisted send time and revision now requires
+  reconciliation. Neither is part of the staging workspace. No production
+  rollout. [Prior offline recovery CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49179231183)
+  passed all four checks on bb6d3b7.
+
 - 23:30 UTC · [Post-submission recovery](PHASE-0-RECOVERY.md#post-submission-recovery--13-december-2330-utc)
   passed through the isolated PostgreSQL/PostgREST/Deno handler exercise.
   Containment refused a busy writer. The idle retry and separate restore

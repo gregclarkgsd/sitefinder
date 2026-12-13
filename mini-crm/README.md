@@ -51,6 +51,13 @@ it isn't proof of contact. A known opt-out also protects the same address
 on other projects in that workspace.
 No external search, enrichment, CRM write or message is triggered.
 
+The register requires both the initial send time and a non-blank message
+ID on the same lead, not a status flag or the last edit time. Separate
+dated communication events still count. A scheduled date is a **Review
+follow-up** task, not confirmation of sending. A missing thread, an
+unconfirmed send or conflicting dates hold the lead for review. The
+agent sees the same summary without mailbox identifiers.
+
 If any project is missing contact history, **Buyer research** and
 **Quotes to review** pause and show a dash instead of an incomplete
 count. Choose **Refresh** to retry. All projects stays available for

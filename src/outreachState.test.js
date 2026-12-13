@@ -1,11 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {matchesListedContact} from '../supabase/functions/_shared/initial-contact.js';
+import {blockedRecipients} from './projectInbox.js';
 import {
   canSendInitial,
   outreachFolderFor,
+  outreachStatusGuidance,
+  outreachStatusLabel,
   outreachTimelineFor,
 } from './outreachState.js';
+
+const sent = {status:'sent',sent_at:'2025-01-01T12:00:00.123456+00:00',gmail_message_id:'message'};
+const follow = {...sent,status:'followup_due',gmail_thread_id:'thread',follow_up_step:0,
+  follow_up_enabled:true,next_follow_up_at:'2025-01-06T12:00:00Z'};
+
+test('another project can carry an address hold before the suppression list catches up', () => {
+  const blocked=blockedRecipients([{recipient_email:' A@example.test ',last_unsubscribe_at:sent.sent_at},
+    {status:'suppressed',recipient_email:'b@example.test'}],[{email:'c@example.test'}]);
+  assert.deepEqual(blocked,new Set(['a@example.test','b@example.test','c@example.test']));
+  assert.equal(outreachStatusLabel({...follow,last_unsubscribe_at:sent.sent_at}),'Do not contact');
+});
+
+test('status, edit time or a partial send never complete a timeline or authorise a chase', () => {
+  for (const status of ['sent','followup_due']) {
+    for (const change of [{gmail_message_id:null},{gmail_message_id:'\t '},{sent_at:null},
+      {sent_at:'2999-01-01T12:00:00Z'},{sent_at:'2025-02-30T12:00:00Z'}]) {
+      const lead = {...follow,status,updated_at:sent.sent_at,...change};
+      assert.equal(outreachFolderFor(lead),'review');
+      assert.equal(outreachTimelineFor(lead)[3].state,'error');
+      assert.equal(outreachStatusLabel(lead),'Check history');
+      assert.match(outreachStatusGuidance(lead),/Do not retry/);
+      assert.equal(canSendInitial(lead),false);
+    }
+  }
+  assert.equal(outreachTimelineFor({status:'replied',updated_at:sent.sent_at})[3].state,'error');
+  assert.equal(outreachTimelineFor({...sent,follow_up_step:1})[3].label,'Initial email sent');
+  for (const change of [{last_reply_at:sent.sent_at},{last_unsubscribe_at:sent.sent_at},
+    {send_claimed_at:sent.sent_at},{gmail_thread_id:' '},{follow_up_enabled:false}]) {
+    assert.equal(outreachFolderFor({...follow,...change}),'review');
+  }
+});
 
 test('stale site contacts return to review without rewriting outreach history', () => {
   const lead={status:'approved',recipient_name:'Sam Test',recipient_email:'buyer@example.test',company_name:'Example'};
@@ -18,7 +52,7 @@ test('stale site contacts return to review without rewriting outreach history', 
     assert.equal(folder({...site,...change}),'review');
   }
   assert.equal(outreachFolderFor({status:'followup_due'},false),'review');
-  assert.equal(outreachFolderFor({status:'sent'},false),'waiting');
+  assert.equal(outreachFolderFor(sent,false),'review');
 });
 
 test('only queued, approved and failed drafts are eligible for an initial send', () => {
@@ -39,8 +73,8 @@ test('keeps outreach records in their operational folders', () => {
   assert.equal(outreachFolderFor({status: 'queued'}), 'review');
   assert.equal(outreachFolderFor({status: 'failed'}), 'review');
   assert.equal(outreachFolderFor({status: 'approved'}), 'ready');
-  assert.equal(outreachFolderFor({status: 'sent'}), 'waiting');
-  assert.equal(outreachFolderFor({status: 'followup_due'}), 'followup');
+  assert.equal(outreachFolderFor(sent), 'waiting');
+  assert.equal(outreachFolderFor(follow), 'followup');
   assert.equal(outreachFolderFor({status: 'sending'}), 'review');
   assert.equal(outreachFolderFor({status: 'reconciliation_required'}), 'review');
 });

@@ -40,6 +40,39 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': require a paired send on one lead, keep separate activity and hold uncertain chases', async () => {
+    const sent = {status:'sent',sent_at:past,gmail_message_id:'private-id',gmail_thread_id:'thread',
+      follow_up_step:0,follow_up_enabled:true,next_follow_up_at:future};
+    const [valid] = await register(team,{leads:[sent]});
+    assert.deepEqual(valid.Contact.last,{label:'Email sent',at:past});
+    assert.deepEqual(valid.Contact.next,{label:'Review follow-up',at:future});
+    assert.ok(!JSON.stringify(valid).includes('private-id'));
+    for (const leads of [
+      [{...sent,gmail_message_id:null},{...sent,sent_at:null}],
+      [{...sent,gmail_message_id:'\u202f\ufeff'}],
+      [{...sent,sent_at:'2025-02-30T12:00:00Z'}],
+      [{...sent,sent_at:'2025'}],
+    ]) {
+      const [job] = await register(team,{leads});
+      assert.equal(job.Contact.group,'review');
+      assert.equal(job.Contact.last,undefined);
+      assert.equal(job.Contact.next,undefined);
+      assert.equal(matchesContact(job,'contacted'),false);
+      assert.equal(matchesContact(job,'new_uncontacted'),false);
+      const [called] = await register(team,{leads,calls:[phone]});
+      assert.equal(called.Contact.last.label,'Call logged');
+      assert.equal(matchesContact(called,'contacted'),true);
+      assert.equal(called.Contact.group,'review');
+    }
+    for (const change of [{gmail_thread_id:' '},{follow_up_enabled:false},
+      {status:'followup_due'}, {last_unsubscribe_at:past}, {last_bounce_at:past}]) {
+      const [held] = await register(team,{leads:[{...sent,...change}]});
+      assert.equal(held.Contact.group,'review');
+      assert.equal(held.Contact.next,undefined);
+      assert.equal(held.Contact.last.label,'Email sent');
+    }
+  });
+
   test(team+': quote evidence survives pipeline lag without borrowing sales dates or reopening outcomes', async () => {
     for (const quote of ['Pricing','Returned']) {
       const [job,other] = await register(team,{quote,tracking:[{stage:'contacted',next_action_at:past}]});

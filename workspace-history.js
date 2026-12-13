@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { contactIndex, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
+import { contactIndex, followUpForReview, pairedSend, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
 
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
@@ -128,25 +128,18 @@ export function projectActivity({ tracking, leads, communications }, now = Date.
     }
   }
   for (const lead of leads) {
-    event(lead.project_id, lead.sent_at, "Email sent");
+    if (pairedSend(lead, now)) event(lead.project_id, lead.sent_at, "Email sent");
     event(lead.project_id, lead.last_reply_at, "Reply received");
   }
   for (const row of tracking)
     due(row.project_id, row.next_action_at, "Team action");
   for (const lead of leads) {
     if (
-      lead.follow_up_enabled === true &&
-      [0, 1].includes(lead.follow_up_step) &&
-      ["sent", "followup_due"].includes(lead.status) &&
+      followUpForReview(lead, now) &&
       !replied.has(lead.id) &&
-      !replied.has(lead.project_id) &&
-      !lead.last_reply_at &&
-      !lead.last_bounce_at &&
-      !lead.last_unsubscribe_at &&
-      Date.parse(lead.sent_at) <= Date.now() &&
-      Date.parse(lead.next_follow_up_at) > Date.parse(lead.sent_at)
+      !replied.has(lead.project_id)
     ) {
-      due(lead.project_id, lead.next_follow_up_at, "Email follow-up");
+      due(lead.project_id, lead.next_follow_up_at, "Review follow-up");
     }
   }
   return records;

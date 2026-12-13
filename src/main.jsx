@@ -381,8 +381,7 @@ function App({session,cloudEnabled}){
       return {ok:false,sent:outcome.sent===true,approved:true,error:outcome.error,reconciliationRequired:outcome.reconciliationRequired};
     }
     const data=outcome.receipt;
-    const sentAt=new Date().toISOString();
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'?{...item,...outcome.link,status:'sent',sent_at:sentAt,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:sentAt}:item));
+    setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'?{...item,...outcome.link,status:'sent',sent_at:data.sent_at,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:data.revision}:item));
     try {
       const historyRows=await communicationHistory(supabase,lead.project_id);
       setCommunications(current=>[...current.filter(item=>item.project_id!==lead.project_id),...historyRows]);
