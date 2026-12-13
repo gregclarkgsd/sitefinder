@@ -50,6 +50,30 @@ showed the correct person in list and drawer. Zero sessions or enabled
 workers at close. MCP search and detail negative cases used synthetic
 rows in memory, not the hosted endpoint.
 
+### Combined session lifetime rehearsal · isolated only, 07:55 UTC
+
+Application candidate 1d7504e, operator change only. The optional
+[timed walkthrough](../scripts/security/hosted/README.md#natural-expiry-during-the-combined-walkthrough)
+and ordinary API walkthrough both passed. Two admins and a shared viewer
+with both workspace selections retained the correct job, contact history,
+catch-up result, notes, research and file after renewal. Original tokens
+were denied after natural expiry and after renewal. Renewed tokens were
+denied after local sign-out, before their own expiry. Direct database
+reads, API and MCP covered. Zero sessions and enabled workers at exit.
+
+Reproduction for this ad hoc run: use local-expiry.mjs default disconnected
+Docker fixture, mounting deploy/staging.mjs and mini-crm/dist read-only.
+Load register-history.sql then register-catchup.sql after token-expiry.sql
+before bind. Run the normal five-identity expiry test first to populate
+reviewed research. In that same isolated namespace start deploy/staging.mjs
+with fixture publishable key, synthetic revision, both read-only switches.
+Route the two HTTPS origins to the local app and local Auth/REST, allow the
+MCP server's loopback read, and serve the privateFixture handler with fake
+Storage. Call render.mjs visit with the three human fixtures, catchup and
+files enabled, first with expiry true, then without. Run close.sql and
+the session/worker count checks. Real 30-second GoTrue tokens, PostgreSQL
+and PostgREST; no hosted account, browser test or hosted expiry claim.
+
 ## Earlier evidence · superseded where the hosted run above applies
 
 13 December 2026 02:16 UTC · [Staging-only private file bridge](../deploy/README.md#private-file-bridge)

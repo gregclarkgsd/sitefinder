@@ -20,7 +20,9 @@ async function launch(mode){
   const flags=process.argv.slice(4);
   const requireCatchup=flags.includes('--catchup');
   const files=flags.includes('--files');
-  const validFlags = !flags.length || (browserOnRender && flags.length===Number(requireCatchup)+Number(files))
+  const expiry=flags.includes('--expiry');
+  const validFlags = !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
+    flags.length===Number(requireCatchup)+Number(files)+Number(expiry))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
@@ -106,7 +108,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup,files});
+    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision});
     if(!browserOnRender) return;
   }
   step='isolated verifier';

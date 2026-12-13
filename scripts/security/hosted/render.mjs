@@ -1,10 +1,99 @@
 // Authenticated smoke run against the dedicated read-only Render service.
 // No arbitrary origin, saved session, provider access, writes or operator key.
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
+
+// Use claims only to schedule the probes and compare session continuity.
+// Auth, RLS and the actual endpoints decide whether each bearer works.
+function timing(session) {
+  const { sub, session_id, exp } = JSON.parse(
+    Buffer.from(session.access_token.split(".")[1], "base64url"),
+  );
+  assert.ok(
+    sub === session.user.id &&
+      typeof session_id === "string" &&
+      session_id.length > 0,
+  );
+  assert.ok(Number.isSafeInteger(exp) && exp === session.expires_at);
+  return { sub, session_id, exp };
+}
+
+async function timedVisit({ login, probe, verify, logout }) {
+  const actors = [];
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const { signal } = controller;
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    for (const i of [0, 1, 2]) {
+      signal.throwIfAborted();
+      const actor = await login(i);
+      actors.push(actor);
+      actor.claims = timing(actor.original);
+      await probe(i, actor.original, true);
+    }
+    assert.equal(new Set(actors.map((a) => a.claims.sub)).size, 3);
+    const deadline = Math.max(...actors.map((a) => a.claims.exp)) * 1000 + 4000;
+    const remaining = deadline - Date.now();
+    assert.ok(remaining > 0 && remaining <= 65 * 60000);
+    console.log(
+      "CHECK waiting for natural expiry until",
+      new Date(deadline).toISOString(),
+    );
+    await delay(remaining, undefined, { signal });
+    await verify();
+    const denied = async () => {
+      for (const { i, original } of actors) {
+        signal.throwIfAborted();
+        await probe(i, original, false);
+      }
+    };
+    await denied();
+    for (const actor of actors) {
+      signal.throwIfAborted();
+      const { data, error } = await actor.db.auth.refreshSession({
+        refresh_token: actor.original.refresh_token,
+      });
+      assert.ok(
+        !error &&
+          data.session &&
+          data.session.access_token !== actor.original.access_token,
+      );
+      actor.current = data.session;
+      const renewed = timing(actor.current);
+      assert.ok(
+        renewed.sub === actor.claims.sub &&
+          renewed.session_id === actor.claims.session_id,
+      );
+      assert.ok(
+        renewed.exp > actor.claims.exp && renewed.exp * 1000 > Date.now(),
+      );
+      await probe(actor.i, actor.current, true);
+    }
+    await denied();
+  } finally {
+    const results = await Promise.allSettled(actors.map(logout));
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    assert.ok(
+      results.every((r) => r.status === "fulfilled"),
+      "Verify staging session cleanup",
+    );
+  }
+  for (const { i, current } of actors) await probe(i, current, false);
+  assert.ok(actors.every((a) => a.current.expires_at * 1000 > Date.now()));
+  signal.throwIfAborted();
+  await verify();
+  console.log(
+    "PASS natural expiry, renewal, old bearer denial and logout for both admins and both viewer selections",
+  );
+}
+
 const staging = stageURL("ezkqrrufvstfvbtrdjao");
 const get = (path, init = {}) =>
   fetch(base + path, {
@@ -36,8 +125,24 @@ export async function verifyTarget({ url, key, revision, files = false }) {
   return config.stagingCatchup === true;
 }
 
-export async function visit({ url, key, accounts, teams, catchup = false, files = false }) {
+export async function visit({
+  url,
+  key,
+  accounts,
+  teams,
+  catchup = false,
+  files = false,
+  expiry = false,
+  revision,
+}) {
   assert.equal(url, staging);
+  assert.equal(accounts.length, 3);
+  const verify = async () =>
+    assert.equal(await verifyTarget({ url, key, revision, files }), true);
+  if (expiry) {
+    assert.ok(files && catchup);
+    await verify();
+  }
   const names = ["Alder Mill", "Birch Hall"];
   const labels = ["No contact logged", "Call logged"];
   const rpc = JSON.stringify({
@@ -48,8 +153,9 @@ export async function visit({ url, key, accounts, teams, catchup = false, files 
     // independently of the day this walkthrough happens to run.
     params: { name: "search_projects", arguments: { limit: 5 } },
   });
-  for (const [i, login] of accounts.entries()) {
-    const db = createClient(url, key, {
+  const client = (accessToken) =>
+    createClient(url, key, {
+      accessToken,
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -66,9 +172,8 @@ export async function visit({ url, key, accounts, teams, catchup = false, files 
         },
       },
     });
-    const { data, error } = await db.auth.signInWithPassword(login);
-    assert.ok(!error && data.session);
-    const headers = { Authorization: "Bearer " + data.session.access_token };
+  const probe = async (i, session, active) => {
+    const headers = { Authorization: "Bearer " + session.access_token };
     const request = async (t, path, status = 200, body = rpc) => {
       const h = { ...headers };
       if (t !== null) h["X-SiteFinder-Workspace"] = teams[t];
@@ -83,82 +188,140 @@ export async function visit({ url, key, accounts, teams, catchup = false, files 
         ...(mcp ? { method: "POST", body } : {}),
       });
       assert.ok([status].flat().includes(response.status));
-      if (status !== 200) return;
+      if (status !== 200) {
+        assert.doesNotMatch(
+          await response.text(),
+          /Alder Mill|Birch Hall|Synthetic (alpha|beta)|Alder review|Birch review/i,
+        );
+        return;
+      }
       if (!mcp) assert.match(response.headers.get("cache-control"), /no-store/);
       return response.json();
     };
-    try {
-      const denied = i === 2 ? null : 1 - i;
-      await request(denied, "/api/projects", 403);
-      await request(denied, "/mcp", 403);
-      if (files) await request(denied, "/api/workspace/file", 403);
-      for (const t of i === 2 ? [0, 1] : [i]) {
-        if (files) {
-          const file = await request(t, "/api/workspace/file");
-          assert.deepEqual(file, {text: ["Synthetic alpha", "Synthetic beta"][t]});
-        }
-        const feed = await request(t, "/api/projects");
-        assert.equal(feed.workspace, teams[t]);
-        assert.equal(feed.role, i === 2 ? "viewer" : "admin");
-        assert.equal(feed.projects.length, 1);
-        assert.equal(feed.projects[0].Name, names[t]);
-        assert.equal(feed.projects[0].Contact.label, labels[t]);
-        if (catchup) {
-          const receipt = feed.lastImport;
-          assert.equal(receipt.added, 1);
-          assert.equal(receipt.importedAt, feed.projects[0].FirstSeenAt);
-          const access = await request(t, "/api/workspace/access");
-          assert.equal(access.capturedAt, receipt.capturedAt);
-          assert.equal(access.reviewedThrough, receipt.reviewedThrough);
-          const query = JSON.parse(rpc);
-          query.params.arguments = { new_since: "review" };
-          const reply = await request(t, "/mcp", 200, JSON.stringify(query));
-          if (i === 2) {
-            assert.equal(receipt.reviewedThrough, undefined);
-            assert.equal(reply.result.isError, true);
-          } else {
-            assert.ok(Number.isFinite(Date.parse(receipt.reviewedThrough)));
-            assert.equal(receipt.reviewedThrough === receipt.importedAt, t === 1);
-            const report = JSON.parse(reply.result.content[0].text);
-            assert.equal(report.total_matches, t === 0 ? 1 : 0);
-            assert.deepEqual(report.projects.map(p => p.project_name), t === 0 ? [names[t]] : []);
-          }
-        }
-        const note = await request(t, "/api/workspace/notes/42");
-        assert.deepEqual(note, {
-          note: ["Alder review", "Birch review"][t],
-          canEdit: false,
-        });
-        const research = await request(t, "/api/workspace/research");
-        assert.equal(research.canReview, false);
-        assert.ok(
-          research.results.length &&
-            research.results.every(
-              (c) => c.domain === ["alder.test", "birch.test"][t],
-            ),
-        );
-        const message = await request(t, "/mcp");
-        const result = JSON.parse(message.result.content[0].text);
+    const selected = i === 2 ? [0, 1] : [i];
+    if (expiry) {
+      // Never let the SDK silently substitute a refreshed token for this read.
+      const reader = client(async () => session.access_token);
+      const rows = await reader.from("ccs_projects").select("tenant_id");
+      if (active) {
+        assert.equal(rows.status, 200);
         assert.deepEqual(
-          result.projects.map((p) => [
-            p.project_name,
-            p.project_contact_history,
-          ]),
-          [[names[t], labels[t]]],
+          rows.data.map((r) => r.tenant_id).sort(),
+          selected.map((t) => teams[t]),
         );
-        console.log(
-          "PASS Render:",
-          feed.role,
-          names[t],
-          labels[t],
-          research.results.length,
-          "research rows, notes and MCP",
-        );
+      } else {
+        if (rows.status === 401) assert.equal(rows.data, null);
+        else {
+          assert.equal(rows.status, 200);
+          assert.deepEqual(rows.data, []);
+        }
       }
-    } finally {
-      assert.ok(!(await db.auth.signOut({ scope: "local" })).error);
     }
-    await request(i % 2, "/api/projects", [401, 403]);
-    if (files) await request(i % 2, "/api/workspace/file", [401, 403]);
+    if (!active) {
+      for (const t of selected) {
+        await request(t, "/api/projects", [401, 403]);
+        if (files) await request(t, "/api/workspace/file", [401, 403]);
+        if (expiry) {
+          for (const path of [
+            "/api/projects/42",
+            "/api/workspace/access",
+            "/api/workspace/notes/42",
+            "/api/workspace/research",
+            "/mcp",
+          ])
+            await request(t, path, [401, 403]);
+        }
+      }
+      return;
+    }
+    const denied = i === 2 ? null : 1 - i;
+    await request(denied, "/api/projects", 403);
+    await request(denied, "/mcp", 403);
+    if (files) await request(denied, "/api/workspace/file", 403);
+    for (const t of selected) {
+      if (expiry)
+        assert.equal((await request(t, "/api/projects/42")).Name, names[t]);
+      if (files) {
+        const file = await request(t, "/api/workspace/file");
+        assert.deepEqual(file, {
+          text: ["Synthetic alpha", "Synthetic beta"][t],
+        });
+      }
+      const feed = await request(t, "/api/projects");
+      assert.equal(feed.workspace, teams[t]);
+      assert.equal(feed.role, i === 2 ? "viewer" : "admin");
+      assert.equal(feed.projects.length, 1);
+      assert.equal(feed.projects[0].Name, names[t]);
+      assert.equal(feed.projects[0].Contact.label, labels[t]);
+      if (catchup) {
+        const receipt = feed.lastImport;
+        assert.equal(receipt.added, 1);
+        assert.equal(receipt.importedAt, feed.projects[0].FirstSeenAt);
+        const access = await request(t, "/api/workspace/access");
+        assert.equal(access.capturedAt, receipt.capturedAt);
+        assert.equal(access.reviewedThrough, receipt.reviewedThrough);
+        const query = JSON.parse(rpc);
+        query.params.arguments = { new_since: "review" };
+        const reply = await request(t, "/mcp", 200, JSON.stringify(query));
+        if (i === 2) {
+          assert.equal(receipt.reviewedThrough, undefined);
+          assert.equal(reply.result.isError, true);
+        } else {
+          assert.ok(Number.isFinite(Date.parse(receipt.reviewedThrough)));
+          assert.equal(receipt.reviewedThrough === receipt.importedAt, t === 1);
+          const report = JSON.parse(reply.result.content[0].text);
+          assert.equal(report.total_matches, t === 0 ? 1 : 0);
+          assert.deepEqual(
+            report.projects.map((p) => p.project_name),
+            t === 0 ? [names[t]] : [],
+          );
+        }
+      }
+      const note = await request(t, "/api/workspace/notes/42");
+      assert.deepEqual(note, {
+        note: ["Alder review", "Birch review"][t],
+        canEdit: false,
+      });
+      const research = await request(t, "/api/workspace/research");
+      assert.equal(research.canReview, false);
+      assert.ok(
+        research.results.length &&
+          research.results.every(
+            (c) => c.domain === ["alder.test", "birch.test"][t],
+          ),
+      );
+      const message = await request(t, "/mcp");
+      const result = JSON.parse(message.result.content[0].text);
+      assert.deepEqual(
+        result.projects.map((p) => [p.project_name, p.project_contact_history]),
+        [[names[t], labels[t]]],
+      );
+      console.log(
+        "PASS Render:",
+        feed.role,
+        names[t],
+        labels[t],
+        research.results.length,
+        "research rows, notes and MCP",
+      );
+    }
+  };
+  const login = async (i) => {
+    const db = client();
+    const { data, error } = await db.auth.signInWithPassword(accounts[i]);
+    assert.ok(!error && data.session);
+    return { db, original: data.session, current: data.session, i };
+  };
+  const logout = async ({ db }) =>
+    assert.ok(!(await db.auth.signOut({ scope: "local" })).error);
+  if (expiry) return timedVisit({ login, probe, verify, logout });
+  for (const i of accounts.keys()) {
+    const actor = await login(i);
+    try {
+      await probe(i, actor.current, true);
+    } finally {
+      await logout(actor);
+    }
+    await probe(i, actor.current, false);
   }
 }

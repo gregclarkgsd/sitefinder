@@ -118,6 +118,32 @@ Alder, Synthetic beta in Birch. Check close clears the text. The API also
 checks unselected viewer, opposite admin, no-store and logged-out access.
 Do not enable client Storage policies, signed URLs, uploads or real files.
 
+### Natural expiry during the combined walkthrough
+
+Operator-only; this option is not needed in the deployed bundle. With
+explicit approval for the combined walkthrough **including the wait**
+and the same three synthetic password rotations, use this instead:
+
+```sh
+node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha> --catchup --files --expiry
+```
+
+Start with idle synthetic staging, the approved Render revision, and
+both projections enabled. Leave the machine awake. The three API sessions
+overlap; wait once until four seconds after the last original token expires
+(maximum requested wait 65 minutes). Do not change the Auth lifetime or
+enable worker bindings. The operator verifies the deployment/config before
+login, after the wait and after logout. A cold service may need to wake.
+
+Expect direct project reads, detail, register, access, notes, research,
+test files and MCP to work only in authorised selections. Original tokens
+must fail after expiry and stay denied after explicit same-session renewal.
+Renewed tokens must work, then be denied after logout while still in date.
+Chromium then runs the regular walkthrough using the same passwords. This
+is **not** a timed browser, worker or subscription test. Verify zero
+sessions, active workers and pending runs on exit, even after interruption.
+If cleanup is uncertain, stop and reconcile before repeating or rotating.
+
 ## Offline first
 
 - The compiled workspace app uses the real password form, session listener,
