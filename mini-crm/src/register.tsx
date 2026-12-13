@@ -42,6 +42,7 @@ import {
   inboxRange,
   contractorId,
   contractorHistory,
+  missingSiteContact,
   quoteTiming,
   siteCheckNeeded,
   newDiscovery,
@@ -1201,7 +1202,7 @@ function Board({
                       label: "Missing site contact",
                       icon: Users,
                       value: String(
-                        filtered.filter((p) => !p.SiteContact?.name).length,
+                        filtered.filter(missingSiteContact).length,
                       ),
                     },
                   ]}
@@ -1240,7 +1241,7 @@ function Board({
                       label: "Missing site contact",
                       icon: MailQuestion,
                       value: String(
-                        filtered.filter((p) => !p.SiteContact?.name).length,
+                        filtered.filter(missingSiteContact).length,
                       ),
                     },
                   ]}

@@ -96,6 +96,9 @@ export function contractorHistory(projects) {
 
 // Separate a missing or unverified site record from an inspected record
 // with no published name. Closed sites aren't prospecting tasks.
+export function missingSiteContact(project) {
+  return project.SiteClosed !== true && !project.SiteContact?.name;
+}
 export function siteCheckNeeded(project) {
   return project.SiteClosed !== true &&
     (project.SiteClosed !== false || !londonDay(project.SiteDetailsCheckedAt) ||

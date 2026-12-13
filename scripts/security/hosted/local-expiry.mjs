@@ -149,7 +149,15 @@ try {
   }
   phase='worker bindings';
   sql(fixture('token-expiry.sql'));
-  if(workspaceApp)sql(fixture('register-history.sql')+'\n'+fixture('workspace-note.sql'));
+  if(workspaceApp){
+    sql(fixture('register-history.sql')+'\n'+fixture('workspace-note.sql'));
+    // This disposable overlay, never the hosted seed, has a named person
+    // for the same project number in each contractor's register.
+    sql(`update public.ccs_projects set detail_data=detail_data || jsonb_build_object(
+      'SiteClosed', false, 'SiteManagerFirstName', split_part(project_name,' ',1),
+      'SiteManagerLastName', 'Fixture', 'SiteManagerJobTitle', 'Surveyor')
+      where project_id='42'`);
+  }
   sql(fixture('bind.sql'));
   phase='PostgREST';
   start(id+'-rest',registry+'postgrest:v14.15',{

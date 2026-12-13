@@ -289,6 +289,8 @@ export function ProjectDrawer({
           <p role="alert">Additional site details unavailable.</p>
         ) : !detail ? (
           <p role="status">Loading site details…</p>
+        ) : p.SiteClosed || detail.SiteClosed ? (
+          <p className="muted">Site closed. Contact details withheld.</p>
         ) : detail.SiteDetailsAvailable === false ||
           !detail.SiteDetailsCheckedAt ? (
           <p className="muted">

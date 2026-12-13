@@ -164,9 +164,9 @@ export function ProjectGrid({
             </div>
           ) : (
             <span className="muted">
-              {!row.original.SiteDetailsCheckedAt
-                ? "Not checked"
-                : "Not listed"}
+              {row.original.SiteClosed
+                ? "Site closed"
+                : row.original.SiteDetailsCheckedAt ? "Not listed" : "Not checked"}
             </span>
           );
         },

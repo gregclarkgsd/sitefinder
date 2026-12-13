@@ -80,6 +80,13 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();
           assert.equal(await p.locator('tbody').getByText(labels[1-t],{exact:true}).count(),0);
         }
+        if(origin===app){
+          mark('site contact '+i+':'+t);
+          const people=['Alder Fixture','Birch Fixture'];
+          const table=await p.locator('tbody').innerText();
+          assert.ok(table.includes(people[t]) && table.includes('Surveyor'));
+          assert.ok(!table.includes(people[1-t]));
+        }
         if(catchup){
           mark('review history '+i+':'+t);
           assert.equal(await button('Mark reviewed').count(),0);
@@ -97,6 +104,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         }
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();
+        if(origin===app){
+          const drawer=await p.getByRole('dialog').innerText();
+          assert.ok(drawer.includes(t===0?'Alder Fixture':'Birch Fixture'));
+        }
         assert.equal(await p.getByText(notes[1-t]).count(),0);
         if(origin===app && i<2){
           mark('edit and restore note '+t);

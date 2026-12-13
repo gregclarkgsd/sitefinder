@@ -129,8 +129,10 @@ on an authorised build host before deploying the NexaCRM version.
 
 Choose Alder Finishes → Companies → Greenbank Build → Show in project table.
 In People, choose Quantity surveyor and open a person to inspect their project.
-Find contact gaps returns to projects without a published name; that does not mean
-a named site manager is the buyer. Research lists company-level candidates separately.
+Find contact gaps returns to projects without a named site contact,
+including sites still awaiting a check. Closed sites do
+not count as prospects. A named site manager is not necessarily the
+buyer. Research lists company-level candidates separately.
 Switch workspace → Birch Roofing to see a different directory and project 42.
 Collapse navigation: the header keeps the active contractor and identifies
 viewers. Open a project, company or research result: the drawer names the

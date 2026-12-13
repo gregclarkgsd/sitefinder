@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -127,7 +127,7 @@ export function createSiteFinderMcpServer(options = {}) {
         quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage only. Include all, overdue and today, or missing team dates. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
-        missing_site_contact: z.boolean().optional().describe('True if no named site contact is on file, including unverified sites'),
+        missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),
         site_check_needed: z.boolean().optional().describe('True for sites not marked closed without a confirmed status or check date'),
         site_role: z.string().trim().min(1).max(120).optional().describe('Partial site contact job title'),
       } : {}),
@@ -175,7 +175,8 @@ export function createSiteFinderMcpServer(options = {}) {
             if (!discoveredAfter(project,feed.lastImport.reviewedThrough)) return false;
           } else if (new_since && (!newDiscovery(project) || !inDateRange(day,from,to))) return false;
           if (!inDateRange(day,seen_from,seen_to)) return false;
-          if (missing_site_contact!==undefined && missing_site_contact!==!project.SiteContact?.name) return false;
+          if (missing_site_contact!==undefined && (project.SiteClosed === true ||
+              missing_site_contact!==missingSiteContact(project))) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
           const status=project.Contact?.group || 'review';

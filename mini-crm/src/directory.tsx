@@ -21,6 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
+import { missingSiteContact } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -243,8 +244,8 @@ export function Directory({
     getPaginationRowModel: getPaginationRowModel(),
   });
 
-  const withNames = projects.filter((p) => p.SiteContact);
-  const gaps = projects.filter((p) => !p.SiteContact);
+  const withNames = projects.filter((p) => p.SiteContact?.name);
+  const gaps = projects.filter(missingSiteContact);
   return (
     <>
       <div className="toolbar">
@@ -376,7 +377,7 @@ export function Directory({
                     {p.LaId} · {p.Contact?.label || "History unavailable"}
                   </small>
                   <div className="mt-1">
-                    {p.SiteContact?.name || "Contact needed"}
+                    {p.SiteClosed ? "Site closed" : p.SiteContact?.name || "Contact needed"}
                   </div>
                   <small>{p.SiteContact?.role}</small>
                 </div>

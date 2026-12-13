@@ -92,8 +92,18 @@ export async function reviewedThrough({db,id,userId}) {
 // CRM identifiers, recipients or upstream claims about a workspace's activity.
 const markerFields = ['Name','MainContractor','MainContractorId','Client','ClientId','LaId','Latitude','Longitude'];
 const detailFields = [...markerFields,'SiteName','Address','LocalAuthority','Summary','ContractorText',
-  'SiteManagerFirstName','SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone',
   'SiteStartDate','SiteEndDate','LastVisitDate'];
+const contactFields = ['SiteManagerFirstName','SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone'];
+
+// Decide before serialisation: People, the project grid and MCP all use
+// these projections. A retained detail blob alone is not a site check.
+function checkedAt(row, includeChecks, detailClosed) {
+  const stamp = row.detail_last_checked_at;
+  if (!includeChecks || typeof row.site_closed !== 'boolean' ||
+      (detailClosed != null && detailClosed !== row.site_closed) ||
+      typeof stamp !== 'string' || !(Date.parse(stamp) <= Date.now())) return null;
+  return stamp;
+}
 const numericFields = new Set(['Latitude','Longitude','ClientId','MainContractorId']);
 function published(record, fields) {
   const result = {};
@@ -110,9 +120,9 @@ export async function workspaceProjects(workspace, includeChecks=false) {
   const seen = new Set();
   let cursor, total;
   for (;;) {
-    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed,'+
-      (includeChecks ? 'detail_last_checked_at,' : '')+
-      'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle',
+    let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed'+
+      (includeChecks ? ',detail_last_checked_at,closed:detail_data->SiteClosed,'+
+        'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle' : ''),
       cursor ? {} : {count:'exact'})
       .order('project_id').limit(pageSize);
     if (cursor) query = query.gt('project_id',cursor);
@@ -125,9 +135,10 @@ export async function workspaceProjects(workspace, includeChecks=false) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
       if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
-      const name=[row.given,row.family].filter(Boolean).join(' ').trim();
+      const checked=checkedAt(row,includeChecks,row.closed);
+      const name=checked && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...published(row.source_data,markerFields),Id:row.project_id,
-        ...(includeChecks ? {SiteDetailsCheckedAt:row.detail_last_checked_at ?? null} : {}),
+        ...(includeChecks ? {SiteDetailsCheckedAt:checked} : {}),
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
@@ -149,7 +160,10 @@ export async function workspaceDetail(workspace, number, includeChecks=false) {
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
   const row=data[0];
   if (!row.source_data && !row.detail_data) return null;
-  return {...published(row.detail_data,detailFields),...published(row.source_data,markerFields),
-    SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!row.detail_data,
-    ...(includeChecks ? {SiteDetailsCheckedAt:row.detail_last_checked_at ?? null} : {})};
+  const checked=row.detail_data ? checkedAt(row,includeChecks,row.detail_data.SiteClosed) : null;
+  return {...published(row.detail_data,checked ? detailFields : ['Name','SiteName']),
+    ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
+    ...published(row.source_data,markerFields),
+    SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!checked,
+    ...(includeChecks ? {SiteDetailsCheckedAt:checked} : {})};
 }

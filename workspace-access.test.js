@@ -3,12 +3,66 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
-import { workspaceMode } from './workspace-access.js';
-import { createSiteFinderClient } from './mcp/sitefinder-mcp.js';
+import { workspaceMode, workspaceProjects, workspaceDetail } from './workspace-access.js';
+import { createSiteFinderClient, createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 const a = '20000000-0000-0000-0000-000000000001';
 const b = '20000000-0000-0000-0000-000000000002';
 const userId = '10000000-0000-0000-0000-000000000001';
+
+test('the register and agent agree on checked contacts and closed sites in both workspaces', async t=>{
+  for(const [id,person] of [[a,'Alder'],[b,'Birch']]){
+    const stamp='2026-01-01T08:00:00Z';
+    const row={tenant_id:id,project_id:'site42',source_data:{Name:person+' project'},
+      given:'Sam',family:person,job:'Surveyor',site_closed:false,closed:false,
+      detail_last_checked_at:stamp,detail_data:{SiteClosed:false,SiteManagerFirstName:'Sam',
+        SiteManagerLastName:person,SiteManagerJobTitle:'Surveyor',SiteManagerPhone:'fixture-phone'}};
+    const db={from:()=>({
+      select(){return this},eq(){return this},order(){return this},in(){return this},
+      limit(){return {data:[row],count:1}},
+    })};
+    let checks=true;
+    const client={workspace:true,
+      listProjects:async()=>({projects:await workspaceProjects({id,db},checks)}),
+      getProject:()=>workspaceDetail({id,db},'42',checks)};
+    const server=createSiteFinderMcpServer({client});
+    const agent=new Client({name:'synthetic',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    async function call(name,args){
+      const reply=await agent.callTool({name,arguments:args});
+      assert.ok(!reply.isError);
+      return JSON.parse(reply.content[0].text);
+    }
+    const search=args=>call('search_projects',args);
+    const detail=()=>call('get_project',{site_id:'42'});
+    assert.equal((await detail()).telephone,'fixture-phone');
+    assert.equal((await search({missing_site_contact:false})).projects[0].site_contact,'Sam '+person);
+    for(const [enabled,at,closed] of [
+      [false,stamp,false],[true,null,false],[true,'invalid',false],
+      [true,'2999-01-01T00:00:00Z',false],[true,stamp,null],[true,stamp,true],
+    ]){
+      checks=enabled;
+      row.detail_last_checked_at=at;
+      row.site_closed=closed;
+      const result=await detail();
+      assert.doesNotMatch(JSON.stringify(result),/Sam|fixture-phone|Surveyor/);
+      assert.equal((await search({site_role:'Surveyor'})).total_matches,0);
+      assert.equal((await search({missing_site_contact:true})).total_matches,closed?0:1);
+      assert.equal((await search({missing_site_contact:false})).total_matches,0);
+    }
+    row.closed=row.detail_data.SiteClosed=true;
+    assert.equal((await detail()).telephone,'');
+    assert.equal((await search({site_check_needed:true})).total_matches,0);
+    row.site_closed=false;
+    assert.equal((await detail()).site_details_available,false);
+    assert.equal((await search({site_check_needed:true})).total_matches,1);
+  }
+});
 
 test('workspace mode is explicit and a typo cannot silently fall back', () => {
   assert.equal(workspaceMode('workspace'),true);

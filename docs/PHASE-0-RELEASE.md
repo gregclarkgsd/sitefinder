@@ -34,6 +34,22 @@ hidden while waiting, the same role retained the draft, and a second
 reconnect as viewer removed the editor. The reopened note was read-only.
 These were simulated connection events and roles, not hosted revocation.
 
+### Contact projection · local only, 07:46 UTC
+
+The workspace list and detail API now withhold structured site contacts
+for closed, unchecked, future-dated or conflicting site status. A closed
+site stays visible as a project but is not a contact gap. The legacy app
+is unchanged. This projection does not revoke database grants, remove
+historical source content or prove current source rights.
+
+Standard build, six Node 22 tests (workspace-access.test.js and
+mcp-date-filter.test.js), and local-expiry.mjs --workspace passed.
+The network-disabled Auth/PostgREST/browser run gave each contractor a
+distinct surveyor for site 42; both admin and shared viewer selections
+showed the correct person in list and drawer. Zero sessions or enabled
+workers at close. MCP search and detail negative cases used synthetic
+rows in memory, not the hosted endpoint.
+
 ## Earlier evidence · superseded where the hosted run above applies
 
 13 December 2026 02:16 UTC · [Staging-only private file bridge](../deploy/README.md#private-file-bridge)
@@ -145,7 +161,8 @@ no network grants, dummy credentials, mock database, no provider):
 
 ## Legacy importer and Attio compatibility · review only
 
-The 13 December staging release did not deploy any Edge functions.
+The 13 December staging release deployed only the synthetic private-file
+reader, not the legacy Edge functions.
 The local project-sync candidate **changes the manual batch contract**:
 
 | Intent | Accepted JSON |
