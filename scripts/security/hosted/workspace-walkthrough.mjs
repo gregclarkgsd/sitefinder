@@ -87,6 +87,23 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.ok(table.includes(people[t]) && table.includes('Surveyor'));
           assert.ok(!table.includes(people[1-t]));
         }
+        if(origin===app || (renderRevision && catchup)){
+          mark('main contract and package '+i+':'+t);
+          const stage=p.getByRole('combobox',{name:'Main contract',exact:true});
+          const start=p.getByLabel('Trade start quarter');
+          const table=p.locator('tbody');
+          assert.equal(await stage.inputValue(),'');
+          assert.equal(await start.inputValue(),'');
+          assert.match(await table.innerText(),t===0?/Tender.*No award recorded/s:/Live.*Fenbrook Build · Check contractor.*Q2 2027/s);
+          await stage.selectOption(t===0?'Live':'Tender');
+          await button(names[t]).waitFor({state:'hidden'});
+          await stage.selectOption(t===0?'Tender':'check');
+          await start.selectOption(t===0?'unknown':'2027-Q2');
+          await button(names[t]).waitFor();
+          await button('Reset').click();
+          assert.equal(await stage.inputValue(),'');
+          assert.equal(await start.inputValue(),'');
+        }
         if(catchup){
           mark('review history '+i+':'+t);
           assert.equal(await button('Mark reviewed').count(),0);
@@ -137,6 +154,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         }
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();
+        if(origin===app || (renderRevision && catchup)){
+          const panel=await p.getByRole('region',{name:'Package review'}).innerText();
+          assert.match(panel,t===0?/Decorating.*Tender bulletin.*Trade start.*Unknown/s:
+            /Roofing.*Fenbrook Build.*Sent to Hillmere Projects.*Q2 2027.*Robin Vale/s);
+          assert.doesNotMatch(panel,t===0?/Fenbrook|Hillmere|Robin Vale|Roofing/:/Tender bulletin|Decorating/);
+        }
         if(origin===app){
           const drawer=await p.getByRole('dialog').innerText();
           assert.ok(drawer.includes(t===0?'Alder Fixture':'Birch Fixture'));

@@ -191,7 +191,7 @@ export async function visit({
       if (status !== 200) {
         assert.doesNotMatch(
           await response.text(),
-          /Alder Mill|Birch Hall|Synthetic (alpha|beta)|Alder review|Birch review/i,
+          /Alder Mill|Birch Hall|Synthetic (alpha|beta)|Alder review|Birch review|Fenbrook|Hillmere|Robin Vale|Tender bulletin/i,
         );
         return;
       }
@@ -199,6 +199,16 @@ export async function visit({
       return response.json();
     };
     const selected = i === 2 ? [0, 1] : [i];
+    if (catchup) {
+      const reader = client(async () => session.access_token);
+      const rows = await reader.from("project_package_evidence").select("tenant_id,stage");
+      if (!active && rows.status === 401) assert.equal(rows.data, null);
+      else {
+        assert.equal(rows.status, 200);
+        assert.deepEqual(rows.data.map(r => [r.tenant_id,r.stage]).sort(),
+          active ? selected.map(t => [teams[t],["Tender","Live"][t]]).sort() : []);
+      }
+    }
     if (expiry) {
       // Never let the SDK silently substitute a refreshed token for this read.
       const reader = client(async () => session.access_token);
@@ -261,6 +271,28 @@ export async function visit({
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const query = JSON.parse(rpc);
+        const item = feed.projects[0].Package;
+        const stage = ["tender","live"][t];
+        const start = ["unknown","2027-Q2"][t];
+        assert.equal(item.trade, ["Decorating","Roofing"][t]);
+        assert.equal(item.check_contractor, t === 1);
+        assert.equal(item.awarded_to, t ? "Fenbrook Build" : null);
+        assert.equal(item.priced_for, t ? "Hillmere Projects" : null);
+        assert.equal(item.trade_start_quarter, t ? start : null);
+        assert.deepEqual((await request(t,"/api/projects/42")).Package,item);
+        await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
+        for (const [args,match] of [
+          [{main_contract_stage:stage,trade_start_quarter:start},true],
+          [{main_contract_stage:"check"},t === 1],
+          [{trade_start_quarter:["2027-Q2","unknown"][t]},false],
+        ]) {
+          const subset = await request(t,"/api/projects?" + new URLSearchParams(args));
+          assert.deepEqual(subset.projects.map(p => p.Package),match ? [item] : []);
+          query.params.arguments = args;
+          const result = await request(t,"/mcp",200,JSON.stringify(query));
+          const rows = JSON.parse(result.result.content[0].text).projects;
+          assert.deepEqual(rows.map(p => p.package_evidence),match ? [item] : []);
+        }
         // The two hosted sites have no confirmed programme dates.
         assert.equal(feed.projects[0].SiteEndDate, null);
         for (const quarter of ["unknown", "2027-Q1"]) {

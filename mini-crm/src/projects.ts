@@ -53,6 +53,20 @@ export type Read = (
   edit?: { previous: string | null; note: string },
 ) => Promise<Response>;
 export type Project = {
+  Package?: {
+    trade: string;
+    stage: "Tender" | "Live";
+    stage_source: string;
+    awarded_to: string | null;
+    quote_status: "Pricing" | "Returned" | null;
+    priced_for: string | null;
+    quote_source: string | null;
+    trade_start_quarter: string | null;
+    programme_source: string | null;
+    buyer: string | null;
+    buyer_source: string | null;
+    check_contractor: boolean;
+  } | null;
   DiscoveredAfterBaseline?: boolean;
   Contact?: {
     group: "review" | "none" | "queued" | "contacted";

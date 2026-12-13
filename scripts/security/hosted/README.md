@@ -406,6 +406,25 @@ On 13 December the compiled standard UI passed against hosted staging
 with --history for both admins and the viewer in each workspace. The API
 ran on loopback. This is separate from testing a Render deployment.
 
+### Package evidence
+
+Only on the dedicated synthetic staging project ezkqrrufvstfvbtrdjao,
+after register-history.sql, apply package-evidence.sql once atomically
+while idle, before deploying the package-enabled revision. It adds no
+production migration or writer. One tracked trade per project and workspace.
+Local rehearsal: build:workspace with SF_STANDARD_UI=1, then
+node scripts/security/hosted/local-expiry.mjs --workspace. After deployment
+use the approved render-ui operator with the exact SHA and --catchup --files.
+Assert direct RLS, list/detail, search_projects, browser and logout for
+both admins and the viewer in each selection. On rollback restore the
+previous app revision; leave the unused read-only projection in place.
+
+Project 42 is a decorating tender in Alder and a live main contract in
+Birch with a different quote recipient, a named buyer and Q2 2027 trade
+start. Filter main_contract_stage (tender/live/check/unknown) and
+trade_start_quarter (YYYY-Qn/unknown) separately from site_finish_quarter.
+The quote is not a team callback, an award of our package or a send action.
+
 **Optional synthetic history:** register-history.sql is a read-only client
 projection of a subset of the tenant schema, not a sender or production
 migration. The isolated --workspace walkthrough loads it after token expiry

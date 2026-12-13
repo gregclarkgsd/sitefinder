@@ -236,9 +236,9 @@ export function ProjectGrid({
         {
           id: "packageStart",
           header: heading("Trade start", CalendarDays),
-          accessorFn: p => packages.get(p.Id)?.start,
+          accessorFn: p => p.Package?.trade_start_quarter ?? packages.get(p.Id)?.start,
           sortUndefined: "last",
-          cell: ({ getValue }) => String(getValue() || "Unknown"),
+          cell: ({ row }) => packages.get(row.original.Id)?.start ?? "Unknown",
         },
       ] satisfies ColumnDef<Project>[] : []),
       ...(["last", "next"] as const).map((key): ColumnDef<Project> => ({
@@ -380,6 +380,7 @@ export function ProjectGrid({
               "Name",
               "seen",
               "MainContractor",
+              ...(packages ? ["award", "packageStart"] : []),
               "LaId",
               "contact",
               "next",

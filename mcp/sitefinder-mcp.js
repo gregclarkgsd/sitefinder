@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
+  matchesPackage, matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -44,6 +44,7 @@ function publicProject(project,workspace,related) {
     site_closed: project.SiteClosed ?? null,
     ...(workspace ? {
       site_finish_quarter: siteFinishQuarter(project),
+      package_evidence: project.Package,
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       project_contact_history: project.Contact?.label || 'History unavailable',
@@ -128,6 +129,10 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(['new_uncontacted','contacted','queued','review']).optional().describe('New uncontacted excludes holds, queued outreach and already scheduled actions.'),
+        main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
+          .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
+        trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
+          .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(['all','possible','other','missing']).optional().describe('Checked open sites outside review holds. Possible = named QS, commercial or purchasing role, not a verified buyer. Other = other named contact. Missing = no name. Combine with contact:new_uncontacted for new jobs without logged activity. Never permission to contact.'),
@@ -156,7 +161,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    site_finish_quarter,
+    site_finish_quarter, main_contract_stage, trade_start_quarter,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
@@ -169,6 +174,8 @@ export function createSiteFinderMcpServer(options = {}) {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
       const related = client.workspace ? contractorHistory(feed.projects) : null;
+      if ((main_contract_stage || trade_start_quarter) && feed.projects.some(p => p.Package === undefined))
+        throw Error('Package evidence is unavailable for this register.');
       if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
         throw Error('No personal review available in this workspace. Choose a date range.');
       if (new_since==='review' && registerCoverage(feed.projects).missingDiscovery)
@@ -179,6 +186,7 @@ export function createSiteFinderMcpServer(options = {}) {
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
           if (!matchesSiteFinish(project,site_finish_quarter)) return false;
+          if (!matchesPackage(project,main_contract_stage,trade_start_quarter)) return false;
           const day=londonDay(discoveryTime(project));
           if (new_since==='review') {
             if (!discoveredAfter(project,feed.lastImport.reviewedThrough)) return false;
@@ -267,6 +275,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(client.workspace ? {
           site_details_available:detail.SiteDetailsAvailable ?? null,
           site_finish_quarter:siteFinishQuarter(detail),
+          package_evidence:detail.Package,
           site_details_checked_at:detail.SiteDetailsCheckedAt ?? null,
           previous_site_check_at:detail.PreviousSiteCheckAt ?? null,
           site_closed:detail.SiteClosed ?? null,
@@ -277,7 +286,7 @@ export function createSiteFinderMcpServer(options = {}) {
         latitude: Number.isFinite(Number(detail.Latitude)) ? Number(detail.Latitude) : null,
         longitude: Number.isFinite(Number(detail.Longitude)) ? Number(detail.Longitude) : null,
         source_url: detail.SourceUrl,
-        ccs_record: detail,
+        ccs_record: client.workspace ? {...detail,Package:undefined} : detail,
       });
     } catch (error) {
       return errorResult(error);

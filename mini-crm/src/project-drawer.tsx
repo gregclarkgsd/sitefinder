@@ -3,6 +3,7 @@ import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
+import { recordedPackage } from "./package-review";
 import { buyerResearch, contractorId, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
@@ -239,7 +240,7 @@ export function ProjectDrawer({
   const category = buyerResearch(p);
   const finish = !pendingUpdate && finishLabel(p);
   const buyer = category && buyerActions[category];
-  const packageReview = pendingUpdate ? undefined : workspace.previewPackage?.(p);
+  const packageReview = pendingUpdate ? undefined : workspace.previewPackage?.(p) ?? recordedPackage(p);
   return (
     <RecordDrawer
       title={title(p)}

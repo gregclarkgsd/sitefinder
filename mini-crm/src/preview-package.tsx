@@ -1,20 +1,5 @@
-import { displayDate, type Team } from "./projects";
-
-// Only imported by preview.tsx. Separate evidence for the main contract,
-// our package and the buying team; no inference from the site programme.
-type Fact = readonly [value: string, source: string];
-type Brief = ({
-  stage: "Tender";
-  invitation: string;
-} | {
-  stage: "Live";
-  award: Fact;
-}) & {
-  price: Fact;
-  start?: Fact;
-  buyer?: Fact;
-  next: string;
-};
+import type { Team } from "./projects";
+import { packageReview, type Brief } from "./package-review";
 
 const examples: Record<string, Record<string, Brief>> = {
   alder: {
@@ -47,42 +32,6 @@ export function previewPackage(team: string, trade: string): NonNullable<Team["p
   return (project) => {
     const brief = examples[team]?.[project.Id];
     if (!brief || !project.Contact?.quoteReview) return;
-    const award = brief.stage === "Live" ? brief.award[0] : undefined;
-    // Name differences flag a manual check only. Do not relink a company.
-    const checkContractor = Boolean(award && award !== project.MainContractor);
-    const facts: [string, Fact | undefined][] = [
-      ["CCS listing", [project.MainContractor || "Unknown",
-        project.SiteDetailsCheckedAt ? "Site checked · " + displayDate(project.SiteDetailsCheckedAt) : "Not verified"]],
-      ["Main contract", brief.stage === "Live" ? brief.award : ["No award recorded", brief.invitation]],
-      ["Our quote", brief.price],
-      ["Trade start", brief.start],
-      ["Package buyer", brief.buyer],
-    ];
-    const panel = (
-      <section aria-label="Package review">
-        <h3 className="flex items-center gap-2">
-          <span className={"status " + (brief.stage === "Live" ? "tone2" : "tone1")}>
-            {brief.stage}
-          </span>
-          {trade}
-        </h3>
-        {checkContractor && (
-          <p className="amber">Check contractor · The award notice and CCS listing differ.</p>
-        )}
-        <dl>
-          {facts.map(([label, fact]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>
-                {fact?.[0] ?? "Unknown"}
-                {fact && <small>{fact[1]}</small>}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="rounded-md bg-muted p-3">{brief.next}</p>
-      </section>
-    );
-    return { stage: brief.stage, award, checkContractor, start: brief.start?.[0], panel };
+    return packageReview(project, trade, brief);
   };
 }

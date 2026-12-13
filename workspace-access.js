@@ -129,14 +129,34 @@ function published(record, fields) {
   return result;
 }
 
-export async function workspaceProjects(workspace, includeChecks=false, receipt) {
+// The composite key gives PostgREST a one-to-one join under the caller's RLS.
+const packageFields = ',package:project_package_evidence(tenant_id,project_id,trade,stage,stage_source,' +
+  'awarded_to,quote_status,priced_for,quote_source,trade_start_quarter,programme_source,buyer,buyer_source)';
+function packageEvidence(row, enabled) {
+  if (!enabled) return {};
+  if (row.package === null) return {Package:null};
+  const item = row.package;
+  if (!item || item.tenant_id !== row.tenant_id || item.project_id !== row.project_id ||
+      !['Tender','Live'].includes(item.stage) || !item.stage_source || !item.trade ||
+      (item.stage === 'Live') !== Boolean(item.awarded_to)) throw Error('Invalid package evidence');
+  const {trade,stage,stage_source,awarded_to,quote_status,priced_for,quote_source,
+    trade_start_quarter,programme_source,buyer,buyer_source} = item;
+  const listed = row.source_data?.MainContractor;
+  const check_contractor = Boolean(awarded_to && [listed,priced_for].some(name =>
+    typeof name === 'string' && name.trim() && name.trim().toLowerCase() !== awarded_to.trim().toLowerCase()));
+  return {Package:{trade,stage,stage_source,awarded_to,quote_status,priced_for,quote_source,
+    trade_start_quarter,programme_source,buyer,buyer_source,check_contractor}};
+}
+
+export async function workspaceProjects(workspace, includeChecks=false, receipt, packages=false) {
   const rows = [];
   const seen = new Set();
   let cursor, total;
   for (;;) {
     let query = projects(workspace,'tenant_id,project_id,source_data,site_start_date,site_end_date,site_closed'+
       (includeChecks ? ',detail_last_checked_at,closed:detail_data->SiteClosed,'+
-        'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle' : ''),
+        'given:detail_data->>SiteManagerFirstName,family:detail_data->>SiteManagerLastName,job:detail_data->>SiteManagerJobTitle' : '') +
+      (packages ? packageFields : ''),
       cursor ? {} : {count:'exact'})
       .order('project_id').limit(pageSize);
     if (cursor) query = query.gt('project_id',cursor);
@@ -152,7 +172,7 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt)
       const evidence=siteEvidence(row,includeChecks,row.closed,receipt);
       const name=evidence.SiteDetailsCheckedAt && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...published(row.source_data,markerFields),Id:row.project_id,
-        ...evidence,
+        ...evidence, ...packageEvidence(row,packages),
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         SiteStartDate:row.site_start_date,
         SiteEndDate:row.site_end_date,SiteClosed:row.site_closed});
@@ -165,10 +185,10 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt)
   }
 }
 
-export async function workspaceDetail(workspace, number, includeChecks=false, receipt) {
+export async function workspaceDetail(workspace, number, includeChecks=false, receipt, packages=false) {
   if (!/^\d+$/.test(number)) return null;
   const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed,site_start_date,site_end_date'+
-    (includeChecks ? ',detail_last_checked_at' : ''))
+    (includeChecks ? ',detail_last_checked_at' : '') + (packages ? packageFields : ''))
     .in('project_id',[number,'site'+number]).limit(2);
   if (error) throw new Error('Workspace detail unavailable');
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
@@ -181,5 +201,5 @@ export async function workspaceDetail(workspace, number, includeChecks=false, re
     ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
     ...published(row.source_data,markerFields),
     SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!checked,
-    ...evidence};
+    ...evidence, ...packageEvidence(row,packages)};
 }

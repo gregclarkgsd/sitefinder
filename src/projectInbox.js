@@ -58,8 +58,17 @@ export function discoveredAfter(project, cutoff) {
   const delta = Date.parse(project.FirstSeenAt) - Date.parse(cutoff);
   return delta > 0 || (delta === 0 && tail(project.FirstSeenAt) > tail(cutoff));
 }
+export function matchesPackage(p, stage, start) {
+  if (!stage && !start) return true;
+  if (p.Package === undefined) return false;
+  const item = p.Package;
+  return (!stage || (stage === 'check' ? item?.check_contractor === true :
+      (item?.stage.toLowerCase() ?? 'unknown') === stage)) &&
+    (!start || (item?.trade_start_quarter ?? 'unknown') === start);
+}
 export function projectSearchText(p) {
-  return [p.Name, p.Client, p.MainContractor, p.LaId, p.Id, p.SiteContact?.name, p.SiteContact?.role]
+  return [p.Name, p.Client, p.MainContractor, p.LaId, p.Id, p.SiteContact?.name, p.SiteContact?.role,
+    p.Package?.trade, p.Package?.awarded_to, p.Package?.priced_for, p.Package?.buyer]
     .join(' ').toLowerCase();
 }
 export function registerCoverage(projects) {
@@ -75,7 +84,7 @@ export function matchesContact(p, filter) {
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
   if (filter === 'queued') return record?.group === 'queued';
   if (filter === 'review') return !record || record.group === 'review';
-  if (filter === 'new_uncontacted') return newDiscovery(p) && record?.group === 'none' &&
+  if (filter === 'new_uncontacted') return newDiscovery(p) && !p.Package?.quote_status && record?.group === 'none' &&
     !record.contacted && !record.last && !record.next && researchEligible(p);
   return false;
 }

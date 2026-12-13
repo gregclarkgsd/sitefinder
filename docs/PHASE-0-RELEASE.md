@@ -29,6 +29,19 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 19:14 UTC · Synthetic package pilot: see [replay instructions](../scripts/security/hosted/README.md#package-evidence).
+  156 Node tests, signed-in local workspace (four selections) and offline
+  Admin desktop / Viewer phone passed. This checks a read-only projection,
+  not a tender board integration or permission to use real records.
+- 19:07 UTC · [ace40fa](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfeog7f3r2c738ktsfg)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49150492614)
+  and eight assets. Hosted synthetic worker checks via loopback verified
+  retries after approval left the approved rows intact. Reconnect with
+  Alder revoked used 01d2ef8, Birch revoked used ace40fa. Eight receipts
+  matched bindings and runs; four memberships restored, 42 retained runs,
+  no open jobs, active workers or sessions. Terminal run retries and
+  abandoned claims are separate from evidence delivery.
+
 - 18:50 UTC · [01d2ef8](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfef5g473hc73adehl0)
   matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49148409015)
   and all eight served files. Hosted render-ui --catchup --files passed

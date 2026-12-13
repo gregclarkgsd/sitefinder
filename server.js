@@ -34,7 +34,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
-import { matchesSiteFinish, siteQuarterPattern } from './src/projectInbox.js';
+import { matchesPackage, matchesSiteFinish, projectSearchText, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -60,6 +60,8 @@ const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
   ? process.env.SITEFINDER_STAGING_REVISION : undefined;
+const packageEnabled = Boolean(stagingRevision) || (useWorkspaces && supabaseUrl === 'http://127.0.0.1:57981'
+  && process.env.SITEFINDER_SYNTHETIC_PACKAGES === 'enabled');
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,stagingRevision);
 const personalReviews = historyEnabled && receiptsEnabled && !stagingRevision &&
   process.env.SITEFINDER_WORKSPACE_REVIEWS === 'enabled';
@@ -571,13 +573,20 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
     const quarter = req.query.site_finish_quarter;
+    const stage = req.query.main_contract_stage;
+    const start = req.query.trade_start_quarter;
+    if ((stage !== undefined || start !== undefined) && (!req.workspace || !packageEnabled ||
+        (stage !== undefined && !['tender','live','unknown','check'].includes(stage)) ||
+        (start !== undefined && (typeof start !== 'string' || (start !== 'unknown' && !siteQuarterPattern.test(start)))))) {
+      return res.status(400).json({error:'Invalid or unavailable package filter.'});
+    }
     if (quarter !== undefined && (!req.workspace || typeof quarter !== 'string' ||
         (quarter !== 'unknown' && !siteQuarterPattern.test(quarter)))) {
       return res.status(400).json({error:'Use a workspace site finish quarter (YYYY-Q1 to YYYY-Q4 or unknown).'});
     }
     const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
     const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled,
-      receiptsEnabled ? receipt : undefined) : await enrichedMarkers();
+      receiptsEnabled ? receipt : undefined,packageEnabled) : await enrichedMarkers();
     if (req.workspace && historyEnabled) {
       try {
         const {attachProjectHistory}=await import('./workspace-history.js');
@@ -592,10 +601,11 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       return res.status(503).json({error:'Import changed during read. Refresh the register.'});
     }
     const filtered = all.filter(x => {
-      const haystack = [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
+      const haystack = req.workspace ? projectSearchText(x) : [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
         && (!q || haystack.toLowerCase().includes(q))
         && matchesSiteFinish(x, quarter)
+        && matchesPackage(x,stage,start)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
     if (req.workspace && !(await stillSelected(req.workspace))) {
@@ -618,7 +628,7 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
     const sourceUrl = `${DETAILS}/${id}/null`;
     if (req.workspace) {
       const receipt = receiptsEnabled ? await lastImport(req.workspace) : undefined;
-      const detail = await workspaceDetail(req.workspace,id,receiptsEnabled || historyEnabled,receipt);
+      const detail = await workspaceDetail(req.workspace,id,receiptsEnabled || historyEnabled,receipt,packageEnabled);
       if (receiptsEnabled && (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt)
         return res.status(503).json({error:'Import changed during read. Refresh the register.'});
       if (!(await stillSelected(req.workspace))) return res.status(403).json({error:'Workspace access changed'});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { buyerRole, buyerResearch, matchesSiteFinish, siteFinishQuarter } from './src/projectInbox.js';
+import { buyerRole, buyerResearch, matchesContact, matchesPackage, matchesSiteFinish, siteFinishQuarter } from './src/projectInbox.js';
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
@@ -171,6 +171,38 @@ test('the register and agent agree on checked contacts and closed sites in both 
     assert.equal((await detail()).site_details_available,false);
     assert.equal((await search({site_check_needed:true})).total_matches,1);
   }
+});
+
+test('package evidence requires the selected tenant and project; never trust CCS claims', async () => {
+  const row = {tenant_id:a,project_id:'42',source_data:{Name:'Example',Package:{trade:'Injected'}}};
+  const db={from:()=>({
+    select(){return this},eq(){return this},order(){return this},in(){return this},
+    limit(){return {data:[row],count:1}},
+  })};
+  const scope={id:a,db};
+  assert.equal((await workspaceProjects(scope))[0].Package,undefined);
+  const list=async()=>(await workspaceProjects(scope,false,undefined,true))[0];
+  const detail=()=>workspaceDetail(scope,'42',false,undefined,true);
+  const valid={tenant_id:a,project_id:'42',stage:'Live',trade:'Fit out',stage_source:'Notice',
+    awarded_to:'Winning Co',priced_for:'Other Co',quote_status:'Returned',internal:'private'};
+  for (const invalid of [undefined,[],{...valid,tenant_id:b},{...valid,project_id:'43'},
+      {...valid,stage:'Tender'},{...valid,awarded_to:null}]) {
+    row.package=invalid;
+    await assert.rejects(list,/Invalid package/);
+    await assert.rejects(detail,/Invalid package/);
+  }
+  row.package=null;
+  assert.ok(matchesPackage(await list(),'unknown','unknown'));
+  row.package=valid;
+  const result=await list();
+  assert.deepEqual(result.Package,(await detail()).Package);
+  assert.doesNotMatch(JSON.stringify(result),/Injected|private|tenant_id/);
+  assert.ok(matchesPackage(result,'check','unknown'));
+  assert.ok(!matchesPackage(result,'tender'));
+  const project={FirstSeenAt:'2026-01-01',DiscoveredAfterBaseline:true,SiteClosed:false,
+    SiteDetailsCheckedAt:'2026-01-01',Contact:{group:'none'}};
+  assert.ok(matchesContact(project,'new_uncontacted'));
+  assert.ok(!matchesContact({...project,...result},'new_uncontacted'));
 });
 
 test('workspace mode is explicit and a typo cannot silently fall back', () => {

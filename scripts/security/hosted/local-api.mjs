@@ -45,6 +45,7 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false) {
     });
     if(history)settings.SITEFINDER_WORKSPACE_HISTORY='enabled';
     if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
+    if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
     const app=await loadRoutes(settings);
     const base='http://127.0.0.1:'+port;
     const wrapper=express();

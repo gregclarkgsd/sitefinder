@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   buyerResearch,
+  matchesPackage,
   matchesSiteFinish,
   siteFinishQuarter,
   inboxRange,
@@ -313,6 +314,7 @@ function useFilters() {
   const [location, setLocation] = useState("");
   const [finish, setFinish] = useState("");
   const [awardFilter, setAwardFilter] = useState("");
+  const [tradeStart, setTradeStart] = useState("");
   const clear = useCallback(() => {
     scope(null);
     navigate("Projects");
@@ -327,6 +329,7 @@ function useFilters() {
     setLocation("");
     setFinish("");
     setAwardFilter("");
+    setTradeStart("");
     select("All projects");
   }, []);
   return {
@@ -358,6 +361,8 @@ function useFilters() {
     setFinish,
     awardFilter,
     setAwardFilter,
+    tradeStart,
+    setTradeStart,
     clear,
   };
 }
@@ -625,6 +630,8 @@ function Board({
     setFinish,
     awardFilter,
     setAwardFilter,
+    tradeStart,
+    setTradeStart,
     clear,
   } = filters;
   const [chosen, choose] = useState<Project | null>(null);
@@ -727,15 +734,24 @@ function Board({
     () => distinct(projects.map((p) => siteFinishQuarter(p) ?? undefined)),
     [projects],
   );
+  const recorded = !preview && projects.some(p => p.Package !== undefined);
+  const tradeQuarters = useMemo(
+    () => distinct(projects.map(p => p.Package?.trade_start_quarter ?? undefined)), [projects],
+  );
   const packages = useMemo(() => {
-    if (!preview || !team.previewPackage || view !== "Quotes to review") return;
+    if (!recorded && (!preview || !team.previewPackage || view !== "Quotes to review")) return;
     const result = new Map<string, PackagePreview>();
     for (const p of groups[view]) {
-      const item = team.previewPackage(p);
+      const facts = p.Package;
+      const quarter = facts?.trade_start_quarter;
+      const item = recorded ? facts && {
+        stage: facts.stage, award: facts.awarded_to ?? undefined, checkContractor: facts.check_contractor,
+        start: quarter ? quarter.slice(5) + " " + quarter.slice(0, 4) : undefined, panel: null,
+      } : team.previewPackage?.(p);
       if (item) result.set(p.Id, item);
     }
     return result;
-  }, [preview, team, view, groups]);
+  }, [preview, recorded, team, view, groups]);
   const selection = useMemo(
     () =>
       groups[view].filter(
@@ -747,13 +763,14 @@ function Board({
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
           matchesSiteFinish(p, finish) &&
-          (!packages || !awardFilter || (awardFilter === "check"
+          (recorded ? matchesPackage(p, awardFilter.toLowerCase(), tradeStart)
+            : !packages || !awardFilter || (awardFilter === "check"
             ? packages.get(p.Id)?.checkContractor
             : (packages.get(p.Id)?.stage ?? "Unknown") === awardFilter)) &&
           (projectSearchText(p).includes(query.trim().toLowerCase()) ||
             Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter],
+    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter, recorded, tradeStart],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -1050,6 +1067,24 @@ function Board({
                     ))}
                     <option value="unknown">Finish unknown</option>
                   </select>
+                  {packages && (
+                    <select className="field" aria-label="Main contract" value={awardFilter} onChange={e => setAwardFilter(e.target.value)}>
+                      <option value="">All stages</option>
+                      <option>Tender</option>
+                      <option>Live</option>
+                      <option>Unknown</option>
+                      <option value="check">Check contractor</option>
+                    </select>
+                  )}
+                  {recorded && (
+                    <select className="field" aria-label="Trade start quarter" value={tradeStart} onChange={e => setTradeStart(e.target.value)}>
+                      <option value="">All trade starts</option>
+                      {tradeQuarters.map(key => (
+                        <option key={key} value={key}>Start {key.slice(5)} {key.slice(0, 4)}</option>
+                      ))}
+                      <option value="unknown">Start unknown</option>
+                    </select>
+                  )}
                   <Button
                     variant="ghost"
                     aria-expanded={range}
@@ -1069,6 +1104,7 @@ function Board({
                       !firm &&
                       !location &&
                       !finish &&
+                      !awardFilter && !tradeStart &&
                       !query &&
                       view === "All projects"
                     }
@@ -1097,6 +1133,7 @@ function Board({
                   !firm &&
                   !location &&
                   !finish &&
+                  !awardFilter && !tradeStart &&
                   !query &&
                   (view === "All projects" ||
                     (view === "Since my review" &&
@@ -1300,18 +1337,6 @@ function Board({
                         : "—",
                     }))}
                   />
-                  {packages && (
-                    <label className="mb-3 flex items-center gap-2 text-sm">
-                      Main contract
-                      <select className="field" value={awardFilter} onChange={e => setAwardFilter(e.target.value)}>
-                        <option value="">All stages</option>
-                        <option>Tender</option>
-                        <option>Live</option>
-                        <option>Unknown</option>
-                        <option value="check">Check contractor</option>
-                      </select>
-                    </label>
-                  )}
                   <p className="mb-3 muted">
                     Jobs marked quoting. Check the tender board before following
                     up. These are internal review dates, not permission to

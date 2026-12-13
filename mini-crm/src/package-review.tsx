@@ -1,0 +1,79 @@
+import { displayDate, type Project, type PackagePreview } from "./projects";
+
+type Fact = readonly [value: string, source: string];
+export type Brief = ({
+  stage: "Tender";
+  invitation: string;
+} | {
+  stage: "Live";
+  award: Fact;
+}) & {
+  price?: Fact;
+  start?: Fact;
+  buyer?: Fact;
+  next: string;
+};
+
+export function recordedPackage(project: Project) {
+  const item = project.Package;
+  if (!item) return;
+  const { awarded_to, stage_source, priced_for, quote_status, quote_source,
+    trade_start_quarter: quarter, programme_source, buyer, buyer_source } = item;
+  const stage = item.stage === "Live" && awarded_to
+    ? { stage: "Live" as const, award: [awarded_to, stage_source] as Fact }
+    : { stage: "Tender" as const, invitation: stage_source };
+  return packageReview(project, item.trade, {
+    ...stage,
+    price: priced_for && quote_status && quote_source
+      ? [(quote_status === "Returned" ? "Sent to " : "Pricing for ") + priced_for, quote_source]
+      : undefined,
+    start: quarter && programme_source
+      ? [quarter.slice(5) + " " + quarter.slice(0, 4), programme_source] : undefined,
+    buyer: buyer && buyer_source ? [buyer, buyer_source] : undefined,
+    next: item.check_contractor
+      ? "Verify the winning contractor and check whether your quote still applies. A main contract award does not decide your package."
+      : item.stage === "Tender"
+        ? "Track the main contract award. Check with estimating before planning a follow-up."
+        : "Confirm the package decision and buying deadline. The trade start is not a callback date.",
+  }, item.check_contractor);
+}
+
+export function packageReview(project: Project, trade: string, brief: Brief, conflict?: boolean): PackagePreview {
+  const award = brief.stage === "Live" ? brief.award[0] : undefined;
+  // Name differences flag a manual check only. Do not relink a company.
+  const checkContractor = conflict ?? Boolean(award && award !== project.MainContractor);
+  const facts: [string, Fact | undefined][] = [
+    ["CCS listing", [project.MainContractor || "Unknown",
+      project.SiteDetailsCheckedAt ? "Site checked · " + displayDate(project.SiteDetailsCheckedAt) : "Not verified"]],
+    ["Main contract", brief.stage === "Live" ? brief.award : ["No award recorded", brief.invitation]],
+    ["Our quote", brief.price],
+    ["Trade start", brief.start],
+    ["Package buyer", brief.buyer],
+  ];
+  const panel = (
+    <section aria-label="Package review">
+      <h3 className="flex items-center gap-2">
+        <span className={"status " + (brief.stage === "Live" ? "tone2" : "tone1")}>
+          {brief.stage}
+        </span>
+        {trade}
+      </h3>
+      {checkContractor && (
+        <p className="amber">Check contractor · The award differs from the listing or quote recipient.</p>
+      )}
+      <dl>
+        {facts.map(([label, fact]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {fact?.[0] ?? "Unknown"}
+              {fact && <small>{fact[1]}</small>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="rounded-md bg-muted p-3">{brief.next}</p>
+    </section>
+  );
+  return { stage: brief.stage, award, checkContractor, start: brief.start?.[0], panel };
+}

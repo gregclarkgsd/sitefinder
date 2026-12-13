@@ -152,7 +152,7 @@ try {
   sql(fixture('token-expiry.sql'));
   sql(fixture('evidence-receipts.sql'));
   if(workspaceApp){
-    sql(fixture('register-history.sql')+'\n'+fixture('workspace-note.sql'));
+    sql(fixture('register-history.sql')+'\n'+fixture('package-evidence.sql')+'\n'+fixture('workspace-note.sql'));
     // This disposable overlay, never the hosted seed, has a named person
     // for the same project number in each contractor's register.
     sql(`update public.ccs_projects set detail_data=detail_data || jsonb_build_object(
