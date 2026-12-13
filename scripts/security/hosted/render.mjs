@@ -261,6 +261,22 @@ export async function visit({
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const query = JSON.parse(rpc);
+        for (const args of [{}, { contact: "new_uncontacted" }, { contact: "new_uncontacted", new_since: "review" }]) {
+          query.params.arguments = {
+            buyer_research: "all",
+            ...args,
+          };
+          const response = await request(t, "/mcp", 200, JSON.stringify(query));
+          if (args.new_since && i === 2) {
+            assert.equal(response.result.isError, true);
+            continue;
+          }
+          const buyers = JSON.parse(response.result.content[0].text);
+          const expected = args.contact && t === 1 ? [] : [names[t]];
+          assert.equal(buyers.total_matches, expected.length);
+          assert.deepEqual(buyers.projects.map((p) => p.project_name), expected);
+          assert.ok(buyers.projects.every((p) => ["possible", "other", "missing"].includes(p.buyer_research)));
+        }
         query.params.arguments = { new_since: "review" };
         const reply = await request(t, "/mcp", 200, JSON.stringify(query));
         if (i === 2) {

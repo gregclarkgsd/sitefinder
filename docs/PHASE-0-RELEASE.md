@@ -29,6 +29,16 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 17:38 UTC · [bcb5487 deployment](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfdf5ugekts73anuln0)
+  matched [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49140190284).
+  Hosted browser and MCP Buyer research showed only the selected project
+  for each admin and each viewer selection. New jobs with no contact logged:
+  Alder Mill included, Birch Hall excluded (phone call). Read-only drawers,
+  personal review separation, private files, 17 research rows each, outage
+  recovery and logout passed. Five synthetic identities, four memberships,
+  two notes and two objects retained; zero sessions, active workers or open
+  runs. No production changes. This predates the combined buyer/review filter.
+
 - Both directions passed on the deployed c381fe5 browser. Use the hosted
   operator instructions for separate `--reconnect` and `--reconnect-birch`
   runs pinned to c381fe519bfc53a3dc52ab6a24ddc29efa71993d. Viewer access

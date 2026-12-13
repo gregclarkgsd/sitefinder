@@ -101,6 +101,31 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             else await p.getByText(/No new projects since your review/).waitFor();
             await button('Reset').click();
           }
+          if(renderRevision){
+            mark('buyer research '+i+':'+t);
+            await p.getByRole('button',{name:/^Buyer research/}).click();
+            const fresh=p.getByRole('checkbox',{name:'New jobs with no contact logged'});
+            await fresh.waitFor();
+            assert.equal(await fresh.isChecked(),false);
+            const reviewed=p.getByRole('checkbox',{name:'Since my review'});
+            await button(names[t]).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            if(i===2)assert.equal(await reviewed.count(),0);
+            else{
+              await reviewed.check();
+              if(t===0)await button(names[t]).waitFor();
+              else await p.getByText(/No new projects since your review/).waitFor();
+              await fresh.check();
+              if(t===0)await button(names[t]).waitFor();
+              else await p.getByText(/No new projects since your review/).waitFor();
+              await reviewed.uncheck();
+            }
+            await fresh.check();
+            if(t===0)await button(names[t]).waitFor();
+            else await p.getByText(/No matching projects/).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            await button('Reset').click();
+          }
         }
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();

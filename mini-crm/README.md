@@ -40,6 +40,13 @@ Rosewood House has no name. Birch Roofing has only Birch Hall under the
 same filter. A held, closed or unchecked site is not a prospect here.
 No external search, enrichment, CRM write or message is triggered.
 
+Returning after a break? Tick **Since my review** alongside **New jobs
+with no contact logged**. This keeps just Alder Mill in the Alder demo.
+The comparison uses the exact saved import for your account in this
+workspace, not a rolling month. It is only offered with complete discovery
+history and a saved review. Filtering never advances that review.
+For the same list via MCP include `"new_since":"review"` below.
+
 Workspace agent equivalent: `search_projects` with
 `{"buyer_research":"all","contact":"new_uncontacted"}`. Choose
 `possible`, `other` or `missing` for one group; omit contact to include

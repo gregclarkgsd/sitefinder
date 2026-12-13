@@ -303,6 +303,7 @@ function useFilters() {
   const [range, showRange] = useState(false);
   const [contactFilter, setContactFilter] = useState<ContactFilter>("all");
   const [buyerFilter, setBuyerFilter] = useState<BuyerFilter>("all");
+  const [sinceReview, setSinceReview] = useState(false);
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
@@ -316,6 +317,7 @@ function useFilters() {
     showRange(false);
     setContactFilter("all");
     setBuyerFilter("all");
+    setSinceReview(false);
     setFirm("");
     setLocation("");
     select("All projects");
@@ -335,6 +337,8 @@ function useFilters() {
     setContactFilter,
     buyerFilter,
     setBuyerFilter,
+    sinceReview,
+    setSinceReview,
     since,
     from,
     untilSeen,
@@ -596,6 +600,8 @@ function Board({
     setContactFilter,
     buyerFilter,
     setBuyerFilter,
+    sinceReview,
+    setSinceReview,
     since,
     from,
     untilSeen,
@@ -719,6 +725,8 @@ function Board({
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
   const hasContacts = coverage.missingHistory < projects.length;
+  const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
+  const reviewUnavailable = buyers && sinceReview && !canCompare;
   const worklists = useMemo(() => {
     const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
     if (catchUp)
@@ -736,6 +744,7 @@ function Board({
       all: [], possible: [], other: [], missing: [],
     };
     if (buyers) for (const project of selection) {
+      if (sinceReview && (!canCompare || !discoveredAfter(project, cutoff))) continue;
       if (contactFilter === "new_uncontacted" &&
           !matchesContact(project, "new_uncontacted")) continue;
       const category = buyerResearch(project);
@@ -745,7 +754,7 @@ function Board({
       }
     }
     return lists;
-  }, [buyers, selection, contactFilter]);
+  }, [buyers, selection, contactFilter, sinceReview, canCompare, cutoff]);
   const filtered = buyers ? buyerLists[buyerFilter] : worklists.get(contactFilter) ?? selection;
   return (
     <>
@@ -968,7 +977,7 @@ function Board({
                 <h1>
                   <Table2 size={15} />
                   {subset?.label || view}
-                  <span>· {filtered.length}</span>
+                  <span>· {reviewUnavailable ? "—" : filtered.length}</span>
                 </h1>
                 <div className="actions">
                   <select
@@ -1049,7 +1058,7 @@ function Board({
                   !pendingUpdate,
                 )}
               />
-              {view === "Since my review" && !cutoff && (
+              {((view === "Since my review" && !cutoff) || reviewUnavailable) && (
                 <p role="alert">
                   Review unavailable. Reset the view and choose a date range.
                 </p>
@@ -1170,7 +1179,18 @@ function Board({
               )}
               {buyers ? (
                 <div className="my-4 space-y-3">
-                  <div className="flex items-center flex-wrap gap-2">
+                  <div className="flex items-center flex-wrap gap-x-5 gap-y-2">
+                    {(canCompare || sinceReview) && (
+                      <label className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={sinceReview}
+                          onChange={(e) => setSinceReview(e.target.checked)}
+                        />
+                        Since my review
+                      </label>
+                    )}
                     <label className="flex items-center gap-2 text-sm cursor-pointer">
                       <input
                         type="checkbox"
@@ -1194,7 +1214,7 @@ function Board({
                           onClick={() => setBuyerFilter(key)}
                         >
                           <span className={"text-xs font-semibold " + item.tone}>{item.label}</span>
-                          <span className="text-2xl font-semibold">{hasContacts ? buyerLists[key].length : "—"}</span>
+                          <span className="text-2xl font-semibold">{hasContacts && !reviewUnavailable ? buyerLists[key].length : "—"}</span>
                         </Button>
                       );
                     })}
@@ -1349,10 +1369,10 @@ function Board({
                   buyer before contacting anyone.
                 </p>
               )}
-              <ProjectGrid
+              {!reviewUnavailable && <ProjectGrid
                 key={view + ":" + prospects}
                 caughtUp={Boolean(
-                  view === "Since my review" &&
+                  (view === "Since my review" || (buyers && sinceReview)) &&
                   cutoff &&
                   !pendingUpdate &&
                   !coverage.missingDiscovery &&
@@ -1374,7 +1394,7 @@ function Board({
                 today={today}
                 open={open}
                 company={company}
-              />
+              />}
             </>
           )}
           {chosen && (
