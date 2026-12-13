@@ -14,14 +14,15 @@ let step='preflight';
 async function launch(mode){
   const history=process.argv[3]==='--history';
   const viewer=mode==='viewer';
-  const rendered=mode==='render' || viewer;
+  const browserOnRender=mode==='render-ui';
+  const rendered=mode==='render' || viewer || browserOnRender;
   const revision=rendered && process.argv[3];
   insist(rendered ? process.argv.length===4 && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || (mode==='workspace' && history && process.argv.length===4));
-  insist(['prepare','check','browser','workspace','render','viewer'].includes(mode));
-  if(mode==='workspace'){
+  insist(['prepare','check','browser','workspace','render','render-ui','viewer'].includes(mode));
+  if(mode==='workspace' || browserOnRender){
     const {accessSync}=await import('node:fs');
-    accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
+    if(!browserOnRender) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
     accessSync(process.env.SF_TEST_CHROMIUM);
     const {createRequire}=await import('node:module');
     createRequire(import.meta.url).resolve('playwright');
@@ -100,15 +101,15 @@ async function launch(mode){
   if(rendered){
     step='Render walkthrough';
     await deployed.visit({url,key,accounts,teams});
-    return;
+    if(!browserOnRender) return;
   }
   step='isolated verifier';
-  const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs'}[mode];
+  const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs'}[mode];
   const env={PATH:process.env.PATH};
-  if(mode==='workspace') for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
+  if(mode==='workspace'||browserOnRender) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
-  child.on('message',async ({type,id,tenant})=>{
+  if(!browserOnRender) child.on('message',async ({type,id,tenant})=>{
     if(type!=='workspace-file'||!teams.includes(tenant)||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)) return;
     let text=null;
     try {
@@ -118,7 +119,7 @@ async function launch(mode){
     }catch{}
     if(child.connected) child.send({type,id,tenant,text},()=>{});
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

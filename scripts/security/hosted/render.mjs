@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
 
-const base = "https://sitefinder-workspace-staging.onrender.com";
+export const base = "https://sitefinder-workspace-staging.onrender.com";
 const staging = stageURL("ezkqrrufvstfvbtrdjao");
 const get = (path, init = {}) =>
   fetch(base + path, {
@@ -15,6 +15,7 @@ const get = (path, init = {}) =>
 
 export async function verifyTarget({ url, key, revision }) {
   assert.equal(url, staging);
+  assert.match(revision, /^[a-f0-9]{40}$/);
   const status = await (await get("/health")).json();
   assert.deepEqual(status, {
     ok: true,
@@ -42,7 +43,9 @@ export async function visit({ url, key, accounts, teams }) {
     jsonrpc: "2.0",
     id: 1,
     method: "tools/call",
-    params: { name: "search_projects", arguments: { new_since: "30" } },
+    // The fixed synthetic jobs age out of relative windows. Verify access
+    // independently of the day this walkthrough happens to run.
+    params: { name: "search_projects", arguments: { limit: 5 } },
   });
   for (const [i, login] of accounts.entries()) {
     const db = createClient(url, key, {

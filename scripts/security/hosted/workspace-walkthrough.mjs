@@ -55,7 +55,7 @@ export async function walkWorkspace(node,accounts){
   }
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -63,6 +63,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
     const button=name=>p.getByRole('button',{name,exact:true});
     for(const [i,account] of accounts.entries()){
       mark('login '+i);
+      if(renderRevision){
+        assert.equal(p.url(),origin+'/workspace/');
+        await p.getByText('Staging · Read-only · '+renderRevision.slice(0,7),{exact:true}).waitFor();
+      }
       await p.getByLabel('Email').fill(account.email);
       await p.getByLabel('Password').fill(account.password);
       await button('Sign in').click();
@@ -104,14 +108,26 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         assert.equal(await button(names[1-t]).count(),0);
         mark('research '+i+':'+t);
         await button('Research').click();
-        if(files){
+        if(files || renderRevision){
           const domains=['alder.test','birch.test'];
           await p.locator('tbody').getByText(domains[t],{exact:true}).first().waitFor();
           assert.equal(await p.locator('tbody').getByText(domains[1-t],{exact:true}).count(),0);
           await p.locator('tbody button.name').first().click();
           await p.getByRole('dialog').getByText('Approved',{exact:true}).waitFor();
+          if(renderRevision) assert.equal(await p.getByRole('button',{name:/^(Approve|Reject|Investigate)$/}).count(),0);
           await p.keyboard.press('Escape');
         }else await p.getByText('No research results recorded in this workspace.').waitFor();
+        if(renderRevision){
+          mark('Render sandbox '+i+':'+t);
+          await button('Connections').click();
+          if(i===2) await p.getByText('Only workspace administrators can verify test accounts.').waitFor();
+          else {
+            await p.getByText('Not configured',{exact:true}).first().waitFor();
+            assert.equal(await p.getByText('Not configured',{exact:true}).count(),2);
+          }
+          assert.equal(await button('Open test file').count(),0);
+          assert.equal(await p.getByRole('button',{name:/^(Verify |Connect test |Compare company)/}).count(),0);
+        }
         if(files){
           mark('private file '+i+':'+t);
           await button('Connections').click();

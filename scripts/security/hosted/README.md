@@ -32,6 +32,28 @@ both interfaces. Old bearer denied after each logout. Final hosted
 readback: four memberships, two projects, one call, zero leads, sessions,
 active workers or queued/running research runs. Not a real email test.
 
+### Combined Render walkthrough
+
+Only with explicit approval to rotate all three synthetic human passwords,
+including any private viewer login. Use the Playwright and SF_TEST_CHROMIUM
+setup below. Run **instead of** the separate render command, supplying the
+reviewed full SHA, after confirming idle staging and no other operators:
+
+```sh
+node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha>
+```
+
+This shares one rotation between the API/MCP run and Chromium. The browser
+uses the deployed workspace, not a local server. The runner checks the
+target revision and public configuration, exercises both admins and both
+viewer selections, interrupts project reads, checks research and disabled
+connections and signs out. No file bridge or provider credentials. Inspect
+staging for residual sessions and jobs afterwards, including on failure.
+
+13 Dec: the browser sequence passed for all four selections against the
+dd4df8e public app files/config with Auth, Realtime and workspace data
+simulated. No credential rotation. The combined real run remains pending.
+
 ## Offline first
 
 - The compiled workspace app uses the real password form, session listener,

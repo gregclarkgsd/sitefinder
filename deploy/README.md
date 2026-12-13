@@ -8,6 +8,12 @@ First deployment 13 December 2026, 00:53 UTC. Free Frankfurt service,
 manual deploy, not managed by Blueprint. **Do not create another service.**
 Read the health revision, not the latest branch tip, to identify the release.
 
+13 December follow-up: health still identified dd4df8e, while the four
+PR checks were green on f938c91. The deployed frontend was exercised
+with simulated sign-in and data. This is not an authenticated end-to-end
+Render browser pass. For the next approved release use the combined
+[staging walkthrough](../scripts/security/hosted/README.md#combined-render-walkthrough).
+
 For private viewer access on a trusted Mac with the staging operator's
 Supabase CLI login, run from the repository root:
 

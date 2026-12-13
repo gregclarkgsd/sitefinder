@@ -4,13 +4,19 @@ import {createInterface} from 'node:readline';
 import {stageURL} from './prepare.mjs';
 import {startApi} from './local-api.mjs';
 import {visit} from './workspace-walkthrough.mjs';
+import {base as renderOrigin,verifyTarget} from './render.mjs';
 
 let phase='initialisation';
-async function run({ref,key,accounts,history}){
+async function run({ref,key,accounts,history,renderRevision}){
   const url=stageURL(ref);
   if(!process.connected || accounts.length!==3 || !/^sb_publishable_[\w-]+$/.test(key))throw Error();
   const {chromium}=createRequire(import.meta.url)('playwright');
-  const {server,base}=await startApi(ref,key,undefined,true,history===true);
+  const rendered=renderRevision!==undefined;
+  if(rendered){
+    phase='Render identity';
+    await verifyTarget({url,key,revision:renderRevision});
+  }
+  const {server,base}=rendered?{base:renderOrigin}:await startApi(ref,key,undefined,true,history===true);
   let browser,outage=false;
   try{
     browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
@@ -23,11 +29,25 @@ async function run({ref,key,accounts,history}){
         socket.connectToServer();
       else socket.close();
     });
-    await context.route('**/*',route=>{
+    await context.route('**/*',async route=>{
       const req=route.request();
       const {origin,pathname}=new URL(req.url());
       if(origin===base && req.method()==='GET'){
         if(outage && pathname==='/api/projects')return route.fulfill({status:503,json:{}});
+        if(rendered){
+          if(pathname==='/workspace/config'){
+            const response=await route.fetch({maxRedirects:0}).catch(()=>null);
+            if(!response?.ok())return route.abort();
+            const config=await response.json().catch(()=>null);
+            if(config?.url!==url || config.key!==key || config.stagingRevision!==renderRevision ||
+                config.syntheticFile!==false || config.temporaryConnections!==false)return route.abort();
+            return route.fulfill({response});
+          }
+          if(pathname==='/workspace/' || /^\/workspace\/assets\/[\w.-]+\.(js|css|woff2)$/.test(pathname) ||
+              /^\/api\/(?:projects(?:\/42)?|workspace\/(?:access|notes\/42|research|connections))$/.test(pathname))
+            return route.continue();
+          return route.abort();
+        }
         if(pathname.startsWith('/workspace/') || /^\/api\/(?:projects(?:\/42)?|workspace\/(?:access|notes\/42|research|connections|file))$/.test(pathname))
           return route.continue();
       }
@@ -37,7 +57,12 @@ async function run({ref,key,accounts,history}){
       ))return route.continue();
       return route.abort();
     });
-    await visit(context,accounts,{origin:base,files:true,history:history===true,interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    await visit(context,accounts,{origin:base,files:!rendered,renderRevision,history:rendered||history===true,
+      interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    if(rendered){
+      phase='Render final revision';
+      await verifyTarget({url,key,revision:renderRevision});
+    }
   }finally{
     try{
       const page=browser?.contexts()[0]?.pages()[0];
@@ -51,8 +76,8 @@ async function run({ref,key,accounts,history}){
       }
     }finally{
       await browser?.close();
-      server.close();
-      server.closeAllConnections();
+      server?.close();
+      server?.closeAllConnections();
     }
   }
 }
