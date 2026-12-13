@@ -29,6 +29,18 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 18:50 UTC · [01d2ef8](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfef5g473hc73adehl0)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49148409015)
+  and all eight served files. Hosted render-ui --catchup --files passed
+  both admins and both viewer selections. Separate check --reconnect and
+  --reconnect-birch runs pinned to 01d2ef85de5059ce61629f246a0955899c16b64c
+  closed each revoked drawer on reconnect and retained the other team.
+  Verified Render file, project and MCP; delayed file and worker API on
+  loopback with hosted Supabase. No foreign markers. Restored four memberships,
+  two expected notes, two objects; 38 synthetic runs, zero sessions, active
+  workers or open jobs. No timed expiry repeat. Contractor award examples
+  remain offline only. This deployment predates evidence retry receipts.
+
 - 18:20 UTC · [ac547c9 on Render](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfe2f0473hc73ac6ppg)
   passed [four CI jobs](https://github.com/gregclarkgsd/sitefinder/actions/runs/49145541180).
   Revision readback and all eight standard assets matched. 155 Node tests.

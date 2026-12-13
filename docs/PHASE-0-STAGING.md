@@ -409,7 +409,10 @@ are disjoint from humans. One binding per workspace, with expiry; use a separate
 short-lived user session, never the server role. No principal provisioned online.
 Worker claims cannot alter approved targets, create queues or approve results.
 Tasks are updated by workspace, run, ID, company and domain. Evidence is
-insert-only: duplicates fail closed; implement exact retry receipts before rollout.
+insert-only: raw duplicate inserts fail closed. The separate
+[receipt overlay](../scripts/security/hosted/evidence-receipts.sql) adds
+exact retry handling to the workspace API for synthetic sites. It is not
+installed by the baseline overlay. Do not roll out the API without it.
 The database stores the binding ID and claim time, not the legacy workerClaim
 JSON. Rotation cannot transfer in-flight work. Add crash recovery, an audit
 trail and explicit reauthorisation before recovering abandoned jobs.

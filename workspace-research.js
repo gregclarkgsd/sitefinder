@@ -41,8 +41,13 @@ function researchStore(db, tenant) {
         },
       };
       if (table === 'research_candidates' || table === 'research_events') return {
-        upsert({created_by,updated_by,...row}) {
-          return db.from(table).insert({...row,tenant_id:tenant});
+        async upsert({created_by,updated_by,updated_at,...payload}) {
+          const kind = table === 'research_candidates' ? 'candidate' : 'event';
+          const {data,error} = await db.rpc('workspace_research_evidence',{t:tenant,kind,payload});
+          if (error) throw error;
+          if (data === false) throw new ResearchActionError('Research evidence unavailable',409);
+          if (data !== true) throw new Error('Invalid research evidence receipt');
+          return {error:null};
         },
       };
       throw new Error('Unsupported worker table');

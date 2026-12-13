@@ -80,7 +80,8 @@ try {
   await ready(db,[db,'pg_isready','-h','127.0.0.1','-d','postgres','-U',realtime?'supabase_admin':'postgres']);
   phase='isolated Node runner';
   const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','src/attioComparison.js','workspace-history.js','supabase/functions/_shared/read-pages.js',
-    'supabase/functions/_shared/sync-safety.js','server.js','mcp/sitefinder-mcp.js','credential-utils.js',
+    'supabase/functions/_shared/sync-safety.js','supabase/functions/_shared/legacy-boundary.js',
+    'server.js','mcp/sitefinder-mcp.js','credential-utils.js',
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js','workspace-files.js',
     'deploy/supabase/functions/staging-private-file/handler.js'];
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
@@ -149,6 +150,7 @@ try {
   }
   phase='worker bindings';
   sql(fixture('token-expiry.sql'));
+  sql(fixture('evidence-receipts.sql'));
   if(workspaceApp){
     sql(fixture('register-history.sql')+'\n'+fixture('workspace-note.sql'));
     // This disposable overlay, never the hosted seed, has a named person

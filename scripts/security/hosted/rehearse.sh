@@ -39,8 +39,10 @@ render expand | "${pg[@]}"
   select gen_random_uuid(),'sf-'||bot||'-abc123@example.test',now()
   from unnest(array['botone','bottwo']) bot"
 "${pg[@]}" -f "$stage/token-expiry.sql"
+"${pg[@]}" -f "$stage/evidence-receipts.sql"
 "${pg[@]}" -f "$stage/session-test.sql"
 "${pg[@]}" -f "$stage/bind.sql"
+"${pg[@]}" -f "$stage/evidence-revocation.sql"
 "${pg[@]}" -f "$stage/close.sql"
 "${pg[@]}" -c 'select 1/(count(*)=0)::int from public.research_workers where expires_at>now()'
 echo 'Staging contract: synthetic isolation, role restrictions and revocation passed'

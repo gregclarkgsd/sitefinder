@@ -71,7 +71,9 @@ try {
   }
 } catch(error) {
   const location=error.stack?.match(/(?:surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
-  console.error('Stopped at',location||'local runner');
+  const missing=error.code==='ERR_MODULE_NOT_FOUND'
+    ? error.message.match(/Cannot find module '\/fixture\/([a-z0-9_./-]+)'/i)?.[1] : null;
+  console.error('Stopped at',missing ? 'missing fixture module '+missing : location||'local runner');
   process.exitCode=1;
 } finally {
   api?.server.close();

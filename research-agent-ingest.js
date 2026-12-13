@@ -232,7 +232,8 @@ export async function applyResearchIngestMessage(client, rawMessage) {
       message: event.message,
       ...optionalFields({source_url: event.sourceUrl}),
       created_by: null,
-      created_at: event.createdAt || now,
+      // A generated timestamp must not change the fingerprint of a retry.
+      ...optionalFields({created_at: event.createdAt ?? (client.workspaceWorker ? undefined : now)}),
     }, {onConflict: 'run_id,sequence', ignoreDuplicates: true});
   }
 

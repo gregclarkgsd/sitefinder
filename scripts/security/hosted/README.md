@@ -55,6 +55,29 @@ separate Chromium walkthrough. The operator resumed after the scheduled
 deadline. Readback: zero sessions, active workers or pending runs; four
 memberships intact. Do not repeat without approval.
 
+### Worker evidence receipts
+
+After token-expiry.sql and before enabling either synthetic worker, apply
+evidence-receipts.sql **once** to the idle synthetic staging project only.
+Deploy the matching server only after checking the RPC is present. No
+backfill, change to the legacy ingest path or upgrade of an in-flight run.
+For a rollback, close workers, verify no open runs, and restore the prior
+app first. Leave receipt history intact. Do not drop or replay the schema.
+
+The invoker RPC retains existing worker RLS. Only the same running claim
+can repeat the same normalized evidence. The event key is run + sequence
+(zero is reserved); candidate key is run + external ID, with workspace,
+binding and all submitted fields checked. The digest excludes generated
+timestamps but covers a supplied event timestamp. No human decision is
+overwritten. Do not use this as a retry mechanism for claims, final run
+status, CRM writes or email sends. No ordinary user can inspect receipts.
+
+Rehearse with bash scripts/security/hosted/rehearse.sh (rollback on a
+failed write and changed binding) and node scripts/security/hosted/local-expiry.mjs
+(both workers, simultaneous submissions, altered evidence, cross-team,
+rechecked approval, closed runs and logout). Hosted check variants below
+require the RPC too; use separate idle windows and restore between them.
+
 ### Hosted browser interruption and worker exercise
 
 **Render variant, 13 Dec 12:18 UTC:** after the same idle checks and

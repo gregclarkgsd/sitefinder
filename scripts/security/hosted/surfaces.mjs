@@ -178,15 +178,38 @@ export async function research(clients,teams,request,mark){
     const candidate={id,runId,taskId,externalCandidateId:'same',companyId:'same',name:'Synthetic Buyer',
       jobTitle:'Buyer',roleCategory:'Commercial',sourceKind:'website',sourceUrl:'https://'+companies[i].domain+'/',
       crmComparison:'missing_from_both',emailStatus:'public_email_found',confidence:0.9};
-    await request(worker,tenant,'/api/research/ingest',202,{type:'candidate.upsert',candidate});
+    const submit=(body,status=202)=>request(worker,tenant,'/api/research/ingest',status,body);
+    const event={runId,sequence:1,eventType:'company',message:'Fixture started'};
+    const log={type:'event.append',event};
+    const evidence={type:'candidate.upsert',candidate};
+    mark('evidence race '+i);
+    for(const body of [log,evidence]){
+      const replies=await Promise.all([submit(body),submit(body)]);
+      for(const reply of replies) assert.deepEqual(reply,{accepted:true,type:body.type});
+      await request(4-i,teams[1-i],'/api/research/ingest',409,body);
+    }
+    await submit({...log,event:{...event,message:'Changed'}},409);
+    await submit({...log,event:{...event,sequence:0}},409);
+    const logs=await clients[i].from('research_events').select('sequence,message,created_by')
+      .eq('run_id',runId).eq('sequence',1);
+    assert.deepEqual(logs.data,[{sequence:1,message:event.message,created_by:null}]);
     mark('human review '+i);
     const review='/api/research/candidates/'+id+'/review';
     await request(1-i,teams[1-i],review,409,{decision:'approved'});
     await request(2,tenant,review,403,{decision:'approved'});
     const approval=await request(i,tenant,review,200,{decision:'approved'});
     assert.equal(approval.crmWritebackAuthorized,false);
+    const reviewed=()=>clients[i].from('research_candidates').select('*').eq('id',id).single();
+    const before=await reviewed();
+    assert.equal(before.data?.review_status,'approved');
+    await submit(evidence);
+    await submit({...evidence,candidate:{...candidate,confidence:0.9001}},409);
+    await submit({...evidence,candidate:{...candidate,name:'Changed'}},409);
+    assert.deepEqual((await reviewed()).data,before.data);
     await request(worker,tenant,'/api/research/ingest',202,{type:'run.status',run:{
       id:runId,status:'completed',companiesChecked:1,pagesInspected:1,peopleFound:1,completedAt:new Date().toISOString()}});
+    await submit(evidence,409);
+    await submit(log,409);
     const after=await clients[i].from('research_candidates').select('review_status').eq('id',id);
     assert.deepEqual(after.data,[{review_status:'approved'}]);
     assert.deepEqual((await clients[1-i].from('research_candidates').select('id').eq('id',id)).data,[]);

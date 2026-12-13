@@ -639,6 +639,9 @@ app.post('/api/research/ingest', requireResearchIngestAuth, async (req, res) => 
     const result = await applyResearchIngestMessage(req.researchClient, req.body);
     res.status(202).json(result);
   } catch (error) {
+    if (req.researchClient.workspaceWorker && error instanceof ResearchActionError) {
+      return res.status(409).json({error:'Research evidence unavailable'});
+    }
     const validationFailure = error?.name === 'ZodError';
     res.status(validationFailure ? 400 : 502).json({
       error: validationFailure

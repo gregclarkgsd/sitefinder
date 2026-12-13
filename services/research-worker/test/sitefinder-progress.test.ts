@@ -548,6 +548,9 @@ test("sends workspace on claim, control and progress even when retrying", async 
       assert.equal(init?.redirect, "error");
       calls.push(String(url).split("/").at(-1)!);
       if (calls.length === 2) return new Response(null, {status:503});
+      if (String(url).endsWith("/ingest")) {
+        return Response.json({accepted:true,type:JSON.parse(String(init?.body)).type}, {status:202});
+      }
       return Response.json({claimed:false, status:"running"});
     }) as typeof fetch,
   };
@@ -561,4 +564,38 @@ test("sends workspace on claim, control and progress even when retrying", async 
   assert.equal(calls[0], "claim");
   assert.ok(calls.includes("control"));
   assert.ok(calls.filter(path => path === "ingest").length >= 4);
+});
+
+test("workspace evidence retries reuse the original payload and never announce an unconfirmed save", async () => {
+  for (const outcome of ["lost", "conflict", "wrong acknowledgement"] as const) {
+    const attempts: string[] = [];
+    const events: { eventType: string; message: string }[] = [];
+    const publisher = new SiteFinderProgressPublisher({
+      endpoint: "https://sitefinder.example/api/research/ingest",
+      token: "fixture",
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      lookup: publicLookup,
+      fetchImpl: async (_, init) => {
+        if (init?.method === "GET") return Response.json({status:"running"});
+        const body = String(init?.body);
+        const {type,event} = JSON.parse(body);
+        if (type === "candidate.upsert") {
+          attempts.push(body);
+          if (outcome === "conflict") return new Response(null,{status:409});
+          if (outcome === "wrong acknowledgement") {
+            return Response.json({accepted:true,type:"event.append"},{status:202});
+          }
+          if (attempts.length === 1) throw new Error("Lost response");
+        }
+        if (event) events.push(event);
+        return Response.json({accepted:true,type},{status:202});
+      },
+    });
+    await publisher.publish({kind:"company_completed",company,result:fakeResult(),heldMatches:[],crmComparisons:[]});
+    assert.equal(attempts.length, outcome === "lost" ? 2 : outcome === "conflict" ? 1 : 3);
+    assert.equal(new Set(attempts).size,1);
+    assert.equal(publisher.failureCount, outcome === "lost" ? 0 : 1);
+    assert.equal(events.some(e => e.message.startsWith("Saved ")),outcome === "lost");
+    assert.equal(events.some(e => e.eventType === "warning" && e.message.includes("not confirmed")),outcome !== "lost");
+  }
 });

@@ -444,10 +444,11 @@ test('worker session, expected workspace and scoped queue are all required',asyn
     }
     calls.push([table,init.method]);
     if(init.method==='POST') {
-      assert.equal(body.tenant_id,tenant);
-      assert.equal(body.run_id,runId);
-      assert.equal('created_by' in body,false);
-      return new Response(null,{status:201});
+      assert.equal(table,'workspace_research_evidence');
+      assert.deepEqual(body,{t:tenant,kind:'event',payload:{
+        run_id:runId,sequence:2,event_type:'run',message:'test',
+      }});
+      return Response.json(true);
     }
     assert.equal(filter.get('tenant_id'),'eq.'+tenant);
     if(init.method==='PATCH') {
@@ -504,5 +505,5 @@ test('worker session, expected workspace and scoped queue are all required',asyn
   active=false;
   await send('ingest',tenant,event,403);
   assert.deepEqual(calls,[['research_runs','GET'],['research_tasks','GET'],['research_runs','PATCH'],
-    ['research_runs','GET'],['research_tasks','PATCH'],['research_events','POST']]);
+    ['research_runs','GET'],['research_tasks','PATCH'],['workspace_research_evidence','POST']]);
 });
