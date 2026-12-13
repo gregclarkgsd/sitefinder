@@ -10,6 +10,19 @@ npm --prefix mini-crm run dev -- --port 5199 --strictPort
 ```
 
 Open http://127.0.0.1:5199/workspace/preview.html for the **fictional** two-workspace demo.
+
+Open **Last import** for the time of the source snapshot, the time the
+batch was recorded and the total processed before filters. These figures
+are examples in the preview. In **New in last 30 days**, select **No
+contact logged**. For another interval, use **New, no contact** and
+choose Yesterday, 7, 30, 90 days or custom dates. These views use
+discovery time, not job start date or when the feed was refreshed.
+
+The signed-in app reports unknown freshness unless the database has
+workspace import receipts and the server has SITEFINDER_WORKSPACE_IMPORTS
+set to enabled. Leave it off on the existing hosted environments. A receipt
+is a successful batch, not proof the entire upstream catalogue was complete.
+Refresh never triggers a download from CCS.
 This entry has no live sign-in or provider calls. It isn't included in the production bundle.
 
 ## UI

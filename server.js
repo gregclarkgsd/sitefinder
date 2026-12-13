@@ -32,11 +32,12 @@ import {
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
-import { stillAdmin } from './workspace-access.js';
+import { stillAdmin, lastImport } from './workspace-access.js';
 import { loadConnections } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
+const receiptsEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_IMPORTS==='enabled';
 const editNotes = useWorkspaces && process.env.SITEFINDER_WORKSPACE_NOTES === 'enabled';
 const app = express();
 const PORT = process.env.PORT || 8787;
@@ -450,6 +451,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const region = String(req.query.region || 'target');
     const completionFrom = String(req.query.completion_from || '').slice(0, 10);
     const completionTo = String(req.query.completion_to || '').slice(0, 10);
+    const receipt = req.workspace && receiptsEnabled ? await lastImport(req.workspace) : null;
     const all = req.workspace ? await workspaceProjects(req.workspace) : await enrichedMarkers();
     if (req.workspace && historyEnabled) {
       try {
@@ -459,6 +461,10 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         // An unavailable history source must never imply permission to contact.
         for (const project of all) delete project.Contact;
       }
+    }
+    if (req.workspace && receiptsEnabled &&
+        (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt) {
+      return res.status(503).json({error:'Import changed during read. Refresh the register.'});
     }
     const filtered = all.filter(x => {
       const haystack = [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
@@ -471,8 +477,9 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     }
     res.set('Cache-Control', 'private, no-store');
     res.json({
-      source: MARKERS, updatedAt: req.workspace ? null : new Date(markerCache.at).toISOString(),
-      stale: !req.workspace && (markersStale() || Boolean(scheduleCache.lastError)),
+      source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
+      ...(req.workspace ? {lastImport:receipt} : {}),
+      stale: req.workspace ? null : markersStale() || Boolean(scheduleCache.lastError),
       total: filtered.length, projects: filtered,
     });
   } catch { res.status(502).json({ error: 'Project feed unavailable' }); }

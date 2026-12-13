@@ -1,0 +1,171 @@
+-- Workspace catalogue importer. Private operator command, never a browser
+-- RPC. No grants to the API or global service role, schedules or dispatchers.
+-- Requires the full isolated tenant overlay, not the legacy catalogue.
+do $$
+begin
+  if current_database() not in ('sf_restore','sf_stage','sf_ci')
+    or inet_server_addr() is not null or current_setting('listen_addresses') <> ''
+    or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
+    or exists(select from pg_trigger where tgrelid='public.ccs_projects'::regclass
+              and not tgisinternal and tgenabled<>'D')
+    or exists(select from public.ccs_projects)
+    then raise exception 'Use empty isolated workspace schema'; end if;
+end $$;
+
+-- Source rights must be explicitly provisioned. Each connection is scoped
+-- by its database login, not an ID taken from the incoming data.
+create table sitefinder_authz.ccs_licences (
+  tenant_id uuid primary key references public.tenants(id),
+  importer name not null unique,
+  authorities text[] not null check (cardinality(authorities)>0 and array_ndims(authorities)=1
+    and array_position(authorities,null) is null and not (''=any(authorities))),
+  expires_at timestamptz not null,
+  enabled boolean not null default false,
+  last_batch uuid,
+  refreshed_at timestamptz,
+  check ((last_batch is null)=(refreshed_at is null))
+);
+alter table sitefinder_authz.ccs_licences enable row level security;
+revoke all on sitefinder_authz.ccs_licences from public,anon,authenticated,service_role;
+
+-- A role gets a dedicated connection, never SET ROLE from a shared pool.
+-- This overlay creates no credentials. A restricted, non-login role owns
+-- only the import function; it has no access to notes, people or outreach.
+-- This cluster-local role must be created once by a trusted operator.
+do $$ begin
+  if not exists(select from pg_roles where rolname='sf_catalogue_writer'
+    and not (rolsuper or rolcanlogin or rolbypassrls or rolcreaterole or rolcreatedb or rolinherit))
+    or exists(select from pg_auth_members where member='sf_catalogue_writer'::regrole
+                  or roleid='sf_catalogue_writer'::regrole)
+    then raise exception 'Expected isolated catalogue writer'; end if;
+end $$;
+grant usage on schema sitefinder_authz to sf_catalogue_writer;
+grant select, update(last_batch,refreshed_at) on sitefinder_authz.ccs_licences to sf_catalogue_writer;
+create policy own_licence on sitefinder_authz.ccs_licences to sf_catalogue_writer
+  using(importer=session_user and enabled and expires_at>statement_timestamp())
+  with check(importer=session_user and enabled and expires_at>statement_timestamp());
+
+grant select(tenant_id,project_id,payload_hash,last_changed_at,is_active,
+    project_name,client,main_contractor,local_authority,source_data),
+  insert(tenant_id,project_id,project_name,client,main_contractor,local_authority,
+    source_data,payload_hash,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline),
+  update(project_name,client,main_contractor,local_authority,source_data,payload_hash,
+    last_seen_at,last_changed_at,is_active)
+  on public.ccs_projects to sf_catalogue_writer;
+create policy import_licensed on public.ccs_projects to sf_catalogue_writer
+  using (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences)
+    and local_authority=any(array(select unnest(authorities) from sitefinder_authz.ccs_licences)))
+  with check (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences)
+    and local_authority=any(array(select unnest(authorities) from sitefinder_authz.ccs_licences)));
+
+-- Only one history per numeric site in each workspace, including rows
+-- imported by older versions. Existing collisions require operator review.
+create unique index workspace_ccs_number on public.ccs_projects
+  (tenant_id,(regexp_replace(project_id,'^site','')))
+  where project_id ~ '^(site)?[0-9]+$';
+
+-- Only successful commits publish a receipt. No row contents, source
+-- permissions or importer identity are exposed to workspace members.
+create table public.workspace_imports (
+  tenant_id uuid not null references public.tenants(id),
+  batch_id uuid not null,
+  captured_at timestamptz not null,
+  imported_at timestamptz not null,
+  baseline boolean not null,
+  accepted integer not null check (accepted>0),
+  new_projects integer not null check (new_projects between 0 and accepted),
+  changed_projects integer not null check (changed_projects between 0 and accepted-new_projects),
+  primary key (tenant_id,batch_id),
+  unique (tenant_id,captured_at)
+);
+alter table public.workspace_imports enable row level security;
+revoke all on public.workspace_imports from public,anon,authenticated,service_role;
+grant insert on public.workspace_imports to sf_catalogue_writer;
+create policy import_receipt on public.workspace_imports for insert to sf_catalogue_writer
+  with check (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences));
+grant select(tenant_id,captured_at,imported_at,baseline,accepted,new_projects,changed_projects)
+  on public.workspace_imports to authenticated;
+create policy own_imports on public.workspace_imports for select to authenticated
+  using (sitefinder_authz.is_tenant_member(tenant_id));
+
+-- Every request names the intended contractor and a strictly increasing
+-- source revision. The server supplies first-seen time. This is a delta
+-- import: missing markers never remove a project or mark a job closed.
+create function sitefinder_authz.import_ccs(
+  workspace uuid, batch uuid, captured_at timestamptz, markers jsonb
+) returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  licence sitefinder_authz.ccs_licences%rowtype;
+  observed timestamptz;
+  added int;
+  changed int;
+  total int;
+begin
+  select * into licence from sitefinder_authz.ccs_licences
+    where tenant_id=workspace and importer=session_user for update;
+  if not found or licence.expires_at<=clock_timestamp() then
+    raise exception 'No current source rights' using errcode='42501';
+  end if;
+  observed:=clock_timestamp();
+  if batch is null or captured_at is null or not isfinite(captured_at)
+    or captured_at>observed or captured_at<=licence.refreshed_at
+    or batch=licence.last_batch or jsonb_typeof(markers) is distinct from 'array'
+    or octet_length(markers::text)>16000000 or jsonb_array_length(markers) not between 1 and 25000
+    then raise exception 'Invalid or outdated CCS batch'; end if;
+  if exists(select from jsonb_array_elements(markers) m where
+      jsonb_typeof(m->'Id') is distinct from 'string' or (m->>'Id') !~ '^(site)?[0-9]{1,24}$'
+      or jsonb_typeof(m->'Name') is distinct from 'string' or length(btrim(m->>'Name')) not between 1 and 500
+      or jsonb_typeof(m->'LaId') is distinct from 'string' or not (m->>'LaId'=any(licence.authorities))
+      or jsonb_typeof(m->'Client') not in ('null','string')
+      or jsonb_typeof(m->'MainContractor') not in ('null','string')
+      or jsonb_typeof(m->'MainContractorId') not in ('null','string','number')
+      or jsonb_typeof(m->'ClientId') not in ('null','string','number')
+      or jsonb_typeof(m->'Latitude') not in ('null','number')
+      or jsonb_typeof(m->'Longitude') not in ('null','number')
+      or m ?| array['tenant_id','workspace','project_id'])
+    then raise exception 'Invalid or out-of-territory CCS marker'; end if;
+
+  with projected as (
+    select regexp_replace(m->>'Id','^site','') as number,
+      jsonb_strip_nulls(jsonb_build_object(
+        'Name',btrim(m->>'Name'),'LaId',m->>'LaId','MainContractor',m->>'MainContractor',
+        'MainContractorId',m->'MainContractorId','Client',m->>'Client','ClientId',m->'ClientId',
+        'Latitude',m->'Latitude','Longitude',m->'Longitude')) as data
+    from jsonb_array_elements(markers) m
+  ), aligned as materialized (
+    select coalesce(p.project_id,'site'||f.number) as key,f.data,
+      encode(sha256(convert_to(f.data::text,'UTF8')),'hex') as fingerprint,
+      p.project_id is null as fresh,p.payload_hash as previous
+    from projected f left join public.ccs_projects p on p.tenant_id=workspace
+      and p.project_id ~ '^(site)?[0-9]+$' and regexp_replace(p.project_id,'^site','')=f.number
+  ), written as (
+    insert into public.ccs_projects as p(tenant_id,project_id,project_name,client,main_contractor,local_authority,
+      source_data,payload_hash,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline)
+    select workspace,key,data->>'Name',data->>'Client',data->>'MainContractor',data->>'LaId',
+      data,fingerprint,observed,observed,observed,licence.last_batch is not null from aligned
+    on conflict (tenant_id,project_id) do update set
+      project_name=excluded.project_name,client=excluded.client,main_contractor=excluded.main_contractor,
+      local_authority=excluded.local_authority,source_data=excluded.source_data,payload_hash=excluded.payload_hash,
+      last_seen_at=observed,last_changed_at=case when p.payload_hash<>excluded.payload_hash
+        or not p.is_active then observed else p.last_changed_at end,is_active=true
+    returning project_id
+  )
+  select count(*),count(*) filter(where fresh and licence.last_batch is not null),
+    count(*) filter(where not fresh and previous<>fingerprint) into total,added,changed
+    from written join aligned on key=project_id;
+  if total<>jsonb_array_length(markers) or licence.expires_at<=clock_timestamp() then
+    raise exception 'CCS batch not accepted'; end if;
+  update sitefinder_authz.ccs_licences set last_batch=batch,refreshed_at=captured_at
+    where tenant_id=workspace;
+  if not found then raise exception 'CCS binding changed'; end if;
+  insert into public.workspace_imports(tenant_id,batch_id,captured_at,imported_at,
+      baseline,accepted,new_projects,changed_projects)
+    values(workspace,batch,captured_at,clock_timestamp(),licence.last_batch is null,total,added,changed);
+  return jsonb_build_object('baseline',licence.last_batch is null,'accepted',total,'new',added,'changed',changed);
+end $$;
+
+revoke all on function sitefinder_authz.import_ccs(uuid,uuid,timestamptz,jsonb)
+  from public,anon,authenticated,service_role;
+grant create on schema sitefinder_authz to sf_catalogue_writer;
+alter function sitefinder_authz.import_ccs(uuid,uuid,timestamptz,jsonb) owner to sf_catalogue_writer;
+revoke create on schema sitefinder_authz from sf_catalogue_writer;

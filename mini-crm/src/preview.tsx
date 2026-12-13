@@ -161,7 +161,20 @@ const read: Read = async (id, path, signal, edit) => {
           : date([83, 274, 175, 0, 42, 166, 76, 36, -10, 315, 121, 55][i]),
     }),
   );
-  if (path === "projects") return Response.json({ projects });
+  if (path === "projects") {
+    const capturedAt = date(-1) + "T02:00:00Z";
+    return Response.json({
+      projects,
+      lastImport: {
+        capturedAt,
+        importedAt: date(-1) + "T02:02:00Z",
+        baseline: false,
+        accepted: projects.length,
+        added: 2,
+        changed: id === "alder" ? 3 : 1,
+      },
+    });
+  }
   if (path.startsWith("notes/")) {
     const note =
       path === "notes/42"

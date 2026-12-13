@@ -53,6 +53,46 @@ import {
 } from "./projects";
 export type { Team } from "./projects";
 type Connection = "connecting" | "connected" | "interrupted";
+type ImportReceipt = {
+  capturedAt: string;
+  importedAt: string;
+  baseline: boolean;
+  accepted: number;
+  added: number;
+  changed: number;
+};
+const stamp = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/London",
+  timeZoneName: "short",
+});
+function ImportSummary({ receipt }: { receipt?: ImportReceipt }) {
+  if (!receipt)
+    return (
+      <p className="text-xs muted pt-3">
+        Last import unknown. Refresh reloads saved projects only.
+      </p>
+    );
+  return (
+    <details className="text-xs muted pt-3">
+      <summary className="cursor-pointer w-fit">
+        Last import · {stamp.format(Date.parse(receipt.importedAt))} ·{" "}
+        {receipt.baseline
+          ? "Initial import"
+          : receipt.added + " new · " + receipt.changed + " updated"}
+      </summary>
+      <p className="mt-2">
+        Source snapshot: {stamp.format(Date.parse(receipt.capturedAt))}.{" "}
+        {receipt.accepted} projects in this batch across the workspace, before
+        filters. Refresh reloads saved projects only.
+      </p>
+    </details>
+  );
+}
 export type Subscribe = (
   workspace: string,
   invalidate: () => void,
@@ -187,6 +227,7 @@ function Selected({
   const clearFilters = filters.clear;
   const [revision, refresh] = useState(0);
   const [projects, show] = useState<Project[] | null>(null);
+  const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -235,11 +276,15 @@ function Selected({
     return watchRegister({
       id: team.id,
       read,
-      show,
+      show: (rows: Project[], lastImport?: ImportReceipt) => {
+        setReceipt(lastImport);
+        show(rows);
+      },
       recover: true,
       reset: (error: boolean, retry: boolean) => {
         drawerOpen.current = false;
         setPendingUpdate(false);
+        setReceipt(undefined);
         show(null);
         if (error && !retry) clearFilters();
         reconnect(retry);
@@ -272,6 +317,7 @@ function Selected({
     <Board
       {...{
         projects,
+        receipt,
         team,
         read,
         change,
@@ -301,6 +347,7 @@ const views = [
 ] as const;
 type View = (typeof views)[number][0];
 function Board({
+  receipt,
   filters,
   connection,
   pendingUpdate,
@@ -315,6 +362,7 @@ function Board({
 }: Omit<Props, "teams"> & {
   team: Team;
   projects: Project[];
+  receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
   pendingUpdate: boolean;
@@ -694,6 +742,7 @@ function Board({
                   </Button>
                 </div>
               </div>
+              <ImportSummary receipt={receipt} />
               {catchUp && (
                 <div className="tools filters pb-3 text-xs">
                   <Button

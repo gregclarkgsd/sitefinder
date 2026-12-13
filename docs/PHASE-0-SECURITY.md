@@ -1,4 +1,45 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
+
+## 13 December · 00:07 UTC · workspace imports (local only)
+
+[Private catalogue command](../scripts/tenancy/import-ccs.sql) for the full
+isolated overlay, not a Supabase migration or a change to the live importer.
+No HTTP endpoint, global role, secret, worker login, schedule, detail fetch,
+automatic deactivation, provider or delivery was enabled. Source rights,
+retention and an approved importer identity per customer are still required.
+
+Reproduce on a disposable network-disabled PostgreSQL 17 cluster with the
+existing staging/rehearse.sh. Use the empty sf_restore overlay after its
+fixture rollback. In one transaction create sf_catalogue_writer NOLOGIN
+NOINHERIT NOBYPASSRLS, load the command, and create two separate test
+roles. Grant only schema usage and EXECUTE on import_ccs to each.
+Insert one enabled ccs_licences row per synthetic tenant, bound to the
+role name and a future expiry. Use SET SESSION AUTHORIZATION with the
+fixture roles only inside this disposable database. No shared connection
+or user-provided tenant selector can substitute for this binding.
+
+- Alder / Southwark and Birch / Leeds: call import_ccs with that tenant,
+  a new batch UUID, yesterday's timestamp and a JSON array containing Id
+  "42", a different Name per contractor, and LaId set to its area. Both
+  returned baseline=true, new=0. As operator mark site42 inactive and
+  disposition dead, add distinct notes. Repeat one hour ago with site42
+  renamed and an extra site 43. Both returned new=1, changed=1. Both
+  retained original discovery, disposition and note. Zero leads or links.
+- A foreign tenant, mixed-authority batch, old capture, duplicate alias,
+  expired binding and direct importer note reads were rejected in both
+  directions. Each authenticated member saw only their own two receipts.
+- Browser preview: 12 / 4 fictional rows, different update counts. API and
+  in-memory MCP using simulated REST responses agreed on independent
+  last_import counts; a mid-read change returned 503 for automatic retry.
+  Workspace build and 23 related Node tests passed. No live import or
+  hosted login. This is not hosted end-to-end proof.
+
+Hold: the small hosted schema does not implement this full projection.
+Keep SITEFINDER_WORKSPACE_IMPORTS off there. Review the restricted writer
+and per-login grants separately before integration, including dedicated
+connections, credential rotation, expiry and revocation of retained data.
+Do not deploy this script or treat the recorded batch time as a freshness SLA.
+
 ## Register catch-up and project identity — 23:59 UTC
 
 On codex/project-register only. Open the fictional preview, select New

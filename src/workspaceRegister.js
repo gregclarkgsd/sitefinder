@@ -1,4 +1,4 @@
-import { latestRequest, loadProjectList } from './projectSession.js';
+import { latestRequest, loadProjectFeed } from './projectSession.js';
 
 // One lifecycle per explicit selection. Never restore a cached list or
 // drawer on reconnect, even if a previous fetch ignores its abort signal.
@@ -57,11 +57,11 @@ export function watchRegister({id, read, reset, show, recover=false, page=window
     let response;
     try {
       response=await read(id,'projects',signal);
-      const projects=await loadProjectList(response);
+      const {projects,lastImport}=await loadProjectFeed(response);
       if(signal.aborted)return;
       attempts=0;
       page.clearTimeout(timer);
-      show(projects);
+      show(projects,lastImport);
       schedule(signal);
     } catch {
       unavailable(signal,retryable(response));

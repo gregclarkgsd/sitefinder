@@ -163,6 +163,7 @@ export function createSiteFinderMcpServer(options = {}) {
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
+        ...(client.workspace ? {last_import:feed.lastImport ?? null} : {}),
         feed_stale: feed.stale ?? null,
         total_matches: matches.length,
         offset,

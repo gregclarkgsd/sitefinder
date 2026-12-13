@@ -30,7 +30,8 @@ export async function loadProjectFeed(response) {
   if (!response.ok) throw new Error('Unable to load projects. Check your access and retry.');
   const data=await response.json();
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
-  return {projects:data.projects,stale:data.stale===true};
+  return {projects:data.projects,stale:data.stale===true,
+    ...(data.lastImport ? {lastImport:data.lastImport} : {})};
 }
 
 export async function loadProjectList(response) {

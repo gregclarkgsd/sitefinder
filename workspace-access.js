@@ -54,6 +54,23 @@ function projects({db,id}, fields, options) {
   return db.from('ccs_projects').select(fields,options).eq('tenant_id',id).eq('is_active',true);
 }
 
+// Read before the first page and again after the final history query. Do
+// not attach a new receipt to an older or mixed register.
+export async function lastImport({db,id}) {
+  const {data:r,error}=await db.from('workspace_imports')
+    .select('tenant_id,captured_at,imported_at,baseline,accepted,new_projects,changed_projects')
+    .eq('tenant_id',id).order('captured_at',{ascending:false}).limit(1).maybeSingle();
+  if (error) throw Error('Cannot verify import');
+  if (!r) return null;
+  const captured=Date.parse(r.captured_at), imported=Date.parse(r.imported_at);
+  if (r.tenant_id!==id || !(captured<=imported && imported<=Date.now()) ||
+      typeof r.baseline!=='boolean' || r.accepted<1 ||
+      ![r.accepted,r.new_projects,r.changed_projects].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+      r.new_projects+r.changed_projects>r.accepted) throw Error('Invalid import receipt');
+  return {capturedAt:r.captured_at,importedAt:r.imported_at,baseline:r.baseline,
+    accepted:r.accepted,added:r.new_projects,changed:r.changed_projects};
+}
+
 // The upstream feed isn't the register contract. Never pass through raw JSON,
 // CRM identifiers, recipients or upstream claims about a workspace's activity.
 const markerFields = ['Name','MainContractor','MainContractorId','Client','ClientId','LaId','Latitude','Longitude'];
