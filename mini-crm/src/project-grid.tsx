@@ -265,8 +265,12 @@ export function ProjectGrid({
           if (key === "next" && mode === "quotes") {
             const timing = quoteTiming(row.original, today);
             const at = row.original.Contact?.quoteReview?.at;
+            const quote = row.original.Package;
             return (
               <div>
+                {quote?.quote_status && (
+                  <small>{quote.quote_status === "Returned" ? "Returned to " : "Pricing for "}{quote.priced_for}</small>
+                )}
                 {at ? displayDate(at) : "No date"}
                 <small className={timing === "Overdue" ? "bad" : "muted"}>
                   {at ? timing : "Check tender board"}

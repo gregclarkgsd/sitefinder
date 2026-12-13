@@ -132,14 +132,21 @@ is recorded by this filter. After building the offline demo, run
 `node scripts/security/hosted/finish-preview.mjs` from the repository root
 with the hosted test browser prerequisites.
 
-**Quotes to review** lists jobs marked `quoting` by the team. It does not
-infer submission, an award or permission to follow up. The internal review
-date comes from the team's next action, never the email scheduler. A held
+**Quotes to review** lists jobs marked `quoting` and recorded package
+quotes (Pricing or Returned) without a won/lost team decision. Only the
+quoting stage supplies a review date. A general sales task, email date,
+trade quarter or award to a different contractor cannot set one. A held
 job stays in Needs review and its outbound action stays hidden. Check the
 tender board for the actual return date, buyer and award. For the same
 list through workspace MCP use `search_projects` with `quote_review` set
 to `all`, `due` (today and overdue in London) or `undated`. Use this instead
 of `action_due_by`, which excludes held records.
+
+In the signed-in synthetic pilot, Birch Hall shows Returned to Hillmere
+Projects and a main contract awarded to Fenbrook Build. Confirm whether
+the quote still applies. Its overdue sales task does not make the quote
+overdue. Alder Mill has no quote and is absent from this list. Neither
+record changes when you open the view.
 
 **Offline table and drawer mockups only** (no live tender integration): in Quotes
 to review, compare Alder's New Wharf Studios (still pricing) and Old

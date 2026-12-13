@@ -59,6 +59,7 @@ function publicProject(project,workspace,related) {
       last_contact: project.Contact?.last ?? null,
       next_action: project.Contact?.next ?? null,
       quote_review: project.Contact?.quoteReview ? {
+        source: project.Contact.quoteReview.source === 'package' ? 'package' : 'quoting',
         team_date: londonDay(project.Contact.quoteReview.at) || null,
         timing: quoteTiming(project),
         note: 'Internal review only. Verify submission on the tender board. Not permission to contact.',
@@ -136,7 +137,7 @@ export function createSiteFinderMcpServer(options = {}) {
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(['all','possible','other','missing']).optional().describe('Checked open sites outside review holds. Possible = named QS, commercial or purchasing role, not a verified buyer. Other = other named contact. Missing = no name. Combine with contact:new_uncontacted for new jobs without logged activity. Never permission to contact.'),
-        quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage only. Include all, overdue and today, or missing team dates. Internal review, not outreach.'),
+        quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage or package quotes without a won/lost decision. Only quoting-stage team dates count. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),

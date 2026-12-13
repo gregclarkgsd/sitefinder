@@ -272,6 +272,16 @@ export async function visit({
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const query = JSON.parse(rpc);
         const item = feed.projects[0].Package;
+        assert.deepEqual(feed.projects[0].Contact.quoteReview,
+          t ? {source:"package",at:null} : undefined);
+        for (const quote_review of ["all","due","undated"]) {
+          query.params.arguments = {quote_review};
+          const response = await request(t,"/mcp",200,JSON.stringify(query));
+          const rows = JSON.parse(response.result.content[0].text).projects;
+          assert.deepEqual(rows.map(p => [p.project_name,p.quote_review.source,
+            p.quote_review.team_date,p.quote_review.timing,p.package_evidence.priced_for]),
+            t && quote_review !== "due" ? [[names[t],"package",null,"No date","Hillmere Projects"]] : []);
+        }
         const stage = ["tender","live"][t];
         const start = ["unknown","2027-Q2"][t];
         assert.equal(item.trade, ["Decorating","Roofing"][t]);

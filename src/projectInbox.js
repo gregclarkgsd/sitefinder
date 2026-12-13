@@ -93,7 +93,8 @@ function researchEligible(project) {
   const record = project.Contact;
   return project.SiteClosed === false && !siteCheckNeeded(project) &&
     ['none','queued','contacted'].includes(record?.group) &&
-    !record.quoteReview && record.label !== 'History unavailable';
+    (!record.quoteReview || record.quoteReview.source === 'package') &&
+    record.label !== 'History unavailable';
 }
 
 // Titles guide research only. A general surveyor is not necessarily a QS.

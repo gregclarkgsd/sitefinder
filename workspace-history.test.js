@@ -10,8 +10,9 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baseline=true}={}) {
+async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baseline=true, quote}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
+  if (quote) projects[0].Package = {quote_status:quote};
   const data = {
     ccs_projects:projects.map(({Id}) => ({
       project_id:Id, first_seen_at:past, discovered_after_baseline:baseline,
@@ -39,6 +40,27 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': quote evidence survives pipeline lag without borrowing sales dates or reopening outcomes', async () => {
+    for (const quote of ['Pricing','Returned']) {
+      const [job,other] = await register(team,{quote,tracking:[{stage:'contacted',next_action_at:past}]});
+      assert.deepEqual(job.Contact.quoteReview,{source:'package',at:null});
+      assert.equal(job.Contact.next.at,past);
+      assert.equal(other.Contact.quoteReview,undefined);
+      assert.equal(buyerResearch(job),'missing');
+      const [fresh] = await register(team,{quote});
+      assert.equal(matchesContact(fresh,'new_uncontacted'),false);
+      assert.equal(matchesContact(fresh,'contacted'),false);
+      const [held] = await register(team,{quote,blocks:[{email:address}],tracking:[{stage:'quoting',next_action_at:future}]});
+      assert.deepEqual(held.Contact.quoteReview,{at:future});
+      assert.equal(held.Contact.label,'Do not contact');
+      assert.equal(held.Contact.next,undefined);
+      for (const stage of ['won','lost']) {
+        const [done] = await register(team,{quote,tracking:[{stage}]});
+        assert.equal(done.Contact.quoteReview,undefined);
+      }
+    }
+  });
+
   test(team+': uncertain dates and conflicting statuses are not first-contact leads', async () => {
     for (const inputs of [
       {calls:[{...phone,occurred_at:future}]},

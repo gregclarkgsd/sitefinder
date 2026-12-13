@@ -94,6 +94,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const table=p.locator('tbody');
           assert.equal(await stage.inputValue(),'');
           assert.equal(await start.inputValue(),'');
+          mark('quote recipient and award '+i+':'+t);
+          await p.getByRole('button',{name:/^Quotes to review/}).click();
+          if(t){
+            await table.getByText('Returned to Hillmere Projects').waitFor();
+            assert.match(await table.innerText(),/Fenbrook Build · Check contractor.*Returned to Hillmere Projects.*No date/s);
+          }else{
+            await p.getByText(/No matching quotes/).waitFor();
+          }
+          assert.equal(await button(names[1-t]).count(),0);
+          await button('Reset').click();
           assert.match(await table.innerText(),t===0?/Tender.*No award recorded/s:/Live.*Fenbrook Build · Check contractor.*Q2 2027/s);
           await stage.selectOption(t===0?'Live':'Tender');
           await button(names[t]).waitFor({state:'hidden'});
@@ -159,6 +169,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(panel,t===0?/Decorating.*Tender bulletin.*Trade start.*Unknown/s:
             /Roofing.*Fenbrook Build.*Sent to Hillmere Projects.*Q2 2027.*Robin Vale/s);
           assert.doesNotMatch(panel,t===0?/Fenbrook|Hillmere|Robin Vale|Roofing/:/Tender bulletin|Decorating/);
+          assert.equal(await p.getByText('Package quote · internal review').count(),t);
+          if(t)await p.getByText('No review date recorded.').waitFor();
         }
         if(origin===app){
           const drawer=await p.getByRole('dialog').innerText();

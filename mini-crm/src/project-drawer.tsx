@@ -362,15 +362,17 @@ export function ProjectDrawer({
         )}
         {p.Contact?.quoteReview && (
           <div className="my-3 rounded-lg border p-3 text-sm">
-            <strong>Quoting · internal review</strong>
+            <strong>{p.Contact.quoteReview.source === "package"
+              ? "Package quote · internal review"
+              : "Quoting · internal review"}</strong>
             <p>
               {p.Contact.quoteReview.at
                 ? "Review date: " + displayDate(p.Contact.quoteReview.at)
                 : "No review date recorded."}
             </p>
             <p className="muted">
-              Check the tender board for the return date, buyer and award
-              status. Quoting does not mean a price was submitted.
+              Check the tender board for the return date, buyer and award.
+              A team action or trade start is not a quote deadline.
             </p>
           </div>
         )}

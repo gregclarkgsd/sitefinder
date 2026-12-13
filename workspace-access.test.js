@@ -184,8 +184,10 @@ test('package evidence requires the selected tenant and project; never trust CCS
   const list=async()=>(await workspaceProjects(scope,false,undefined,true))[0];
   const detail=()=>workspaceDetail(scope,'42',false,undefined,true);
   const valid={tenant_id:a,project_id:'42',stage:'Live',trade:'Fit out',stage_source:'Notice',
-    awarded_to:'Winning Co',priced_for:'Other Co',quote_status:'Returned',internal:'private'};
+    awarded_to:'Winning Co',priced_for:'Other Co',quote_status:'Returned',quote_source:'Estimate',internal:'private'};
   for (const invalid of [undefined,[],{...valid,tenant_id:b},{...valid,project_id:'43'},
+      {...valid,quote_status:'Sent'},{...valid,quote_source:null},{...valid,priced_for:'  '},
+      {...valid,quote_status:null},{...valid,quote_source:{private:true}},
       {...valid,stage:'Tender'},{...valid,awarded_to:null}]) {
     row.package=invalid;
     await assert.rejects(list,/Invalid package/);

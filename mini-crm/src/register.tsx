@@ -1338,9 +1338,9 @@ function Board({
                     }))}
                   />
                   <p className="mb-3 muted">
-                    Jobs marked quoting. Check the tender board before following
-                    up. These are internal review dates, not permission to
-                    contact.
+                    Jobs marked quoting and open pricing or returned quotes.
+                    Only dates set while quoting count here. Check the tender
+                    board before following up.
                   </p>
                 </>
               ) : view === "Due or overdue" ? (

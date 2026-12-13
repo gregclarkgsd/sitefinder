@@ -132,12 +132,17 @@ function published(record, fields) {
 // The composite key gives PostgREST a one-to-one join under the caller's RLS.
 const packageFields = ',package:project_package_evidence(tenant_id,project_id,trade,stage,stage_source,' +
   'awarded_to,quote_status,priced_for,quote_source,trade_start_quarter,programme_source,buyer,buyer_source)';
+function validQuote({quote_status,priced_for,quote_source}) {
+  if (quote_status === null) return priced_for === null && quote_source === null;
+  return ['Pricing','Returned'].includes(quote_status) &&
+    [priced_for,quote_source].every(value => typeof value === 'string' && value.trim());
+}
 function packageEvidence(row, enabled) {
   if (!enabled) return {};
   if (row.package === null) return {Package:null};
   const item = row.package;
   if (!item || item.tenant_id !== row.tenant_id || item.project_id !== row.project_id ||
-      !['Tender','Live'].includes(item.stage) || !item.stage_source || !item.trade ||
+      !['Tender','Live'].includes(item.stage) || !item.stage_source || !item.trade || !validQuote(item) ||
       (item.stage === 'Live') !== Boolean(item.awarded_to)) throw Error('Invalid package evidence');
   const {trade,stage,stage_source,awarded_to,quote_status,priced_for,quote_source,
     trade_start_quarter,programme_source,buyer,buyer_source} = item;

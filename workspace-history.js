@@ -71,14 +71,17 @@ export async function attachProjectHistory({ db, id }, projects) {
     }
     const record = activity.get(project.Id);
     const stage = stages[project.Id];
-    // A quote needs internal review even when all outreach is on hold.
-    // Only the team date counts here, never the automated mail date.
-    const reviewAt = stage?.next_action_at;
+    // A package can predate a pipeline update. Keep that quote visible
+    // without converting an unrelated sales task into a quote deadline.
+    const quoting = stage?.stage === "quoting";
+    const packageReview = project.Package?.quote_status && !["won", "lost"].includes(stage?.stage);
+    const reviewAt = quoting ? stage.next_action_at : null;
     project.Contact = {
       ...status,
-      ...(stage?.stage === "quoting"
+      ...(quoting || packageReview
         ? {
             quoteReview: {
+              ...(!quoting ? { source: "package" } : {}),
               at: Number.isFinite(Date.parse(reviewAt)) ? reviewAt : null,
             },
           }

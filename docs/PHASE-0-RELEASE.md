@@ -29,6 +29,20 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 19:40 UTC · Quote-review follow-up: package quotes without a team
+  outcome now appear even before pipeline updates. See [walkthrough](../mini-crm/README.md).
+  158 tests, standard build and isolated signed-in --workspace passed all
+  four selections after correcting an empty-state test. The hosted check
+  is operator.mjs render-ui with the new SHA and --catchup --files.
+- 19:37 UTC · [05093d1](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcff6eavcj2c73d0vbfg)
+  matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49153559848)
+  and eight assets. Both worker completion retry and Realtime runs passed
+  on synthetic staging via loopback with the deployed viewer (Alder
+  removed on dc8a8b0, Birch removed on 05093d1). 23 completed runs per
+  tenant across three bindings each; four memberships, no sessions, open
+  jobs or active workers after cleanup. Claim retirement only exercised
+  in disposable databases. No production or provider changes.
+
 - 19:21 UTC · [dc8a8b0](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfev3i9lscs738nbsu0)
   matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49151941092)
   and eight assets. After synthetic_project_package_evidence, hosted
