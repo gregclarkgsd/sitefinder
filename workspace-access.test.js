@@ -87,7 +87,7 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
     const projects = [
       {}, {SiteContact:{name:team,role:'Site manager'}}, {SiteContact:undefined},
       {SiteClosed:true}, {SiteClosed:null}, {Contact:{group:'review',label:'Do not contact'}},
-      {Contact:undefined}, {SiteDetailsCheckedAt:null}, {SiteDetailsCheckedAt:'2999-01-01'},
+      {Contact:{group:'review'}}, {SiteDetailsCheckedAt:null}, {SiteDetailsCheckedAt:'2999-01-01'},
       {Contact:{group:'queued'}}, {Contact:{group:'contacted'}}, {DiscoveredAfterBaseline:false},
       {SiteContact:{name:team,role:'Commercial manager'}},
       {Contact:{group:'review',quoteReview:{at:null}}}, {SiteContact:{name:team,role:'Land surveyor'}},
@@ -118,6 +118,14 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
     assert.deepEqual(await search('other'),['43','56']);
     assert.deepEqual(await search('possible',{contact:'contacted'}),['52']);
     assert.deepEqual(await search('all',{contact:'review'}),[]);
+    for(const contact of [undefined,{group:'review',label:'History unavailable'}]){
+      projects[6].Contact=contact;
+      const result=await agent.callTool({name:'search_projects',arguments:{buyer_research:'possible'}});
+      assert.ok(result.isError);
+      assert.match(result.content[0].text,/Contact history unavailable/);
+      const unfiltered=await agent.callTool({name:'search_projects',arguments:{}});
+      assert.equal(JSON.parse(unfiltered.content[0].text).workspace_coverage.unknown_contact_history,1);
+    }
   }
 });
 

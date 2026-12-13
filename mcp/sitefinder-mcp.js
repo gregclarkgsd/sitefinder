@@ -178,6 +178,8 @@ export function createSiteFinderMcpServer(options = {}) {
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       if (quote_review && coverage?.missingHistory)
         throw Error('Quote history unavailable. Refresh before reviewing quotes.');
+      if (buyer_research && coverage?.missingHistory)
+        throw Error('Contact history unavailable. Refresh before researching buyers.');
       if ((main_contract_stage || trade_start_quarter || ['recorded','recheck'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');

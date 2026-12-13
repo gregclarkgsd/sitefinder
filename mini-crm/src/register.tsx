@@ -790,6 +790,7 @@ function Board({
   const hasContacts = coverage.missingHistory < projects.length;
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
   const reviewUnavailable = buyers && sinceReview && !canCompare;
+  const historyUnavailable = coverage.missingHistory > 0 && (buyers || view === "Quotes to review");
   const worklists = useMemo(() => {
     const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
     if (catchUp)
@@ -897,14 +898,14 @@ function Board({
                           {(label === "Since my review" &&
                             coverage.missingDiscovery > 0) ||
                           (!hasDates && label.startsWith("New")) ||
+                          (coverage.missingHistory > 0 &&
+                            (label === "Buyer research" || label === "Quotes to review")) ||
                           (!hasContacts &&
                             [
                               "Contacted",
                               "In queue",
                               "New, no contact",
-                              "Buyer research",
                               "Due or overdue",
-                              "Quotes to review",
                             ].includes(label))
                             ? "—"
                             : groups[label].length}
@@ -1054,7 +1055,7 @@ function Board({
                 <h1>
                   <Table2 size={15} />
                   {subset?.label || view}
-                  <span>· {reviewUnavailable ? "—" : filtered.length}</span>
+                  <span>· {reviewUnavailable || historyUnavailable ? "—" : filtered.length}</span>
                 </h1>
                 <div className="actions">
                   <select
@@ -1291,7 +1292,11 @@ function Board({
                   )}
                 </div>
               )}
-              {buyers ? (
+              {historyUnavailable ? (
+                <p role="alert" className="my-4 text-sm">
+                  {view} paused. Contact history is incomplete. Select Refresh to try again.
+                </p>
+              ) : buyers ? (
                 <div className="my-4 space-y-3">
                   <div className="flex items-center flex-wrap gap-x-5 gap-y-2">
                     {(canCompare || sinceReview) && (
@@ -1494,7 +1499,7 @@ function Board({
                   buyer before contacting anyone.
                 </p>
               )}
-              {!reviewUnavailable && <ProjectGrid
+              {!reviewUnavailable && !historyUnavailable && <ProjectGrid
                 key={view + ":" + prospects}
                 caughtUp={Boolean(
                   (view === "Since my review" || (buyers && sinceReview)) &&

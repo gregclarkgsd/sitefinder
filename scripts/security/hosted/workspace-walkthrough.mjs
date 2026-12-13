@@ -30,7 +30,7 @@ export async function walkWorkspace(node,accounts){
           return route.fulfill({path:dist+path.slice(11)});
         if(path==='/workspace/config')return route.fulfill({json:{url:project,key:'sb_publishable_fixture'}});
         if(!path.startsWith('/api/'))return route.abort();
-        if(outage&&path==='/api/projects')return route.fulfill({status:503,json:{}});
+        if(outage===true&&path==='/api/projects')return route.fulfill({status:503,json:{}});
       }else if(url.origin!==project)return route.abort();
       const headers={'access-control-allow-origin':app,'access-control-allow-headers':'*',
         'access-control-allow-methods':'POST, GET, OPTIONS','content-type':'application/json'};
@@ -41,6 +41,11 @@ export async function walkWorkspace(node,accounts){
         const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
+        if(outage==='history' && path==='/api/projects' && result.status===200){
+          const feed=JSON.parse(result.body);
+          for(const project of feed.projects)delete project.Contact;
+          result.body=JSON.stringify(feed);
+        }
         if(result.status>=400)console.log('Workspace fixture HTTP',path,result.status);
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
@@ -229,6 +234,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         await button(names[t]).waitFor();
         assert.equal(await p.getByRole('searchbox').inputValue(),names[t]);
         assert.equal(await button(names[1-t]).count(),0);
+        if(origin===app){
+          mark('partial feed '+i+':'+t);
+          interrupt('history');
+          await button('Refresh').click();
+          await p.getByText(/Contact history unknown for/).waitFor();
+          for(const view of ['Buyer research','Quotes to review']){
+            await p.getByRole('button',{name:new RegExp('^'+view)}).click();
+            await p.getByText(view+' paused.',{exact:false}).waitFor();
+            assert.equal(await p.locator('table').count(),0);
+            assert.equal(await p.getByText(/No matching/).count(),0);
+          }
+          interrupt(false);
+          await button('Refresh').click();
+          await p.getByRole('group',{name:'Quote review dates'}).waitFor();
+          await p.getByRole('button',{name:/^All projects/}).click();
+          await button(names[t]).waitFor();
+          assert.equal(await button(names[1-t]).count(),0);
+        }
         mark('research '+i+':'+t);
         await button('Research').click();
         if(files || renderRevision){

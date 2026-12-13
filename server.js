@@ -610,9 +610,10 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt) {
       return res.status(503).json({error:'Import changed during read. Refresh the register.'});
     }
-    if (quote && registerCoverage(all).missingHistory) {
+    if ((quote || buyer) && registerCoverage(all).missingHistory) {
       return res.status(503).set('Cache-Control','private, no-store')
-        .json({error:'Quote history unavailable. Refresh before reviewing quotes.'});
+        .json({error:quote ? 'Quote history unavailable. Refresh before reviewing quotes.'
+          : 'Contact history unavailable. Refresh before researching buyers.'});
     }
     const reviewDay = quote ? londonDay(Date.now()) : undefined;
     const filtered = all.filter(x => {

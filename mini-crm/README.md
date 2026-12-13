@@ -51,6 +51,13 @@ it isn't proof of contact. A known opt-out also protects the same address
 on other projects in that workspace.
 No external search, enrichment, CRM write or message is triggered.
 
+If any project is missing contact history, **Buyer research** and
+**Quotes to review** pause and show a dash instead of an incomplete
+count. Choose **Refresh** to retry. All projects stays available for
+inspection. Filtered API requests return 503 and MCP returns an error;
+don't interpret this as an empty worklist. A known opt-out is a review
+hold, not a history outage.
+
 Returning after a break? Tick **Since my review** alongside **New jobs
 with no contact logged**. This keeps just Alder Mill in the Alder demo.
 The comparison uses the exact saved import for your account in this
