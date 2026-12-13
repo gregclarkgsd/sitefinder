@@ -119,6 +119,9 @@ insert into source_decisions
     ('site44','beta',true),('44','alpha',true),('45','alpha',true),
     ('46','beta',true),('47','alpha',true),('48','alpha',true),('49','beta',true),
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed);
+\if :{?unknown_owner}
+  insert into source_decisions values ('two','unmapped',true,true);
+\endif
 \if :{?all_raw}
   -- Every source project has a payload. No exceptions for a reviewed owner.
   \ir transfer-volume.sql
@@ -214,7 +217,11 @@ select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
       'slug',f.slug,'allowed',f.p<>'no-permission'))
    from public.outreach_suppressions s
    join (values ('one','alpha'),('two','beta'),('mixed','alpha'),('mixed','beta'),
-       ('wrong','alpha'),('no-permission','alpha'),('duplicate','alpha'),('invalid','beta')) f(p,slug)
+       ('wrong','alpha'),('no-permission','alpha'),('duplicate','alpha'),('invalid','beta')
+       \if :{?unknown_owner}
+         ,('one','unmapped')
+       \endif
+   ) f(p,slug)
        on btrim(s.email)=case when p='invalid' then p else p||'@example.test' end) as reviews
 \gset legacy_
 rollback to legacy;
@@ -239,13 +246,13 @@ create temp table expected_pairs on commit drop as
   from jsonb_to_recordset(:'legacy_actors'::jsonb) a(id uuid,slug text);
 revoke all on expected_pairs from public,anon,authenticated,service_role;
 
--- Project ownership requires explicit operator decisions, never inference
--- from the people in a note, email domains or a tenant default.
+-- Preserve even unmapped reviews. An inner join could turn a contested
+-- decision into a single positive vote before transfer.sql counts it.
 create temp table decisions(project_id text,tenant_id uuid,reviewed boolean,source_allowed boolean) on commit drop;
 insert into decisions
   select project_id,t.id,d.reviewed,d.allowed
   from jsonb_to_recordset(:'legacy_projects'::jsonb) d(project_id text,slug text,reviewed boolean,allowed boolean)
-  join public.tenants t using(slug);
+  left join public.tenants t using(slug);
 \unset legacy_projects
 create temp table transfer (
   receipt_id uuid unique not null default gen_random_uuid(),
@@ -260,7 +267,7 @@ revoke all on suppression_decisions from public,anon,authenticated,service_role;
 insert into suppression_decisions
   select s->>'id',t.id,true,(s->>'allowed')::boolean
   from jsonb_array_elements(:'legacy_reviews'::jsonb) s
-  join public.tenants t on t.slug=s->>'slug';
+  left join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
 insert into transfer(kind,source_id,payload,lead_optout,marker_optout,ambiguous_key,invalid_call)
   select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,ambiguous_key,invalid_call
@@ -284,6 +291,29 @@ do $$ begin
 end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
+\if :{?unknown_owner}
+  create temp table disputed on commit drop as
+    select :'legacy_first_project'::text as marker, :'legacy_second_project'::text as contested;
+  revoke all on disputed from public,anon,authenticated,service_role;
+  do $$ begin
+    if (select count(*) from transfer where hold is not null)<>69
+      or not exists(select from transfer,disputed where kind='project'
+          and project_id=contested and hold='no single reviewed owner')
+      or not exists(select from transfer,disputed where kind='project'
+          and project_id=marker and hold='unresolved opt-out')
+      or (select count(*) from decisions where tenant_id is null)<>1
+      or (select count(*) from suppression_decisions where tenant_id is null)<>1
+      or (select count(*) from transfer where hold='suppression review required')<>8
+      or exists(select from transfer where kind<>'suppression' and ownership is not null)
+      or (select array_agg(t.slug) from public.outreach_suppressions s
+          join public.tenants t on t.id=s.tenant_id) is distinct from array['beta']::text[]
+      or exists(select from public.ccs_projects)
+      then raise exception 'Unmapped decision disappeared during ownership review'; end if;
+  end $$;
+  rollback;
+  \echo HOLD: disputed ownership preserved
+  \q
+\endif
 \if :{?split_optout}
   \ir transfer-split-optout.sql
   rollback;

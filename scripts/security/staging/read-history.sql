@@ -1,4 +1,4 @@
--- Private rehearsal only. No source functions, temp tables, auth reads or writes.
+-- Private rehearsal only. Compare fictional Auth records in place. No writes.
 \set ON_ERROR_STOP on
 begin isolation level repeatable read read only;
 set local search_path = pg_catalog;
@@ -35,7 +35,7 @@ end $$;
 with trim_chars as (
   select U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff' as ws
 ), leads as materialized (
-  select id,project_id,gen_random_uuid() as token,
+  select id,project_id,created_by,updated_by,approved_by,gen_random_uuid() as token,
     nullif(lower(btrim(recipient_email,ws)),'') as recipient,
     last_unsubscribe_at is not null as unsubscribed, status='suppressed' as suppressed,
     (sent_at is not null and isfinite(sent_at) and sent_at<=now()
@@ -46,16 +46,78 @@ with trim_chars as (
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
   union select recipient from leads where unsubscribed and recipient is not null
+), ambiguous_keys as (
+  select regexp_replace(lower(btrim(project_id)), '^site', '') as key
+  from public.ccs_projects where btrim(project_id) ~* '^(site)?[0-9]+$'
+  group by 1 having count(*)>1
+), decisions as (
+  select project_id,min(team) as team,case
+    when count(*)<>1 or min(team) not in ('alpha','beta') then 'disputed'
+    when not bool_and(reviewed is true) then 'unreviewed'
+    when not bool_and(source_allowed is true) then 'restricted'
+    else 'reviewed' end as decision
+  from history_input.decisions group by project_id
+), accounts as (
+  select id,lower(btrim(email,ws)) as mailbox,
+    (deleted_at is null and is_anonymous is false and isfinite(email_confirmed_at)
+      and email_confirmed_at<=now() and (banned_until is null or banned_until<=now())) is true as active
+  from auth.users cross join trim_chars
+), members as materialized (
+  select a.*,s.team,count(*) over(partition by mailbox) as aliases
+  from accounts a left join (
+    select actor,case when count(*)=1 and bool_and(reviewed is true) then min(team) end as team
+    from history_input.staff group by actor
+  ) s on s.actor=a.id
+), assignments as (
+  select project_id,assigned_to,assigned_email from public.lead_tracking
+  union all select project_id,null,assigned_email from public.project_tasks
+), bad_assignments as (
+  select distinct project_id from assignments cross join trim_chars
+  left join members m on m.mailbox=lower(btrim(assigned_email,ws))
+  where assigned_email is not null and
+    (m.id is null or m.aliases<>1 or (assigned_to is not null and assigned_to<>m.id))
+), actors(project_id,actor) as (
+  -- Null primary authors count as missing even if a later editor is known.
+  select project_id,created_by from leads
+  union all select project_id,updated_by from leads where updated_by is not null
+  union all select project_id,approved_by from leads where approved_by is not null
+  union all select project_id,created_by from public.outreach_communications
+  union all select project_id,saved_by from public.saved_projects
+  union all select project_id,updated_by from public.project_notes
+  union all select project_id,created_by from public.project_tasks
+  union all select project_id,updated_by from public.project_tasks
+  union all select project_id,updated_by from public.lead_tracking
+  union all select project_id,assigned_to from assignments where assigned_to is not null
+  union all
+  select project_id,m.id
+  from assignments cross join trim_chars
+  left join members m on m.mailbox=lower(btrim(assigned_email,ws))
+  where assigned_email is not null
+), attribution as (
+  select d.project_id,case
+    when d.decision<>'reviewed' then d.decision
+    when d.project_id in (select project_id from bad_assignments) then 'conflict'
+    when bool_or(a.actor is not null and m.active is not true) then 'inactive'
+    when bool_or(a.actor is not null and (m.team is distinct from d.team or m.aliases<>1
+      or m.mailbox is null or m.mailbox !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')) then 'conflict'
+    when bool_or(a.actor is null) then 'missing'
+    else 'consistent' end as result
+  from decisions d left join actors a using(project_id) left join members m on a.actor=m.id
+  group by d.project_id,d.decision
 ), projects as materialized (
   select project_id,gen_random_uuid() as token,
+    case when regexp_replace(lower(btrim(project_id)), '^site', '') in (select key from ambiguous_keys)
+      then 'disputed' else coalesce(attribution.result,'unreviewed') end as ownership,
     (source_data is distinct from '{}'::jsonb or detail_data is not null or detail_error is not null) as raw,
     b.recipient is not null as marker_hold
   from public.ccs_projects cross join trim_chars
   left join blocked b on b.recipient=nullif(lower(btrim(marker_email,ws)),'')
+  left join attribution using(project_id)
 ),
 -- Only controlled flags and fresh opaque references cross the source boundary.
 evidence(kind,project_id,token,lead_id,flags) as (
-  select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold) from projects
+  select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold,
+    'ownership',ownership) from projects
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
     'recipientHold',suppressed or unsubscribed or b.recipient is not null)
@@ -82,5 +144,10 @@ evidence(kind,project_id,token,lead_id,flags) as (
 )
 select jsonb_build_object('kind',e.kind,'token',e.token,'project',p.token,'lead',l.token,
   'missingParent',e.project_id is not null and p.token is null,'flags',e.flags)
-from evidence e left join projects p using(project_id) left join leads l on l.id=e.lead_id;
+from evidence e left join projects p using(project_id) left join leads l on l.id=e.lead_id
+union all
+-- Independent of output ordering. A reassignment can leave all counts equal.
+select jsonb_build_object('decisionDigest',encode(sha256(convert_to(
+  string_agg(token::text||':'||ownership||':'||raw::int||':'||marker_hold::int,',' order by token),
+  'UTF8')),'hex')) from projects;
 rollback;

@@ -22,7 +22,8 @@ end $$;
 -- Ownership and permission to use the source are separate decisions.
 with reviewed as (
   select project_id,(array_agg(tenant_id))[1] as owner,bool_and(source_allowed is true) as allowed
-  from pg_temp.decisions group by project_id having count(*)=1 and bool_and(reviewed is true)
+  from pg_temp.decisions group by project_id
+  having count(*)=1 and count(tenant_id)=1 and bool_and(reviewed is true)
 )
 update pg_temp.transfer x set ownership=case when d.allowed then d.owner end,
   hold=case when not d.allowed then 'source rights not confirmed' end
@@ -54,7 +55,7 @@ where kind not in ('project','note','save','task','tracking','communication','su
 with approved as (
   select source_id,(array_agg(tenant_id))[1] as owner
   from pg_temp.suppression_decisions group by source_id
-  having count(*)=1 and bool_and(reviewed is true and source_allowed is true)
+  having count(*)=1 and count(tenant_id)=1 and bool_and(reviewed is true and source_allowed is true)
 )
 update pg_temp.transfer x set ownership=t.id
 from approved d join public.tenants t on t.id=d.owner

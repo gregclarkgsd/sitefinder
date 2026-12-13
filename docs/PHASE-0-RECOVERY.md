@@ -63,12 +63,14 @@ before the existing restore test. Neither script is a real-data importer.
    synthetic addresses and payload columns to derive flags. It is **not**
    a production grant or a boundary against a malicious database operator.
 2. [Read](../scripts/security/staging/read-history.sql): one repeatable-read,
-   read-only snapshot, no source DDL, installed functions or Auth reads.
-   Return fresh random tokens, relationships, controlled flags and categories.
+   read-only snapshot, no source DDL or installed functions. Compare
+   synthetic account status and staff decisions at source. Return fresh
+   random tokens, relationships, flags, categories and a project digest.
+   No Auth row, email, team name or account ID crosses to the reviewer.
    Require finite nonfuture send time and nonblank Gmail ID on the same
    lead. This does not prove delivery, consent or ownership. A project
    without a pair is **not** classified as untouched.
-3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,928
+3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,932
    synthetic rows, all held, with independent counts per kind. Reject a
    truncated batch, duplicate token, unexpected field or mismatched reply.
    Keep an unassigned call and company/person links unassigned. Reject
@@ -87,6 +89,42 @@ not a separate host. No persistent quarantine, verified ownership, approved
 backup, machine-crash test or proof of secure erasure. The fixture and
 offline cluster may remain on disk; use fictional records only. A real
 exercise still requires independent review and explicit approval.
+
+### Ownership decisions · 13 December 21:25 UTC
+
+The read-only fixture has an independent project decision list and staff
+roster. A match can corroborate a reviewed team but cannot appoint one.
+For 2,000 fictional projects the receiving database found:
+
+| Decision signal | Projects |
+| --- | ---: |
+| Missing or unreviewed decision | 1,984 |
+| Disputed decision or ambiguous project ID | 3 |
+| Source use not confirmed | 1 |
+| Missing author | 2 |
+| Inactive account | 1 |
+| Conflicting evidence | 5 |
+| Consistent with review | 4 |
+
+Each project gets one category. Check creators, editors, approvers,
+call authors, saves, notes, task and tracking assignments. Mismatched
+ID/email, duplicate normalised email, competing staff decisions and
+wrong-team activity must not corroborate a project. A missing author is
+not assumed automated. All projects still have raw data and **none**
+transfer. The categories cannot grant access, remove a contact hold or
+establish historical staff membership. No actual staff roster was read.
+
+The source emits a SHA-256 digest over sorted project tokens, decision
+categories and raw/marker hold flags. A swapped consistent/conflict pair
+failed the destination comparison despite unchanged totals. This checks
+accidental changes, not authenticity or integrity of every child row.
+
+Separate 70-row restore regression: a second, unmapped team decision
+previously disappeared in a join, leaving one apparent owner. Keep all
+votes until counted. The disputed project, disputed opt-out, its matching
+project and dependants stayed private. 69 held, only the other team's
+independent opt-out restored, then rolled back. Reproduce both cases
+with the offline command above.
 
 ### Different project and opt-out owners · 13 December 20:58 UTC
 

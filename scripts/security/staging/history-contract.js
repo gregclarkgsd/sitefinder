@@ -11,9 +11,12 @@ if (!PGHOST?.startsWith('/') || PGPORT !== '5432' || !statSync(join(PGHOST,'.s.P
 
 const expected = {
   project: 2000, lead: 1910, communication: 7, suppression: 2, link: 3,
-  reply: 1, note: 1, task: 1, tracking: 1, save: 1, enrichment: 1,
+  reply: 1, note: 1, task: 1, tracking: 5, save: 1, enrichment: 1,
 };
 const size = Object.values(expected).reduce((a,b) => a+b);
+const ownershipCounts = {
+  consistent:4, conflict:5, missing:2, inactive:1, disputed:3, restricted:1, unreviewed:1984,
+};
 const uuid = value => typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 
@@ -30,7 +33,12 @@ function read() {
     throw Error('Offline history read failed');
   }
   try {
-    return result.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+    const output = result.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+    const receipts = output.filter(r => Object.hasOwn(r,'decisionDigest'));
+    const digest = receipts[0]?.decisionDigest;
+    check(receipts.length === 1 && Object.keys(receipts[0]).length === 1 &&
+      typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest), 'source receipt');
+    return {rows:output.filter(r => r !== receipts[0]),digest};
   } catch {
     throw Error('Malformed offline history response');
   }
@@ -46,10 +54,14 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'markerHold,raw', lead:'incomplete,paired,recipientHold', communication:'activity,partyHold'};
+    const fields = {project:'markerHold,ownership,raw', lead:'incomplete,paired,recipientHold', communication:'activity,partyHold'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
-    if (row.kind === 'communication') {
+    if (row.kind === 'project') {
+      const {ownership,markerHold,raw} = row.flags;
+      check(typeof ownership === 'string' && Object.hasOwn(ownershipCounts,ownership) &&
+        typeof markerHold === 'boolean' && typeof raw === 'boolean', 'invalid ownership signal');
+    } else if (row.kind === 'communication') {
       check(typeof row.flags.partyHold === 'boolean' &&
         ['call','reply','outbound','unknown'].includes(row.flags.activity), 'unknown activity');
     } else {
@@ -77,6 +89,13 @@ function verifyFixture(rows) {
   const byToken = reconcile(rows);
   const of = kind => rows.filter(row => row.kind === kind);
   const leads = of('lead');
+  const ownership = row => byToken.get(row.project).flags.ownership;
+  const counts = {...ownershipCounts};
+  for (const project of of('project')) counts[ownership(project)]--;
+  check(Object.values(counts).every(n => n === 0),'staff and decision totals');
+  check(ownership(of('task')[0]) === 'consistent' &&
+    of('tracking').map(ownership).sort().join() === 'conflict,conflict,consistent,disputed,disputed' &&
+    ownership(of('enrichment')[0]) === 'unreviewed', 'staff checks must not create an owner');
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
   const held = new Set(leads.filter(l => l.flags.recipientHold).map(l => l.project));
   const markers = of('project').filter(p => p.flags.markerHold);
@@ -95,6 +114,9 @@ function verifyFixture(rows) {
   const reply = of('reply')[0];
   const comms = of('communication');
   const blockedComms = comms.filter(c => c.flags.partyHold);
+  check(ownership(blockedComms.find(c => c.flags.activity === 'outbound')) === 'conflict' &&
+    ownership(blockedComms.find(c => c.flags.activity === 'reply')) === 'consistent',
+    'contact hold must not replace attribution');
   check(blockedComms.length === 2 && blockedComms.every(c => !held.has(c.project)) &&
     blockedComms.map(c => c.flags.activity).sort().join() === 'outbound,reply' &&
     comms.some(c => !c.flags.partyHold && !c.lead && c.flags.activity === 'reply'),
@@ -104,23 +126,35 @@ function verifyFixture(rows) {
     ['note','task','save'].every(kind => of(kind)[0].project === reply.project), 'reply history');
   const calls = comms.filter(c => c.flags.activity === 'call');
   check(calls.length === 2 && calls.some(c => c.project === null) &&
-    calls.some(c => c.project === of('tracking')[0].project) &&
+    calls.some(c => c.project === of('tracking').find(r => ownership(r) === 'consistent').project) &&
     comms.some(c => c.flags.activity === 'unknown'), 'orphan or future call');
   return byToken;
 }
 
 // Send only validated UUIDs, closed categories and booleans to a second
 // database. Nothing from the source is interpolated into SQL or argv.
-function review(rows, interrupt) {
+function review({rows,digest}, interrupt, swap=false) {
   verifyFixture(rows);
   const lines = rows.map(({kind,token,project,lead,flags:f}) =>
-    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold].join(','));
+    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,f.ownership].join(','));
+  if (swap) {
+    const i = rows.findIndex(row => row.flags.ownership === 'consistent');
+    const j = rows.findIndex(row => row.flags.ownership === 'conflict');
+    lines[i] = lines[i].replace(/,consistent$/,',conflict');
+    lines[j] = lines[j].replace(/,conflict$/,',consistent');
+  }
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
+    '-v','decision_digest='+digest,
     '-v','interrupt='+Number(interrupt),'-f','scripts/security/staging/review-history.sql',
   ], {encoding:'utf8',input:lines.join('\n')+'\n'});
-  check(result.status === 0 && result.stdout.trim() === (interrupt ? 'disconnect' : 'rolled back'),
-    'review reconciliation failed');
+  if (swap) {
+    check(result.status === 3 && result.stderr.includes('Project decision mismatch'),
+      'relabelled decision not rejected by source digest');
+  } else {
+    check(result.status === 0 && result.stdout.trim() === (interrupt ? 'disconnect' : 'rolled back'),
+      'review reconciliation failed');
+  }
   const fresh = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-c', "select not exists(select from pg_catalog.pg_class where relname='held')",
@@ -128,11 +162,13 @@ function review(rows, interrupt) {
   check(fresh.status === 0 && fresh.stdout.trim() === 't','review table survived disconnect');
 }
 
-const first = read();
+const snapshot = read();
+const first = snapshot.rows;
 const tokens = verifyFixture(first);
-review(first,true);
+review(snapshot,false,true);
+review(snapshot,true);
 const second = read();
-check(![...verifyFixture(second).keys()].some(key => tokens.has(key)), 'token reused on retry');
+check(![...verifyFixture(second.rows).keys()].some(key => tokens.has(key)), 'token reused on retry');
 review(second,false);
 function expectReject(rows, reason) {
   try { reconcile(rows); } catch (e) {
@@ -144,7 +180,9 @@ function expectReject(rows, reason) {
 expectReject(first.slice(0,-1),'incomplete batch');
 expectReject(first.with(1,first[0]),'invalid or repeated token');
 expectReject(first.with(0,{...first[0],address:'private'}),'unexpected field');
+const pi = first.findIndex(row => row.kind === 'project');
+expectReject(first.with(pi,{...first[pi],flags:{...first[pi].flags,ownership:'approved'}}),'invalid ownership signal');
 const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
-console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 8 contact holds, 2 overlapping');
+console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 8 contact holds, 2 overlapping; swapped decisions rejected');

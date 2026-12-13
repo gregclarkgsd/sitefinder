@@ -15,6 +15,8 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
   select 'fiction-'||n,'private site','fixture',false,'{"canary":true}',
     case n when 2 then U&'\202fLEFT@example.test\feff' else 'site-'||n||'@example.test' end
   from generate_series(1,2000) n;
+update public.ccs_projects set project_id='42' where project_id='fiction-1999';
+update public.ccs_projects set project_id='site42' where project_id='fiction-2000';
 insert into public.outreach_suppressions(email,reason)
   values ('blocked@example.test','private'),('other@example.test','private');
 insert into public.outreach_leads(project_id,project_name,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
@@ -61,12 +63,76 @@ insert into public.project_tasks(project_id,project_name,title,created_by,update
   select project_id,project_name,'private',saved_by,saved_by from public.saved_projects;
 insert into public.lead_tracking(project_id,stage) values ('fiction-10','contacted');
 
+-- Reviewer decisions are separate from activity. These inputs exist only
+-- in this disposable database; they are never a production grants recipe.
+create schema history_input;
+revoke all on schema history_input from public,anon,authenticated,service_role;
+create table history_input.decisions(
+  project_id text not null references public.ccs_projects(project_id),
+  team text not null, reviewed boolean, source_allowed boolean
+);
+create table history_input.staff(actor uuid not null references auth.users(id), team text not null, reviewed boolean);
+insert into history_input.decisions
+  select 'fiction-'||n,case when n in (10,13) then 'beta' else 'alpha' end,
+    n<>20,n<>21 from generate_series(9,24) n where n<>19;
+insert into history_input.decisions values ('fiction-22','unmapped',true,true),
+  ('42','alpha',true,true),('site42','beta',true,true);
+insert into auth.users(id,email,email_confirmed_at,banned_until) values
+  ('10000000-0000-4000-8000-000000000002','second@example.test',now(),null),
+  ('10000000-0000-4000-8000-000000000003','former@example.test',now(),now()+interval '1 day'),
+  ('10000000-0000-4000-8000-000000000004','mixed@example.test',now(),null),
+  ('10000000-0000-4000-8000-000000000005','other-staff@example.test',now(),null),
+  ('10000000-0000-4000-8000-000000000006','alias@example.test',now(),null),
+  ('10000000-0000-4000-8000-000000000007',U&'\00a0ALIAS@example.test\feff',now(),null);
+insert into history_input.staff
+  select id,case when email='second@example.test' then 'beta' else 'alpha' end,true from auth.users;
+insert into history_input.staff select id,'beta',true from auth.users where email='mixed@example.test';
+update public.outreach_leads set created_by='10000000-0000-4000-8000-000000000001'
+  where project_id in ('fiction-9','fiction-11','fiction-12','fiction-16','fiction-17',
+    'fiction-18','fiction-19','fiction-20','fiction-21','fiction-22','fiction-23','fiction-24');
+update public.outreach_leads set updated_by='10000000-0000-4000-8000-000000000002'
+  where project_id='fiction-16';
+update public.outreach_leads set approved_by='10000000-0000-4000-8000-000000000003'
+  where project_id='fiction-17';
+update public.outreach_leads set created_by='10000000-0000-4000-8000-000000000004'
+  where project_id='fiction-18';
+update public.outreach_communications set created_by='10000000-0000-4000-8000-000000000001'
+  where project_id in ('fiction-9','fiction-11','fiction-12','fiction-13');
+update public.outreach_communications set created_by='10000000-0000-4000-8000-000000000002'
+  where project_id='fiction-10';
+update public.lead_tracking set updated_by='10000000-0000-4000-8000-000000000002',
+  assigned_to='10000000-0000-4000-8000-000000000002',assigned_email='SECOND@example.test';
+update public.project_tasks set assigned_email='fiction@example.test';
+-- Both addresses are on the same team, but the assignment disagrees with
+-- the ID. Also try an ambiguous email-only assignment and two CCS aliases.
+insert into public.lead_tracking(project_id,stage,updated_by,assigned_to,assigned_email)
+  select project_id,'reviewing',actor,assignee,email from (values
+    ('fiction-23','10000000-0000-4000-8000-000000000001'::uuid,'other-staff@example.test'),
+    ('fiction-24',null,'alias@example.test'),
+    ('42',null,null),('site42',null,null)
+  ) v(project_id,assignee,email)
+  cross join lateral (select case when project_id='site42' then '10000000-0000-4000-8000-000000000002'
+    else '10000000-0000-4000-8000-000000000001' end::uuid as actor) staff;
+
 -- Connect directly as an unprivileged fixture login, not SET ROLE from an owner.
 create role sf_history_reader login noinherit;
 alter role sf_history_reader set default_transaction_read_only=on;
 revoke connect on database sf_history from public;
 grant connect on database sf_history to sf_history_reader;
 grant usage on schema public to sf_history_reader;
+grant usage on schema history_input,auth to sf_history_reader;
+grant select on history_input.staff,history_input.decisions to sf_history_reader;
+alter table history_input.staff enable row level security;
+alter table history_input.decisions enable row level security;
+create policy read_staff on history_input.staff for select to sf_history_reader using (true);
+create policy read_decisions on history_input.decisions for select to sf_history_reader using (true);
+grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to sf_history_reader;
+grant select(created_by,updated_by,approved_by) on public.outreach_leads to sf_history_reader;
+grant select(created_by) on public.outreach_communications to sf_history_reader;
+grant select(updated_by) on public.project_notes to sf_history_reader;
+grant select(saved_by) on public.saved_projects to sf_history_reader;
+grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf_history_reader;
+grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_history_reader;
 grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_history_reader;
 grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
   on public.outreach_leads to sf_history_reader;
