@@ -59,9 +59,9 @@ begin
   if tg_table_name='outreach_suppressions' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.email);
   elsif tg_table_name='outreach_leads' then
-    if new.status='suppressed' or new.last_unsubscribe_at is not null then
-      perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
-    end if;
+    perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
+  elsif new.direction='inbound' then
+    perform sitefinder_authz.contact_lock(new.tenant_id,new.sender_email);
   elsif new.direction='outbound' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
   end if;

@@ -88,7 +88,7 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
     where actor=a.user_id and sitefinder_authz.active_account(actor)
       and l.tenant_id=t and l.id=lead and l.status='approved' and l.approved_at<=now()
       and p.is_active and p.site_closed is false and p.outreach_disposition='open'
-      and l.sent_at is null and l.send_claimed_at is null and l.gmail_message_id is null
+      and l.sent_at is null and l.send_claimed_at is null and l.gmail_message_id is null and l.gmail_thread_id is null
       and l.reply_message_id is null and l.reply_outcome is null and l.send_error is null
       and l.last_reply_at is null and l.last_bounce_at is null and l.last_unsubscribe_at is null
       and l.recipient_email ~ '^[^@[:space:][:cntrl:],;<>]+@[^@[:space:][:cntrl:],;<>]+$'
@@ -97,13 +97,25 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
         where o.tenant_id=t and o.outreach_lead_id=lead)
       and not exists(select from public.outreach_suppressions s where s.tenant_id=t
         and sitefinder_authz.contact_key(s.email)=lower(l.recipient_email))
-      and not exists(select from public.outreach_leads old where old.tenant_id=t
-        and (old.status='suppressed' or old.last_unsubscribe_at is not null)
-        and sitefinder_authz.contact_key(old.recipient_email)=lower(l.recipient_email))
+      -- A lead may be the only surviving evidence of prior activity.
+      -- Undated or uncertain delivery requires reconciliation, not a retry.
+      and not exists(select from public.outreach_leads old where old.tenant_id=t and old.id<>l.id
+        and sitefinder_authz.contact_key(old.recipient_email)=lower(l.recipient_email)
+        and (old.status in ('suppressed','sending','reconciliation_required','bounced')
+          or old.last_unsubscribe_at is not null or old.last_bounce_at is not null
+          or (old.sent_at is null and (old.status in ('sent','replied','followup_due')
+            or old.gmail_message_id is not null or old.gmail_thread_id is not null or old.send_claimed_at is not null))
+          or (old.last_reply_at is null and (old.reply_message_id is not null or old.status='replied'))
+          or (greatest(old.sent_at,old.last_reply_at) is not null and
+            (old.project_id=l.project_id or greatest(old.sent_at,old.last_reply_at)>=now()-interval '24 hours'
+              or not isfinite(greatest(old.sent_at,old.last_reply_at))))))
       and not exists(select from public.outreach_communications c where c.tenant_id=t
-        and c.direction='outbound' and c.status in ('sent','delivered','replied','bounced')
-        and (c.project_id=l.project_id or c.occurred_at>=now()-interval '24 hours')
-        and sitefinder_authz.contact_key(c.recipient_email)=lower(l.recipient_email))
+        and ((c.direction='outbound' and c.status in ('sent','delivered','replied','bounced')
+            and sitefinder_authz.contact_key(c.recipient_email)=lower(l.recipient_email))
+          or (c.direction='inbound' and c.channel='email' and c.status in ('received','replied')
+            and sitefinder_authz.contact_key(c.sender_email)=lower(l.recipient_email)))
+        and (c.project_id=l.project_id or c.occurred_at>=now()-interval '24 hours'
+          or c.occurred_at is null or not isfinite(c.occurred_at)))
   )
   select action, case when action='gmail' then lower((item).sender_email) else crm_account end,
     sha256(convert_to(jsonb_build_array(item,project,crm_account,crm_generation,sender_generation,action)::text,'UTF8'))

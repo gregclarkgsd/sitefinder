@@ -28,6 +28,7 @@ declare
   p jsonb;
   nonce text;
   claim uuid;
+  late_event text;
   processed int:=0;
 begin
   for x in
@@ -59,25 +60,34 @@ begin
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.foreign_actor)::text,true);
     if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
       then raise exception 'Foreign claim'; end if;
-    -- A different project can report the opt-out after approval. Undo
-    -- just this scenario before continuing with the positive control.
+    -- A different project can report activity after approval. Undo
+    -- each scenario before continuing with the positive control.
+    foreach late_event in array array['unsubscribe','reply'] loop
     begin
       reset role;
-      insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,last_unsubscribe_at)
-        select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
-          U&'\202f'||recipient_email||U&'\feff','skipped',now()
-        from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      if late_event='unsubscribe' then
+        insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,last_unsubscribe_at)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
+            U&'\202f'||recipient_email||U&'\feff','skipped',now()
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      else
+        insert into public.outreach_communications(tenant_id,project_id,channel,direction,status,sender_email,occurred_at)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'email',
+            'inbound','replied',U&'\202f'||recipient_email||U&'\feff',now()
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      end if;
       set local role authenticated;
       perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
       if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
-        then raise exception 'Claim after unsubscribe'; end if;
+        then raise exception 'Claim after %',late_event; end if;
       reset role;
       if not exists(select from sitefinder_authz.handoffs where tenant_id=x.tenant_id and lead_id=x.id
         and provider=x.provider and state='blocked' and claim_id is null)
         then raise exception 'Missing blocked state'; end if;
-      raise exception using errcode='ZX001',message='Undo late unsubscribe';
+      raise exception using errcode='ZX001',message='Undo late event';
     exception when sqlstate 'ZX001' then null;
     end;
+    end loop;
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
     claim:=sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider);
     if claim is null or not sitefinder_authz.finish_handoff(x.tenant_id,claim,'simulated')

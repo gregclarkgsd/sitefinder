@@ -29,6 +29,29 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 21:59 UTC · Simulated provider handoffs only. Reproduced a missed inbox
+  reply before an Attio preview. Run `bash scripts/security/hosted/offline.sh`
+  on the private PostgreSQL 17 fixture with Node 22. Across two tenants and
+  both routes, [44 cases](../scripts/security/staging/contact-guards.sql)
+  now include inbound sender vs receiving mailbox, the same project vs an
+  older reply elsewhere, a recent lead-only send, uncertain delivery and
+  an existing thread. A reply pauses another first approach on the job
+  (or the same recipient elsewhere within 24 hours); it is not an opt-out.
+  [Eight late changes](../scripts/security/staging/both-providers.sql)
+  (reply or opt-out on a different job after approval) blocked without a
+  claim. All four positive controls still finished once. This does not
+  test a change during external delivery. No real provider access.
+- 21:57 UTC · [45d41bd CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49169280611)
+  passed four checks. Separately, [private archive rehearsal](PHASE-0-RECOVERY.md#read-only-history-rehearsal--13-december)
+  matched 3,932 held records after dump and restore. No live data.
+- 21:52 UTC · [6b7f868 on staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfh547b9u1s739hmep0)
+  matched the health revision and eight standard UI files. [CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49168019245)
+  and hosted render-ui --catchup --files passed for both admins and both
+  viewer selections: notes, research, private files, recovery and MCP.
+  Zero sessions, active workers or open runs after cleanup. One project per
+  contractor; cross-project contact holds were verified offline only.
+  No runtime changes in the two subsequent rehearsal checkpoints.
+
 - 21:44 UTC · Candidate: suppressions without an unsubscribe timestamp now
   also hold matching addresses across projects in that workspace. This is a
   protective hold, not confirmation of a request. Reproduced the previous
