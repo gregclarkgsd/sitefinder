@@ -1,5 +1,5 @@
 import { programmeEstimate } from '../_shared/programme.js';
-import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import { ccsIdentityIndex, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -1039,8 +1039,7 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    const email = String(userData.user?.email || '').toLowerCase();
-    if (userError || !email.endsWith('@gsdecorating.com')) {
+    if (userError || !legacyOperator(userData.user)) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
   }

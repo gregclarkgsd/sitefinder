@@ -1,5 +1,36 @@
 # Phase 0 release decision — HOLD
 
+## Current goal · 13 December 2026
+
+Finish the security and isolation review for Alder and Birch across sign-in,
+the app, database, API, MCP, workers, private files and subscriptions. Keep
+provider tests simulated. Fix and retest gaps, preserve reproducible evidence
+and record a release decision. Continue independent work within the approved
+synthetic staging budget; no customer onboarding, live data or outreach.
+
+**Phase 1 only:** actual Attio and Gmail account setup, consent, callbacks
+and provider tests. No new accounts, seats or GSD connections are required
+for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
+do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
+and separate production approval still apply.
+
+## 13 December 2026 · legacy identity boundary, candidate only
+
+The legacy API accepted a synthetic anonymous identity with a matching
+email suffix (HTTP 200). This was a local fixture, not evidence of live
+access. The API, HTTP MCP and all five legacy Edge user entry points now
+require a server-verified user ID, explicit non-anonymous status and a
+confirmed GSD email. Missing status is a denial: verify the Auth response
+shape before rollout. User metadata is not proof. This check does not
+replace workspace membership or change worker or cron credentials.
+
+Legacy API and MCP now refuse even an empty workspace selector before
+local preview or token handling. Reproduce with Node 22 `npm test` and
+the offline Deno command below. The server fixture exercises the list,
+MCP and research commands, rejects incomplete users and misrouted requests,
+and accepts a confirmed operator without contacting an external service.
+The separate workspace tests still require current membership. Not deployed.
+
 ## 13 December 2026, 14:41 UTC · legacy pre-send checks, candidate only
 
 The previous candidate omitted two stops from live sender v17. Read-only
@@ -659,8 +690,9 @@ request bodies, environment values or tokens. No handler invoked.
 4. **Integration owners:** separate importer, worker, CRM, watch and mail
    identities. Confirm account IDs, scopes, rotation and revocation per
    contractor. Keep auto-sync, watches, callback registration, queues and
-   delivery off during rehearsal. Follow the [sandbox plan](PHASE-0-SANDBOX.md)
-   only on separately approved accounts. Test wrong account, stale callback,
+   delivery off during rehearsal. Use simulations in Phase 0. Follow the
+   [real sandbox plan](PHASE-0-SANDBOX.md) in Phase 1 only on separately
+   approved accounts. Test wrong account, stale callback,
    duplicate claim, revoked access, suppression and uncertain delivery.
 5. **Engineering:** hosted read-only acceptance above passed. Combined
    isolation and cleanup passed on 13 Dec at 12:18 UTC (scope above).

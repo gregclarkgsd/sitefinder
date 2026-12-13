@@ -38,8 +38,20 @@ test('API, MCP and research credentials stay separate', async t => {
         return Response.json([{project_id:'site42',site_end_date:'2027-01-01'}],{headers:{'Content-Range':'0-0/1'}});
       }
       if (target.pathname === '/auth/v1/user') {
-        const accepted = new Headers(init.headers).get('authorization') === 'Bearer synthetic-user';
-        return Response.json({id:'fixture', email:accepted ? 'fixture@gsdecorating.com' : 'other@example.test'});
+        const auth = new Headers(init.headers).get('authorization');
+        const user = {id:'fixture', email:'fixture@GSDecorating.com',
+          is_anonymous:false, email_confirmed_at:'2026-12-12T12:00:00Z'};
+        switch (auth) {
+          case 'Bearer synthetic-user': return Response.json(user);
+          case 'Bearer anonymous': return Response.json({...user, is_anonymous:true});
+          case 'Bearer unknown-type': return Response.json({...user, is_anonymous:undefined});
+          case 'Bearer invalid-date': return Response.json({...user, email_confirmed_at:'invalid'});
+          case 'Bearer unconfirmed': return Response.json({...user, email_confirmed_at:null,
+            user_metadata:{email_verified:true}});
+          case 'Bearer no-id': return Response.json({...user, id:null});
+          case 'Bearer malformed': return Response.json({...user, email:'a@example.test@gsdecorating.com'});
+          default: return Response.json({...user, email:'other@example.test'});
+        }
       }
     }
     unexpected.push(target.pathname);
@@ -62,14 +74,28 @@ test('API, MCP and research credentials stay separate', async t => {
     if (bearer) headers.Authorization = 'Bearer ' + bearer;
     const response = await request(base + path, {headers,method});
     await response.text();
-    assert.equal(response.status, expected, path);
+    assert.equal(response.status, expected, path + ' ' + bearer);
+    return response;
   }
   await check('/api/projects',401);
   await check('/api/projects/123',401);
   await check('/mcp',401,undefined,'POST');
   await check('/mcp',403,token,'POST',{Origin:'https://other.invalid'});
-  await check('/api/projects',401,'other-user');
-  await check('/api/projects',200,'synthetic-user');
+  for (const bearer of ['other-user','anonymous','unknown-type','unconfirmed','invalid-date','no-id','malformed']) {
+    await check('/api/projects',401,bearer);
+    await check('/mcp',401,bearer,'POST');
+    await check('/api/research/runs',401,bearer,'POST');
+  }
+  for (const selection of ['', '10000000-0000-4000-8000-000000000042']) {
+    const headers = {'X-SiteFinder-Workspace':selection};
+    for (const bearer of [token,'synthetic-user']) {
+      await check('/api/projects',403,bearer,'GET',headers);
+      await check('/mcp',403,bearer,'POST',headers);
+      await check('/api/research/runs',403,bearer,'POST',headers);
+    }
+  }
+  const authorised = await check('/api/projects',200,'synthetic-user');
+  assert.match(authorised.headers.get('cache-control'),/no-store/);
   await check('/api/projects',200,token);
   await check('/api/research/runs',403,token,'POST');
   await check('/api/research/worker/claim',401,token,'POST');

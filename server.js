@@ -1,4 +1,5 @@
 import express from 'express';
+import { legacyOperator } from './supabase/functions/_shared/legacy-boundary.js';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
 import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex, validSiteDetail } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
@@ -158,6 +159,11 @@ function setAuthChallenge(res) {
 }
 
 async function requireSiteFinderAuth(req, res, next) {
+  res.set('Cache-Control','private, no-store');
+  // Never silently serve the single-company feed for a tenant-scoped request.
+  if (!useWorkspaces && req.get('X-SiteFinder-Workspace') !== undefined) {
+    return res.status(403).json({error: 'Workspace selection requires workspace mode'});
+  }
   if (!useWorkspaces && isLocalPreview(req)) {
     req.siteFinderAuth = { type: 'local', email: 'local-preview' };
     return next();
@@ -182,12 +188,11 @@ async function requireSiteFinderAuth(req, res, next) {
         error.status===429 || error.status>=500)) {
       return res.status(503).json({error:'Authentication service unavailable'});
     }
-    if (error || !data.user || (!useWorkspaces && !email.endsWith('@gsdecorating.com'))) {
+    if (error || !data.user || (!useWorkspaces && !legacyOperator(data.user))) {
       setAuthChallenge(res);
       return res.status(401).json({ error: 'Invalid or unauthorised session' });
     }
     if (useWorkspaces) {
-      res.set('Cache-Control','private, no-store');
       req.workspace = await resolveWorkspace({
         url: supabaseUrl, key: supabaseKey, token, user: data.user,
         requested: req.get('X-SiteFinder-Workspace'),

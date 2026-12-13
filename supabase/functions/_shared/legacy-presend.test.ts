@@ -67,7 +67,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
           }
           const row = (v:unknown)=>Response.json(req.headers.get('accept')==='application/json'?[v]:v);
           switch (url.pathname) {
-            case '/auth/v1/user': return Response.json({id:'operator',email:sender,email_confirmed_at:stamp});
+            case '/auth/v1/user': return Response.json({id:'operator',email:sender,email_confirmed_at:stamp,is_anonymous:false});
             case '/rest/v1/outreach_leads': {
               if (req.method==='GET') return Response.json(lead);
               const update = await req.json();

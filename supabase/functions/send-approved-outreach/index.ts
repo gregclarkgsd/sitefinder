@@ -1,6 +1,6 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
-import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import { canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -259,12 +259,11 @@ Deno.serve(async req => {
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    const userEmail = String(userData.user?.email || '').toLowerCase();
-    if (userError || !userData.user?.email_confirmed_at || userData.user.is_anonymous ||
-        !userEmail.endsWith('@gsdecorating.com')) {
+    const operator = !userError && legacyOperator(userData.user);
+    if (!operator) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
-    authenticatedUserId = String(userData.user?.id || '');
+    authenticatedUserId = operator.id;
   }
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });

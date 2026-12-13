@@ -1,4 +1,4 @@
-import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2.110.7/cors';
@@ -37,10 +37,7 @@ Deno.serve(async req => {
       auth: { persistSession: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (
-      userError
-      || !String(userData.user?.email || '').toLowerCase().endsWith('@gsdecorating.com')
-    ) {
+    if (userError || !legacyOperator(userData.user)) {
       return json({ error: 'Authorised GSD account required' }, 403);
     }
   }

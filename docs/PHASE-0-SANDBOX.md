@@ -1,4 +1,9 @@
-# SiteFinder · Phase 0 provider rehearsal
+# SiteFinder · Phase 0 simulations and Phase 1 provider rehearsal
+
+**Deferred · 13 December 2026:** Only simulated providers are in Phase 0.
+All real account, client registration, consent and callback instructions
+below are for Phase 1, subject to separate approval. Do not provision
+accounts, purchase seats or connect GSD for staging.
 
 **13 December 2026:** Greg confirmed neither pair has been provisioned.
 Both providers remain disconnected. Consent to run synthetic staging tests

@@ -1,5 +1,8 @@
 # SiteFinder | Phase 0 handover — 12 December 2026
 
+**Scope update · 13 December:** [Current goal](PHASE-0-RELEASE.md#current-goal--13-december-2026).
+Earlier requests for real Attio or Gmail sandboxes move to Phase 1.
+
 ## 13 December, 08:38 UTC · source changes, local only
 
 After deployment 008633b. With workspace receipts enabled, do not project
@@ -564,8 +567,9 @@ bindings remained. No hosted update or password rotation.
    completed with zero detail errors. Stale cache recovered on a signed-in
    list read. One overnight project absent from the later source. Repeat signed-in
    reads after any approved release. Do not run an import manually or trigger outreach.
-2. Test real Attio and email callbacks only in separate approved sandbox
-   accounts. The SQL simulations are not a live provider connection.
+2. Keep provider access disabled. Retain simulated checks for both contractors.
+   Real Attio and Gmail tests are Phase 1 integration gates, not Phase 0
+   prerequisites. Do not use GSD accounts or buy test seats.
 3. Confirm historical ownership, rights per workspace, a masked recovery
    rehearsal with explicit approval, quarantine and reconciliation. No
    production data in this synthetic project.

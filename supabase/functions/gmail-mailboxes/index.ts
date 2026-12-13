@@ -1,4 +1,4 @@
-import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import { verifyGmailAddress } from '../_shared/legacy-gmail-identity.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -54,10 +54,7 @@ async function authorisedUser(req: Request, supabaseUrl: string, anonKey: string
     auth: { persistSession: false },
   });
   const { data, error } = await client.auth.getUser();
-  const email = String(data.user?.email || '').toLowerCase();
-  if (error || !data.user?.email_confirmed_at || data.user.is_anonymous ||
-      !email.endsWith('@gsdecorating.com')) return null;
-  return { id: data.user.id, email };
+  return error ? null : legacyOperator(data.user);
 }
 
 Deno.serve(async req => {

@@ -1,4 +1,4 @@
-import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import { AttioClient, recordReference } from '../_shared/attio.ts';
 import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -156,9 +156,8 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false },
   });
   const { data: userData, error: userError } = await userClient.auth.getUser();
-  const userEmail = String(userData.user?.email || '').toLowerCase();
-  if (userError || !userData.user?.email_confirmed_at || userData.user.is_anonymous ||
-      !userEmail.endsWith('@gsdecorating.com')) {
+  const operator = !userError && legacyOperator(userData.user);
+  if (!operator) {
     return json({ error: 'Authorised GSD account required' }, 403);
   }
 
@@ -194,7 +193,7 @@ Deno.serve(async (req: Request) => {
     .single();
 
   if (leadError || !lead) return json({ error: 'Approved lead not found' }, 404);
-  if (!await matchesApproval(lead, userData.user.id, requestBody) ||
+  if (!await matchesApproval(lead, operator.id, requestBody) ||
       !lead.sender_email.toLowerCase().endsWith('@gsdecorating.com')) {
     return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
   }
