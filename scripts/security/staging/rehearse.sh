@@ -70,6 +70,28 @@ createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
 restore=(psql -X -q -v ON_ERROR_STOP=1 -d sf_restore)
 if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
+  createdb sf_history
+  pg_restore -e -d sf_history "$socket/synthetic.dump"
+  history_db=(psql -XqAt -v ON_ERROR_STOP=1 -d sf_history)
+  "${history_db[@]}" -f "$stage/seed-history.sql"
+  "${restore[@]}" -f "$stage/check-rollback.sql" -c 'create role sf_history_review login noinherit'
+  # Confirm the reader cannot change a source record even outside the read-only
+  # transaction. The predicate also prevents any change on a broken fixture.
+  if failure=$("${history_db[@]}" -U sf_history_reader -c 'begin read write; update public.outreach_leads set sent_at=null where false; rollback' 2>&1); then
+    echo 'Source reader unexpectedly has update access' >&2
+    exit 1
+  fi
+  [[ "$failure" == *'permission denied for table outreach_leads'* ]] || exit 1
+  node "$stage/history-contract.js"
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  # Two valid foreign keys that contradict each other must not be silently joined.
+  "${history_db[@]}" -c "update public.outreach_reply_outcomes set project_id='fiction-1'"
+  if failure=$("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql" 2>&1); then
+    echo 'Conflicting history references accepted' >&2
+    exit 1
+  fi
+  [[ "$failure" == *'History link mismatch'* ]] || exit 1
+  echo 'Inconsistent reply and project rejected at source'
   "${restore[@]}" -At -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js"
   "${restore[@]}" -f "$stage/check-interruption.sql"
 fi

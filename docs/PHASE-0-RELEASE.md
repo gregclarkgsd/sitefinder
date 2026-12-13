@@ -29,6 +29,17 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 21:05 UTC · [dd64f70 on staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfgf4mtlv9c73dfpbbg)
+  passed the signed-in walkthrough for both admins and both viewer
+  selections. HTTP, MCP and browser award comparison distinguished a
+  returned quote from the named winner. Eight standard assets and the
+  health revision matched; zero sessions, active workers or open runs
+  after cleanup. No new timed expiry, provider or worker activation test.
+  [2252ecb](https://github.com/gregclarkgsd/sitefinder/actions/runs/49163463007)
+  and the [read-only history exercise](PHASE-0-RECOVERY.md#read-only-history-rehearsal--13-december)
+  are offline recovery changes only. No staging runtime change or live
+  history read required. Release remains on hold.
+
 - 20:53 UTC · [34da049 on Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfg9l0473hc73aius0g)
   passed [all four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49161736336)
   and the signed-in walkthrough for both admins and viewer selections.

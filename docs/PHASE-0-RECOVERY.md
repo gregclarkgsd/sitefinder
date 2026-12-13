@@ -51,6 +51,41 @@ publications, cron or provider settings travel with these records.
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
+### Read-only history rehearsal · 13 December
+
+Run the same offline command above. This is a separate, all-held exercise
+before the existing restore test. Neither script is a real-data importer.
+
+1. [Fictional source](../scripts/security/staging/seed-history.sql): a separate
+   database on a private socket. The fixture owner sets up 11 tables' test
+   policies and a column-limited login with no RLS bypass. The reader must
+   be denied UPDATE even in a read-write transaction. This role can see
+   synthetic addresses and payload columns to derive flags. It is **not**
+   a production grant or a boundary against a malicious database operator.
+2. [Read](../scripts/security/staging/read-history.sql): one repeatable-read,
+   read-only snapshot, no source DDL, installed functions or Auth reads.
+   Return fresh random tokens, relationships, controlled flags and categories.
+   Require finite nonfuture send time and nonblank Gmail ID on the same
+   lead. This does not prove delivery, consent or ownership. A project
+   without a pair is **not** classified as untouched.
+3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,925
+   synthetic rows, all held, with independent counts per kind. Reject a
+   truncated batch, duplicate token, unexpected field or mismatched reply.
+   Keep an unassigned call and company/person links unassigned. Reject
+   any source reply that points to another project's lead before output.
+4. [Receive](../scripts/security/staging/review-history.sql): typed temporary
+   rows over stdin, separate login without access to the source database.
+   Both a disconnect and a retry with new tokens and explicit rollback must
+   reproduce 2,000 raw projects, three with paired evidence, five with
+   opt-outs and two with both. Check for residual tables from fresh sessions
+   and for business rows before continuing the two-contractor restore.
+
+The destination is another database **on the same disposable cluster**,
+not a separate host. No persistent quarantine, verified ownership, approved
+backup, machine-crash test or proof of secure erasure. The fixture and
+offline cluster may remain on disk; use fictional records only. A real
+exercise still requires independent review and explicit approval.
+
 ### Different project and opt-out owners · 13 December 20:58 UTC
 
 The [split ownership case](../scripts/security/staging/transfer-split-optout.sql)
