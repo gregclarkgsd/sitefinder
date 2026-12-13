@@ -31,7 +31,14 @@ then simulate a reply and an opt-out. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
-**Buyer research** groups checked open projects by the listed site contact.
+**Buyer research** uses sourced package evidence before site job titles.
+On synthetic staging, choose Birch → Buyer research → Recheck buyer.
+The recorded QS needs checking with the winning contractor. Alder must
+not show Birch's QS, even though the project IDs are the same. Buyer
+recorded means there is a source and no recorded contractor mismatch,
+not permission to call. Both the workspace API and the search_projects
+agent accept buyer_research=recorded or recheck. Without sourced buyer
+evidence the register falls back to the listed site contact.
 In the fictional preview, choose Alder Finishes → Buyer research. Select
 Possible buyer and open Riverside Exchange. The QS title suggests someone
 to verify; the project is already queued. Switch to All research and tick

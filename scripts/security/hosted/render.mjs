@@ -291,7 +291,10 @@ export async function visit({
         assert.equal(item.trade_start_quarter, t ? start : null);
         assert.deepEqual((await request(t,"/api/projects/42")).Package,item);
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
+        await request(t,"/api/projects?buyer_research=invalid",400);
         for (const [args,match] of [
+          [{buyer_research:"recheck"},t === 1],
+          [{buyer_research:"recorded"},false],
           [{main_contract_stage:stage,trade_start_quarter:start},true],
           [{main_contract_stage:"check"},t === 1],
           [{trade_start_quarter:["2027-Q2","unknown"][t]},false],
@@ -328,7 +331,8 @@ export async function visit({
           const expected = args.contact && t === 1 ? [] : [names[t]];
           assert.equal(buyers.total_matches, expected.length);
           assert.deepEqual(buyers.projects.map((p) => p.project_name), expected);
-          assert.ok(buyers.projects.every((p) => ["possible", "other", "missing"].includes(p.buyer_research)));
+          assert.ok(buyers.projects.every((p) => t ? p.buyer_research === "recheck" :
+            ["possible", "other", "missing"].includes(p.buyer_research)));
         }
         query.params.arguments = { new_since: "review" };
         const reply = await request(t, "/mcp", 200, JSON.stringify(query));

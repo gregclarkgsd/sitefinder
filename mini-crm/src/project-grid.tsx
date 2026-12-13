@@ -164,7 +164,11 @@ export function ProjectGrid({
           const result = buyerResearch(row.original);
           if (!result) return "—";
           const item = buyerActions[result];
-          return <span className={"status " + item.tone}>{item.label}</span>;
+          const name = result === "recorded" || result === "recheck" ? row.original.Package?.buyer : null;
+          return <div className="max-w-48">
+            <span className={"status " + item.tone}>{item.label}</span>
+            {name && <small className="truncate" title={name}>{name}</small>}
+          </div>;
         },
       },
       {

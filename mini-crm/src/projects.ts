@@ -30,6 +30,16 @@ export type PackagePreview = {
 };
 export type RelatedActivity = { count: number; latest?: Project };
 export const buyerActions = {
+  recorded: {
+    label: "Buyer recorded",
+    action: "Check the package buyer and source in the project record before following up.",
+    tone: "tone2",
+  },
+  recheck: {
+    label: "Recheck buyer",
+    action: "The award differs from the listing or quote recipient. Confirm who buys this package for the winning contractor.",
+    tone: "tone1",
+  },
   possible: {
     label: "Possible buyer",
     action: "Confirm this person buys your package on this project. A job title alone is not confirmation.",

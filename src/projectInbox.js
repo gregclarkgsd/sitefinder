@@ -106,8 +106,20 @@ export function buyerRole(title) {
   return 'other';
 }
 
+export const buyerFilters = ['all','recorded','recheck','possible','other','missing'];
+
+export function matchesBuyer(project, filter) {
+  if (filter === undefined) return true;
+  const result = buyerResearch(project);
+  return result !== null && (filter === 'all' || filter === result);
+}
+
 export function buyerResearch(project) {
   if (!researchEligible(project)) return null;
+  // A sourced package contact outranks a title on the site listing, but a
+  // different awardee may have a different buying team.
+  if (project.Package?.buyer?.trim() && project.Package.buyer_source?.trim())
+    return project.Package.check_contractor ? 'recheck' : 'recorded';
   if (!project.SiteContact?.name?.trim()) return 'missing';
   return buyerRole(project.SiteContact.role) === 'other' ? 'other' : 'possible';
 }

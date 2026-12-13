@@ -34,7 +34,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
-import { matchesPackage, matchesSiteFinish, projectSearchText, siteQuarterPattern } from './src/projectInbox.js';
+import { buyerFilters, matchesBuyer, matchesPackage, matchesSiteFinish, projectSearchText, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -575,6 +575,11 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const quarter = req.query.site_finish_quarter;
     const stage = req.query.main_contract_stage;
     const start = req.query.trade_start_quarter;
+    const buyer = req.query.buyer_research;
+    if (buyer !== undefined && (!req.workspace || !historyEnabled || !buyerFilters.includes(buyer) ||
+        (!packageEnabled && ['recorded','recheck'].includes(buyer)))) {
+      return res.status(400).json({error:'Invalid or unavailable buyer filter.'});
+    }
     if ((stage !== undefined || start !== undefined) && (!req.workspace || !packageEnabled ||
         (stage !== undefined && !['tender','live','unknown','check'].includes(stage)) ||
         (start !== undefined && (typeof start !== 'string' || (start !== 'unknown' && !siteQuarterPattern.test(start)))))) {
@@ -606,6 +611,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         && (!q || haystack.toLowerCase().includes(q))
         && matchesSiteFinish(x, quarter)
         && matchesPackage(x,stage,start)
+        && matchesBuyer(x,buyer)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
     if (req.workspace && !(await stillSelected(req.workspace))) {

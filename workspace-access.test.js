@@ -41,7 +41,10 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
       {Contact:{group:'queued'}}, {Contact:{group:'contacted'}}, {DiscoveredAfterBaseline:false},
       {SiteContact:{name:team,role:'Commercial manager'}},
       {Contact:{group:'review',quoteReview:{at:null}}}, {SiteContact:{name:team,role:'Land surveyor'}},
-    ].map((overrides,i)=>({...site,Id:String(42+i),Name:team+' job '+i,...overrides}));
+      {SiteContact:undefined,Package:{buyer:team+' buyer',buyer_source:'Team confirmation',check_contractor:false}},
+      {Package:{buyer:team+' previous',buyer_source:'Tender',check_contractor:true}},
+      {Package:{buyer:team+' held',buyer_source:'Team',check_contractor:false},Contact:{group:'review'}},
+    ].map((overrides,i)=>({...site,Package:null,Id:String(42+i),Name:team+' job '+i,...overrides}));
     const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
     const agent=new Client({name:'research',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
@@ -56,7 +59,10 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
         (category==='all'||category===p.buyer_research)));
       return rows.map(p=>p.site_id);
     }
-    assert.deepEqual(await search('all'),['42','43','44','51','52','53','54','56']);
+    assert.deepEqual(await search('all'),['42','43','44','51','52','53','54','56','57','58']);
+    assert.deepEqual(await search('recorded'),['57']);
+    assert.deepEqual(await search('recheck'),['58']);
+    assert.equal(buyerResearch({...site,Package:{buyer:team,buyer_source:'  '}}),'possible');
     assert.deepEqual(await search('possible',{contact:'new_uncontacted'}),['42','54']);
     assert.deepEqual(await search('missing'),['44']);
     assert.deepEqual(await search('other'),['43','56']);

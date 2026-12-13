@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
-  matchesPackage, matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
+  buyerFilters, matchesBuyer, matchesPackage, matchesSiteFinish, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -136,7 +136,7 @@ export function createSiteFinderMcpServer(options = {}) {
           .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
-        buyer_research: z.enum(['all','possible','other','missing']).optional().describe('Checked open sites outside review holds. Possible = named QS, commercial or purchasing role, not a verified buyer. Other = other named contact. Missing = no name. Combine with contact:new_uncontacted for new jobs without logged activity. Never permission to contact.'),
+        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside review holds. Recorded = sourced package buyer. Recheck = sourced buyer but award differs from listing or quote; confirm with winner. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(['all','due','undated']).optional().describe('Quoting stage or package quotes without a won/lost decision. Only quoting-stage team dates count. Internal review, not outreach.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
@@ -175,7 +175,8 @@ export function createSiteFinderMcpServer(options = {}) {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       const feed = await client.listProjects();
       const related = client.workspace ? contractorHistory(feed.projects) : null;
-      if ((main_contract_stage || trade_start_quarter) && feed.projects.some(p => p.Package === undefined))
+      if ((main_contract_stage || trade_start_quarter || ['recorded','recheck'].includes(buyer_research)) &&
+          feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
       if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
         throw Error('No personal review available in this workspace. Choose a date range.');
@@ -200,10 +201,7 @@ export function createSiteFinderMcpServer(options = {}) {
           const status=project.Contact?.group || 'review';
           if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (contact && !matchesContact(project,contact)) return false;
-          if (buyer_research) {
-            const category = buyerResearch(project);
-            if (!category || (buyer_research !== 'all' && category !== buyer_research)) return false;
-          }
+          if (!matchesBuyer(project,buyer_research)) return false;
           if (quote_review) {
             const timing = quoteTiming(project);
             if (!timing || (quote_review === 'due' && !['Today','Overdue'].includes(timing))

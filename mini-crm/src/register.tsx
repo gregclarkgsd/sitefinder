@@ -804,7 +804,7 @@ function Board({
   }, [selection, catchUp]);
   const buyerLists = useMemo(() => {
     const lists: Record<BuyerFilter, Project[]> = {
-      all: [], possible: [], other: [], missing: [],
+      all: [], recheck: [], recorded: [], possible: [], other: [], missing: [],
     };
     if (buyers) for (const project of selection) {
       if (sinceReview && (!canCompare || !discoveredAfter(project, cutoff))) continue;
@@ -1320,8 +1320,8 @@ function Board({
                         : "Checked, open sites only. Excludes review holds."}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Buyer research filters">
-                    {(["all", "possible", "other", "missing"] as const).map((key) => {
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" role="group" aria-label="Buyer research filters">
+                    {(["all", "recheck", "recorded", "possible", "other", "missing"] as const).map((key) => {
                       const item = key === "all" ? { label: "All research", tone: "neutral" } : buyerActions[key];
                       return (
                         <Button
@@ -1339,7 +1339,7 @@ function Board({
                   </div>
                   <p className="text-xs muted">
                     {buyerFilter === "all"
-                      ? "Job titles suggest who to check. Open a project to see the next research step."
+                      ? "Package records take priority over site job titles. Recheck the buying team when the winning contractor differs."
                       : buyerActions[buyerFilter].action}
                   </p>
                 </div>

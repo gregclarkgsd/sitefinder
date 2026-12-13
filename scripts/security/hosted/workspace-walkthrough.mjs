@@ -149,6 +149,18 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             const fresh=p.getByRole('checkbox',{name:'New jobs with no contact logged'});
             await fresh.waitFor();
             assert.equal(await fresh.isChecked(),false);
+            const filters=p.getByRole('group',{name:'Buyer research filters'});
+            const recheck=filters.getByRole('button',{name:/^Recheck buyer/});
+            await recheck.click();
+            assert.equal(await recheck.getAttribute('aria-pressed'),'true');
+            if (t===1) {
+              await p.locator('tbody').getByText('Robin Vale · Project QS',{exact:true}).waitFor();
+              await button(names[t]).waitFor();
+            } else {
+              assert.equal(await button(names[t]).count(),0);
+              assert.equal(await p.getByText(/Robin Vale/).count(),0);
+            }
+            await filters.getByRole('button',{name:/^All research/}).click();
             const reviewed=p.getByRole('checkbox',{name:'Since my review'});
             await button(names[t]).waitFor();
             assert.equal(await button(names[1-t]).count(),0);
