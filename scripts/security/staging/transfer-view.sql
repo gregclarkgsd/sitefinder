@@ -7,7 +7,8 @@ do $$ begin
 end $$;
 select 'REGISTER_FIXTURE:'||jsonb_build_object(
   'ccs_projects',(select jsonb_agg(p) from (select tenant_id,project_id,is_active,source_data,
-    site_closed,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition from public.ccs_projects) p),
+    site_closed,detail_last_checked_at,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition
+    from public.ccs_projects) p),
   'outreach_suppressions',(select jsonb_agg(s) from (select tenant_id,id,email from public.outreach_suppressions) s),
   'outreach_communications',(select jsonb_agg(c) from (select tenant_id,id,project_id,channel,direction,
     status,occurred_at from public.outreach_communications) c),

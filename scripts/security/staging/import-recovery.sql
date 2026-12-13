@@ -8,13 +8,7 @@ do $$ begin
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
     then raise exception 'Expected blank offline workspace overlay'; end if;
 end $$;
-create role sf_catalogue_writer nologin noinherit nobypassrls;
-create role sf_alder_import login noinherit;
-create role sf_birch_import login noinherit;
-\ir ../../tenancy/import-ccs.sql
-grant usage on schema sitefinder_authz to sf_alder_import,sf_birch_import;
-grant execute on function sitefinder_authz.import_ccs(uuid,uuid,timestamptz,jsonb)
-  to sf_alder_import,sf_birch_import;
+\ir import-setup.sql
 insert into public.tenants(id,name,slug) values
   ('20000000-0000-4000-8000-000000000001','Alder','alder'),
   ('20000000-0000-4000-8000-000000000002','Birch','birch');

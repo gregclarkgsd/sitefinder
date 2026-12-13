@@ -92,6 +92,19 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   fi
   [[ "$failure" == *'History link mismatch'* ]] || exit 1
   echo 'Inconsistent reply and project rejected at source'
+  for fault in missing_review swap_mapping; do
+    if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
+      echo "Recovery accepted $fault" >&2; exit 1
+    fi
+    case "$fault" in
+      missing_review) [[ "$failure" == *'Missing or extraneous exclusion review'* ]] || exit 1 ;;
+      swap_mapping) [[ "$failure" == *'Recovery mapping changed'* ]] || exit 1 ;;
+    esac
+    "${restore[@]}" -f "$stage/check-interruption.sql"
+    echo "PASS: stopped recovery at $fault and confirmed rollback"
+  done
+  "${restore[@]}" -At -v feed_replay=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js" --feed
+  "${restore[@]}" -f "$stage/check-interruption.sql"
   "${restore[@]}" -At -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js"
   "${restore[@]}" -f "$stage/check-interruption.sql"
 fi

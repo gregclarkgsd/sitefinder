@@ -6,9 +6,9 @@ contractors. Agreement review is on the [commercial launch checklist](COMMERCIAL
 not a development gate. Historical record attribution remains unverified. This
 does not make existing GSD data available to new subscribers. A future
 contractor starts empty and needs its own confirmed source entitlement.
-The [offline import rehearsal](PHASE-0-SECURITY.md#13-december--2130-utc--reviewed-history-before-import-offline-only)
-tests a separately reviewed exclusion list so unresolved projects do not
-reappear as new opportunities. It does not provision a real exclusion list.
+The [combined offline rehearsal](#recovery-into-discovery--13-december)
+links the recovery snapshot to a fictional repeat feed and the register.
+It does not provision a real exclusion list.
 
 ## Inventory and disposition
 
@@ -53,6 +53,38 @@ publications, cron or provider settings travel with these records.
    seven tables, 56 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
+
+### Recovery into discovery · 13 December
+
+Run `bash scripts/security/hosted/offline.sh` as above. In the 70-row
+rehearsal the [source review](../scripts/security/staging/recovery-scope.sql)
+covers every project reference in the masked snapshot and decisions, even
+a note without a parent. The 30 references reduce to 27 fictional site
+numbers after alias matching. Synthetic reviewers explicitly excluded
+20 for Alder and 12 for Birch (five overlap). A hold is **not** an
+ownership grant. Neither tenant gets another's contacts or opt-out list.
+Every legacy site stays excluded for its reviewed scope, including the
+two restored records pending territory and identity reconciliation.
+
+The [handoff](../scripts/security/staging/recovery-feed.sql) checks the
+snapshot mapping and compares all references, then binds the independent
+tenant digests to the [importer](../scripts/tenancy/import-ccs.sql). Remove
+the orphan review, or swap two site numbers without changing either set:
+each stops separately and a new connection checks rollback. A valid run
+uses two dedicated simulated logins, one baseline and one later batch each.
+Each contractor sees three rows: the restored call, the baseline site and
+one fresh site. The register filter and in-memory MCP search both returned
+only the fresh site as new with no contact logged. The other team's new
+site was unavailable via detail lookup. Four receipts, no leads, CRM links
+or handoffs. Transaction rolled back.
+
+This uses actual SQL row policies but a simulated transport, not hosted
+Auth, PostgREST, browser or production CCS. Fictional feed numbers are
+random per attempt and not recoverable real IDs. Both batches use the
+reviewed mapping; the check does not validate an external provider's IDs.
+The separate cross-database read-only exercise below is not this handoff.
+Do not enable live imports without a separately authorised, durable private
+mapping, independent review of scope and a tested recovery/rollback plan.
 
 ### Read-only history rehearsal · 13 December
 

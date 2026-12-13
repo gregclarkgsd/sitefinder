@@ -151,6 +151,9 @@ insert into source_members values
 \endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
+\if :{?feed_replay}
+  \ir recovery-scope.sql
+\endif
 do $$ begin
   begin
     alter table public.project_notes add column unexpected_private_text text;
@@ -231,6 +234,9 @@ rollback to legacy;
 \ir research.sql
 \ir integrations.sql
 \ir handoffs.sql
+\if :{?feed_replay}
+  \ir import-setup.sql
+\endif
 insert into auth.users(id,email,email_confirmed_at)
   select id,email,now() from jsonb_to_recordset(:'legacy_actors'::jsonb) a(id uuid,email text);
 insert into public.tenants(id,name,slug) values
@@ -411,6 +417,12 @@ end $$;
 \unset legacy_first_project
 \unset legacy_second_project
 \ir transfer-revocation.sql
+\if :{?feed_replay}
+  \ir recovery-feed.sql
+  \ir transfer-register.sql
+  rollback;
+  \q
+\endif
 \if :{?emit_register}
   \ir transfer-register.sql
   rollback;
