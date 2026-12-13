@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { contractorNameKey } from './src/projectInbox.js';
 import { ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -142,13 +143,15 @@ function packageEvidence(row, enabled) {
   if (row.package === null) return {Package:null};
   const item = row.package;
   if (!item || item.tenant_id !== row.tenant_id || item.project_id !== row.project_id ||
-      !['Tender','Live'].includes(item.stage) || !item.stage_source || !item.trade || !validQuote(item) ||
-      (item.stage === 'Live') !== Boolean(item.awarded_to)) throw Error('Invalid package evidence');
+      !['Tender','Live'].includes(item.stage) || !contractorNameKey(item.stage_source) ||
+      !contractorNameKey(item.trade) || !validQuote(item) ||
+      (item.stage === 'Live' ? !contractorNameKey(item.awarded_to) : item.awarded_to !== null))
+    throw Error('Invalid package evidence');
   const {trade,stage,stage_source,awarded_to,quote_status,priced_for,quote_source,
     trade_start_quarter,programme_source,buyer,buyer_source} = item;
   const listed = row.source_data?.MainContractor;
   const check_contractor = Boolean(awarded_to && [listed,priced_for].some(name =>
-    typeof name === 'string' && name.trim() && name.trim().toLowerCase() !== awarded_to.trim().toLowerCase()));
+    contractorNameKey(name) && contractorNameKey(name) !== contractorNameKey(awarded_to)));
   return {Package:{trade,stage,stage_source,awarded_to,quote_status,priced_for,quote_source,
     trade_start_quarter,programme_source,buyer,buyer_source,check_contractor}};
 }

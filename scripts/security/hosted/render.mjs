@@ -231,6 +231,7 @@ export async function visit({
       for (const t of selected) {
         await request(t, "/api/projects", [401, 403]);
         if (catchup) await request(t, "/api/projects?quote_review=all", [401, 403]);
+        if (catchup) await request(t, "/api/projects?quote_award=different", [401, 403]);
         if (files) await request(t, "/api/workspace/file", [401, 403]);
         if (expiry) {
           for (const path of [
@@ -248,6 +249,7 @@ export async function visit({
     const denied = i === 2 ? null : 1 - i;
     await request(denied, "/api/projects", 403);
     if (catchup) await request(denied, "/api/projects?quote_review=all", 403);
+    if (catchup) await request(denied, "/api/projects?quote_award=different", 403);
     await request(denied, "/mcp", 403);
     if (files) await request(denied, "/api/workspace/file", 403);
     for (const t of selected) {
@@ -300,7 +302,11 @@ export async function visit({
         assert.deepEqual((await request(t,"/api/projects/42")).Package,item);
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
         await request(t,"/api/projects?buyer_research=invalid",400);
+        await request(t,"/api/projects?quote_award=lost",400);
+        await request(t,"/api/projects?quote_award=different&quote_award=same",400);
         for (const [args,match] of [
+          [{quote_award:"different",quote_review:"undated"},t===1],
+          [{quote_award:"same"},false],
           [{buyer_research:"recheck"},t === 1],
           [{buyer_research:"recorded"},false],
           [{main_contract_stage:stage,trade_start_quarter:start},true],
@@ -313,6 +319,8 @@ export async function visit({
           const result = await request(t,"/mcp",200,JSON.stringify(query));
           const rows = JSON.parse(result.result.content[0].text).projects;
           assert.deepEqual(rows.map(p => p.package_evidence),match ? [item] : []);
+          if(args.quote_award)assert.deepEqual(rows.map(p=>p.quote_review.award_comparison),
+            match ? [args.quote_award] : []);
         }
         // The two hosted sites have no confirmed programme dates.
         assert.equal(feed.projects[0].SiteEndDate, null);

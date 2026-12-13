@@ -63,6 +63,42 @@ test('workspace agent orders quote reviews before paging and reports history out
   }
 });
 
+test('compare returned quotes to the award, not the CCS listing, for both workspaces', async t=>{
+  for(const team of ['Alder','Birch']){
+    const returned={stage:'Live',quote_status:'Returned',priced_for:'Firm One',awarded_to:'Firm Two'};
+    const projects=[returned,{...returned,awarded_to:'  FIRM   One ', check_contractor:true},
+      {...returned,stage:'Tender',awarded_to:null},{...returned,quote_status:'Pricing'},null,
+      {...returned,priced_for:'Firm Two Ltd'},returned].map((item,i)=>({
+        Id:String(42+i),Name:team+' '+i,MainContractor:'Firm Two',Package:item,
+        Contact:{group:'review',label:'Do not contact',quoteReview:i===6?undefined:{at:i===5?'2026-01-01T12:00:00Z':null}},
+      }));
+    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
+    const agent=new Client({name:'awards',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const search=(quote_award,extra={})=>agent.callTool({name:'search_projects',arguments:{quote_award,...extra}});
+    for(const [filter,ids] of Object.entries({
+      different:['47','42'],same:['43'],pending:['44'],pricing:['45'],unknown:['46'],
+    })){
+      const result=await search(filter);
+      assert.ok(!result.isError);
+      const rows=JSON.parse(result.content[0].text).projects;
+      assert.deepEqual(rows.map(p=>p.site_id),ids);
+      assert.ok(rows.every(p=>p.project_name.startsWith(team) && p.quote_review.award_comparison===filter
+        && p.needs_review && !p.next_action));
+    }
+    const page=await search('different',{quote_review:'undated',limit:1});
+    assert.deepEqual(JSON.parse(page.content[0].text).projects.map(p=>p.site_id),['42']);
+    assert.ok((await search('lost')).isError);
+    projects[0].Package=undefined;
+    assert.ok((await search('different')).isError);
+    projects[0].Contact=undefined;
+    assert.match((await search('same')).content[0].text,/history unavailable/);
+  }
+});
+
 test('company and site lists use consistent buyer titles without promoting generic surveyors', () => {
   for (const [role, titles] of Object.entries({
     qs: ['Senior QS','SQS','Q.S.', 'Quantity-Surveyor'],
@@ -252,7 +288,8 @@ test('package evidence requires the selected tenant and project; never trust CCS
   for (const invalid of [undefined,[],{...valid,tenant_id:b},{...valid,project_id:'43'},
       {...valid,quote_status:'Sent'},{...valid,quote_source:null},{...valid,priced_for:'  '},
       {...valid,quote_status:null},{...valid,quote_source:{private:true}},
-      {...valid,stage:'Tender'},{...valid,awarded_to:null}]) {
+      {...valid,stage:'Tender'},{...valid,awarded_to:null},{...valid,awarded_to:'   '},
+      {...valid,stage_source:'   '},{...valid,trade:{private:true}}]) {
     row.package=invalid;
     await assert.rejects(list,/Invalid package/);
     await assert.rejects(detail,/Invalid package/);
@@ -264,6 +301,11 @@ test('package evidence requires the selected tenant and project; never trust CCS
   assert.deepEqual(result.Package,(await detail()).Package);
   assert.doesNotMatch(JSON.stringify(result),/Injected|private|tenant_id/);
   assert.ok(matchesPackage(result,'check','unknown'));
+  row.source_data.MainContractor='Winning Co';
+  row.package={...valid,priced_for:' winning   CO '};
+  assert.equal((await list()).Package.check_contractor,false);
+  row.source_data.MainContractor='Listed Co';
+  assert.equal((await list()).Package.check_contractor,true);
   assert.ok(!matchesPackage(result,'tender'));
   const project={FirstSeenAt:'2026-01-01',DiscoveredAfterBaseline:true,SiteClosed:false,
     SiteDetailsCheckedAt:'2026-01-01',Contact:{group:'none'}};

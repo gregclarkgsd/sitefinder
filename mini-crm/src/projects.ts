@@ -1,4 +1,4 @@
-import { londonDay, siteDate, siteFinishQuarter } from "../../src/projectInbox.js";
+import { londonDay, siteDate, siteFinishQuarter, type quoteAwardLabels } from "../../src/projectInbox.js";
 
 export type Decision = "approved" | "rejected" | "investigate";
 export type Review = (
@@ -23,6 +23,7 @@ export type Team = {
 export type Enquiry = { subject: string; body: string };
 export type PackagePreview = {
   stage: "Tender" | "Live";
+  comparison: keyof typeof quoteAwardLabels;
   award?: string;
   checkContractor: boolean;
   start?: string;

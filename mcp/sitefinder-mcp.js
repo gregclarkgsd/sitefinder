@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import {
+  matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, missingSiteContact, newDiscovery, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -59,10 +60,11 @@ function publicProject(project,workspace,related,reviewDay) {
       last_contact: project.Contact?.last ?? null,
       next_action: project.Contact?.next ?? null,
       quote_review: project.Contact?.quoteReview ? {
+        award_comparison: project.Package === undefined ? null : quoteAward(project.Package),
         source: project.Contact.quoteReview.source === 'package' ? 'package' : 'quoting',
         team_date: londonDay(project.Contact.quoteReview.at) || null,
         timing: quoteTiming(project,reviewDay),
-        note: 'Internal review only. Verify submission on the tender board. Not permission to contact.',
+        note: 'Internal review only. Compare the returned quote recipient and main award by name, not company identity. Verify the buyer and submission. Not a package result or permission to contact.',
       } : null,
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
@@ -138,6 +140,7 @@ export function createSiteFinderMcpServer(options = {}) {
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside review holds. Recorded = sourced package buyer. Recheck = sourced buyer but award differs from listing or quote; confirm with winner. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
+        quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),
@@ -162,7 +165,7 @@ export function createSiteFinderMcpServer(options = {}) {
     contractor,
     client: clientFilter,
     location,
-    site_finish_quarter, main_contract_stage, trade_start_quarter,
+    site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
@@ -176,11 +179,11 @@ export function createSiteFinderMcpServer(options = {}) {
       const feed = await client.listProjects();
       const related = client.workspace ? contractorHistory(feed.projects) : null;
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
-      if (quote_review && coverage?.missingHistory)
+      if ((quote_review || quote_award) && coverage?.missingHistory)
         throw Error('Quote history unavailable. Refresh before reviewing quotes.');
       if (buyer_research && coverage?.missingHistory)
         throw Error('Contact history unavailable. Refresh before researching buyers.');
-      if ((main_contract_stage || trade_start_quarter || ['recorded','recheck'].includes(buyer_research)) &&
+      if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
       if (new_since==='review' && !Number.isFinite(Date.parse(feed.lastImport?.reviewedThrough)))
@@ -209,6 +212,7 @@ export function createSiteFinderMcpServer(options = {}) {
           if (contact && !matchesContact(project,contact)) return false;
           if (!matchesBuyer(project,buyer_research)) return false;
           if (!matchesQuote(project,quote_review,today)) return false;
+          if (!matchesQuoteAward(project,quote_award)) return false;
           if (related_activity && !related.has(project.Id)) return false;
         }
         const haystack = client.workspace ? projectSearchText(project)
@@ -221,7 +225,7 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       if (client.workspace) {
-        matches.sort(quote_review ? compareQuotes : (a,b)=>
+        matches.sort(quote_review || quote_award ? compareQuotes : (a,b)=>
           (discoveryTime(b) ?? -Number.MAX_VALUE)-(discoveryTime(a) ?? -Number.MAX_VALUE));
       }
       return textResult({

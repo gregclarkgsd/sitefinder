@@ -32,6 +32,18 @@ try {
       assert.equal(await stage.inputValue(),'');
       const table=page.getByRole('table',{name:'Projects'});
       const dates=page.getByRole('group',{name:'Quote review dates'});
+      const award=page.getByRole('combobox',{name:'Quote recipient and award'});
+      assert.equal(await award.inputValue(),'');
+      const alder=team.startsWith('Alder');
+      for(const [key,job] of (alder ? [['different','Old Library'],['pricing','New Wharf Studios'],
+        ['unknown','Market Yard']] : [['same','Civic Exchange']])){
+        await award.selectOption(key);
+        await button(job).waitFor();
+        assert.equal(await table.locator('tbody tr').count(),key==='unknown'?2:1);
+      }
+      await award.selectOption(alder?'same':'different');
+      await page.getByText('No matching quotes in this selection.').waitFor();
+      await award.selectOption('');
       assert.equal(await dates.getByRole('button',{pressed:true}).count(),0);
       if(team.startsWith('Alder')){
         if(width===390) await button('Dark theme').click();

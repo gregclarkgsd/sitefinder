@@ -47,6 +47,8 @@ import {
   contractorId,
   contractorHistory,
   missingSiteContact,
+  quoteAward,
+  quoteAwardLabels,
   quoteTiming,
   siteCheckNeeded,
   newDiscovery,
@@ -315,6 +317,7 @@ function useFilters() {
   const [contactFilter, setContactFilter] = useState<ContactFilter>("all");
   const [buyerFilter, setBuyerFilter] = useState<BuyerFilter>("all");
   const [quoteFilter, setQuoteFilter] = useState<QuoteFilter | null>(null);
+  const [comparison, setComparison] = useState("");
   const [sinceReview, setSinceReview] = useState(false);
   const [since, from] = useState("");
   const [untilSeen, to] = useState("");
@@ -333,6 +336,7 @@ function useFilters() {
     setContactFilter("all");
     setBuyerFilter("all");
     setQuoteFilter(null);
+    setComparison("");
     setSinceReview(false);
     setFirm("");
     setLocation("");
@@ -358,6 +362,8 @@ function useFilters() {
     setBuyerFilter,
     quoteFilter,
     setQuoteFilter,
+    comparison,
+    setComparison,
     sinceReview,
     setSinceReview,
     since,
@@ -629,6 +635,8 @@ function Board({
     setBuyerFilter,
     quoteFilter,
     setQuoteFilter,
+    comparison,
+    setComparison,
     sinceReview,
     setSinceReview,
     since,
@@ -757,8 +765,9 @@ function Board({
     for (const p of groups[view]) {
       const facts = p.Package;
       const quarter = facts?.trade_start_quarter;
-      const item = recorded ? facts && {
+      const item: PackagePreview | null | undefined = recorded ? facts && {
         stage: facts.stage, award: facts.awarded_to ?? undefined, checkContractor: facts.check_contractor,
+        comparison: quoteAward(facts),
         start: quarter ? quarter.slice(5) + " " + quarter.slice(0, 4) : undefined, panel: null,
       } : team.previewPackage?.(p);
       if (item) result.set(p.Id, item);
@@ -776,6 +785,8 @@ function Board({
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
           matchesSiteFinish(p, finish) &&
+          (view !== "Quotes to review" || !comparison ||
+            (packages?.get(p.Id)?.comparison ?? "unknown") === comparison) &&
           (recorded ? matchesPackage(p, awardFilter.toLowerCase(), tradeStart)
             : !packages || !awardFilter || (awardFilter === "check"
             ? packages.get(p.Id)?.checkContractor
@@ -783,7 +794,7 @@ function Board({
           (projectSearchText(p).includes(query.trim().toLowerCase()) ||
             Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter, recorded, tradeStart],
+    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -1369,6 +1380,14 @@ function Board({
                     ))}
                   </div>
                   <div className="mb-3 flex flex-wrap items-center gap-2 muted">
+                    {packages && (
+                      <select className="field" aria-label="Quote recipient and award" value={comparison}
+                        onChange={event => setComparison(event.target.value)}>
+                        <option value="">All quote and award checks</option>
+                        {Object.entries(quoteAwardLabels).map(([key, label]) =>
+                          <option key={key} value={key}>{label}</option>)}
+                      </select>
+                    )}
                     <span>Only dates set while quoting count here. Check the tender board before following up.</span>
                     {quoteFilter && (
                       <Button size="sm" variant="outline" onClick={() => setQuoteFilter(null)}>Clear date filter</Button>

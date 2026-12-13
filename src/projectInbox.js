@@ -44,6 +44,36 @@ export function quoteTiming(project, today = londonDay(Date.now())) {
 const quoteBuckets = {overdue:'Overdue', today:'Today', upcoming:'Upcoming', undated:'No date'};
 export const quoteFilters = ['all', 'due', ...Object.keys(quoteBuckets)];
 
+// Compare only a returned price with the main award. A stale CCS listing
+// can require a contractor check even when we priced the eventual winner.
+export const quoteAwardLabels = {
+  different: 'Different award name',
+  same: 'Same award name',
+  pending: 'Awaiting award',
+  pricing: 'Still pricing',
+  unknown: 'Quote details missing',
+};
+export const quoteAwards = Object.keys(quoteAwardLabels);
+
+export function contractorNameKey(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g,' ').toLowerCase() : '';
+}
+
+export function quoteAward(item) {
+  if (item?.quote_status === 'Pricing') return 'pricing';
+  const recipient = contractorNameKey(item?.priced_for);
+  if (!recipient || item?.quote_status !== 'Returned') return 'unknown';
+  if (item.stage === 'Tender' && item.awarded_to == null) return 'pending';
+  const winner = contractorNameKey(item.awarded_to);
+  if (!winner || item.stage !== 'Live') return 'unknown';
+  return winner === recipient ? 'same' : 'different';
+}
+
+export function matchesQuoteAward(project, filter) {
+  return filter === undefined || Boolean(project.Contact?.quoteReview &&
+    project.Package !== undefined && quoteAward(project.Package) === filter);
+}
+
 export function matchesQuote(project, filter, today) {
   if (filter === undefined) return true;
   const timing = quoteTiming(project, today);

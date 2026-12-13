@@ -105,6 +105,13 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           mark('quote recipient and award '+i+':'+t);
           await p.getByRole('button',{name:/^Quotes to review/}).click();
           const dates=p.getByRole('group',{name:'Quote review dates'});
+          const award=p.getByRole('combobox',{name:'Quote recipient and award'});
+          assert.equal(await award.inputValue(),'');
+          await award.selectOption('same');
+          await p.getByText(/No matching quotes/).waitFor();
+          await award.selectOption('different');
+          if(t)await table.getByText('Different award name',{exact:true}).waitFor();
+          else await p.getByText(/No matching quotes/).waitFor();
           await dates.getByRole('button',{name:'No date '+t,exact:true}).waitFor();
           if(t){
             await dates.getByRole('button',{name:'Overdue 0'}).click();
@@ -202,6 +209,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const panel=await p.getByRole('region',{name:'Package review'}).innerText();
           assert.match(panel,t===0?/Decorating.*Tender bulletin.*Trade start.*Unknown/s:
             /Roofing.*Fenbrook Build.*Sent to Hillmere Projects.*Q2 2027.*Robin Vale/s);
+          if(t)assert.match(panel,/who buys the roofing package at Fenbrook Build.*price sent to Hillmere Projects/i);
           assert.doesNotMatch(panel,t===0?/Fenbrook|Hillmere|Robin Vale|Roofing/:/Tender bulletin|Decorating/);
           assert.equal(await p.getByText('Package quote · internal review').count(),t);
           if(t)await p.getByText('No review date recorded.').waitFor();

@@ -29,6 +29,7 @@ import {
   buyerResearch,
   contractorId,
   discoveryTime,
+  quoteAwardLabels,
   quoteTiming,
   siteDate,
 } from "../../src/projectInbox.js";
@@ -274,6 +275,11 @@ export function ProjectGrid({
               <div>
                 {quote?.quote_status && (
                   <small>{quote.quote_status === "Returned" ? "Returned to " : "Pricing for "}{quote.priced_for}</small>
+                )}
+                {packages && (
+                  <small className={packages.get(row.original.Id)?.comparison === "different" ? "amber" : "muted"}>
+                    {quoteAwardLabels[packages.get(row.original.Id)?.comparison ?? "unknown"]}
+                  </small>
                 )}
                 {at ? displayDate(at) : "No date"}
                 <small className={timing === "Overdue" ? "bad" : "muted"}>

@@ -29,6 +29,14 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 20:53 UTC · [34da049 on Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfg9l0473hc73aius0g)
+  passed [all four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49161736336)
+  and the signed-in walkthrough for both admins and viewer selections.
+  Eight files matched after switching the local comparison from licensed
+  to standard UI. Both local variants passed the simulated history outage
+  and refresh. Hosted: five accounts, four memberships, two objects and
+  46 runs. Zero sessions, open runs or active workers. No new expiry test.
+
 - 20:43 UTC · [05a4e80 on free Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfg3ma9lscs738qgt0g)
   matched [four CI checks](https://github.com/gregclarkgsd/sitefinder/actions/runs/49160381534),
   the full health SHA and all eight build files. 161 local Node tests.

@@ -166,6 +166,21 @@ the same card again or **Clear date filter** to show all matching quotes.
 Use **Reset** to return to all projects. A dash means history is unavailable,
 not zero quotes. This is an internal review list, not permission to call.
 
+In **Quotes to review**, filter **Quote recipient and award** by
+**Different award name**. This compares a returned quote with a recorded
+main award, ignoring only case and spaces. **Check contractor** is broader:
+it also flags a different CCS listing even when we quoted the winner.
+Check the two sources and the winner's buying team. Never automatically
+change a company, mark a package won/lost or contact the winner.
+
+For the same queue, use `GET /api/projects?quote_award=different` or
+MCP `search_projects` with `{"quote_award":"different"}`. Combine with
+`quote_review` for a deadline bucket. Other values are `same` (names
+match, not identity proof), `pending` (returned, awaiting award),
+`pricing` (not yet returned) and `unknown` (no recorded quote details).
+Requires package evidence and contact history. Only open reviews are
+included; a contact hold still applies.
+
 In the signed-in synthetic pilot, Birch Hall shows Returned to Hillmere
 Projects and a main contract awarded to Fenbrook Build. Confirm whether
 the quote still applies. Its overdue sales task does not make the quote

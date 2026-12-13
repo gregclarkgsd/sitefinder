@@ -1,4 +1,5 @@
 import { displayDate, type Project, type PackagePreview } from "./projects";
+import { quoteAward } from "../../src/projectInbox.js";
 
 type Fact = readonly [value: string, source: string];
 export type Brief = ({
@@ -9,6 +10,7 @@ export type Brief = ({
   award: Fact;
 }) & {
   price?: Fact;
+  comparison: PackagePreview["comparison"];
   start?: Fact;
   buyer?: Fact;
   next: string;
@@ -17,6 +19,7 @@ export type Brief = ({
 export function recordedPackage(project: Project) {
   const item = project.Package;
   if (!item) return;
+  const comparison = quoteAward(item);
   const { awarded_to, stage_source, priced_for, quote_status, quote_source,
     trade_start_quarter: quarter, programme_source, buyer, buyer_source } = item;
   const stage = item.stage === "Live" && awarded_to
@@ -24,13 +27,17 @@ export function recordedPackage(project: Project) {
     : { stage: "Tender" as const, invitation: stage_source };
   return packageReview(project, item.trade, {
     ...stage,
+    comparison,
     price: priced_for && quote_status && quote_source
       ? [(quote_status === "Returned" ? "Sent to " : "Pricing for ") + priced_for, quote_source]
       : undefined,
     start: quarter && programme_source
       ? [quarter.slice(5) + " " + quarter.slice(0, 4), programme_source] : undefined,
     buyer: buyer && buyer_source ? [buyer, buyer_source] : undefined,
-    next: item.check_contractor
+    next: comparison === "different"
+      ? "Check who buys the " + item.trade.toLowerCase() + " package at " + awarded_to +
+        " and whether the price sent to " + priced_for + " still applies. The package outcome is unknown."
+      : item.check_contractor
       ? "Verify the winning contractor and check whether your quote still applies. A main contract award does not decide your package."
       : item.stage === "Tender"
         ? "Track the main contract award. Check with estimating before planning a follow-up."
@@ -59,7 +66,11 @@ export function packageReview(project: Project, trade: string, brief: Brief, con
         {trade}
       </h3>
       {checkContractor && (
-        <p className="amber">Check contractor · The award differs from the listing or quote recipient.</p>
+        <p className="amber">Check contractor · {brief.comparison === "different"
+          ? "The main award names a different company from the returned quote. Verify both names before following up."
+          : brief.comparison === "same"
+            ? "The quote and award names match, but the CCS listing differs."
+            : "The award differs from the listing or pricing record."}</p>
       )}
       <dl>
         {facts.map(([label, fact]) => (
@@ -75,5 +86,5 @@ export function packageReview(project: Project, trade: string, brief: Brief, con
       <p className="rounded-md bg-muted p-3">{brief.next}</p>
     </section>
   );
-  return { stage: brief.stage, award, checkContractor, start: brief.start?.[0], panel };
+  return { stage: brief.stage, award, comparison: brief.comparison, checkContractor, start: brief.start?.[0], panel };
 }
