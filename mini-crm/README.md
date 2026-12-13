@@ -141,6 +141,17 @@ list through workspace MCP use `search_projects` with `quote_review` set
 to `all`, `due` (today and overdue in London) or `undated`. Use this instead
 of `action_due_by`, which excludes held records.
 
+**Offline drawer mockups only** (no live tender integration): in Quotes
+to review, compare Alder's New Wharf Studios (still pricing) and Old
+Library (quoted Phoenix; Westmere won the main contract). Switch to
+Birch and open Civic Exchange (a separate roofing programme and named
+buyer). New Wharf Studios and Civic Exchange both have project ID 46,
+but the examples are scoped by workspace. No start quarter is guessed
+from site dates. The card is illustrative, not a saved decision;
+it does not edit the register, populate agent results or authorise contact.
+After building the demo, run `node scripts/security/hosted/package-preview.mjs`
+with the same browser prerequisites as the finish preview.
+
 Offline walkthrough, 13 Dec: as Admin and Viewer, open Quotes to review.
 Alder shows Old Library overdue, New Wharf Studios today, Market Yard
 upcoming with Do not contact, Station Quarter undated. Birch shows only

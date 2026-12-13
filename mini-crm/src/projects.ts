@@ -9,6 +9,7 @@ export type Review = (
 export type Team = {
   id: string;
   name: string;
+  previewPackage?: (project: Project) => React.ReactNode;
   syntheticFile?: boolean;
   review?: Review;
   markReviewed?: (capturedAt: string, signal: AbortSignal) => Promise<Response>;

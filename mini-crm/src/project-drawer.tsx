@@ -261,6 +261,7 @@ export function ProjectDrawer({
             project. The list will refresh when you close it.
           </p>
         )}
+        {!pendingUpdate && workspace.previewPackage?.(p)}
         <h3>Project</h3>
         <dl>
           <div>
