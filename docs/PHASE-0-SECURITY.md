@@ -438,6 +438,31 @@ note PUT was not replayed; the app showed the unconfirmed result, re-read
 the note and kept the draft. These are browser/SDK scenarios with mocked
 transport; live expiry, Realtime and storage are separate gates.
 
+### Workspace picker recovery · 13 December 01:29 UTC
+
+The signed-in picker now reads current memberships before displaying the
+choices after a switch. It clears on hide/offline, cancels superseded reads,
+refreshes while visible every 30 seconds and retries interrupted reads.
+No automatic fallback to another contractor. The selected board uses its
+own role heartbeat and verification on token renewal. This is not instant
+revocation: server-side checks on every request remain essential.
+
+Reproduce with the standard compiled workspace bundle and intercepted
+browser requests: return both synthetic memberships, choose one, drop it
+before switching and confirm only the other is offered. Restore, then hide
+and hold the next tenant list, hide again, remove the membership and release
+the stale response after the new one. Toggle offline and online. Return an
+empty tenant list on the next poll, then restore both on the following poll.
+Revoke the selected role at /api/workspace/access (403), then return 401 on
+the next directory poll. Both directions passed: no stale choice, no
+automatic project load and final sign-out. These changes were simulated.
+
+Separately, `node scripts/security/hosted/local-expiry.mjs --workspace`
+with local Auth, PostgREST and real workspace API in a network-disabled
+Docker stack passed both admin and both viewer selections, note access,
+outage recovery, research and logout. Zero sessions or active worker
+bindings remained. No hosted update or password rotation.
+
 ### Remaining release gates
 
 1. Check the next scheduled import and cache freshness. Repeat signed-in

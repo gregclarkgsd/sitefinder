@@ -121,7 +121,7 @@ type Props = {
   previewControls?: React.ReactNode;
   stagingLabel?: string;
   accessNotice?: string;
-  onSelect?: () => void;
+  selection?: { id: string; change: (id: string) => void };
   renewal?: number;
 };
 export function Register({
@@ -133,10 +133,12 @@ export function Register({
   subscribe,
   stagingLabel,
   accessNotice,
-  onSelect,
+  selection,
   renewal,
 }: Props) {
-  const [id, select] = useState("");
+  const [previewId, selectPreview] = useState("");
+  const id = selection?.id ?? previewId;
+  const select = selection?.change ?? selectPreview;
   const team = teams.find((t) => t.id === id);
   if (!team)
     return (
@@ -160,10 +162,7 @@ export function Register({
               key={t.id}
               variant="outline"
               className="justify-start w-full"
-              onClick={() => {
-                onSelect?.();
-                select(t.id);
-              }}
+              onClick={() => select(t.id)}
             >
               <Building2 />
               {t.name}

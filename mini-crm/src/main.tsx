@@ -246,6 +246,7 @@ function Workspace({
   end: (s: string, explicitLogout?: boolean) => Promise<void>;
 }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
+  const [selected, select] = useState("");
   const [deniedTeam, setDeniedTeam] = useState("");
   const [failed, setFailed] = useState(false);
   const [revision, retry] = useState(0);
@@ -292,6 +293,7 @@ function Workspace({
         }
         if (response.status === 401) void end("Session ended. Sign in again.");
         else if (response.status === 403) {
+          select("");
           setDeniedTeam(team);
           setTeams(null);
           retry((n) => n + 1);
@@ -354,63 +356,116 @@ function Workspace({
     },
     [db],
   );
-  useEffect(() => {
-    const request = new AbortController();
-    setFailed(false);
-    async function load() {
-      const { data, error } = await db
+  // A selected register verifies its own membership. Never reuse that
+  // selection's list of companies when returning to the picker.
+  useLayoutEffect(() => {
+    if (selected) return;
+    let request: AbortController | undefined;
+    let timer: number | undefined;
+    let failures = 0;
+    function cancel() {
+      request?.abort();
+      window.clearTimeout(timer);
+    }
+    function reset() {
+      cancel();
+      setTeams(null);
+      setFailed(false);
+      if (!document.hidden && navigator.onLine) refresh();
+      else if (!navigator.onLine) setFailed(true);
+    }
+    function refresh() {
+      cancel();
+      const current = new AbortController();
+      request = current;
+      load(current)
+        .then(() => {
+          if (current.signal.aborted) return;
+          failures = 0;
+          timer = window.setTimeout(refresh, 30_000);
+        })
+        .catch(() => {
+          if (current.signal.aborted) return;
+          setTeams(null);
+          setFailed(true);
+          timer = window.setTimeout(
+            refresh,
+            Math.min(30_000, 2000 * 2 ** failures++),
+          );
+        });
+    }
+    async function load(request: AbortController) {
+      const { data, error, status } = await db
         .from("tenants")
         .select("id,name")
         .order("name")
         .abortSignal(
           AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
         );
-      if (request.signal.aborted) return;
-      if (error || !data) {
-        setTeams(null);
-        setFailed(true);
-      } else
-        setTeams((previous) =>
-          previous &&
-          previous.length === data.length &&
-          previous.every(
-            (team, i) => team.id === data[i].id && team.name === data[i].name,
-          )
-            ? previous
-            : data.map(({ id, name }): Team => ({
-                id,
-                name,
-                syntheticFile,
-                async review(candidate, decision, signal) {
-                  if (
-                    !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(
-                      candidate,
-                    )
-                  )
-                    throw Error();
-                  return workspaceRequest(
-                    id,
-                    "research/candidates/" + candidate + "/review",
-                    signal,
-                    "POST",
-                    JSON.stringify({ decision }),
-                  );
-                },
-              })),
-        );
-    }
-    load().catch(() => {
-      if (!request.signal.aborted) {
-        setTeams(null);
-        setFailed(true);
+      if (request.signal.aborted || token !== bearer.current) return;
+      if (status === 401) {
+        cancel();
+        void end("Session ended. Sign in again.");
+        return;
       }
-    });
-    return () => request.abort();
-  }, [db, token, revision, workspaceRequest]);
+      if (
+        error ||
+        !Array.isArray(data) ||
+        data.some(
+          (row) =>
+            !row ||
+            typeof row.id !== "string" ||
+            !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(row.id) ||
+            typeof row.name !== "string" ||
+            !row.name.trim(),
+        ) ||
+        new Set(data.map((row) => row.id)).size !== data.length
+      )
+        throw Error("Workspace list unavailable");
+      setFailed(false);
+      setTeams((previous) =>
+        previous &&
+        previous.length === data.length &&
+        previous.every(
+          (team, i) => team.id === data[i].id && team.name === data[i].name,
+        )
+          ? previous
+          : data.map(({ id, name }): Team => ({
+              id,
+              name,
+              syntheticFile,
+              async review(candidate, decision, signal) {
+                if (
+                  !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(candidate)
+                )
+                  throw Error();
+                return workspaceRequest(
+                  id,
+                  "research/candidates/" + candidate + "/review",
+                  signal,
+                  "POST",
+                  JSON.stringify({ decision }),
+                );
+              },
+            })),
+      );
+    }
+    reset();
+    document.addEventListener("visibilitychange", reset);
+    window.addEventListener("offline", reset);
+    window.addEventListener("online", reset);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", reset);
+      window.removeEventListener("offline", reset);
+      window.removeEventListener("online", reset);
+    };
+  }, [db, selected, token, revision, workspaceRequest, end]);
   const read = useCallback<import("./projects").Read>(
     async (team, path, signal, edit) => {
       if (
         (edit && !path.startsWith("notes/")) ||
+        team !== selected ||
         !teams?.some((t) => t.id === team) ||
         !/^(?:access|file|research|connections(?:\/attio\/compare|\/(?:attio|gmail)\/verify|\/(?:gmail|attio)\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
@@ -433,7 +488,7 @@ function Workspace({
         edit ? JSON.stringify(edit) : undefined,
       );
     },
-    [teams, workspaceRequest],
+    [selected, teams, workspaceRequest],
   );
   const logout = () => void end("Signed out.", true);
   if (!teams?.length)
@@ -441,7 +496,7 @@ function Workspace({
       <main className="p-8 space-y-4">
         <p role="status">
           {failed
-            ? "Workspace access unavailable."
+            ? "Workspace access unavailable. Reconnecting automatically."
             : teams
               ? deniedTeam
                 ? "Workspace access ended. Contact your administrator."
@@ -471,7 +526,14 @@ function Workspace({
             : "Your previous workspace is no longer available. Choose another workspace."
           : undefined
       }
-      onSelect={() => setDeniedTeam("")}
+      selection={{
+        id: selected,
+        change: (id) => {
+          setDeniedTeam("");
+          if (!id) setTeams(null);
+          select(id);
+        },
+      }}
     />
   );
 }
