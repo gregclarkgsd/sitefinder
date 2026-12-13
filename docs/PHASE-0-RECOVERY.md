@@ -51,6 +51,19 @@ publications, cron or provider settings travel with these records.
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
+### Different project and opt-out owners · 13 December 20:58 UTC
+
+The [split ownership case](../scripts/security/staging/transfer-split-optout.sql)
+failed before the fix. Two fictional legacy markers match one opt-out.
+Even when the opt-out has a single reviewed owner, a project assigned to
+the other team cannot take the address without the protection. The
+rehearsal now withholds that project and its five dependent rows. Of 70
+inputs, 62 were held and eight restored: one project and five children
+for Alpha plus one independent opt-out in each workspace. Both authenticated
+views and rollback passed. No leads, handoffs or cross-workspace list access.
+This comparison is **only** for a single-operator historical source before
+separation. Never pool independent contractors' lists in the running app.
+
 ### Staff access and opt-outs · 13 December 20:42 UTC
 
 The offline exercise above now requires a separate, single reviewed

@@ -67,11 +67,13 @@ where x.kind='suppression' and x.source_id=d.source_id and x.project_id is null
       and m.user_id::text=x.payload->>'created_by' and sitefinder_authz.active_account(m.user_id)));
 update pg_temp.transfer set hold='suppression review required'
 where kind='suppression' and ownership is null;
--- A disputed opt-out cannot be disclosed to either team, and a matching
--- project must not be presented as a new prospect during reconciliation.
+-- At recovery only: withhold matches from the single-operator source
+-- unless the suppression is restored with the same owner. Do not copy
+-- another team's list or apply this comparison to independent tenants.
 update pg_temp.transfer p set hold='unresolved opt-out',ownership=null
 where p.kind='project' and p.ownership is not null and (p.marker_optout or exists(
-  select from pg_temp.transfer s where s.kind='suppression' and s.hold is not null
+  select from pg_temp.transfer s where s.kind='suppression'
+    and (s.hold is not null or s.ownership is distinct from p.ownership)
     and lower(btrim(s.payload->>'email'))=lower(btrim(p.payload->>'marker_email'))
 ));
 -- Only completed, project-local manual calls with a verified author can

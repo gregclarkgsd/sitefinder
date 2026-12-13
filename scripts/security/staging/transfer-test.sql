@@ -35,6 +35,11 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
     'unsubscribe-source','unsubscribe-lead','unsubscribe-marker']) p;
 update public.ccs_projects set marker_email=E'\tCanary@Example.Test\r\n' where project_id='unsubscribe-marker';
 update public.ccs_projects set marker_email=U&'\00a0Mixed@Example.Test\feff' where project_id='optout-pending';
+\if :{?split_optout}
+  -- The legacy source was operated by one company. A disputed match
+  -- cannot become an unprotected project or disclose the other list.
+  update public.ccs_projects set marker_email=' ONE@example.test ' where project_id='two';
+\endif
 insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
   select p,p,'fixture',false from unnest(array['42','site42','43','site44','45','46','47','48','49']) p;
 update public.ccs_projects set source_data='{"hidden":"synthetic"}' where project_id='45';
@@ -279,6 +284,12 @@ do $$ begin
 end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
+\if :{?split_optout}
+  \ir transfer-split-optout.sql
+  rollback;
+  \echo HOLD: split opt-out withheld without sharing the suppression
+  \q
+\endif
 \if :{?all_raw}
   \ir transfer-all-raw.sql
   rollback;
