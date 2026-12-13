@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
+import { PackageEnquiry } from "./package-enquiry";
 import {
   displayDate,
   programme,
   title,
   type Project,
   type Detail,
+  type Team,
   type Read,
 } from "./projects";
 
@@ -180,7 +182,7 @@ function TeamNote({
 export function ProjectDrawer({
   project: p,
   pendingUpdate,
-  team,
+  workspace,
   read,
   today,
   close,
@@ -188,12 +190,13 @@ export function ProjectDrawer({
 }: {
   project: Project;
   pendingUpdate: boolean;
-  team: string;
+  workspace: Team;
   read: Read;
   today: string;
   close: () => void;
   company: (s: string) => void;
 }) {
+  const team = workspace.id;
   const [detail, setDetail] = useState<Detail | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -333,15 +336,16 @@ export function ProjectDrawer({
             )}
           </dl>
         )}
-        <p className="muted">
-          {p.Contact?.group === "queued"
-            ? "In the queue, not confirmed sent."
-            : p.Contact?.group === "contacted"
-              ? "Activity recorded for this project."
-              : p.Contact?.group === "review"
-                ? "Hold outreach. Review the project history."
-                : "Check the CRM before making contact."}
-        </p>
+        {p.Contact?.group === "none" && (
+          <p className="muted">Check the CRM before making contact.</p>
+        )}
+        <PackageEnquiry
+          workspace={workspace}
+          project={p}
+          detail={detail}
+          today={today}
+          pendingUpdate={pendingUpdate}
+        />
         {p.MainContractor && (
           <Button
             className="mt-6 w-full"

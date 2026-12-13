@@ -40,6 +40,18 @@ its own name and two unconfigured accounts. With injected provider responses
 both matched their own identities and rejected swapped, revoked and over-scoped
 credentials. Real credentials, consent, callbacks and hosted verification pending.
 
+## Package enquiries · 13 December, 00:17 UTC
+
+In the fictional preview, open Alder Mill or Birch Hall → Outreach →
+Preview package enquiry. Compare pricing and timing, save the latter to
+the test inbox, close and reopen. Both kept their own timing enquiry once
+on project 42 with no change to contact status. The other contractor
+started with an empty inbox. Seven queued, contacted or review examples
+offered no new enquiry. No external requests or writes during the walk.
+This inbox is in tab memory only; reload clears it. No delivery address,
+provider or send path. The signed-in UI can preview a typed trade on
+eligible projects but has no inbox. Build passed; hosted run pending.
+
 ## Temporary Gmail pairing · 12 December, 23:48 UTC
 
 An alternative to importing a refresh token. Code only, disabled by default.

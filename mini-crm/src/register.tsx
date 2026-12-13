@@ -983,7 +983,7 @@ function Board({
               key={chosen.Id}
               pendingUpdate={pendingUpdate}
               project={chosen}
-              team={team.id}
+              workspace={team}
               read={read}
               today={today}
               close={() => open(null)}

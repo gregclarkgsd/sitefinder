@@ -6,32 +6,46 @@ import {
   type Project,
   type Team,
   type Decision,
+  type Enquiry,
 } from "./projects";
 import "./index.css";
 
 const decisions = new Map<string, Decision>();
 const teams: Team[] = [
-  { id: "alder", name: "Alder Finishes" },
-  { id: "birch", name: "Birch Roofing" },
-].map((team) => ({
-  ...team,
-  async review(id, decision, signal) {
-    signal.throwIfAborted();
-    const key = team.id + ":" + id;
-    if (
-      !["0", "1"].includes(id) ||
-      ["approved", "rejected"].includes(decisions.get(key) || "") ||
-      (decision === "approved" && id !== "0")
-    )
-      return new Response(null, { status: 409 });
-    decisions.set(key, decision);
-    return Response.json({
-      accepted: true,
-      decision,
-      crmWritebackAuthorized: false,
-    });
-  },
-}));
+  { id: "alder", name: "Alder Finishes", trade: "painting and decorating" },
+  { id: "birch", name: "Birch Roofing", trade: "roofing" },
+].map(({ trade, ...team }): Team => {
+  // No transport. Only project 42 has a test inbox in each fictional workspace.
+  const projectId = "42";
+  let inbox: Enquiry | undefined;
+  return {
+    ...team,
+    sample: {
+      trade,
+      projectId,
+      captured: (project) => (project === projectId ? inbox : undefined),
+      capture(project, draft) {
+        if (project === projectId) inbox ??= draft;
+      },
+    },
+    async review(id, decision, signal) {
+      signal.throwIfAborted();
+      const key = team.id + ":" + id;
+      if (
+        !["0", "1"].includes(id) ||
+        ["approved", "rejected"].includes(decisions.get(key) || "") ||
+        (decision === "approved" && id !== "0")
+      )
+        return new Response(null, { status: 409 });
+      decisions.set(key, decision);
+      return Response.json({
+        accepted: true,
+        decision,
+        crmWritebackAuthorized: false,
+      });
+    },
+  };
+});
 const london = [
   ["Alder Mill", "Greenbank Build", "Southwark"],
   ["Riverside Exchange", "Hartwell & Co", "Greenwich"],

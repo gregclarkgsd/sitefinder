@@ -11,7 +11,14 @@ export type Team = {
   name: string;
   syntheticFile?: boolean;
   review?: Review;
+  sample?: {
+    trade: string;
+    projectId: string;
+    capture: (project: string, draft: Enquiry) => void;
+    captured: (project: string) => Enquiry | undefined;
+  };
 };
+export type Enquiry = { subject: string; body: string };
 export type Read = (
   id: string,
   path: string,
