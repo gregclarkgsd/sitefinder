@@ -29,6 +29,26 @@ and separate production approval still apply.
 
 ## 13 December 2026 · latest evidence and rebuild
 
+- 23:01 UTC · Legacy follow-up eligibility, **offline only**. The previous
+  integrated run could simulate a chase by changing a disabled public flag
+  and dates after first contact. The initial request must now explicitly
+  repeat the reviewed choice; only the private receipt of a confirmed send
+  schedules a next step. No backfill from historical flags. The database
+  checks the prior message, thread, approver, sender, recipient, project,
+  due time and sequence step. An ambiguous outcome holds the reservation.
+  This is a service-side workflow record, not proof of consent or an
+  independently signed approval. An old due job without evidence can stop
+  a batch; reconcile historical jobs before even considering scheduling.
+  Keep schedules disabled. Never deploy the browser, sender or proposed
+  database function in isolation. The signature changed; never install
+  the offline SQL as a migration or leave an old overload callable.
+  Both commands below passed. The driver first verifies a five-day due
+  time then ages the synthetic records by one week before losing a simulated
+  Gmail response. The ledger fixture rejects a default without a receipt,
+  changed thread and disabled sequence; the valid follow-up records its next
+  receipt. Node 165, Deno 12 and build passed. [Prior CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49175641699)
+  passed for fdc627b; the two database rehearsals run separately.
+
 - 22:55 UTC · Legacy importer → queue → reviewed handoff → sender, **offline only**.
   A changed contact previously reached simulated submission. Require the listed
   address, manager and company snapshot before an approved-lead CRM handoff

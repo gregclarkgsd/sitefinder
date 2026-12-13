@@ -246,7 +246,7 @@ Deno.serve(async req => {
     return json({ error: 'Unsupported delivery request' }, 403);
   // Older clients can request dry_run or a batch. Never reinterpret either
   // as authorisation to send, even when a valid single lead is also present.
-  const fields = ['mode', 'lead_id', 'revision', isCron ? 'step' : 'approval'];
+  const fields = ['mode', 'lead_id', 'revision', ...(isCron ? ['step'] : ['approval','follow_up'])];
   if (Object.keys(requestBody).some(key => !fields.includes(key))) {
     return json({error:'Only a single reviewed delivery is supported', email_sent:false},400);
   }
@@ -289,7 +289,8 @@ Deno.serve(async req => {
   }
   const actorId = operator.id;
   if (!actorId || !lead.updated_at || !(Date.parse(lead.approved_at) <= Date.now()) ||
-      (!isFollowUp && !await matchesApproval(lead, actorId, requestBody))) {
+      (!isFollowUp && (requestBody.follow_up !== lead.follow_up_enabled ||
+        !await matchesApproval(lead, actorId, requestBody)))) {
     return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
   }
   if (!lead.attio_record_id || lead.attio_sync_error ||

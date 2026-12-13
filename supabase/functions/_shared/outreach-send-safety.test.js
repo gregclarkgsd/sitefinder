@@ -59,14 +59,15 @@ test('post-claim count fails closed at quota, on missing evidence and at London 
 
 test('dispatch tickets bind to the claim and never survive a lost response or midnight', async () => {
   const ticket='00000000-0000-4000-8000-000000000002';
-  const claim={lead:{id:ticket,project_id:'42',recipient_email:'buyer@example.test'},claimedAt,version:start};
+  const claim={lead:{id:ticket,project_id:'42',recipient_email:'buyer@example.test',follow_up_enabled:true},
+    previous:{next_follow_up_at:start},claimedAt,version:start};
   const calls=[];
   const db={rpc:(...args)=>{calls.push(args);return {data:calls.length===1?ticket:true}}};
   assert.equal(await reserveLegacyDispatch(db,claim,sender,start,actorId,claimedAt,now),ticket);
   assert.equal(await finishLegacyDispatch(db,ticket,'receipt'),true);
   assert.deepEqual(calls,[
     ['reserve_legacy_dispatch',{p_lead:ticket,p_claim:claimedAt,p_version:start,
-      p_project:'42',p_recipient:'buyer@example.test',
+      p_project:'42',p_recipient:'buyer@example.test',p_follow:true,p_due:start,
       p_sender:sender,p_day:start,p_actor:actorId,p_connected:claimedAt}],
     ['finish_legacy_dispatch',{p_ticket:ticket,p_message:'receipt'}],
   ]);

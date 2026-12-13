@@ -17,6 +17,8 @@ create table legacy_dispatch.pending (
   claimed_at timestamptz not null,
   prior_message text,
   claimed_step integer not null,
+  approved_at timestamptz not null,
+  follow_requested boolean not null,
   actor uuid not null,
   project_id text not null,
   recipient text not null,
@@ -26,10 +28,32 @@ alter table legacy_dispatch.pending enable row level security;
 revoke all on legacy_dispatch.pending from public, anon, authenticated, service_role;
 grant select,insert,delete on legacy_dispatch.pending to service_role;
 
+-- No backfill from legacy checkbox defaults. Only a confirmed submission
+-- with a matching communication can establish the next step. Retain the
+-- final receipt too, so restoring a prior public row cannot replay a step.
+create table legacy_dispatch.receipts (
+  lead_id uuid not null,
+  step integer not null check(step between 0 and 2),
+  actor uuid not null,
+  approved_at timestamptz not null,
+  sender text not null,
+  recipient text not null,
+  project_id text not null,
+  message_id text not null,
+  thread_id text,
+  due_at timestamptz,
+  primary key (lead_id,step),
+  unique(sender,message_id)
+);
+alter table legacy_dispatch.receipts enable row level security;
+revoke all on legacy_dispatch.receipts from public,anon,authenticated,service_role;
+grant select,insert on legacy_dispatch.receipts to service_role;
+
 -- One in-flight request per mailbox, not a transaction held across Gmail.
 -- Never age out a pending ticket, including at midnight or on a worker crash.
 create function public.reserve_legacy_dispatch(p_lead uuid,p_claim timestamptz,p_version timestamptz,
-  p_sender text,p_day timestamptz,p_actor uuid,p_connected timestamptz,p_project text,p_recipient text)
+  p_sender text,p_day timestamptz,p_actor uuid,p_connected timestamptz,p_project text,p_recipient text,
+  p_follow boolean,p_due timestamptz)
 returns uuid language plpgsql security invoker set search_path='' as $$
 declare
   r public.outreach_leads%rowtype;
@@ -70,6 +94,20 @@ begin
     for share nowait;
   if not found then return null; end if;
 
+  if r.follow_up_enabled is distinct from p_follow or r.follow_up_step not between 0 and 2 or
+      exists(select from legacy_dispatch.receipts where lead_id=p_lead and step>=r.follow_up_step)
+    then return null; end if;
+  if r.follow_up_step=0 then
+    if p_due is not null or r.sent_at is not null or r.gmail_message_id is not null
+      or r.gmail_thread_id is not null then return null; end if;
+  elsif not p_follow or not exists (
+    select from legacy_dispatch.receipts where lead_id=p_lead and step=r.follow_up_step-1
+      and actor=p_actor and approved_at=r.approved_at and project_id=p_project
+      and recipient=lower(p_recipient) and sender=p_sender
+      and message_id=r.gmail_message_id and thread_id=r.gmail_thread_id
+      and due_at=p_due and due_at<=clock_timestamp()
+  ) then return null; end if;
+
   -- A competing receipt may have committed since the Edge policy check.
   policy:=public.phase3_presend_check(array[p_lead],p_sender,false,'reserve_legacy_dispatch',0);
   if policy->'pass' is distinct from 'true'::jsonb or policy->'daily_cap' is distinct from '60'::jsonb
@@ -88,8 +126,8 @@ begin
         and c.direction='outbound' and c.channel='email' and c.status='sent' and c.occurred_at=l.sent_at)
   ) deliveries;
   if used>=60 or p_day<>date_trunc('day',clock_timestamp(),'Europe/London') then return null; end if;
-  insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step)
-    values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step)
+  insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step,approved_at,follow_requested)
+    values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step,r.approved_at,p_follow)
     on conflict do nothing returning ticket into token;
   return token;
 end $$;
@@ -110,6 +148,7 @@ begin
     and project_id=pending.project_id and lower(sender_email)=pending.sender
     and lower(recipient_email)=pending.recipient and updated_by=pending.actor
     and approved_by=pending.actor and send_claimed_at is null and send_error is null
+    and approved_at=pending.approved_at and follow_up_enabled=pending.follow_requested
     and updated_at>=pending.claimed_at for update nowait;
   if not found then return false; end if;
   if p_message is null then
@@ -131,10 +170,22 @@ begin
       and created_by=pending.actor and project_id=pending.project_id)
     then return false;
   end if;
+  if p_message is not null then
+    if pending.follow_requested and pending.claimed_step<2 then
+      if nullif(trim(lead.gmail_thread_id),'') is null or lead.next_follow_up_at is null
+        or lead.next_follow_up_at<pending.claimed_at+interval '120 hours'
+        then return false; end if;
+    elsif lead.next_follow_up_at is not null then return false;
+    end if;
+    insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,
+      project_id,message_id,thread_id,due_at)
+      values(lead.id,pending.claimed_step,pending.actor,pending.approved_at,pending.sender,
+        pending.recipient,pending.project_id,p_message,lead.gmail_thread_id,lead.next_follow_up_at);
+  end if;
   delete from legacy_dispatch.pending where ticket=p_ticket;
   return found;
 end $$;
-revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text),
+revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz),
   public.finish_legacy_dispatch(uuid,text) from public,anon,authenticated;
-grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text),
+grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz),
   public.finish_legacy_dispatch(uuid,text) to service_role;

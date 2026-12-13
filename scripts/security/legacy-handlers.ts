@@ -117,10 +117,10 @@ await table('outreach_mailbox_state','POST',{mailbox_email:sender,connected_by:a
 const revision=new Date().toISOString();
 const [lead]=await table('outreach_leads?project_id=eq.site1446&status=eq.queued','PATCH',{
   sender_email:sender,status:'approved',approved_by:actor,approved_at:revision,updated_by:actor,
-  updated_at:revision,attio_record_id:'fictional',attio_synced_at:revision,follow_up_enabled:false,
+  updated_at:revision,attio_record_id:'fictional',attio_synced_at:revision,follow_up_enabled:true,
 });
 assert.equal(lead.recipient_email,'buyer1446@example.test');
-const body=JSON.stringify({lead_id:lead.id,mode:'initial',revision:lead.updated_at,approval:await approvalDigest(lead)});
+const body=JSON.stringify({lead_id:lead.id,mode:'initial',revision:lead.updated_at,approval:await approvalDigest(lead),follow_up:true});
 const send=()=>handlers[1](new Request(api,{method:'POST',headers:{Authorization:'Bearer fixture'},body}));
 await table('ccs_projects?project_id=eq.site1446','PATCH',{marker_email:'replacement@example.test'});
 const stale=await handlers[2](new Request(api,{method:'POST',headers:{Authorization:'Bearer fixture'},body}));
@@ -144,11 +144,9 @@ console.error('PASS one simulated submission, one stored receipt, replay held');
 
 // Make the previous contact old enough to follow up. A missing receipt
 // must leave a hold, not another sent row or a retryable job.
-const older=new Date(Date.now()-7*86400000).toISOString();
-await table('outreach_communications?provider_message_id=eq.fixture-receipt','PATCH',{occurred_at:older});
-const [due]=await table('outreach_leads?id=eq.'+lead.id,'PATCH',{
-  sent_at:older,next_follow_up_at:stamp,follow_up_enabled:true,updated_at:new Date().toISOString(),
-});
+assert(Date.parse(outcome.next_follow_up_at)>Date.now());
+console.log(JSON.stringify({advance:true}));
+const [due]=await table('outreach_leads?id=eq.'+lead.id);
 const follow=()=>handlers[1](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'dispatch-only'},
   body:JSON.stringify({mode:'followup',lead_id:due.id,revision:due.updated_at,step:0})}));
 const missing=await follow();

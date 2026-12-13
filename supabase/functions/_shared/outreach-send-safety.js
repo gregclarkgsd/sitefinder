@@ -113,6 +113,7 @@ export async function reserveLegacyDispatch(db, claim, sender, start, actor, con
     const {data,error} = await db.rpc('reserve_legacy_dispatch', {
       p_lead:claim.lead.id, p_claim:claim.claimedAt, p_version:claim.version,
       p_project:claim.lead.project_id, p_recipient:claim.lead.recipient_email,
+      p_follow:claim.lead.follow_up_enabled, p_due:claim.previous.next_follow_up_at,
       p_sender:sender, p_day:start, p_actor:actor, p_connected:connectedAt,
     });
     return !error && typeof data==='string' &&

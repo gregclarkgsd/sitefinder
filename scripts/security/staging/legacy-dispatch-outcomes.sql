@@ -39,11 +39,20 @@ begin
   -- Simulate a follow-up after an older first send. The old receipt must
   -- not close the new reservation. Its first-touch time stays unchanged.
   update public.outreach_leads set sent_at=now()-interval '10 days',
-    gmail_message_id='first', follow_up_step=1 where project_id='dispatch'||other;
+    gmail_message_id='first',gmail_thread_id='thread',follow_up_step=1 where project_id='dispatch'||other;
+  if fixture.attempt(other) then raise exception 'Legacy default allowed follow-up'; end if;
+  insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,project_id,message_id,thread_id,due_at)
+    select id,0,approved_by,approved_at,sender_email,recipient_email,project_id,'first','thread',now()-interval '5 days'
+    from public.outreach_leads where project_id='dispatch'||other;
+  update public.outreach_leads set gmail_thread_id='other' where project_id='dispatch'||other;
+  if fixture.attempt(other) then raise exception 'Missed changed thread'; end if;
+  update public.outreach_leads set gmail_thread_id='thread',follow_up_enabled=false where project_id='dispatch'||other;
+  if fixture.attempt(other) then raise exception 'Missed withdrawn sequence'; end if;
+  update public.outreach_leads set follow_up_enabled=true where project_id='dispatch'||other;
   if fixture.attempt(other) is not true then raise exception 'Expected replacement'; end if;
   select * into strict hold from legacy_dispatch.pending;
   update public.outreach_leads set status='sent',send_claimed_at=null,
-    gmail_message_id='second',updated_at=now() where id=hold.lead_id;
+    gmail_message_id='second',next_follow_up_at=now()+interval '120 hours',updated_at=now() where id=hold.lead_id;
   if public.finish_legacy_dispatch(hold.ticket,'second') or public.finish_legacy_dispatch(hold.ticket,null)
     then raise exception 'Missing communication allowed release'; end if;
   insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,
@@ -53,6 +62,8 @@ begin
   if public.finish_legacy_dispatch(hold.ticket,'first') then raise exception 'Stale message'; end if;
   if not public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Receipt rejected'; end if;
   if public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Replayed message'; end if;
+  if not exists(select from legacy_dispatch.receipts where lead_id=hold.lead_id and step=1
+    and message_id='second' and due_at=now()+interval '120 hours') then raise exception 'Missing next step'; end if;
   if exists(select from legacy_dispatch.pending) then raise exception 'Remaining reservation'; end if;
   select substring(project_id from '[0-9]+$')::int into strict other
     from public.outreach_leads where status='sending' order by project_id limit 1;

@@ -51,14 +51,29 @@ my $response=HTTP::Tiny->new(timeout=>20,max_redirect=>0)->request(
 print encode_json({status=>$response->{status}, headers=>$response->{headers},
   body=>$response->{content}});
 `;
-async function exercise(pg) {
+async function exercise(pg,sql) {
   const child = spawn('deno',['run','--no-prompt','--cached-only','--frozen',
     'scripts/security/legacy-handlers.ts'],{stdio:['pipe','pipe','inherit'],timeout:120000});
   const done = once(child,'close');
   let largest = 0;
+  let advanced = false;
   try {
     for await (const line of createInterface({input:child.stdout})) {
-      const {method,path,headers,body} = JSON.parse(line);
+      const {method,path,headers,body,advance} = JSON.parse(line);
+      if(advance===true){
+        assert.equal(advanced,false);
+        // Only shift a verified, already scheduled receipt in this
+        // temporary database. The child cannot supply SQL or a timestamp.
+        assert.equal(sql(`select count(*) from legacy_dispatch.receipts r
+          join public.outreach_leads l on l.id=r.lead_id and l.next_follow_up_at=r.due_at
+          where r.step=0 and r.message_id='fixture-receipt' and r.due_at=l.sent_at+interval '120 hours'`),'1');
+        sql(`update legacy_dispatch.receipts set due_at=due_at-interval '168 hours';
+          update public.outreach_leads set sent_at=sent_at-interval '168 hours',
+            next_follow_up_at=next_follow_up_at-interval '168 hours';
+          update public.outreach_communications set occurred_at=occurred_at-interval '168 hours';`);
+        advanced=true;
+        continue;
+      }
       assert.match(method,/^(GET|POST|HEAD|PATCH)$/);
       assert.match(path,/^\/[a-z_]+(?:\/[a-z0-9_]+)?(?:\?[^\s#]*)?$/);
       const allowed = Object.fromEntries(Object.entries(headers).filter(([name])=>
@@ -70,6 +85,7 @@ async function exercise(pg) {
       child.stdin.write(reply+'\n');
     }
     assert.deepEqual(await done,[0,null]);
+    assert(advanced);
     console.log('PASS largest request:',largest,'bytes');
   } finally {
     child.stdin.end();
@@ -107,7 +123,7 @@ try {
     console.error(docker(['logs','--tail','10',rest]));
     throw err;
   }
-  await exercise(pg);
+  await exercise(pg,sql);
   assert.equal(sql("select count(*) from public.ccs_sync_runs where status='completed'"),'3');
   assert.equal(sql('select count(*) from public.ccs_projects p join public.ccs_project_schedule s using(project_id) where p.is_active and s.is_active'),'1446');
   assert.equal(sql('select count(*) from public.outreach_communications'),'1');

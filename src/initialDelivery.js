@@ -25,7 +25,7 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
       updated_at: receipt.revision,
     };
     const {data,error} = await invoke('send-approved-outreach', {
-      body: {...request, revision:receipt.revision, mode:'initial'},
+      body: {...request, revision:receipt.revision, mode:'initial',follow_up:reviewed.follow_up_enabled},
     });
     const result = error?.context ? await error.context.clone().json() : data;
     if (result?.lead_id === reviewed.id && result.reconciliation_required === true) {

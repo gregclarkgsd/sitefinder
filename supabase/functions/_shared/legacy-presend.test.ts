@@ -44,8 +44,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
       const lead = follow ? {...base,status:'sent',sent_at:'2000-01-01T00:00:00Z',
         gmail_message_id:'first',gmail_thread_id:'thread',next_follow_up_at:stamp} : base;
       const body = {lead_id:base.id,revision:stamp,...(follow
-        ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base)})};
-      for (const scenario of ['new_contact','new_contractor','late_contact','dry_run','lead_ids','revoked','banned','other_sender','other_owner',
+        ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base),follow_up:true})};
+      for (const scenario of [...(follow?[]:['new_missing_choice','new_wrong_choice']),'new_contact','new_contractor','late_contact','dry_run','lead_ids','revoked','banned','other_sender','other_owner',
           'late_owner','late_ban','denied','quota','busy','unavailable','unknown',
           'rejected','log_failed','finish_failed','cleared']) {
         env.SITEFINDER_LEGACY_DELIVERY_OPERATORS = scenario==='revoked'?'':actor;
@@ -119,7 +119,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             default: throw Error('Unexpected fixture path');
           }
         };
-        const extra = scenario==='dry_run'?{dry_run:true}:scenario==='lead_ids'?{lead_ids:[base.id]}:{};
+        const extra = scenario==='new_missing_choice'?{follow_up:undefined}:scenario==='new_wrong_choice'?{follow_up:false}:
+          scenario==='dry_run'?{dry_run:true}:scenario==='lead_ids'?{lead_ids:[base.id]}:{};
         const req = new Request('https://fixture.invalid/',{method:'POST',
           headers:follow?{'x-sitefinder-cron-secret':'dispatch-only'}:{Authorization:'Bearer fixture'},
           body:JSON.stringify({...body,...extra})});

@@ -5,7 +5,8 @@ do $$ begin
   if exists(select from (values('anon'),('authenticated')) t(who)
      where has_schema_privilege(who,'legacy_dispatch','usage')
        or has_table_privilege(who,'legacy_dispatch.pending','select,insert,update,delete')
-       or has_function_privilege(who,'public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text)','execute')
+       or has_table_privilege(who,'legacy_dispatch.receipts','select,insert,update,delete')
+       or has_function_privilege(who,'public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz)','execute')
        or has_function_privilege(who,'public.finish_legacy_dispatch(uuid,text)','execute'))
     then raise exception 'Client access to reservation'; end if;
 end $$;
@@ -32,7 +33,8 @@ insert into public.outreach_communications(project_id,direction,channel,status,r
 create function fixture.attempt(n int,day_start timestamptz default date_trunc('day',now(),'Europe/London'))
 returns boolean language sql security invoker set search_path='' as $$
   select public.reserve_legacy_dispatch(l.id,l.send_claimed_at,l.updated_at,l.sender_email,
-    day_start,l.updated_by,m.connected_at,l.project_id,l.recipient_email) is not null
+    day_start,l.updated_by,m.connected_at,l.project_id,l.recipient_email,l.follow_up_enabled,
+    case when l.follow_up_step>0 then now()-interval '5 days' end) is not null
   from public.outreach_leads l join public.outreach_mailbox_state m on m.mailbox_email=l.sender_email
   where l.project_id='dispatch'||n;
 $$;

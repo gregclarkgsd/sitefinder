@@ -13,11 +13,12 @@ test('an explicit policy hold retains the Attio link without suggesting a retry'
     retry_safe:false, reconciliation_required:false, error:'private audit detail'};
   for (const receipt of [blocked, {...blocked,lead_id:'other'}, {...blocked,email_sent:null}]) {
     const calls = [];
-    const outcome = await deliverApprovedDraft(async name => {
+    const outcome = await deliverApprovedDraft(async (name,options) => {
       calls.push(name);
       if (name === 'sync-approved-leads-to-attio') {
         return {data:{ok:true, lead_id:lead.id, attio_record_id:'crm', revision:stamp}};
       }
+      assert.equal(options.body.follow_up,false);
       return {error:{context:Response.json(receipt,{status:409})}};
     },lead,lead);
     assert.deepEqual(calls,['sync-approved-leads-to-attio','send-approved-outreach']);
