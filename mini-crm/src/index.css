@@ -46,6 +46,11 @@
   --orange: #9b5102;
   --teal: #007275;
 }
+/* Drawers can be portalled outside #root. Hide both during reauthorisation
+   without destroying the editor before the access decision returns. */
+body:has(> [data-renewing-session]) > :not([data-renewing-session]) {
+  display: none !important;
+}
 :root.dark {
   --color-background: #171717;
   --color-foreground: #eaeaea;

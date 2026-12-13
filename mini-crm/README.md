@@ -108,10 +108,17 @@ legacy Render URL. No service key, provider credentials or legacy
 client required. Do not point this at the single-company database. No persistent browser
 login: reload requires signing in again. Access is rechecked on tab return.
 
-The minimal hosted fixtures lack first-seen timestamps and outreach history. Leave
-`SITEFINDER_WORKSPACE_HISTORY` unset there. Only enable it with value `enabled` on
-a reviewed **full tenant schema** with complete, tenant-scoped history, tracking, communications,
-leads and suppression tables. Project timestamps use first import, not site start. New views
+When a token renews in the foreground the board and drawers are hidden
+during the role check. Same session, same role: continue editing the note.
+If access changes, reopen the record under the new permissions. Never rely
+on unsaved notes surviving a tab switch, reload, logout or connection loss.
+
+The [dedicated Render service](../deploy/README.md) has a synthetic history
+projection, not imported CRM activity. Leave `SITEFINDER_WORKSPACE_HISTORY`
+unset for basic fixtures. Outside that isolated rehearsal, only enable it on
+a reviewed **full tenant schema** with complete, tenant-scoped history,
+tracking, communications, leads and suppression tables.
+Project timestamps use first import, not site start. New views
 exclude baseline imports. Contact evidence describes logged activity, not permission to send.
 Queued work remains separate. Unknown history goes to review. No write or delivery action.
 

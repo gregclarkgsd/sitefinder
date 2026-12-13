@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Users,
   Plug,
@@ -120,6 +121,7 @@ type Props = {
   stagingLabel?: string;
   accessNotice?: string;
   onSelect?: () => void;
+  renewal?: number;
 };
 export function Register({
   teams,
@@ -131,6 +133,7 @@ export function Register({
   stagingLabel,
   accessNotice,
   onSelect,
+  renewal,
 }: Props) {
   const [id, select] = useState("");
   const team = teams.find((t) => t.id === id);
@@ -177,6 +180,7 @@ export function Register({
     <SidebarProvider className="app">
       <Selected
         key={team.id}
+        renewal={renewal}
         subscribe={subscribe}
         team={team}
         read={read}
@@ -260,6 +264,7 @@ function useFilters() {
 }
 
 function Selected({
+  renewal,
   team,
   read,
   subscribe,
@@ -281,6 +286,33 @@ function Selected({
   const [connection, setConnection] = useState<Connection>("connecting");
   const [pendingUpdate, setPendingUpdate] = useState(false);
   const drawerOpen = useRef(false);
+  // A routine credential renewal should not unmount a valid editor. Check
+  // the role now instead of waiting for the next register heartbeat.
+  const [verified, confirm] = useState(renewal);
+  const checking = verified !== renewal;
+  useEffect(() => {
+    if (!checking) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(10000),
+    ]);
+    async function verify() {
+      const response = await read(team.id, "access", signal);
+      if (!response.ok) throw Error();
+      const current = await response.json();
+      if (current.workspace !== team.id || current.role !== lastRole.current)
+        throw Error();
+      if (!controller.signal.aborted) confirm(renewal);
+    }
+    verify().catch(() => {
+      if (controller.signal.aborted) return;
+      show(null);
+      confirm(renewal);
+      refresh((n) => n + 1);
+    });
+    return () => controller.abort();
+  }, [checking, team.id, read, renewal]);
   const updateDrawer = useCallback(
     (open: boolean) => {
       drawerOpen.current = open;
@@ -372,27 +404,40 @@ function Selected({
       </main>
     );
   return (
-    <Board
-      key={role}
-      role={role}
-      roleChanged={roleChanged}
-      dismissNotice={() => notifyRoleChange(false)}
-      {...{
-        projects,
-        receipt,
-        team,
-        read,
-        change,
-        logout,
-        preview,
-        stagingLabel,
-        filters,
-        connection,
-        pendingUpdate,
-        updateDrawer,
-      }}
-      reload={() => refresh((n) => n + 1)}
-    />
+    <>
+      {checking &&
+        createPortal(
+          <p
+            role="status"
+            data-renewing-session=""
+            className="grid min-h-dvh place-items-center"
+          >
+            Checking workspace access…
+          </p>,
+          document.body,
+        )}
+      <Board
+        key={role}
+        role={role}
+        roleChanged={roleChanged}
+        dismissNotice={() => notifyRoleChange(false)}
+        {...{
+          projects,
+          receipt,
+          team,
+          read,
+          change,
+          logout,
+          preview,
+          stagingLabel,
+          filters,
+          connection,
+          pendingUpdate,
+          updateDrawer,
+        }}
+        reload={() => refresh((n) => n + 1)}
+      />
+    </>
   );
 }
 

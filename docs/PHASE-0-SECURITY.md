@@ -411,6 +411,33 @@ Both local worker fixtures rejected foreign approvals, unlabelled manifests,
 same-ID domain substitutions and an approval change during the claim. No
 live providers tested. Sandbox permissions are outstanding.
 
+### Foreground session renewal · 13 December 01:10 UTC
+
+Local signed-in build only. A changed access token previously cleared the
+picker and editor on every renewal. The browser uses the Supabase
+[session ID](https://supabase.com/docs/guides/auth/sessions) for UI continuity
+only. The [auth callback](https://supabase.com/docs/reference/javascript/auth-onauthstatechange)
+does not issue queries. Membership and the selected role are re-read
+separately. Missing session identity forces a fresh picker. No change to
+token lifetime, server authorisation, DB grants or browser storage.
+
+Reproduction: build the standard workspace UI, intercept all browser
+requests with synthetic responses and block sockets. For both admins sign
+in with a 110-second fixture session, open project 42, edit a note and
+advance the browser clock 31 seconds. Return a new token for the same
+user and session, hold /api/workspace/access and verify the editor is
+hidden. Release matching role and workspace. Both drafts survived and
+the explicit save used the new token once. Repeat with downgrade (Alder),
+removal (Birch), different session ID for the same user (Alder), or a
+mismatched access response (Birch): no draft or save survived.
+
+For delayed responses advance 24 seconds before opening the drawer, then
+7.5 seconds with the request outstanding. Return 401 from the old request
+after renewal. Alder's detail GET retried with fresh credentials. Birch's
+note PUT was not replayed; the app showed the unconfirmed result, re-read
+the note and kept the draft. These are browser/SDK scenarios with mocked
+transport; live expiry, Realtime and storage are separate gates.
+
 ### Remaining release gates
 
 1. Check the next scheduled import and cache freshness. Repeat signed-in

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   createClient,
@@ -94,10 +100,35 @@ function SignIn({
   );
 }
 
+// UI continuity only. The server still authorises each request. Never carry
+// selection or drafts into another login, including one for the same user.
+function sessionIdentity(session: Session) {
+  try {
+    const payload = session.access_token.split(".")[1];
+    const { sub, session_id } = JSON.parse(
+      atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    if (
+      sub === session.user.id &&
+      typeof session_id === "string" &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(session_id)
+    )
+      return sub + ":" + session_id;
+  } catch {
+    /* Unknown session: start with a blank picker. */
+  }
+  return crypto.randomUUID();
+}
+
 function App({ db }: { db: SupabaseClient }) {
   const signedOut = useRef(true);
   const sessionToken = useRef("");
-  const [session, setSession] = useState<Session | null>(null);
+  const [login, setLogin] = useState<{
+    session: Session;
+    key: string;
+    renewal: number;
+  } | null>(null);
+  const session = login?.session;
   const [notice, setNotice] = useState("");
   const [closing, setClosing] = useState(false);
   const end = useCallback(
@@ -106,7 +137,7 @@ function App({ db }: { db: SupabaseClient }) {
       signedOut.current = true;
       const token = sessionToken.current;
       sessionToken.current = "";
-      setSession(null);
+      setLogin(null);
       setNotice(message);
       setClosing(true);
       const release =
@@ -146,14 +177,19 @@ function App({ db }: { db: SupabaseClient }) {
       if (event === "SIGNED_OUT") {
         signedOut.current = true;
         sessionToken.current = "";
-        setSession(null);
+        setLogin(null);
       } else if (
         !signedOut.current &&
         next?.expires_at &&
         next.expires_at * 1000 > Date.now()
       ) {
         sessionToken.current = next.access_token;
-        setSession(next);
+        const key = sessionIdentity(next);
+        setLogin((previous) =>
+          previous?.session.access_token === next.access_token
+            ? previous
+            : { session: next, key, renewal: (previous?.renewal ?? 0) + 1 },
+        );
       }
     });
     const hide = () => void end("Session closed. Sign in again.");
@@ -167,7 +203,8 @@ function App({ db }: { db: SupabaseClient }) {
     if (!session) return;
     const until = (session.expires_at ?? 0) * 1000;
     const expire = () => {
-      if (Date.now() >= until) void end("Session expired. Sign in again.");
+      if (sessionToken.current === session.access_token && Date.now() >= until)
+        void end("Session expired. Sign in again.");
     };
     const timer = setTimeout(expire, Math.max(0, until - Date.now()) + 10);
     document.addEventListener("visibilitychange", expire);
@@ -177,8 +214,14 @@ function App({ db }: { db: SupabaseClient }) {
     };
   }, [session, end]);
   if (closing) return <p role="status">Signing out…</p>;
-  return session ? (
-    <Workspace key={session.user.id} session={session} db={db} end={end} />
+  return login ? (
+    <Workspace
+      key={login.key}
+      session={login.session}
+      renewal={login.renewal}
+      db={db}
+      end={end}
+    />
   ) : (
     <SignIn
       db={db}
@@ -194,10 +237,12 @@ function App({ db }: { db: SupabaseClient }) {
 function Workspace({
   db,
   session,
+  renewal,
   end,
 }: {
   db: SupabaseClient;
   session: Session;
+  renewal: number;
   end: (s: string, explicitLogout?: boolean) => Promise<void>;
 }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
@@ -205,14 +250,53 @@ function Workspace({
   const [failed, setFailed] = useState(false);
   const [revision, retry] = useState(0);
   const token = session.access_token;
-  const handleAccess = useCallback(
-    (team: string, response: Response, signal: AbortSignal) => {
-      if (signal.aborted) return;
-      if (response.status === 401) void end("Session ended. Sign in again.");
-      else if (response.status === 403) {
-        setDeniedTeam(team);
-        setTeams(null);
-        retry((n) => n + 1);
+  const bearer = useRef(token);
+  useLayoutEffect(() => {
+    bearer.current = token;
+    return () => {
+      bearer.current = "";
+    };
+  }, [token]);
+  // Only an idempotent read can be repeated after a credential change.
+  // In particular, never resend a review, pairing action or note save.
+  const workspaceRequest = useCallback(
+    async (
+      team: string,
+      route: string,
+      signal: AbortSignal,
+      method = "GET",
+      body?: string,
+    ) => {
+      for (let attempt = 0; ; attempt++) {
+        signal.throwIfAborted();
+        const current = bearer.current;
+        if (!current) throw Error("Session closed");
+        const response = await fetch("/api/" + route, {
+          method,
+          signal,
+          body,
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            ...(body ? { "Content-Type": "application/json" } : {}),
+            Authorization: "Bearer " + current,
+            "X-SiteFinder-Workspace": team,
+          },
+        });
+        signal.throwIfAborted();
+        if (!bearer.current) throw Error("Session closed");
+        if (current !== bearer.current) {
+          if (method !== "GET") return response;
+          if (attempt === 0) continue;
+          throw Error("Session changed");
+        }
+        if (response.status === 401) void end("Session ended. Sign in again.");
+        else if (response.status === 403) {
+          setDeniedTeam(team);
+          setTeams(null);
+          retry((n) => n + 1);
+        }
+        return response;
       }
     },
     [end],
@@ -272,53 +356,57 @@ function Workspace({
   );
   useEffect(() => {
     const request = new AbortController();
-    setTeams(null);
     setFailed(false);
     async function load() {
       const { data, error } = await db
         .from("tenants")
         .select("id,name")
         .order("name")
-        .abortSignal(request.signal);
+        .abortSignal(
+          AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+        );
       if (request.signal.aborted) return;
-      if (error || !data) setFailed(true);
-      else
-        setTeams(
-          data.map(({ id, name }): Team => ({
-            id,
-            name,
-            syntheticFile,
-            async review(candidate, decision, signal) {
-              if (
-                !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(candidate)
-              )
-                throw Error();
-              const response = await fetch(
-                "/api/research/candidates/" + candidate + "/review",
-                {
-                  method: "POST",
-                  headers: {
-                    Authorization: "Bearer " + token,
-                    "X-SiteFinder-Workspace": id,
-                    "Content-Type": "application/json",
-                  },
-                  signal,
-                  redirect: "error",
-                  cache: "no-store",
-                  body: JSON.stringify({ decision }),
+      if (error || !data) {
+        setTeams(null);
+        setFailed(true);
+      } else
+        setTeams((previous) =>
+          previous &&
+          previous.length === data.length &&
+          previous.every(
+            (team, i) => team.id === data[i].id && team.name === data[i].name,
+          )
+            ? previous
+            : data.map(({ id, name }): Team => ({
+                id,
+                name,
+                syntheticFile,
+                async review(candidate, decision, signal) {
+                  if (
+                    !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(
+                      candidate,
+                    )
+                  )
+                    throw Error();
+                  return workspaceRequest(
+                    id,
+                    "research/candidates/" + candidate + "/review",
+                    signal,
+                    "POST",
+                    JSON.stringify({ decision }),
+                  );
                 },
-              );
-              handleAccess(id, response, signal);
-              return response;
-            },
-          })),
+              })),
         );
     }
     load().catch(() => {
-      if (!request.signal.aborted) setFailed(true);
+      if (!request.signal.aborted) {
+        setTeams(null);
+        setFailed(true);
+      }
     });
     return () => request.abort();
-  }, [db, token, revision, handleAccess]);
+  }, [db, token, revision, workspaceRequest]);
   const read = useCallback<import("./projects").Read>(
     async (team, path, signal, edit) => {
       if (
@@ -330,28 +418,22 @@ function Workspace({
       )
         throw Error("Invalid selection");
       const route = path.startsWith("projects") ? path : "workspace/" + path;
-      const result = await fetch("/api/" + route, {
-        method: edit
-          ? "PUT"
-          : path.endsWith("/compare") ||
-              path.endsWith("/verify") ||
-              path.includes("/pair/")
-            ? "POST"
-            : "GET",
-        body: edit ? JSON.stringify(edit) : undefined,
-        cache: "no-store",
-        redirect: "error",
+      const method = edit
+        ? "PUT"
+        : path.endsWith("/compare") ||
+            path.endsWith("/verify") ||
+            path.includes("/pair/")
+          ? "POST"
+          : "GET";
+      return workspaceRequest(
+        team,
+        route,
         signal,
-        headers: {
-          ...(edit ? { "Content-Type": "application/json" } : {}),
-          Authorization: "Bearer " + token,
-          "X-SiteFinder-Workspace": team,
-        },
-      });
-      handleAccess(team, result, signal);
-      return result;
+        method,
+        edit ? JSON.stringify(edit) : undefined,
+      );
     },
-    [token, teams, handleAccess],
+    [teams, workspaceRequest],
   );
   const logout = () => void end("Signed out.", true);
   if (!teams?.length)
@@ -377,6 +459,7 @@ function Workspace({
   return (
     <Register
       teams={teams}
+      renewal={renewal}
       read={read}
       logout={logout}
       subscribe={subscribe}
