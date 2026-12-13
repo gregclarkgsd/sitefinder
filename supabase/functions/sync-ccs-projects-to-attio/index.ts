@@ -1,6 +1,6 @@
 import { programmeEstimate } from '../_shared/programme.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
-import { ccsIdentityIndex } from '../_shared/sync-safety.js';
+import { ccsIdentityIndex, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -72,6 +72,7 @@ type ProjectRow = {
   summary: string | null;
   last_visit_date: string | null;
   detail_last_checked_at: string | null;
+  detail_error: string | null;
   detail_data: JsonRecord | null;
   ccs_project_enrichment?: Enrichment | Enrichment[] | null;
 };
@@ -1021,7 +1022,7 @@ async function loadProjects(db: DbClient, scope: Selection) {
     latitude, longitude, first_seen_at, last_seen_at, last_changed_at,
     is_active, source_data, address, site_manager_name, site_manager_job_title,
     site_manager_phone, marker_email, site_start_date, site_end_date, site_closed,
-    summary, last_visit_date, detail_last_checked_at, detail_data,
+    summary, last_visit_date, detail_last_checked_at, detail_error, detail_data,
     ccs_project_enrichment (*)
   `).order('project_id');
 
@@ -1087,6 +1088,9 @@ Deno.serve(async (req: Request) => {
     if (scope && !projects.length) {
       return json({ok:true, requested:0, synced:0, failed:0,
         failures:[], warnings:[], next_offset:null, complete:true});
+    }
+    if (scope && !await latestImportCovers(db, projects)) {
+      return json({error:'Site details need rechecking. No projects in this batch were synced.'}, 409);
     }
     const objects = await attio.listObjects();
     const projectObject = objects.find(object =>

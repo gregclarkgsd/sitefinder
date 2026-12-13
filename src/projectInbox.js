@@ -109,6 +109,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
     manual:tracking[Id]?.stage==='contacted',
+    checkSite:history[Id]?.checkSite,
     closed:SiteClosed===true || history[Id]?.site_closed===true,
     disposition:history[Id]?.outreach_disposition,
     review:['won','lost','quoting'].includes(tracking[Id]?.stage),
@@ -144,6 +145,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
         r.disposition==='dead'?'Opportunity closed':'Manual review';
       return [id,{group:'review',label,contacted:Boolean(evidence)}];
     }
+    if (r.checkSite) return [id,{group:'review',label:'Check site details',contacted:Boolean(evidence)}];
     if (r.review) return [id,{group:'review',label:evidence?evidence+' · Review':'Check history',contacted:Boolean(evidence)}];
     if (evidence) return [id,{group:'contacted',label:evidence}];
     if (r.queued) return [id,{group:'queued',label:'In queue'}];

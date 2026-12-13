@@ -34,6 +34,52 @@ export function alignCcsMarkers(markers, keys) {
   });
 }
 
+// A 200 can still be an error envelope or another site's record. Do not
+// include source content (including contacts) in the stored error.
+export function validSiteDetail(detail, projectId) {
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail) ||
+      typeof detail.SiteClosed !== 'boolean' || detail.error || detail.Error) return false;
+  const ids = ['Id','SiteId','SiteID'].filter(key => Object.hasOwn(detail,key));
+  return ids.length > 0 && ids.every(key => {
+    const value = detail[key];
+    if (typeof value !== 'string' && !Number.isSafeInteger(value)) return false;
+    if (!value) return false;
+    return /^(?:site)?\d+$/i.test(String(value)) &&
+      canonicalCcsSiteId(value) === canonicalCcsSiteId(projectId);
+  });
+}
+
+// Legacy imports stamp last_seen_at and detail_last_checked_at together
+// on success. A retained snapshot is evidence, not a new site check.
+export function checkedInLatestObservation(project) {
+  const observed = Date.parse(project?.last_seen_at);
+  const now = Date.now();
+  return project?.detail_error === null &&
+    observed <= now && now - observed <= 36 * 60 * 60 * 1000 &&
+    Date.parse(project.detail_last_checked_at) === observed;
+}
+
+export function canContactSite(project) {
+  return checkedInLatestObservation(project) && project.is_active === true &&
+    project.site_closed === false && project.outreach_disposition === 'open';
+}
+
+// Even a recent site check may belong to an earlier import if a later
+// attempt stopped before writing projects. Don't hand it to a provider.
+export function importCoversSite(run, project, now = Date.now()) {
+  if (run?.status !== 'completed') return false;
+  const seen = Date.parse(project?.last_seen_at), end = Date.parse(run.completed_at);
+  return Date.parse(run.started_at) <= seen && seen <= end && end <= now;
+}
+
+export async function latestImportCovers(db, projects) {
+  if (!projects.length || !projects.every(checkedInLatestObservation)) return false;
+  const {data, error} = await db.from('ccs_sync_runs')
+    .select('status,started_at,completed_at')
+    .order('id',{ascending:false}).limit(1).maybeSingle();
+  return !error && projects.every(project => importCoversSite(data, project));
+}
+
 export function assertSafeCcsFeedSnapshot(markerFeed, targetProjectCount, activeProjectCount) {
   if (!Array.isArray(markerFeed)) {
     throw new Error('CCS marker feed did not return an array');

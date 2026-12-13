@@ -36,6 +36,6 @@ export function ProjectInbox({filters,counts,onChange,reviewedAt,onReview,canRev
       <span>{filters.view==='new'?'After initial import · no contact logged in SiteFinder':
         reviewedAt&&filters.period!=='review'?'Last review on this device: '+new Date(reviewedAt).toLocaleDateString('en-GB',{timeZone:'Europe/London'}):'Newest first · SiteFinder history only'}</span>
     </div>
-    {filters.period==='review'&&<p className="review-time">Reviewed on this device: {new Date(reviewedAt).toLocaleString('en-GB',{timeZone:'Europe/London'})} London time</p>}
+    {filters.period==='review'&&<p className="review-time">Reviewed through: {new Date(reviewedAt).toLocaleString('en-GB',{timeZone:'Europe/London'})} London time · this device</p>}
   </section>;
 }

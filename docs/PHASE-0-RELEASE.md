@@ -27,6 +27,48 @@ now shows internal dates without enabling outreach. Both are local only.
 Still missing: real source and ownership approval, authorised masked
 restore and full reconciliation, and verification of the new build on staging.
 
+## Legacy register and import continuity · 13 December 01:49 UTC · local only
+
+Do not publish these changes with the workspace deployment. Before a legacy
+rollout, verify an authorised, masked CCS response contains a boolean
+SiteClosed and an unambiguous site number (Id, SiteId or SiteID). This
+is a proposed fail-closed contract, **not validated against live CCS**.
+If no detail validates, fail the run before changing projects or schedules.
+On partial failure retain the earlier raw snapshot and its date for review;
+do not copy old contacts into current fields, mark the site checked or
+automatically hand it off. Earlier programme dates may still be displayed.
+Review recovered records manually: unchanged jobs are not automatically
+replayed into Attio, nor should an old queued draft be reused unreviewed.
+
+The legacy app reads the newest attempt by ID, including failed/running
+attempts. Mark reviewed requires a matching completed catalogue with
+complete detail checks; the device cutoff is the import completion time.
+Provider-bound jobs need a check matching the last observation within 36
+hours and within the newest completed run. Recheck after claiming mail.
+This is not a transactional lock: overlapping imports remain a release
+risk. A valid check does not prove recipient identity, permission, feed
+completeness or that a draft is still relevant.
+
+Offline reproduction: build with npm run build. Run the Deno workspace
+boundary command below and node --test with src/registerSafety.test.js,
+src/projectRecords.test.js, server-access.test.js and
+supabase/functions/_shared/sync-safety.test.js. Build, boundary and 12
+Node cases passed. Additional in-memory walkthrough (fetch intercepted,
+no network grants, dummy credentials, mock database, no provider):
+
+- Feed London markers 42–44. Return valid #42, #42 again for #43
+  (previously checked), and 503 for #44. One verified detail, two
+  errors, only #42 selected for simulated Attio; no previous #43 email
+  promoted to current contact. All 503s: failed run only, no catalogue,
+  schedule or provider write.
+- Use a fresh open site, reviewed lead and matching draft digest.
+  Running attempt, failed attempt, detail error and a check from the
+  previous run each returned 409 before provider access on all three
+  routes (project sync, lead handoff and email).
+- The register distinguished complete, running, failed, partial,
+  mismatched and unreadable imports. Only the matching complete example
+  showed No contact logged and allowed a clean review cutoff.
+
 ## Legacy importer and Attio compatibility · review only
 
 The 13 December staging release did not deploy any Edge functions.

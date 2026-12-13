@@ -1,6 +1,7 @@
 import { stillConnected, verifiedGmailToken } from '../_shared/legacy-gmail-identity.ts';
 import { approvalDigest, matchesApproval, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
+import { canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
@@ -261,12 +262,12 @@ Deno.serve(async req => {
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
-    .select('*,ccs_projects(is_active,site_closed,outreach_disposition)')
+    .select('*,ccs_projects(is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error)')
     .eq('id', leadId)
     .single();
   if (leadError || !lead) return json({ error: 'Outreach lead not found' }, 404);
   const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
-  if (project?.is_active !== true || project.site_closed !== false || project.outreach_disposition !== 'open')
+  if (!canContactSite(project) || !await latestImportCovers(db,[project]))
     return json({error:'Review the project status before sending'},409);
   const isFollowUp = isCron;
   const actorId = authenticatedUserId || String(lead.approved_by || '');
@@ -390,7 +391,12 @@ Deno.serve(async req => {
   // writer changed a draft without advancing updated_at.
   const check = await db.from('outreach_suppressions')
     .select('id').eq('email', recipient).maybeSingle();
-  if (check.error || check.data || !await stillConnected(db, mailbox) ||
+  const site = await db.from('ccs_projects')
+    .select('is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error')
+    .eq('project_id',lead.project_id).maybeSingle();
+  if (check.error || check.data || site.error || !canContactSite(site.data) ||
+      site.data?.last_seen_at !== project.last_seen_at || !await latestImportCovers(db,[site.data]) ||
+      !await stillConnected(db, mailbox) ||
       claim.lead.attio_record_id !== lead.attio_record_id ||
       claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
     const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';

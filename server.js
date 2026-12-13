@@ -1,6 +1,6 @@
 import express from 'express';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
-import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
+import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex, validSiteDetail } from './supabase/functions/_shared/sync-safety.js';
 import path from 'node:path';
 import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -545,7 +545,9 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
     const response = await fetch(sourceUrl);
     if (!response.ok) throw new Error(`CCS detail feed returned ${response.status}`);
     res.set('Cache-Control', 'private, no-store');
-    res.json({ ...(await response.json()), SourceUrl: sourceUrl });
+    const detail = await response.json().catch(() => null);
+    if (!validSiteDetail(detail,id)) return res.status(502).json({error:'Unverified CCS site detail'});
+    res.json({ ...detail, SourceUrl: sourceUrl });
   } catch (error) { res.status(502).json({ error: error.message }); }
 });
 

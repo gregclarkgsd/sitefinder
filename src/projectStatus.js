@@ -1,4 +1,24 @@
 import { programmeEstimate } from '../supabase/functions/_shared/programme.js';
+import { importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
+
+// The legacy register joins cached markers to a separately loaded nightly
+// snapshot. Only advance the review cutoff for a complete, matching import.
+export function importWarning(run, projects, history, now = Date.now()) {
+  if (run?.status === 'failed') return 'Latest CCS import failed. Some new projects may be missing.';
+  if (run?.status === 'running') return 'CCS import has not finished. Refresh after it completes.';
+  const start = Date.parse(run?.started_at), end = Date.parse(run?.completed_at);
+  if (run?.status !== 'completed' || !(start <= end && end <= now))
+    return 'Latest CCS import could not be verified.';
+  if (now - end > 36*60*60*1000) return 'Last completed CCS import was more than 36 hours ago.';
+  if (run.detail_errors > 0) return `Site checks failed for ${run.detail_errors} of ${run.total_projects} projects. See Needs review.`;
+  if (run.detail_errors !== 0 || run.detail_projects !== run.total_projects ||
+      projects.length !== run.total_projects || projects.some(({Id}) => {
+        const row = history[Id], seen = Date.parse(row?.last_seen_at);
+        return !row?.is_active || row.checkSite || !importCoversSite(run,row,now) ||
+          !(Date.parse(row.first_seen_at) <= seen);
+      })) return 'The feed and imported records do not match yet. Last review has not moved.';
+  return '';
+}
 
 export function recentActivity(meta = {}, now = Date.now()) {
   const first = Date.parse(meta.first_seen_at);

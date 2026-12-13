@@ -7,6 +7,7 @@ import {
   ccsIdentityIndex,
   assertSafeCcsFeedSnapshot,
   isExplicitlyEnabled,
+  validSiteDetail,
 } from '../_shared/sync-safety.js';
 
 const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live/json/sitemarkers.json';
@@ -58,7 +59,9 @@ async function fetchDetail(projectId: string) {
   const id = projectId.replace(/^site/, '');
   const response = await fetch(`${DETAILS}/${id}/null`, { signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(`Detail ${id} returned ${response.status}`);
-  return await response.json() as JsonRecord;
+  const detail = await response.json().catch(() => null);
+  if (!validSiteDetail(detail, projectId)) throw new Error('Unverified CCS site detail');
+  return detail as JsonRecord;
 }
 
 async function concurrentMap<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>) {
@@ -134,6 +137,7 @@ Deno.serve(async request => {
       }
     });
 
+    if (!detailProjects) throw new Error('No verified CCS site details; previous catalogue retained');
     let newProjects = 0;
     let changedProjects = 0;
     const projectsEligibleForAttio: string[] = [];
@@ -143,24 +147,28 @@ Deno.serve(async request => {
       const projectId = String(project.Id);
       const before = previous.get(projectId);
       const payloadHash = await digest(markerFields(project));
-      const detailHash = detail ? await digest(detailFields(detail)) : before?.detail_hash || null;
+      const detailHash = detail && !detailError ? await digest(detailFields(detail)) : before?.detail_hash || null;
       const isNew = !before;
       const markerChanged = Boolean(before && before.payload_hash !== payloadHash);
       const detailChanged = Boolean(before?.detail_hash && detailHash && before.detail_hash !== detailHash);
       const changed = markerChanged || detailChanged;
       if (isNew && !baseline) newProjects++;
       if (changed) changedProjects++;
-      if (!baseline && (isNew || changed)) projectsEligibleForAttio.push(projectId);
+      if (!baseline && !detailError && (isNew || changed))
+        projectsEligibleForAttio.push(projectId);
 
-      const managerName = detail
-        ? [detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' ') || null
+      // Retain the last raw snapshot for reconciliation. Never attach a
+      // previous contact to a changed marker as if it were newly published.
+      const contact = detailError ? null : detail;
+      const managerName = contact
+        ? [contact.SiteManagerFirstName, contact.SiteManagerLastName].filter(Boolean).join(' ') || null
         : null;
       rows.push({
         project_id: projectId,
         project_name: project.Name || projectId,
-        main_contractor: detail?.MainContractor || project.MainContractor || null,
-        client: detail?.Client || project.Client || null,
-        local_authority: detail?.LocalAuthority || project.LaId || null,
+        main_contractor: (!detailError && detail?.MainContractor) || project.MainContractor || null,
+        client: (!detailError && detail?.Client) || project.Client || null,
+        local_authority: (!detailError && detail?.LocalAuthority) || project.LaId || null,
         latitude: project.Latitude || null,
         longitude: project.Longitude || null,
         first_seen_at: before?.first_seen_at || observedAt,
@@ -172,9 +180,9 @@ Deno.serve(async request => {
         source_data: project,
         address: detail?.Address || null,
         site_manager_name: managerName,
-        site_manager_job_title: detail?.SiteManagerJobTitle || null,
-        site_manager_phone: detail?.SiteManagerPhone || null,
-        marker_email: detail?.MarkerEmail || null,
+        site_manager_job_title: contact?.SiteManagerJobTitle || null,
+        site_manager_phone: contact?.SiteManagerPhone || null,
+        marker_email: contact?.MarkerEmail || null,
         site_start_date: detail?.SiteStartDate || null,
         site_end_date: detail?.SiteEndDate || null,
         site_closed: detail?.SiteClosed ?? null,

@@ -2,7 +2,7 @@ import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { matchesApproval, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
-import { canonicalCcsSiteId } from '../_shared/sync-safety.js';
+import { canonicalCcsSiteId, canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 
 const ATTIO_API = 'https://api.attio.com/v2';
 const SITEFINDER_URL = 'https://gsd-sitefinder.onrender.com';
@@ -227,7 +227,8 @@ Deno.serve(async (req: Request) => {
       last_reply_at, last_bounce_at, last_unsubscribe_at, reply_message_id, reply_outcome,
       send_claimed_at, send_error,
       ccs_projects (
-        is_active, site_closed, outreach_disposition, main_contractor, client, local_authority, address,
+        is_active, site_closed, outreach_disposition, last_seen_at, detail_last_checked_at, detail_error,
+        main_contractor, client, local_authority, address,
         site_manager_name, site_manager_phone, marker_email,
         site_start_date, site_end_date, summary
       )
@@ -247,7 +248,7 @@ Deno.serve(async (req: Request) => {
     .eq('follow_up_step', 0));
   try {
     const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
-    if (project?.is_active !== true || project.site_closed !== false || project.outreach_disposition !== 'open')
+    if (!canContactSite(project) || !await latestImportCovers(db,[project]))
       return json({error:'Review the project status before syncing this lead'},409);
     const email = normaliseEmail(lead.recipient_email);
     const {data: suppression, error: unavailable} = await db.from('outreach_suppressions')

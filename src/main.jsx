@@ -11,7 +11,7 @@ import { canSendInitial } from './outreachState';
 import { apiFetch } from './api';
 import { projectSession, loadProjectFeed, latestRequest } from './projectSession';
 import { projectHistory, teamRecords, outreachRecords, communicationHistory } from './projectData';
-import { currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
+import { importWarning, currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
 import { supabase } from './supabase';
 import { projectIdFromSearch, projectSearchUrl } from './projectLinks';
 import { requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
@@ -143,13 +143,15 @@ function App({session,cloudEnabled}){
         })));
       } else setProjects(records?newestFirst(feed.projects,records.history):feed.projects);
       if (records) {
-        setHistory(records.history);
+        const missing = feed.projects.filter(p => !records.history[p.Id]);
+        setHistory(missing.length ? {...records.history,
+          ...Object.fromEntries(missing.map(p => [p.Id,{checkSite:true}]))} : records.history);
         setSyncStatus(records.sync);
         setAttioLinks(records.links);
         setEnrichment(records.enrichment);
       }
       setFeedStale(feed.stale);
-      setLoadedAt(started);
+      setLoadedAt(records ? Date.parse(records.sync?.completed_at) : started);
       setPage(1);
     } catch {
       if (signal.aborted) return;
@@ -256,7 +258,7 @@ function App({session,cloudEnabled}){
   useEffect(()=>setPage(p=>Math.min(p,totalPages)),[totalPages]);
   const shown=visibleProjects.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE);
   const contractorStats=useMemo(()=>Object.values(projects.reduce((acc,p)=>{const name=value(p.MainContractor,'Unknown contractor');if(!acc[name])acc[name]={name,count:0,locations:new Set(),saved:0};acc[name].count++;if(p.LaId)acc[name].locations.add(p.LaId);if(saved.has(p.Id))acc[name].saved++;return acc},{})).sort((a,b)=>b.count-a.count),[projects,saved]);
-  const syncIsStale=syncStatus&&Date.now()-new Date(syncStatus.completed_at).getTime()>36*60*60*1000;
+  const importIssue=cloudEnabled&&!loading&&projects.length>0?importWarning(syncStatus,projects,history):'';
 
   const open=useCallback(async (p,{updateUrl=true}={})=>{
     const signal=requests.detail.start();
@@ -305,6 +307,10 @@ function App({session,cloudEnabled}){
     const existing=outreachLeads.find(lead=>lead.project_id===p.Id);
     setOutreachFocusProjectId(p.Id);
     if(existing){goToView('outreach');return true}
+    if(cloudEnabled && history[p.Id]?.checkSite!==false){
+      setError('Check the imported site details before adding to outreach.');
+      return false;
+    }
     const contactName=[record.SiteManagerFirstName,record.SiteManagerLastName].filter(Boolean).join(' ')||null;
     const company=value(record.MainContractor||p.MainContractor,'your team');
     const row={id:crypto.randomUUID(),project_id:p.Id,project_name:p.Name,recipient_email:record.MarkerEmail||null,recipient_name:contactName,company_name:company,status:'queued',email_subject:`Painting and decorating support for ${p.Name}`,email_body:`Hi${contactName?` ${contactName.split(' ')[0]}`:''},\n\nI’m getting in touch from GSD Painting & Decorating regarding ${p.Name}.\n\nWe support main contractors with commercial painting and decorating packages across London and the Home Counties. If this package is still available, we would welcome the opportunity to introduce GSD and understand your requirements.\n\nWould you be the right person to speak with?\n\nKind regards,\nSam\nGSD Painting & Decorating`,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
@@ -333,6 +339,8 @@ function App({session,cloudEnabled}){
   };
   const approveAndSendOutreach=async(lead,changes)=>{
     if(!outreachReady||!canSendInitial(lead))return {ok:false,sent:false,approved:false,error:'This outreach status is not eligible for an initial email.'};
+    if(cloudEnabled && history[lead.project_id]?.checkSite!==false)
+      return {ok:false,sent:false,approved:false,error:'Check the imported site details before approval.'};
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
     if(!cloudEnabled)return {ok:true,sent:false,approved:true};
@@ -376,11 +384,10 @@ function App({session,cloudEnabled}){
   if(teamState!=='ready')return <div role="status" className="notice">{teamState==='loading'
     ? 'Loading saved projects, notes and tasks…'
     : <>Team records unavailable. <button onClick={()=>window.location.reload()}>Reload</button><button onClick={()=>supabase.auth.signOut()}>Sign out</button></>}</div>;
-  const feedNotice=(feedStale||syncIsStale||(cloudEnabled&&!loading&&projects.length>0&&!syncStatus))&&
+  const feedNotice=(feedStale||importIssue)&&
     <div className="notice sync-warning" role="alert">
       {feedStale&&'The project feed or schedule could not refresh. Some data may be out of date. '}
-      {syncIsStale&&`Last successful import: ${new Date(syncStatus.completed_at).toLocaleString('en-GB')}. `}
-      {!syncStatus&&cloudEnabled&&'Last import time unavailable. '}
+      {importIssue}
       <button onClick={refreshRegister}>Retry</button>
     </div>;
   return <div className="app">
@@ -403,11 +410,11 @@ function App({session,cloudEnabled}){
         {feedNotice}
         {example&&<div className="notice">Local preview · fictional projects and contact history</div>}
         <ProjectInbox filters={inbox} counts={counts} onChange={setInbox} reviewedAt={reviewedAt}
-          onReview={markReviewed} canReview={activeView==='projects'&&!loading&&!feedStale&&!syncIsStale&&
+          onReview={markReviewed} canReview={activeView==='projects'&&!loading&&!feedStale&&!importIssue&&
             (example||Boolean(syncStatus))&&outreachReady&&projects.length>0&&filtered.length===projects.length}/>
         {contactNotice}
         <ProjectTable loading={loading} projects={shown} selected={selected} saved={saved} notes={notes} history={history} tracking={tracking} enrichment={enrichment} attioLinks={attioLinks} contacts={contacts} open={open} toggleSave={toggleSave} addNote={addNote}/>
-        <footer><div><span>Showing {shown.length?((page-1)*PAGE_SIZE)+1:0}–{Math.min(page*PAGE_SIZE,visibleProjects.length)} of {visibleProjects.length.toLocaleString()}</span>{syncStatus&&<small className="sync-status">CCS synced {new Date(syncStatus.completed_at).toLocaleString('en-GB')} · {syncStatus.new_projects} new · {syncStatus.changed_projects} updated{syncStatus.detail_projects?` · ${syncStatus.detail_projects} details checked`:''}{syncStatus.detail_errors?` · ${syncStatus.detail_errors} detail errors`:''}</small>}</div><div className="pagination"><button disabled={page===1} onClick={()=>setPage(x=>x-1)} aria-label="Previous page"><ChevronLeft size={16}/></button><b>Page {page} of {totalPages}</b><button disabled={page===totalPages} onClick={()=>setPage(x=>x+1)} aria-label="Next page"><ChevronRight size={16}/></button></div></footer>
+        <footer><div><span>Showing {shown.length?((page-1)*PAGE_SIZE)+1:0}–{Math.min(page*PAGE_SIZE,visibleProjects.length)} of {visibleProjects.length.toLocaleString()}</span>{syncStatus?.status==='completed'&&<small className="sync-status">CCS import {new Date(syncStatus.completed_at).toLocaleString('en-GB')} · {syncStatus.new_projects} new · {syncStatus.changed_projects} updated{syncStatus.detail_projects?` · ${syncStatus.detail_projects} details checked`:''}{syncStatus.detail_errors?` · ${syncStatus.detail_errors} detail errors`:''}</small>}</div><div className="pagination"><button disabled={page===1} onClick={()=>setPage(x=>x-1)} aria-label="Previous page"><ChevronLeft size={16}/></button><b>Page {page} of {totalPages}</b><button disabled={page===totalPages} onClick={()=>setPage(x=>x+1)} aria-label="Next page"><ChevronRight size={16}/></button></div></footer>
       </>}
       {activeView==='map'&&<><section className="map-toolbar"><div className="map-toolbar-count"><strong>{filtered.length.toLocaleString()} projects on map</strong><button className="icon" onClick={refreshRegister} aria-label="Refresh projects"><RefreshCw size={16}/></button></div><label className="search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, contractors, clients, locations…" aria-label="Search map projects"/></label><button className="filter-mobile" onClick={()=>document.querySelector('aside')?.classList.toggle('open')}><SlidersHorizontal size={17}/> Filters</button><button className="fit-results" onClick={()=>setMapFitRequest(value=>value+1)}><LocateFixed size={17}/><span>Fit results</span></button></section>
         {error&&<div className="notice" role="alert">{error}<button onClick={()=>setError('')}><X size={15}/></button></div>}
@@ -501,7 +508,7 @@ function LeadDrawer({contactSummary,contactNotice,detailError,className='',selec
     <div className="drawer-actions">
       <button onClick={toggleSave}><Star size={16} fill={saved?'currentColor':'none'}/>{saved?'Saved':'Save lead'}</button>
       <button onClick={addNote}><StickyNote size={16}/>{note?'Edit note':'Add note'}</button>
-      <button disabled={Boolean(contactNotice)||(!outreachLead&&!detail)} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
+      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||meta?.checkSite))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
       {attioLink?.attio_web_url&&<a className={`attio-action${attioRefreshFailed?' refresh-failed':''}`} href={attioLink.attio_web_url} target="_blank" rel="noreferrer"><ExternalLink size={16}/>{attioRefreshFailed?'Open last linked Attio record':'Open in Attio'}</a>}
     </div>
     <section className="lead-workflow"><h3>Lead workflow</h3><label>Stage<select value={tracking.stage||'new'} onChange={e=>updateTracking({stage:e.target.value})}>{STAGES.map(stage=><option key={stage} value={stage}>{stage[0].toUpperCase()+stage.slice(1)}</option>)}</select></label><label>Next action<input key={tracking.next_action||''} defaultValue={tracking.next_action||''} placeholder="e.g. Call the site manager" onBlur={e=>updateTracking({next_action:e.target.value})}/></label><label>Follow-up date<input type="date" value={tracking.next_action_at?.slice(0,10)||''} onChange={e=>updateTracking({next_action_at:e.target.value?new Date(`${e.target.value}T09:00:00`).toISOString():null})}/></label></section>
