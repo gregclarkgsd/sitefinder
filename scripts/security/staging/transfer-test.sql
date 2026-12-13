@@ -20,13 +20,21 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
   select p,p,'fixture',false from unnest(array['one','two','unknown','conflicting','unverified','wrong-actor',
     'wrong-task','wrong-assignee','no-rights','mail-pending','wrong-caller','mail-only','unknown-caller','optout-pending']) p;
 update public.ccs_projects set marker_email=' Mixed@Example.Test ' where project_id='optout-pending';
+insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
+  select p,p,'fixture',false from unnest(array['42','site42','43','site44','45','46','47','48','49']) p;
+update public.ccs_projects set source_data='{"hidden":"synthetic"}' where project_id='45';
+update public.ccs_projects set detail_data='{"private":"fixture"}' where project_id='46';
+update public.ccs_projects set detail_error='synthetic upstream error' where project_id='47';
+insert into public.ccs_project_enrichment(project_id) values ('48');
+insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
+  values ('49','project','fixture','projects');
 insert into public.outreach_suppressions(email,reason,created_by)
   select p||'@example.test','test opt-out',('10000000-0000-4000-8000-00000000000'||actor)::uuid
   from (values ('one',1),('two',null),('mixed',null),('no-owner',1),('wrong',2),('no-permission',1)) f(p,actor);
 insert into public.project_notes(project_id,project_name,note,updated_by)
   select p,p,'private note '||p,('10000000-0000-4000-8000-00000000000'||n)::uuid
   from (values ('one',1),('two',2),('unknown',1),('conflicting',2),('unverified',2),
-    ('wrong-actor',2),('orphan',1)) f(p,n);
+    ('wrong-actor',2),('orphan',1),('site43',1),('45',1)) f(p,n);
 insert into public.saved_projects(project_id,project_name,saved_by)
   select project_id,project_name,updated_by from public.project_notes where project_id in ('one','two');
 insert into public.project_tasks(project_id,project_name,title,created_by,updated_by,assigned_email,due_date)
@@ -40,6 +48,8 @@ insert into public.lead_tracking(project_id,stage,assigned_to,assigned_email,nex
   join public.saved_projects on actor=project_id;
 insert into public.outreach_leads(project_id,project_name,recipient_email,status)
   values('mail-pending','mail-pending','nobody@example.test','queued');
+insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_message_id,outcome,confidence,evidence)
+  select id,project_id,'fixture','manual_review',0,'synthetic' from public.outreach_leads;
 insert into public.outreach_communications(project_id,direction,channel,status,created_by,occurred_at,body)
   select p,'internal',channel,'logged',('10000000-0000-4000-8000-00000000000'||actor)::uuid,
     now()-interval '1 day', 'synthetic history '||p
@@ -52,7 +62,10 @@ select (select jsonb_agg(to_jsonb(p)) from public.ccs_projects p) as projects,
   (select jsonb_agg(to_jsonb(h)) from public.lead_tracking h) as tracking,
   (select jsonb_agg(to_jsonb(c)) from public.outreach_communications c) as communications,
   (select jsonb_agg(to_jsonb(s)) from public.outreach_suppressions s) as suppressions,
-  (select jsonb_agg(to_jsonb(l)) from public.outreach_leads l) as leads
+  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.outreach_leads) as leads,
+  (select jsonb_agg(jsonb_build_object('project_id',project_id)) from public.ccs_project_enrichment) as enrichment,
+  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.attio_sync_links) as links,
+  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.outreach_reply_outcomes) as replies
 \gset legacy_
 rollback to legacy;
 \ir workspace.sql
@@ -79,6 +92,9 @@ insert into decisions
     ('wrong-actor','alpha',true),('orphan','alpha',true),('no-rights','alpha',true),
     ('wrong-caller','alpha',true),('mail-only','alpha',true),('unknown-caller','beta',true),
     ('optout-pending','alpha',true),
+    ('42','alpha',true),('site42','beta',true),('43','alpha',true),
+    ('site44','beta',true),('44','alpha',true),('45','alpha',true),
+    ('46','beta',true),('47','alpha',true),('48','alpha',true),('49','beta',true),
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed) join public.tenants t using(slug);
 create temp table transfer (
   kind text not null, source_id text not null, payload jsonb not null,
@@ -104,6 +120,11 @@ insert into transfer(kind,source_id,payload)
   select 'communication',c->>'id',c from jsonb_array_elements(:'legacy_communications'::jsonb) c union all
   select 'suppression',s->>'id',s from jsonb_array_elements(:'legacy_suppressions'::jsonb) s union all
   select 'lead',l->>'id',l from jsonb_array_elements(:'legacy_leads'::jsonb) l;
+-- Only opaque references, never enrichment evidence or CRM record data.
+insert into transfer(kind,source_id,payload)
+  select 'enrichment',e->>'project_id',e from jsonb_array_elements(:'legacy_enrichment'::jsonb) e union all
+  select 'link',l->>'id',l from jsonb_array_elements(:'legacy_links'::jsonb) l union all
+  select 'reply',r->>'id',r from jsonb_array_elements(:'legacy_replies'::jsonb) r;
 
 savepoint transfer_start;
 \ir transfer.sql
@@ -111,13 +132,19 @@ select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>28
+    or (select count(*) from transfer where hold is not null)<>42
+    or (select count(*) from transfer where hold='requires separate review')<>4
+    or (select count(*) from transfer where hold='ambiguous project key')<>4
+    or (select count(*) from transfer where hold='raw source pending')<>3
     or (select count(*) from transfer where hold='suppression review required')<>4
     or (select count(*) from transfer where hold='unresolved opt-out')<>1
     or (select count(*) from transfer where hold='actor mismatch')<>5
     or (select count(*) from transfer where hold='communication review required')<>2
     or (select count(*) from transfer where hold='source rights not confirmed')<>1
-    or (select count(*) from transfer where hold='dependent history pending')<>2
+    or (select count(*) from transfer where hold='dependent history pending')<>4
+    or exists(select from public.ccs_project_enrichment)
+    or exists(select from public.attio_sync_links)
+    or exists(select from public.outreach_reply_outcomes)
     or exists(select from public.outreach_leads)
     or exists(select from sitefinder_authz.handoffs)
     then raise exception 'Incomplete quarantine or outreach reactivated'; end if;
@@ -161,7 +188,7 @@ do $$ begin
     or exists(select from public.saved_projects)
     or exists(select from public.outreach_communications)
     or exists(select from public.outreach_suppressions)
-    or (select count(*) from transfer where hold is null and ownership is null)<>42
+    or (select count(*) from transfer where hold is null and ownership is null)<>56
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;

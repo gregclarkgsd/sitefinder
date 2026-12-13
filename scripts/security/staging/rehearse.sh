@@ -50,7 +50,7 @@ for file in "${files[@]}"; do
   args+=(-f "supabase/migrations/$file")
 done
 all=(supabase/migrations/*.sql)
-[[ ${#all[@]} -eq $(("${#files[@]}" + 1)) && -f supabase/migrations/20260716155451_enable_nightly_ccs_sync.sql ]] ||
+[[ ${#all[@]} -eq $((${#files[@]} + 1)) && -f supabase/migrations/20260716155451_enable_nightly_ccs_sync.sql ]] ||
   { echo 'Review new migrations before expanding offline staging.' >&2; exit 1; }
 "${base[@]}" -1 "${args[@]}"
 # Existing installations must keep their grants exactly, even on a second

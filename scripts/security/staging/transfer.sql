@@ -6,9 +6,10 @@ do $$ begin
     or exists(select from public.outreach_communications)
     or exists(select from public.outreach_leads)
     or exists(select from public.outreach_suppressions)
-    or exists(select from pg_temp.transfer where payload ? 'tenant_id'
+    or exists(select from pg_temp.transfer where jsonb_typeof(payload)<>'object' or payload ? 'tenant_id'
+        or (kind in ('lead','link','reply','enrichment') and payload - 'project_id' - 'id' <> '{}'::jsonb)
         or btrim(project_id)='' or btrim(source_id)=''
-        or source_id is distinct from (case when kind in ('task','lead','communication','suppression')
+        or source_id is distinct from (case when kind in ('task','lead','communication','suppression','link','reply')
           then payload->>'id' else project_id end))
     or exists(select from pg_temp.transfer where ownership is not null or hold is not null)
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
@@ -25,6 +26,29 @@ from reviewed d join public.tenants t on t.id=d.owner
 where x.kind='project' and x.source_id=d.project_id;
 update pg_temp.transfer set hold='no single reviewed owner'
 where kind='project' and ownership is null and hold is null;
+
+-- Project history uses the original key. A different spelling on another
+-- project, a child or a review decision can split that history. Never
+-- choose a winner or silently move the child between contractors.
+with keys as (
+  select project_id from pg_temp.transfer
+  union select project_id from pg_temp.decisions
+), ambiguous as (
+  select regexp_replace(lower(btrim(project_id)), '^site', '') as number
+  from keys where btrim(project_id) ~* '^(site)?[0-9]+$'
+  group by 1 having count(*) > 1
+)
+update pg_temp.transfer p set hold='ambiguous project key', ownership=null
+from ambiguous a where p.kind='project' and p.ownership is not null
+  and regexp_replace(lower(btrim(p.project_id)), '^site', '')=a.number;
+
+-- Source blobs and error text can carry unreviewed contact data. Keep the
+-- whole record private until a separately reviewed masking step has run.
+update pg_temp.transfer set hold='raw source pending', ownership=null
+where kind='project' and ownership is not null and (
+  payload->'source_data' is distinct from '{}'::jsonb
+  or payload->>'detail_data' is not null or payload->>'detail_error' is not null
+);
 
 -- A missing mail history must never look like a fresh opportunity. Do not
 -- partially restore a project when any dependent row is unsafe or unsupported.
@@ -64,7 +88,8 @@ where kind='communication' and (
   or payload->>'outreach_lead_id' is not null
   or payload->>'provider' is not null or payload->>'provider_message_id' is not null
   or payload->>'sender_email' is not null or payload->>'recipient_email' is not null
-  or payload->>'occurred_at' is null or (payload->>'occurred_at')::timestamptz > now()
+  or payload->>'occurred_at' is null or not isfinite((payload->>'occurred_at')::timestamptz)
+  or (payload->>'occurred_at')::timestamptz > now()
 );
 update pg_temp.transfer p set hold='dependent history pending',ownership=null
 where p.kind='project' and p.ownership is not null and exists(

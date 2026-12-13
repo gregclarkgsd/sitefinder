@@ -14,6 +14,19 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 13 December 2026 · synthetic staging accepted, production held
+
+[c381fe5 CI](https://github.com/gregclarkgsd/sitefinder/actions/runs/49129353202):
+four jobs passed. [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcfbs2qvcj2c73cneqm0)
+health matched c381fe519bfc53a3dc52ab6a24ddc29efa71993d. Hosted operator
+`render-ui` with that revision and `--catchup --files` passed for both admins
+and both viewer selections: notes, research, project recovery, private file,
+API and MCP. Alder Mill had no contact, Birch Hall had a call. No sessions,
+active workers or open jobs remained. Legacy services are not deployed here.
+
+See [recovery inventory and disposition](PHASE-0-RECOVERY.md) for all 37
+public tables, the expanded synthetic rehearsal and outstanding evidence.
+
 ## 13 December 2026 · legacy identity boundary, candidate only
 
 The legacy API accepted a synthetic anonymous identity with a matching
