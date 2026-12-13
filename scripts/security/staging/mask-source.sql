@@ -1,6 +1,6 @@
 -- Source-side projection for the disposable transfer rehearsal only.
--- Do not treat synthetic project keys, actor UUIDs or timestamps as safe
--- identifiers for a real export. No account, provider or credential export.
+-- Intermediate only: mask-identifiers.sql must run before the snapshot.
+-- No account, provider or credential export.
 do $$ begin
   if current_database()<>'sf_restore' or inet_server_addr() is not null
     or current_setting('listen_addresses')<>'' or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
@@ -47,6 +47,20 @@ begin
       array(select unnest(p.keep_fields||p.mask_fields) order by 1) is distinct from
       array(select a.attname::text from pg_attribute a
             where a.attrelid=p.relation and a.attnum>0 and not a.attisdropped order by 1)
+  ) or exists(
+    -- A known column changing to free text must not bypass the mask.
+    select from pg_temp.projection p
+    join pg_attribute a on a.attrelid=p.relation and a.attname=any(p.keep_fields)
+    where a.atttypid is distinct from case
+      when a.attname='id' and p.kind='link' then 'bigint'::regtype
+      when a.attname in ('id','assigned_to','updated_by','created_by','saved_by','outreach_lead_id')
+        then 'uuid'::regtype
+      when a.attname in ('project_id','stage','channel','direction','status','outreach_disposition')
+        then 'text'::regtype
+      when a.attname in ('discovered_after_baseline','is_active','site_closed','completed') then 'boolean'::regtype
+      when right(a.attname,5)='_date' then 'date'::regtype
+      when right(a.attname,3)='_at' then 'timestamptz'::regtype
+    end
   ) then raise exception 'Unreviewed recovery schema' using errcode='P0004'; end if;
 end $$;
 select pg_temp.check_projection();

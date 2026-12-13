@@ -499,7 +499,11 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
-13 Dec, 16:54 UTC: [masked recovery](PHASE-0-RECOVERY.md), 61 rows.
+13 Dec, 17:02 UTC: [masked recovery](PHASE-0-RECOVERY.md), 63 rows.
+14 restored, 49 held. Replaced identifiers and shifted dates retained
+both teams' joins, private opt-out holds and original timing exceptions.
+
+13 Dec, 16:54 UTC: earlier exercise, 61 rows.
 14 restored, 47 held. Alternate-recipient opt-outs now survive as private
 hold reasons, without copying the address into the lead snapshot.
 

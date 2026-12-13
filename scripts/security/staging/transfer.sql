@@ -12,7 +12,9 @@ do $$ begin
         or source_id is distinct from (case when kind in ('task','lead','communication','suppression','link','reply')
           then payload->>'id' else project_id end))
     or exists(select from pg_temp.transfer where ownership is not null or hold is not null
-      or (kind='lead')<>(lead_optout is not null))
+      or (kind='lead')<>(lead_optout is not null)
+      or (kind='project')<>(ambiguous_key is not null)
+      or (kind='communication')<>(invalid_call is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
 end $$;
 
@@ -28,20 +30,10 @@ where x.kind='project' and x.source_id=d.project_id;
 update pg_temp.transfer set hold='no single reviewed owner'
 where kind='project' and ownership is null and hold is null;
 
--- Project history uses the original key. A different spelling on another
--- project, a child or a review decision can split that history. Never
--- choose a winner or silently move the child between contractors.
-with keys as (
-  select project_id from pg_temp.transfer
-  union select project_id from pg_temp.decisions
-), ambiguous as (
-  select regexp_replace(lower(btrim(project_id)), '^site', '') as number
-  from keys where btrim(project_id) ~* '^(site)?[0-9]+$'
-  group by 1 having count(*) > 1
-)
-update pg_temp.transfer p set hold='ambiguous project key', ownership=null
-from ambiguous a where p.kind='project' and p.ownership is not null
-  and regexp_replace(lower(btrim(p.project_id)), '^site', '')=a.number;
+-- The original project IDs and review decisions have already been
+-- replaced. Their competing spellings are detected at source.
+update pg_temp.transfer set hold='ambiguous project key',ownership=null
+where kind='project' and ownership is not null and ambiguous_key;
 
 -- Source blobs and error text can carry unreviewed contact data. Keep the
 -- whole record private until a separately reviewed masking step has run.
@@ -85,7 +77,7 @@ where p.kind='project' and p.ownership is not null and exists(
 -- travel with a project. Mail, delivery state and provider links never do.
 update pg_temp.transfer set hold='communication review required'
 where kind='communication' and (
-  project_id is null or payload->>'channel' is distinct from 'phone'
+  invalid_call or project_id is null or payload->>'channel' is distinct from 'phone'
   or payload->>'status' is distinct from 'logged'
   or (payload->>'direction' in ('internal','outbound','inbound')) is not true
   or payload->>'outreach_lead_id' is not null

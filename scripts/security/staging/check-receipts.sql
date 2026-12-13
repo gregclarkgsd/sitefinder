@@ -4,8 +4,8 @@ do $$ begin
     or current_setting('listen_addresses')<>'' then raise exception 'Offline restore only'; end if;
   if exists(select from public.ccs_projects) or exists(select from public.tenants)
     or exists(select from auth.users)
-    or (select count(*) from recovery_review.receipts)<>61
-    or (select count(hold) from recovery_review.receipts)<>47
+    or (select count(*) from recovery_review.receipts)<>63
+    or (select count(hold) from recovery_review.receipts)<>49
     or (select count(*) from recovery_review.receipts where kind='lead' and hold='lead opt-out')<>2
     or (select count(distinct kind) from recovery_review.receipts)<>11
     or not (select relrowsecurity from pg_class where oid='recovery_review.receipts'::regclass)

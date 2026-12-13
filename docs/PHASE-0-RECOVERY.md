@@ -46,12 +46,12 @@ publications, cron or provider settings travel with these records.
 4. The [offline exercise](../scripts/security/staging/transfer-test.sql)
    uses **fictional data only** in an empty isolated PostgreSQL 17 cluster.
    Run `bash scripts/security/hosted/offline.sh` with Node 22 and the PostgreSQL
-   tools on PATH. Eleven input types: 61 synthetic rows, 14 accepted across
-   seven tables, 47 held. Both authenticated users saw only their own seven
+   tools on PATH. Eleven input types: 63 synthetic rows, 14 accepted across
+   seven tables, 49 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
 
-### Masking and rollback evidence · 13 December 16:54 UTC
+### Masking and rollback evidence · 13 December 17:02 UTC
 
 The [source projection](../scripts/security/staging/mask-source.sql) checks
 column names for all eleven relations before emitting a snapshot. An extra
@@ -64,7 +64,7 @@ in addition to the four previously disputed entries.
 
 After rolling back the workspace, a separate transaction records only
 random receipt IDs, kind, hold reason and rollback time. A [new connection](../scripts/security/staging/check-receipts.sql)
-verified 61 receipts including 47 holds, no publication or app-role access
+verified 63 receipts including 49 holds, no publication or app-role access
 and no restored contractors, users or projects. The original dataset,
 address map and receipt-to-input mapping do not survive the exercise.
 These receipts cannot locate real records or recover an interrupted run.
@@ -76,11 +76,21 @@ matches stayed flagged in the receipts, even with another recipient on
 the project or a raw-data hold. This is a hold signal, not a claim about
 ownership, consent or outreach eligibility. All lead history remains private.
 
-This is a synthetic control, not anonymisation of production data. Keys,
-actor UUIDs and dates are fictional here. A real exercise still needs
-reviewed source schemas and types, separately mapped identities and keys,
-approved date handling, a restricted durable review store and an authorised
-backup owner and destination. Do not run these scripts on a real backup.
+The [second source step](../scripts/security/staging/mask-identifiers.sql)
+replaces project, actor and record keys with batch-specific random UUIDs.
+It includes the review decisions in the same mapping. Original keys and
+offset stay inside the source savepoint. A common backwards shift in UTC
+preserves intervals. A changed date column type stops projection. Competing
+project keys and future call times are checked before masking: four disputed
+keys stayed private, and a future call and its project stayed held even
+though the shifted call timestamp was in the past. Decision and account
+fixtures are synthetic, not an identity-verification or entitlement system.
+
+This is pseudonymisation, not anonymity. Relative timelines and relational
+patterns can remain recognisable. A real exercise still needs a reviewed
+source schema, permitted field and date policy, verified ownership, a
+restricted review process, an authorised backup owner and destination.
+Do not run these scripts on a real backup.
 
 See [release order](PHASE-0-RELEASE.md#release-order-and-stop-conditions) for
 the separately gated ledger, function, recovery and release decisions.
