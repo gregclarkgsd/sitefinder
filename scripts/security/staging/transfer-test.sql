@@ -31,6 +31,8 @@ insert into public.attio_sync_links(project_id,entity_type,source_key,attio_obje
 insert into public.outreach_suppressions(email,reason,created_by)
   select p||'@example.test','test opt-out',('10000000-0000-4000-8000-00000000000'||actor)::uuid
   from (values ('one',1),('two',null),('mixed',null),('no-owner',1),('wrong',2),('no-permission',1)) f(p,actor);
+insert into public.outreach_suppressions(email,reason)
+  values ('duplicate@example.test','canary'),(' duplicate@example.test ','canary'),('invalid','canary');
 insert into public.project_notes(project_id,project_name,note,updated_by)
   select p,p,'private note '||p,('10000000-0000-4000-8000-00000000000'||n)::uuid
   from (values ('one',1),('two',2),('unknown',1),('conflicting',2),('unverified',2),
@@ -55,17 +57,43 @@ insert into public.outreach_communications(project_id,direction,channel,status,c
     now()-interval '1 day', 'synthetic history '||p
   from (values ('one',1,'phone'),('two',2,'phone'),('wrong-caller',2,'phone'),
     ('mail-only',1,'email'),('unknown-caller',null,'phone'),(null,1,'phone')) f(p,actor,channel);
-select (select jsonb_agg(to_jsonb(p)) from public.ccs_projects p) as projects,
-  (select jsonb_agg(to_jsonb(n)) from public.project_notes n) as notes,
-  (select jsonb_agg(to_jsonb(s)) from public.saved_projects s) as saves,
-  (select jsonb_agg(to_jsonb(t)) from public.project_tasks t) as tasks,
-  (select jsonb_agg(to_jsonb(h)) from public.lead_tracking h) as tracking,
-  (select jsonb_agg(to_jsonb(c)) from public.outreach_communications c) as communications,
-  (select jsonb_agg(to_jsonb(s)) from public.outreach_suppressions s) as suppressions,
-  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.outreach_leads) as leads,
-  (select jsonb_agg(jsonb_build_object('project_id',project_id)) from public.ccs_project_enrichment) as enrichment,
-  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.attio_sync_links) as links,
-  (select jsonb_agg(jsonb_build_object('project_id',project_id,'id',id)) from public.outreach_reply_outcomes) as replies
+-- Canary strings must never reach the snapshot, even on rejected records.
+update auth.users set email=case right(id::text,1) when '1' then 'one@example.test' else 'two@example.test' end;
+update public.ccs_projects set project_name='canary site',address='canary address',latitude=51.5,
+  site_manager_phone='canary phone',summary='canary summary',marker_email=' ONE@EXAMPLE.TEST '
+  where project_id='one';
+update public.project_tasks set details='canary details';
+update public.outreach_communications set subject='canary subject';
+update public.outreach_suppressions set source='canary source';
+update public.outreach_leads set email_body='canary draft';
+update public.attio_sync_links set attio_record_id='canary link';
+update public.ccs_project_enrichment set classification_sources='["canary enrichment"]';
+update public.outreach_reply_outcomes set reply_excerpt='canary reply';
+
+\ir mask-source.sql
+do $$ begin
+  begin
+    alter table public.project_notes add column unexpected_private_text text;
+    perform pg_temp.check_projection();
+    raise exception 'Unknown source field was accepted';
+  exception when sqlstate 'P0004' then null;
+  end;
+  if exists(select from pg_temp.masked_rows where payload::text ~*
+      'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
+    or (select count(*) from pg_temp.masked_rows)<>59
+    or (select count(distinct payload->>'email') from pg_temp.masked_rows where kind='suppression')<>8
+    or (select payload->>'marker_email' from pg_temp.masked_rows where kind='project' and payload->>'project_id'='one')
+      is distinct from pg_temp.mask_address('one@example.test')
+    then raise exception 'Unsafe or incomplete masked snapshot'; end if;
+end $$;
+-- Review by source ID. The raw-to-token map stays inside the savepoint.
+select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
+  (select jsonb_object_agg(id,pg_temp.mask_address(email)) from auth.users) as actors,
+  (select jsonb_agg(jsonb_build_object('id',s.id,'slug',f.slug,'allowed',f.p<>'no-permission'))
+   from public.outreach_suppressions s
+   join (values ('one','alpha'),('two','beta'),('mixed','alpha'),('mixed','beta'),
+       ('wrong','alpha'),('no-permission','alpha'),('duplicate','alpha'),('invalid','beta')) f(p,slug)
+       on btrim(s.email)=case when p='invalid' then p else p||'@example.test' end) as reviews
 \gset legacy_
 rollback to legacy;
 \ir workspace.sql
@@ -76,7 +104,7 @@ rollback to legacy;
 \ir handoffs.sql
 insert into auth.users(id,email_confirmed_at) values
   ('10000000-0000-4000-8000-000000000001',now()),('10000000-0000-4000-8000-000000000002',now());
-update auth.users set email=case right(id::text,1) when '1' then 'one@example.test' else 'two@example.test' end;
+update auth.users set email=:'legacy_actors'::jsonb->>id::text;
 insert into public.tenants(id,name,slug) values
   ('20000000-0000-4000-8000-000000000001','Alpha','alpha'),
   ('20000000-0000-4000-8000-000000000002','Beta','beta');
@@ -97,6 +125,7 @@ insert into decisions
     ('46','beta',true),('47','alpha',true),('48','alpha',true),('49','beta',true),
     ('wrong-assignee','beta',true),('wrong-task','alpha',true),('mail-pending','alpha',true)) f(p,slug,reviewed) join public.tenants t using(slug);
 create temp table transfer (
+  receipt_id uuid unique not null default gen_random_uuid(),
   kind text not null, source_id text not null, payload jsonb not null,
   project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
@@ -105,26 +134,16 @@ create index on transfer(project_id);
 create temp table suppression_decisions(source_id text,tenant_id uuid,reviewed boolean,source_allowed boolean) on commit drop;
 revoke all on suppression_decisions from public,anon,authenticated,service_role;
 insert into suppression_decisions
-  select s->>'id',t.id,true,p<>'no-permission'
-  from jsonb_array_elements(:'legacy_suppressions'::jsonb) s
-  join (values ('one','alpha'),('two','beta'),('mixed','alpha'),('mixed','beta'),
-       ('wrong','alpha'),('no-permission','alpha')) f(p,slug) on s->>'email'=p||'@example.test'
-  join public.tenants t using(slug);
+  select s->>'id',t.id,true,(s->>'allowed')::boolean
+  from jsonb_array_elements(:'legacy_reviews'::jsonb) s
+  join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
 insert into transfer(kind,source_id,payload)
-  select 'project',p->>'project_id',p from jsonb_array_elements(:'legacy_projects'::jsonb) p union all
-  select 'note',n->>'project_id',n from jsonb_array_elements(:'legacy_notes'::jsonb) n union all
-  select 'save',s->>'project_id',s from jsonb_array_elements(:'legacy_saves'::jsonb) s union all
-  select 'task',t->>'id',t from jsonb_array_elements(:'legacy_tasks'::jsonb) t union all
-  select 'tracking',h->>'project_id',h from jsonb_array_elements(:'legacy_tracking'::jsonb) h union all
-  select 'communication',c->>'id',c from jsonb_array_elements(:'legacy_communications'::jsonb) c union all
-  select 'suppression',s->>'id',s from jsonb_array_elements(:'legacy_suppressions'::jsonb) s union all
-  select 'lead',l->>'id',l from jsonb_array_elements(:'legacy_leads'::jsonb) l;
--- Only opaque references, never enrichment evidence or CRM record data.
-insert into transfer(kind,source_id,payload)
-  select 'enrichment',e->>'project_id',e from jsonb_array_elements(:'legacy_enrichment'::jsonb) e union all
-  select 'link',l->>'id',l from jsonb_array_elements(:'legacy_links'::jsonb) l union all
-  select 'reply',r->>'id',r from jsonb_array_elements(:'legacy_replies'::jsonb) r;
+  select kind,coalesce(payload->>'id',payload->>'project_id'),payload
+  from jsonb_to_recordset(:'legacy_batch'::jsonb) m(kind text,payload jsonb);
+\unset legacy_batch
+\unset legacy_reviews
+\unset legacy_actors
 
 savepoint transfer_start;
 \ir transfer.sql
@@ -132,11 +151,11 @@ select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
 do $$ begin
   if exists(select from transfer where (ownership is null)=(hold is null))
-    or (select count(*) from transfer where hold is not null)<>42
+    or (select count(*) from transfer where hold is not null)<>45
     or (select count(*) from transfer where hold='requires separate review')<>4
     or (select count(*) from transfer where hold='ambiguous project key')<>4
     or (select count(*) from transfer where hold='raw source pending')<>3
-    or (select count(*) from transfer where hold='suppression review required')<>4
+    or (select count(*) from transfer where hold='suppression review required')<>7
     or (select count(*) from transfer where hold='unresolved opt-out')<>1
     or (select count(*) from transfer where hold='actor mismatch')<>5
     or (select count(*) from transfer where hold='communication review required')<>2
@@ -174,21 +193,33 @@ begin
       or (select array_agg(project_id) from public.project_tasks) is distinct from array[expected]
       or (select array_agg(project_id) from public.lead_tracking) is distinct from array[expected]
       or (select array_agg(project_id) from public.outreach_communications) is distinct from array[expected]
-      or (select array_agg(email) from public.outreach_suppressions) is distinct from array[expected||'@example.test']
+      or (select count(*) from public.outreach_suppressions)<>1
+      or not exists(select from public.outreach_suppressions s join public.project_tasks t on t.assigned_email=s.email
+        join public.lead_tracking l on l.assigned_email=s.email where s.email like '%@example.invalid')
       or has_table_privilege('pg_temp.suppression_decisions','SELECT')
       or exists(select from public.outreach_leads) or has_table_privilege('pg_temp.transfer','SELECT')
       then raise exception 'Transfer visibility failed'; end if;
   end loop;
 end $$;
 reset role;
+-- Preserve the outcome, never the row data, across the simulated undo.
+select jsonb_agg(jsonb_build_object('receipt_id',receipt_id,'kind',kind,'hold',hold)) as receipts
+from pg_temp.transfer
+\gset
 rollback to transfer_start;
+create temp table results on commit drop as
+  select * from jsonb_to_recordset(:'receipts'::jsonb) r(receipt_id uuid,kind text,hold text);
 do $$ begin
   if exists(select from public.ccs_projects) or exists(select from public.project_notes)
     or exists(select from public.lead_tracking) or exists(select from public.project_tasks)
     or exists(select from public.saved_projects)
     or exists(select from public.outreach_communications)
     or exists(select from public.outreach_suppressions)
-    or (select count(*) from transfer where hold is null and ownership is null)<>56
+    or exists(select from pg_temp.transfer t full join pg_temp.results r using(receipt_id,kind)
+      where t.receipt_id is null or r.receipt_id is null)
+    or (select count(*) from transfer where hold is null and ownership is null)<>59
     then raise exception 'Transfer rollback failed'; end if;
 end $$;
 rollback;
+\ir recovery-receipts.sql
+\unset receipts

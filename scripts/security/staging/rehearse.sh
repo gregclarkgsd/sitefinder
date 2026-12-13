@@ -69,7 +69,8 @@ pg_dump -Fc -f "$socket/synthetic.dump" sf_ci
 createdb sf_restore
 pg_restore -e -d sf_restore "$socket/synthetic.dump"
 psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/transfer-test.sql"
-echo 'Legacy transfer: both contractor views and rollback verified'
+psql -X -q -v ON_ERROR_STOP=1 -d sf_restore -f "$stage/check-receipts.sql"
+echo 'Legacy transfer: masking, both contractor views, rollback and restricted receipts verified'
 for db in sf_ci sf_restore; do
   psql -X -q -v ON_ERROR_STOP=1 -d "$db" -1 -f "$stage/workspace.sql"
   psql -X -q -v ON_ERROR_STOP=1 -d "$db" -f "$stage/isolation.sql"

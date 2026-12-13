@@ -1,0 +1,102 @@
+-- Source-side projection for the disposable transfer rehearsal only.
+-- Do not treat synthetic project keys, actor UUIDs or timestamps as safe
+-- identifiers for a real export. No account, provider or credential export.
+do $$ begin
+  if current_database()<>'sf_restore' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
+    then raise exception 'Use only inside the offline restore fixture'; end if;
+end $$;
+
+-- Review every column, even in empty tables. Only keep listed typed values,
+-- synthetic keys and constrained enums. All other fields have an explicit
+-- transformation or, on reference-only rows, are discarded entirely.
+create temp table projection (
+  kind text primary key, relation regclass unique not null,
+  keep_fields text[] not null, mask_fields text[] not null,
+  reference_only boolean not null default false
+) on commit drop;
+revoke all on projection from public,anon,authenticated,service_role;
+insert into projection values
+('project','public.ccs_projects',
+ '{project_id,first_seen_at,last_seen_at,last_changed_at,discovered_after_baseline,is_active,site_start_date,site_end_date,site_closed,last_visit_date,detail_last_checked_at,outreach_disposition,outreach_closed_at}',
+ '{project_name,main_contractor,client,local_authority,latitude,longitude,payload_hash,source_data,address,site_manager_name,site_manager_job_title,site_manager_phone,marker_email,summary,detail_hash,detail_error,detail_data,outreach_close_reason}'),
+('note','public.project_notes','{project_id,updated_by,updated_at}','{project_name,note}'),
+('save','public.saved_projects','{project_id,saved_by,created_at}','{project_name}'),
+('task','public.project_tasks','{id,project_id,due_date,completed,completed_at,created_by,updated_by,created_at,updated_at}',
+ '{project_name,title,details,assigned_email}'),
+('tracking','public.lead_tracking','{project_id,stage,assigned_to,next_action_at,updated_by,updated_at}',
+ '{assigned_email,next_action}'),
+('communication','public.outreach_communications',
+ '{id,project_id,outreach_lead_id,direction,channel,status,occurred_at,created_by,created_at}',
+ '{sender_email,recipient_email,subject,body,provider,provider_message_id}'),
+('suppression','public.outreach_suppressions','{id,created_by,created_at}','{email,reason,source}');
+insert into projection values
+('enrichment','public.ccs_project_enrichment','{project_id}',
+ '{programme_stage,gsd_timing,months_remaining,map_url,ccs_rating,complaints_count,registration_count,has_alerts,has_news,is_ultra_site,sector,work_type,fit_out_state,new_build_housing_state,classification_confidence,classification_evidence,classification_sources,classification_method,researched_at,created_at,updated_at}',true),
+('link','public.attio_sync_links','{id,project_id}',
+ '{entity_type,source_key,source_name,attio_object_slug,attio_record_id,attio_web_url,sitefinder_url,source_hash,sync_status,sync_error,last_attempted_at,synced_at,created_at,updated_at}',true),
+('reply','public.outreach_reply_outcomes','{id,project_id}',
+ '{outreach_lead_id,provider_message_id,outcome,confidence,evidence,reply_excerpt,action_status,action_error,attio_deal_record_id,attio_deal_url,created_at,processed_at}',true),
+('lead','public.outreach_leads','{id,project_id}',
+ '{project_name,recipient_email,recipient_name,company_name,status,email_subject,email_body,sender_email,approved_by,approved_at,skipped_at,sent_at,attio_record_id,created_by,updated_by,created_at,updated_at,attio_synced_at,attio_sync_error,attio_web_url,attio_project_record_id,attio_project_url,attio_company_record_id,attio_person_record_id,follow_up_enabled,follow_up_step,next_follow_up_at,gmail_message_id,gmail_thread_id,gmail_rfc_message_id,last_reply_at,last_bounce_at,last_unsubscribe_at,send_claimed_at,send_error,reply_outcome,reply_outcome_confidence,reply_outcome_evidence,reply_message_id,outcome_processed_at,outcome_action_status,outcome_action_error,attio_deal_record_id,attio_deal_url,lead_source}',true);
+
+create function pg_temp.check_projection() returns void language plpgsql set search_path='' as $$
+begin
+  if (select count(*) from pg_temp.projection)<>11 or exists(
+    select from pg_temp.projection p where
+      array(select unnest(p.keep_fields||p.mask_fields) order by 1) is distinct from
+      array(select a.attname::text from pg_attribute a
+            where a.attrelid=p.relation and a.attnum>0 and not a.attisdropped order by 1)
+  ) then raise exception 'Unreviewed recovery schema' using errcode='P0004'; end if;
+end $$;
+select pg_temp.check_projection();
+
+-- One random token per canonical address for this transaction. Invalid
+-- inputs must remain invalid, not become valid synthetic addresses.
+create temp table address_tokens (
+  address text primary key,
+  token text unique not null default (gen_random_uuid()::text||'@example.invalid')
+) on commit drop;
+revoke all on address_tokens from public,anon,authenticated,service_role;
+insert into address_tokens(address)
+  select distinct lower(btrim(addr)) from (
+    select email as addr from auth.users union all
+    select email from public.outreach_suppressions union all
+    select assigned_email from public.project_tasks union all
+    select assigned_email from public.lead_tracking union all
+    select marker_email from public.ccs_projects
+  ) x where addr is not null;
+
+create function pg_temp.mask_address(addr text) returns text
+language plpgsql stable strict set search_path='' as $$
+declare result text;
+begin
+  select token into strict result from pg_temp.address_tokens where address=lower(btrim(addr));
+  if lower(btrim(addr)) !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+    then return 'invalid-'||split_part(result,'@',1); end if;
+  return result;
+end $$;
+
+create temp table masked_rows(kind text not null,payload jsonb not null) on commit drop;
+revoke all on masked_rows from public,anon,authenticated,service_role;
+do $$ declare p record;
+begin
+  for p in select * from pg_temp.projection loop
+    -- Keep the raw values in the source query only. Presence of unsafe
+    -- content still needs to veto a transfer (including an empty string).
+    execute format($sql$
+      insert into pg_temp.masked_rows
+      select $1, (select jsonb_object_agg(k,case
+          when k=any($2) then v
+          when v='null'::jsonb then v
+          when k in ('marker_email','assigned_email','email') then to_jsonb(pg_temp.mask_address(r->>k))
+          when k='source_data' and v='{}'::jsonb then v
+          when k in ('source_data','detail_data') then '{"held":true}'::jsonb
+          when k in ('latitude','longitude') then 'null'::jsonb
+          else '"[masked]"'::jsonb end)
+        from jsonb_each(r) f(k,v)
+        where k=any($2) or (not $4 and k=any($3)))
+      from (select to_jsonb(t) r from %s t) src
+    $sql$,p.relation) using p.kind,p.keep_fields,p.mask_fields,p.reference_only;
+  end loop;
+end $$;

@@ -499,7 +499,11 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
-13 Dec, 16:14 UTC: [updated rehearsal](PHASE-0-RECOVERY.md), 56 rows.
+13 Dec, 16:24 UTC: [masked recovery](PHASE-0-RECOVERY.md), 59 rows.
+14 restored, 45 held, including duplicate and invalid opt-outs. After
+rollback a fresh connection verified restricted receipts without payloads.
+
+13 Dec, 16:14 UTC: earlier rehearsal, 56 rows.
 Four disputed project keys, three raw payloads and the affected histories
 stayed private. Both contractors retained their own seven approved records.
 Corrected a Bash 3 arithmetic error that skipped the migration count guard
@@ -507,7 +511,7 @@ despite exit status zero; reran the full offline rehearsal with the guard.
 The 42-row result below is historical.
 
 [Transfer test](../scripts/security/staging/transfer-test.sql) seeds the legacy
-schema on the disposable restore. The client retains only its own synthetic
+schema on the disposable restore. The client retains only its masked synthetic
 snapshot in memory while the seed is rolled back. It runs the workspace
 overlay on the empty baseline. The [batch rules](../scripts/security/staging/transfer.sql)
 require a single reviewed owner and explicit source permission. Missing or

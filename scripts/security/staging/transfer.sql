@@ -66,6 +66,8 @@ update pg_temp.transfer x set ownership=t.id
 from approved d join public.tenants t on t.id=d.owner
 where x.kind='suppression' and x.source_id=d.source_id and x.project_id is null
   and x.payload->>'email' ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+  and not exists(select from pg_temp.transfer s where s.kind='suppression'
+    and s.source_id<>x.source_id and s.payload->>'email'=x.payload->>'email')
   and (x.payload->>'created_by' is null or exists(
     select from public.tenant_members m where m.tenant_id=t.id
       and m.user_id::text=x.payload->>'created_by' and sitefinder_authz.active_account(m.user_id)));

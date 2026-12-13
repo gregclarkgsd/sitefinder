@@ -46,10 +46,34 @@ publications, cron or provider settings travel with these records.
 4. The [offline exercise](../scripts/security/staging/transfer-test.sql)
    uses **fictional data only** in an empty isolated PostgreSQL 17 cluster.
    Run `bash scripts/security/hosted/offline.sh` with Node 22 and the PostgreSQL
-   tools on PATH. Eleven input types: 56 synthetic rows, 14 accepted across
-   seven tables, 42 held. Both authenticated users saw only their own seven
+   tools on PATH. Eleven input types: 59 synthetic rows, 14 accepted across
+   seven tables, 45 held. Both authenticated users saw only their own seven
    rows. Two-way row comparison, zero activated leads/handoffs and rollback
    passed. This does not implement a live importer or a persistent quarantine.
+
+### Masking and rollback evidence · 13 December 16:24 UTC
+
+The [source projection](../scripts/security/staging/mask-source.sql) checks
+column names for all eleven relations before emitting a snapshot. An extra
+note column stopped the projection check. Unreviewed text, coordinates,
+raw blobs and provider values are discarded or replaced. Presence markers
+still veto unsafe records. Synthetic canaries did not reach the snapshot.
+Random, batch-local address tokens preserve case/space-normalised joins to
+staff and opt-outs. One malformed and both duplicate opt-outs stayed held,
+in addition to the four previously disputed entries.
+
+After rolling back the workspace, a separate transaction records only
+random receipt IDs, kind, hold reason and rollback time. A [new connection](../scripts/security/staging/check-receipts.sql)
+verified 59 receipts including 45 holds, no publication or app-role access
+and no restored contractors, users or projects. The original dataset,
+address map and receipt-to-input mapping do not survive the exercise.
+These receipts cannot locate real records or recover an interrupted run.
+
+This is a synthetic control, not anonymisation of production data. Keys,
+actor UUIDs and dates are fictional here. A real exercise still needs
+reviewed source schemas and types, separately mapped identities and keys,
+approved date handling, a restricted durable review store and an authorised
+backup owner and destination. Do not run these scripts on a real backup.
 
 See [release order](PHASE-0-RELEASE.md#release-order-and-stop-conditions) for
 the separately gated ledger, function, recovery and release decisions.

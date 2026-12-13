@@ -1,0 +1,27 @@
+-- Separate audit transaction, after workspace rollback. Only random
+-- references and controlled values may survive this disposable rehearsal.
+begin;
+do $$ begin
+  if current_database()<>'sf_restore' or inet_server_addr() is not null
+    or current_setting('listen_addresses')<>'' or exists(select from auth.users)
+    or exists(select from public.tenants) or exists(select from public.ccs_projects)
+    or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
+    then raise exception 'Requires rolled-back offline restore'; end if;
+end $$;
+create schema recovery_review;
+revoke all on schema recovery_review from public,anon,authenticated,service_role;
+create table recovery_review.receipts (
+  receipt_id uuid primary key,
+  kind text not null check(kind in ('project','note','save','task','tracking','communication',
+    'suppression','lead','reply','link','enrichment')),
+  hold text check(hold in ('source rights not confirmed','no single reviewed owner',
+    'ambiguous project key','raw source pending','requires separate review',
+    'suppression review required','unresolved opt-out','communication review required',
+    'dependent history pending','actor mismatch','unresolved parent')),
+  rolled_back_at timestamptz not null default transaction_timestamp()
+);
+alter table recovery_review.receipts enable row level security;
+revoke all on recovery_review.receipts from public,anon,authenticated,service_role;
+insert into recovery_review.receipts(receipt_id,kind,hold)
+  select * from jsonb_to_recordset(:'receipts'::jsonb) r(receipt_id uuid,kind text,hold text);
+commit;
