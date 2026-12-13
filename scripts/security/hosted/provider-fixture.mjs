@@ -25,21 +25,43 @@ function localCertificate(){
   return {cert,key,pin:createHash('sha256').update(spki).digest('base64')};
 }
 
-function transport(stage){
+function comparison(target,opts,n) {
+  const companies=target.pathname==='/v2/objects/companies/records/query';
+  assert.equal(opts.method,'POST');
+  assert.deepEqual(JSON.parse(opts.body),{
+    filter:companies?{domains:{domain:{$eq:'example.test'}}}
+      :{email_addresses:{email_address:{$eq:'same@example.test'}}},
+    limit:2,offset:0,
+  });
+  const id={workspace_id:uuid(n),record_id:uuid(companies?4:5)};
+  const values=companies?{domains:[{domain:'example.test',active_until:null}]}:{
+    email_addresses:[{email_address:'same@example.test',active_until:null}],
+    company:[{target_object:'companies',target_record_id:uuid(n==='1'?4:6),active_until:null}],
+  };
+  return Response.json({data:[{id,values}]});
+}
+
+function transport(stage,reads){
   const send=globalThis.fetch;
   return async (url,opts)=>{
     const target=new URL(url);
     if(target.origin===stage && ['/auth/v1/user','/rest/v1/tenant_members','/rest/v1/ccs_projects'].includes(target.pathname)
         && (opts.method||'GET')==='GET') return send(url,{...opts,redirect:'error'});
     const auth=new Headers(opts.headers).get('authorization');
-    const n=(opts.body?.get('code')||opts.body?.get('refresh_token')||auth||'').slice(-1);
+    const form=opts.body instanceof URLSearchParams ? opts.body : null;
+    const n=(form?.get('code')||form?.get('refresh_token')||auth||'').slice(-1);
     assert.ok(n==='1'||n==='2');
     switch(target.href){
       case 'https://app.attio.com/oauth/token':
         return Response.json({access_token:'synthetic-crm-token-'+n});
       case 'https://api.attio.com/v2/self':
-        return Response.json({active:true,scope:'record_permission:read',client_id:uuid(3),
+        return Response.json({active:true,scope:'record_permission:read object_configuration:read',client_id:uuid(3),
           token_type:'Bearer',exp:null,aud:uuid(3),iss:'attio.com',token_level:'workspace',workspace_id:uuid(n)});
+      case 'https://api.attio.com/v2/objects/companies/records/query':
+      case 'https://api.attio.com/v2/objects/people/records/query':
+        assert.equal(auth,'Bearer synthetic-crm-token-'+n);
+        reads.push(n+':'+target.pathname.split('/')[3]);
+        return comparison(target,opts,n);
       case 'https://oauth2.googleapis.com/token':
         return Response.json({scope:'openid email https://www.googleapis.com/auth/gmail.metadata',
           token_type:'Bearer',expires_in:3600,access_token:'synthetic-mail-access-'+n,refresh_token:'synthetic-mail-refresh-'+n});
@@ -52,6 +74,31 @@ function transport(stage){
   };
 }
 
+async function exerciseInbox(inbox,t){
+  const click=name=>inbox.getByRole('button',{name,exact:true}).click();
+  const status=inbox.getByRole('status');
+  const labels=async (first,second)=>{
+    assert.deepEqual(await status.locator('strong').allTextContents(),[first,second]);
+  };
+  const none='No contact logged', blocked='Do not contact';
+  await inbox.getByText(t?'Sample Court':'Sample Wharf',{exact:true}).waitFor();
+  await labels(none,none);
+  await inbox.getByRole('combobox').selectOption('timing');
+  await click('Save to test inbox');
+  await labels(none,none);
+  await click('Simulate buyer reply');
+  await labels('Reply received',none);
+  await click('Simulate opt-out');
+  await labels(blocked,blocked);
+  await status.getByText(/earlier reply still counts/).waitFor();
+  await click('Reset exercise');
+  await click('Save to test inbox');
+  await click('Simulate opt-out');
+  await labels(blocked,blocked);
+  assert.doesNotMatch(await status.innerText(),/earlier reply/);
+  console.log('PASS test inbox: draft, reply, shared opt-out with and without prior contact',t);
+}
+
 let phase='setup';
 async function run({ref,key,accounts,provider}){
   assert.ok(['attio','gmail'].includes(provider) && accounts.length===3);
@@ -62,10 +109,11 @@ async function run({ref,key,accounts,provider}){
   const identity=n=>mail?{address:address(n),subject:subject(n)}:{workspace:uuid(n)};
   const {chromium}=createRequire(import.meta.url)('playwright');
   const {cert,key:localKey,pin}=localCertificate();
-  globalThis.fetch=transport(stage);
+  const reads=[];
+  globalThis.fetch=transport(stage,reads);
   const server=await launch({cert,key:localKey,provider,publishableKey:key,
     client:{clientId:mail?fixtureClient:uuid(3),clientSecret:'synthetic-client-secret'},
-    alder:identity(1),birch:identity(2)});
+    ...(!mail?{compareFixture:true}:{}),alder:identity(1),birch:identity(2)});
   let browser;
   try{
     browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
@@ -111,12 +159,22 @@ async function run({ref,key,accounts,provider}){
           phase='connections '+i+':'+t;
           await button(teams[t]).click();
           await button('Connections').click();
+          const compare=button('Compare company and person');
+          const inbox=p.getByRole('region',{name:'Test inbox'});
           if(i===2){
             await p.getByText('Only workspace administrators can verify test accounts.').waitFor();
             assert.equal(await button('Connect '+target).count(),0);
+            assert.equal(await compare.count(),0);
+            assert.equal(await inbox.count(),0);
             await button('Switch workspace').click();
             console.log('PASS',brand,'viewer excluded',t);
             continue;
+          }
+          await button('Connect '+target).waitFor();
+          assert.equal(await compare.count(),0);
+          if(mail){
+            phase='test inbox '+t;
+            await exerciseInbox(inbox,t);
           }
           for(const attempt of ['denied',2-t,1+t]){
             phase='consent '+t+':'+attempt;
@@ -147,9 +205,19 @@ async function run({ref,key,accounts,provider}){
             phase='verify '+t;
             await button('Verify '+target).click();
             await p.getByText(/Identity matched at/).waitFor();
+            if(!mail){
+              phase='employer comparison '+t;
+              await compare.click();
+              const result=p.getByText(t?'Conflicting company link':'Linked to this company',{exact:true});
+              await result.or(p.getByText(/Comparison unavailable/)).waitFor();
+              assert.ok(await result.isVisible());
+              assert.equal(await p.getByText('One exact match',{exact:true}).count(),2);
+              console.log('PASS Attio fixed contact:',t?'conflict':'linked');
+            }else assert.equal(await compare.count(),0);
             await button('Disconnect from SiteFinder').click();
             await button('Connect '+target).waitFor();
             assert.equal(await button('Verify '+target).count(),0);
+            assert.equal(await compare.count(),0);
             console.log('PASS',brand,'denied, swapped, paired, verified, disconnected',t);
           }
         }
@@ -162,6 +230,7 @@ async function run({ref,key,accounts,provider}){
       }
     }
     assert.equal(redirects,6);
+    assert.deepEqual(reads,mail?[]:['1:companies','1:people','2:companies','2:people']);
     console.log('PASS',brand,'six HTTPS callback redirects; three logouts');
   }finally{
     await browser?.close();

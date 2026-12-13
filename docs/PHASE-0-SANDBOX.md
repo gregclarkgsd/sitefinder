@@ -9,9 +9,9 @@ does not authorise creating these accounts or connecting existing GSD ones.
 The [dedicated Render entry point](../deploy/staging.mjs) deliberately
 discards all provider configuration. Do not add keys there. The separate
 [launcher](../scripts/security/hosted/provider-ui.mjs) runs only on the
-operator's computer, IPv4 loopback, one provider at a time. It exposes the
-workspace UI, synthetic reads and temporary pairing/identity routes only.
-No proxy, MCP, comparison, CRM writes, watches, outbound mail or workers.
+operator's computer, IPv4 loopback, one provider at a time. By default
+it exposes the workspace UI, synthetic reads and temporary pairing/identity
+routes only. No proxy, MCP, CRM writes, watches, outbound mail or workers.
 
 After account and app approval, confirm the provider accepts the exact test
 redirect before continuing. Do not change production registrations:
@@ -31,6 +31,12 @@ input or file in the checkout. Fields:
   client {clientId, clientSecret} of a dedicated test app.
 * alder and birch, each {workspace} for Attio or {address, subject} for
   Google. Verify identifiers independently. No existing access/refresh tokens.
+* Omit `compareFixture` for identity verification. Only for a separately
+  authorised read-only comparison against the two isolated Attio workspaces,
+  add `"compareFixture":true` at the top level. This enables the fixed
+  [contact comparison](#test-contact-comparison) after pairing. The launcher
+  rejects this field for Gmail. Never supply a domain, email or record ID
+  to the comparison endpoint.
 
 Open `https://localhost:5243/workspace/` on the same computer. Follow the
 temporary pairing steps below. Disconnect both, sign out, stop the launcher,

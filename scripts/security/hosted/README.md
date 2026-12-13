@@ -18,14 +18,21 @@ node scripts/security/hosted/operator.mjs pairing-fixture
 This starts a fresh process and Chromium profile per provider. Only the
 ephemeral localhost certificate key is trusted for this run. No change
 to machine trust. The browser intercepts each consent page and follows
-the return redirect; the server intercepts all token and identity requests.
+the return redirect; the server intercepts token, identity and fixed
+company/person comparison requests. Only the Attio fixture enables the
+comparison option. Its transport checks the two exact filters, pagination,
+token and query order. The Gmail run exercises the in-tab inbox only.
 Real staging calls limited to operator setup, Auth, workspace membership
 and project reads. No provider registration, credential or network access
 is needed. Realtime is deliberately disconnected. Do not use real accounts.
 
 Expect each admin to decline, reject the other identity, approve its own
 fixture, verify and disconnect. The viewer should see neither connect
-action in either workspace. Require six 303 returns per provider and
+action, comparison or inbox in either workspace. Expect a linked employer
+in Alder and a conflict in Birch despite the same fictional email, with
+comparison hidden before pairing and after disconnect. A saved draft must
+not count as contact, a reply affects only the first job, and an opt-out
+blocks both jobs with or without an earlier reply. Require six 303 returns per provider and
 three sign-outs per provider. Verify zero sessions, active worker bindings
 and pending runs on exit. If interrupted, reconcile before repeating.
 

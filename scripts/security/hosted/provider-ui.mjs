@@ -18,6 +18,7 @@ const setup = z.discriminatedUnion('provider', ['attio','gmail'].map(provider =>
     : z.strictObject({subject:z.string(), address:z.email()});
   return z.strictObject({
     provider:z.literal(provider), client, alder:identity, birch:identity,
+    ...(provider === 'attio' ? {compareFixture:z.literal(true).optional()} : {}),
     publishableKey:z.string().regex(/^sb_publishable_[\w-]+$/),
     cert:z.string(), key:z.string(),
   });
@@ -39,6 +40,7 @@ export async function launch(input) {
     VITE_SUPABASE_URL:stageURL('ezkqrrufvstfvbtrdjao'),
     VITE_SUPABASE_PUBLISHABLE_KEY:config.publishableKey,
     [google ? 'SITEFINDER_SANDBOX_GOOGLE' : 'SITEFINDER_SANDBOX_ATTIO']:'enabled',
+    ...(config.compareFixture ? {SITEFINDER_SANDBOX_COMPARE:'enabled'} : {}),
     SITEFINDER_SANDBOX_ACCOUNTS:JSON.stringify({
       [google ? 'google' : 'attioApp']:config.client,
       [alder]:{[provider]:config.alder}, [birch]:{[provider]:config.birch},
@@ -49,6 +51,7 @@ export async function launch(input) {
   const actions = new Set(['verify','pair/start','pair/cancel','pair/finish','pair/disconnect']
     .map(action => connections+'/'+provider+'/'+action));
   actions.add(connections+'/release');
+  if (config.compareFixture) actions.add(connections+'/attio/compare');
   const server = createServer({cert,key,minVersion:'TLSv1.2'}, (req,res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Referrer-Policy','no-referrer');
@@ -64,7 +67,7 @@ export async function launch(input) {
   });
   server.listen(5243,'127.0.0.1');
   await once(server,'listening');
-  console.log('Synthetic '+provider+' identity only: '+origin+'/workspace/');
+  console.log('Synthetic '+provider+(config.compareFixture?' identity and fixed read-only comparison: ':' identity only: ')+origin+'/workspace/');
   return server;
 }
 

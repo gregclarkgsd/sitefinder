@@ -1,5 +1,28 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 14:31 UTC · hosted sign-in, simulated CRM and inbox
+
+Ran [pairing-fixture](../scripts/security/hosted/README.md#provider-return-walkthrough)
+on a clean Node 22 standard build of 6226430 with the operator changes in
+this checkpoint. HTML and JS matched the previously verified staging build.
+Browser on localhost, hosted staging Auth and memberships, Realtime off.
+The first comparison stopped because the fixture treated JSON as form data.
+Checked zero sessions before retry. Corrected the fixture and repeated both
+providers for both contractors, exit 0. Twelve 303 returns and six logouts.
+
+Same fictional buyer and domain: Alder linked, Birch conflicting employer.
+Only the two expected fixed lookups per admin. No comparison before pairing
+or after disconnect. Drafts did not count as contact. Only the first job
+showed a reply. Opt-out blocked both jobs without inventing or losing a
+reply. Viewer excluded in both teams. Before and after: five users, two
+admins, two viewer memberships, two projects, one communication, zero
+sessions, active workers or queued/running jobs.
+
+No real provider contact, registration or consent. No Render changes.
+Account setup approved, personal verification outstanding. Separate gates
+remain for real provider access, source rights, historic ownership, masked
+restore, migration reconciliation and deployed function recovery.
+
 ## 13 December 2026, 12:34 UTC · browser pairing with hosted staging Auth
 
 [Browser rehearsal](../scripts/security/hosted/README.md#provider-return-walkthrough):
