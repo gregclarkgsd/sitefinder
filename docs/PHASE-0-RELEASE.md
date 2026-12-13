@@ -1,5 +1,33 @@
 # Phase 0 release decision — HOLD
 
+## 13 December 2026, 14:41 UTC · legacy pre-send checks, candidate only
+
+The previous candidate omitted two stops from live sender v17. Read-only
+metadata comparison: the trimmed production function body hash matches
+the [October policy](../supabase/migrations/20261007145812_sitefinder_multi_contact_per_project.sql).
+No production RPC call, including dry-run: it logs its result.
+
+The legacy sender now requires the database policy before fetching Gmail
+credentials for either initial or follow-up. It checks the approved sender,
+London-day cap, recipient and project history, and missing Gmail receipts.
+The sender also checks logged outbound email count after claiming; a missing
+count, 60 or more, or crossing London midnight holds the claim for review.
+Future-dated receipts count conservatively. Reject rather than dispatch old
+batch and dry-run requests. Policy details stay server-side. This restores
+legacy protections only; do not apply a shared mailbox or quota to tenants.
+
+Reproduce with Node 22 `npm test`, `npm run build`, Deno 2.8.1
+`deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`.
+The new handler fixture intercepts all HTTP for both modes. Denied checks
+stop before Gmail; a full daily count holds the claim. Only the cleared
+case reaches one simulated submission, receipt and communication log.
+The browser helper distinguishes an explicit hold from an unknown outcome.
+
+**Not release approval.** Counts are not atomic reservations across leads.
+Keep delivery disabled until concurrency/commit behaviour, operator
+preview compatibility, live multipart copy, reply dispositions and rollback
+are reconciled. Do not redeploy v17, enable cron or connect providers.
+
 ## 13 December 2026, 14:31 UTC · hosted sign-in, simulated CRM and inbox
 
 Ran [pairing-fixture](../scripts/security/hosted/README.md#provider-return-walkthrough)

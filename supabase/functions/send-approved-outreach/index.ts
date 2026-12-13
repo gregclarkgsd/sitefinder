@@ -9,6 +9,8 @@ import {
   buildSendReconciliationState,
   buildSendClaimState,
   isUnknownGmailFailureStatus,
+  legacyClearance,
+  legacyQuotaAvailable,
 } from '../_shared/outreach-send-safety.js';
 
 const corsHeaders = {
@@ -240,6 +242,12 @@ Deno.serve(async req => {
   // The legacy scheduler cannot grant approval or initiate a conversation.
   if (requestBody?.mode !== (isCron ? 'followup' : 'initial'))
     return json({ error: 'Unsupported delivery request' }, 403);
+  // Older clients can request dry_run or a batch. Never reinterpret either
+  // as authorisation to send, even when a valid single lead is also present.
+  const fields = ['mode', 'lead_id', 'revision', isCron ? 'step' : 'approval'];
+  if (Object.keys(requestBody).some(key => !fields.includes(key))) {
+    return json({error:'Only a single reviewed delivery is supported', email_sent:false},400);
+  }
   const leadId = requestBody.lead_id;
   if (typeof leadId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leadId))
     return json({ error: 'Valid lead_id required' }, 400);
@@ -352,6 +360,15 @@ Deno.serve(async req => {
   }
   const raw = `${headers.join('\r\n')}\r\n\r\n${body.replace(/\r?\n/g, '\r\n')}`;
 
+  const clearedDay = await legacyClearance(db, leadId, senderEmail);
+  if (!clearedDay) {
+    return json({
+      lead_id: leadId, error: 'Pre-send policy did not clear this message.',
+      presend_blocked: true, email_sent: false, retry_safe: false,
+      reconciliation_required: false,
+    }, 409);
+  }
+
   let accessToken;
   try {
     accessToken = await verifiedGmailToken(db, mailbox, senderEmail);
@@ -400,6 +417,14 @@ Deno.serve(async req => {
       claim.lead.attio_record_id !== lead.attio_record_id ||
       claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
     const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';
+    const reconciliation = await markSendReconciliation(db, claim, actorId, message);
+    return json({
+      lead_id:lead.id, error:message, email_sent:false, retry_safe:false,
+      reconciliation_required:true, reconciliation_persisted:reconciliation.persisted,
+    },409);
+  }
+  if (!await legacyQuotaAvailable(db, senderEmail, clearedDay)) {
+    const message = 'Daily send allowance could not be confirmed. No email submitted. Review the claim.';
     const reconciliation = await markSendReconciliation(db, claim, actorId, message);
     return json({
       lead_id:lead.id, error:message, email_sent:false, retry_safe:false,

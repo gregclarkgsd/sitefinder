@@ -56,3 +56,51 @@ export function isUnknownGmailFailureStatus(status) {
   const numericStatus = Number(status);
   return numericStatus === 408 || numericStatus >= 500;
 }
+
+// Legacy only. The database owns sender, recipient, project and receipt
+// policy. Never forward its audit payload (which can include other leads).
+const londonDate = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/London'});
+const legacyLimit = 60;
+
+function isTodayStart(start, now) {
+  const today = londonDate.format(now);
+  return Number.isFinite(start) && londonDate.format(start) === today &&
+    londonDate.format(start - 1) !== today;
+}
+
+export async function legacyClearance(db, leadId, sender, now = Date.now) {
+  try {
+    const {data, error} = await db.rpc('phase3_presend_check', {
+      p_lead_ids: [leadId], p_sender: sender, p_dry_run: false,
+      p_caller: 'send-approved-outreach', p_other_sent_today: 0,
+    });
+    if (error || data?.pass !== true || data.dry_run !== false ||
+        data.sender_email !== sender || data.batch_size !== 1 ||
+        data.daily_cap !== legacyLimit || !Number.isSafeInteger(data.sent_today?.total) ||
+        data.sent_today.total < 0 || data.sent_today.total >= legacyLimit ||
+        !Array.isArray(data.reasons) || data.reasons.length !== 0 ||
+        typeof data.london_day_start !== 'string') return null;
+    const start = Date.parse(data.london_day_start);
+    if (!isTodayStart(start, now())) return null;
+    return new Date(start).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+// The aggregate check above deduplicates first touches. Independently
+// count actual logged submissions after claiming, including follow-ups.
+export async function legacyQuotaAvailable(db, sender, start, now = Date.now) {
+  try {
+    const {count, error} = await db.from('outreach_communications')
+      .select('id', {count:'exact', head:true})
+      .eq('direction','outbound').eq('channel','email').eq('status','sent')
+      .eq('sender_email',sender).gte('occurred_at',start);
+    // A future-dated receipt is conservatively counted. Never carry a
+    // clearance across London midnight, including the two DST changes.
+    return !error && Number.isSafeInteger(count) && count >= 0 && count < legacyLimit &&
+      isTodayStart(Date.parse(start), now());
+  } catch {
+    return false;
+  }
+}

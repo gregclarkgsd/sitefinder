@@ -5,10 +5,55 @@ import {
   buildSendReconciliationState,
   buildSendClaimState,
   isUnknownGmailFailureStatus,
+  legacyClearance,
+  legacyQuotaAvailable,
 } from './outreach-send-safety.js';
 
 const claimedAt = '2026-07-29T20:00:00.000Z';
 const actorId = '11111111-1111-4111-8111-111111111111';
+
+const sender = 'sender@example.test';
+const start = '2026-10-24T23:00:00.000Z';
+const now = () => Date.parse('2026-10-25T23:30:00Z');
+const clearance = {
+  sender_email: sender, batch_size: 1, pass: true, dry_run: false, daily_cap: 60,
+  sent_today: {total:59}, reasons: [], london_day_start:start,
+};
+
+test('legacy clearance requires a recorded, single-sender pass for this London day', async () => {
+  const calls = [];
+  const db = {rpc:(...args)=>{calls.push(args);return {data:clearance}}};
+  assert.equal(await legacyClearance(db,actorId,sender,now),start);
+  assert.deepEqual(calls,[['phase3_presend_check',{
+    p_lead_ids:[actorId],p_sender:sender,p_dry_run:false,p_caller:'send-approved-outreach',p_other_sent_today:0,
+  }]]);
+  for (const change of [{pass:false},{pass:'true'},{dry_run:true},{sender_email:'wrong@example.test'},
+    {batch_size:2},{daily_cap:61},{sent_today:{total:60}},{sent_today:null},{reasons:['blocked']},
+    {london_day_start:'2026-10-25T00:00:00Z'},{london_day_start:'bad'}]) {
+    assert.equal(await legacyClearance({rpc:()=>({data:{...clearance,...change}})},actorId,sender,now),null);
+  }
+  for (const rpc of [()=>({data:clearance,error:{}}),()=>({}),()=>{throw Error()}]) {
+    assert.equal(await legacyClearance({rpc},actorId,sender,now),null);
+  }
+});
+
+test('post-claim count fails closed at quota, on missing evidence and at London midnight', async () => {
+  const query = result => ({
+    from(table){ assert.equal(table,'outreach_communications'); return this; },
+    select(field,opts){ assert.deepEqual([field,opts],['id',{count:'exact',head:true}]); return this; },
+    eq(key,value){ assert.equal(value,({direction:'outbound',channel:'email',status:'sent',sender_email:sender})[key]); return this; },
+    gte(field,day){ assert.equal(field,'occurred_at'); assert.ok(day); return result; },
+  });
+  const ok = query({count:59});
+  assert.equal(await legacyQuotaAvailable(ok,sender,start,now),true);
+  for (const result of [{count:60},{count:null},{count:-1},{count:0,error:{}},{}]) {
+    assert.equal(await legacyQuotaAvailable(query(result),sender,start,now),false);
+  }
+  for (const [midnight,next] of [[start,'2026-10-26T00:00:00Z'],['2026-03-29T00:00:00Z','2026-03-29T23:00:00Z']]) {
+    assert.equal(await legacyQuotaAvailable(ok,sender,midnight,()=>Date.parse(next)-1),true);
+    assert.equal(await legacyQuotaAvailable(ok,sender,midnight,()=>Date.parse(next)),false);
+  }
+});
 
 test('initial send claim becomes non-retryable before Gmail is called', () => {
   const claim = buildSendClaimState({

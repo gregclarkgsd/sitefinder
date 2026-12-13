@@ -41,6 +41,11 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
       };
     }
     if (result?.lead_id === reviewed.id && result.reconciliation_required === false) {
+      if (result.presend_blocked === true && result.email_sent === false &&
+          result.retry_safe === false && !result.gmail_message_id && !result.ok) {
+        return {link, reconciliationRequired:true,
+          error:'No email sent. Review the sender, contact history and daily allowance before retrying.'};
+      }
       if (!error && !result.error && result.ok === true && result.email_sent === true && result.retry_safe === false &&
           typeof result.gmail_message_id === 'string' && result.gmail_message_id.trim()) {
         return {link, sent:true, receipt:result};
