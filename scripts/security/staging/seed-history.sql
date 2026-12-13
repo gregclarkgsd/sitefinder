@@ -42,6 +42,13 @@ insert into public.outreach_communications(project_id,outreach_lead_id,direction
 insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_message_id,outcome,confidence,evidence)
   select id,project_id,'private','manual_review',0,'private' from public.outreach_leads
   where project_id='fiction-9';
+-- Only the external party matters. Include a normal inbound message to
+-- a mailbox matching the suppression and preserve it as a negative control.
+insert into public.outreach_communications(project_id,direction,channel,status,sender_email,recipient_email) values
+  ('fiction-12','inbound','email','received',U&'\00a0OTHER@example.test\feff','team@example.test'),
+  ('fiction-13','outbound','email','sent','team@example.test',E'\tLEFT@example.test\n'),
+  ('fiction-14','inbound','email','received','unrelated@example.test','blocked@example.test');
+update public.outreach_leads set status='suppressed' where project_id='fiction-15';
 insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
   values (null,'company','fiction-1','companies'),(null,'person','fiction-1','people'),
     ('fiction-1','project','fiction-1','projects');
@@ -63,7 +70,7 @@ grant usage on schema public to sf_history_reader;
 grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_history_reader;
 grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
   on public.outreach_leads to sf_history_reader;
-grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at)
+grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
   on public.outreach_communications to sf_history_reader;
 grant select(project_id,outreach_lead_id) on public.outreach_reply_outcomes to sf_history_reader;
 grant select(email) on public.outreach_suppressions to sf_history_reader;

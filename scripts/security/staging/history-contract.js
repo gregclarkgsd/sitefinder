@@ -10,7 +10,7 @@ if (!PGHOST?.startsWith('/') || PGPORT !== '5432' || !statSync(join(PGHOST,'.s.P
 }
 
 const expected = {
-  project: 2000, lead: 1910, communication: 4, suppression: 2, link: 3,
+  project: 2000, lead: 1910, communication: 7, suppression: 2, link: 3,
   reply: 1, note: 1, task: 1, tracking: 1, save: 1, enrichment: 1,
 };
 const size = Object.values(expected).reduce((a,b) => a+b);
@@ -46,11 +46,12 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'markerHold,raw', lead:'incomplete,paired,recipientHold', communication:'activity'};
+    const fields = {project:'markerHold,raw', lead:'incomplete,paired,recipientHold', communication:'activity,partyHold'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
     if (row.kind === 'communication') {
-      check(['call','reply','outbound','unknown'].includes(row.flags.activity), 'unknown activity');
+      check(typeof row.flags.partyHold === 'boolean' &&
+        ['call','reply','outbound','unknown'].includes(row.flags.activity), 'unknown activity');
     } else {
       check(Object.values(row.flags).every(v => typeof v === 'boolean'), 'invalid flag');
     }
@@ -80,7 +81,7 @@ function verifyFixture(rows) {
   const held = new Set(leads.filter(l => l.flags.recipientHold).map(l => l.project));
   const markers = of('project').filter(p => p.flags.markerHold);
   check(markers.length === 1 && !held.has(markers[0].token), 'marker-only unsubscribe');
-  check(held.size === 4 && [...sent].filter(key => held.has(key)).length === 2, 'alternate recipient or unsubscribe');
+  check(held.size === 5 && [...sent].filter(key => held.has(key)).length === 2, 'alternate recipient or unsubscribe');
   check(sent.size === 3 && leads.filter(l => l.flags.paired).length === 3, 'paired sends');
   const uncertain = leads.filter(l => l.flags.incomplete);
   check(uncertain.length === 4 && new Set(uncertain.map(l => l.project)).size === 3 &&
@@ -93,6 +94,11 @@ function verifyFixture(rows) {
     leads.some(l => l.project === first && l.flags.paired && !l.flags.recipientHold), 'split recipient hold');
   const reply = of('reply')[0];
   const comms = of('communication');
+  const blockedComms = comms.filter(c => c.flags.partyHold);
+  check(blockedComms.length === 2 && blockedComms.every(c => !held.has(c.project)) &&
+    blockedComms.map(c => c.flags.activity).sort().join() === 'outbound,reply' &&
+    comms.some(c => !c.flags.partyHold && !c.lead && c.flags.activity === 'reply'),
+    'message-only suppression or wrong party');
   check(sent.has(reply.project) && !held.has(reply.project) &&
     comms.some(c => c.flags.activity === 'reply' && c.lead === reply.lead) &&
     ['note','task','save'].every(kind => of(kind)[0].project === reply.project), 'reply history');
@@ -108,7 +114,7 @@ function verifyFixture(rows) {
 function review(rows, interrupt) {
   verifyFixture(rows);
   const lines = rows.map(({kind,token,project,lead,flags:f}) =>
-    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity].join(','));
+    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold].join(','));
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-v','interrupt='+Number(interrupt),'-f','scripts/security/staging/review-history.sql',
@@ -141,4 +147,4 @@ expectReject(first.with(0,{...first[0],address:'private'}),'unexpected field');
 const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
-console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 5 opt-out projects, 2 overlapping');
+console.log('Read-only history contract passed: '+size+' held; 3 paired sends, 8 contact holds, 2 overlapping');

@@ -18,16 +18,17 @@ create temporary table held (
   token uuid primary key, project uuid, lead uuid,
   raw boolean, marker_hold boolean, paired boolean, incomplete boolean, recipient_hold boolean,
   activity text check(activity in ('call','reply','outbound','unknown')),
+  party_hold boolean,
   check ((kind='project')=(raw is not null) and (kind='project')=(marker_hold is not null)),
   check ((kind='lead')=(paired is not null) and (kind='lead')=(incomplete is not null)
     and (kind='lead')=(recipient_hold is not null)),
-  check ((kind='communication')=(activity is not null))
+  check ((kind='communication')=(activity is not null) and (kind='communication')=(party_hold is not null))
 ) on commit drop;
 \copy pg_temp.held from pstdin with (format csv)
 
 do $$ declare summary record;
 begin
-  if (select count(*) from pg_temp.held)<>3925
+  if (select count(*) from pg_temp.held)<>3928
     or (select count(distinct kind) from pg_temp.held)<>11
     or exists(select from pg_temp.held x left join pg_temp.held p on p.token=x.project
       left join pg_temp.held l on l.token=x.lead
@@ -36,15 +37,15 @@ begin
     then raise exception 'Incomplete or inconsistent history'; end if;
   with jobs as (
     select p.token,p.raw,bool_or(l.paired) as sent,
-      p.marker_hold or coalesce(bool_or(l.recipient_hold),false) as blocked
-    from pg_temp.held p left join pg_temp.held l on p.token=l.project and l.kind='lead'
+      p.marker_hold or coalesce(bool_or(coalesce(l.recipient_hold,l.party_hold)),false) as blocked
+    from pg_temp.held p left join pg_temp.held l on p.token=l.project and l.kind in ('lead','communication')
     where p.kind='project' group by p.token
   )
   select count(*) as total,count(*) filter(where raw) as raw_count,
     count(*) filter(where sent) as paired_count,count(*) filter(where blocked) as blocked_count,
     count(*) filter(where sent and blocked) as overlap_count into summary from jobs;
   if (summary.total,summary.raw_count,summary.paired_count,summary.blocked_count,summary.overlap_count)
-    is distinct from (2000::bigint,2000::bigint,3::bigint,5::bigint,2::bigint)
+    is distinct from (2000::bigint,2000::bigint,3::bigint,8::bigint,2::bigint)
     then raise exception 'Unexpected project evidence totals'; end if;
 end $$;
 \if :interrupt

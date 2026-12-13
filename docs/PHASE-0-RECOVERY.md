@@ -68,7 +68,7 @@ before the existing restore test. Neither script is a real-data importer.
    Require finite nonfuture send time and nonblank Gmail ID on the same
    lead. This does not prove delivery, consent or ownership. A project
    without a pair is **not** classified as untouched.
-3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,925
+3. [Validate](../scripts/security/staging/history-contract.js): reconcile 3,928
    synthetic rows, all held, with independent counts per kind. Reject a
    truncated batch, duplicate token, unexpected field or mismatched reply.
    Keep an unassigned call and company/person links unassigned. Reject
@@ -76,8 +76,10 @@ before the existing restore test. Neither script is a real-data importer.
 4. [Receive](../scripts/security/staging/review-history.sql): typed temporary
    rows over stdin, separate login without access to the source database.
    Both a disconnect and a retry with new tokens and explicit rollback must
-   reproduce 2,000 raw projects, three with paired evidence, five with
-   opt-outs and two with both. Check for residual tables from fresh sessions
+   reproduce 2,000 raw projects, three with paired evidence, eight with
+   contact holds and two with both. This includes explicit suppressions
+   and message-only matches on the inbound sender or outbound recipient,
+   never the receiving team mailbox. Check for residual tables from fresh sessions
    and for business rows before continuing the two-contractor restore.
 
 The destination is another database **on the same disposable cluster**,

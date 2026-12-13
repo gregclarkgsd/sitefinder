@@ -37,7 +37,7 @@ with trim_chars as (
 ), leads as materialized (
   select id,project_id,gen_random_uuid() as token,
     nullif(lower(btrim(recipient_email,ws)),'') as recipient,
-    last_unsubscribe_at is not null as unsubscribed,
+    last_unsubscribe_at is not null as unsubscribed, status='suppressed' as suppressed,
     (sent_at is not null and isfinite(sent_at) and sent_at<=now()
       and nullif(btrim(gmail_message_id,ws),'') is not null) as paired,
     (sent_at is not null or gmail_message_id is not null or status in
@@ -58,17 +58,19 @@ evidence(kind,project_id,token,lead_id,flags) as (
   select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold) from projects
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
-    'recipientHold',unsubscribed or b.recipient is not null)
+    'recipientHold',suppressed or unsubscribed or b.recipient is not null)
   from leads l left join blocked b using(recipient)
   union all
   select 'communication',project_id,gen_random_uuid(),outreach_lead_id,
-    jsonb_build_object('activity',case
+    jsonb_build_object('partyHold',channel<>'note' and b.recipient is not null,'activity',case
       when occurred_at is null or not isfinite(occurred_at) or occurred_at>now() then 'unknown'
       when channel='phone' and status='logged' then 'call'
       when channel='email' and direction='inbound' and status in ('received','replied') then 'reply'
       when channel='email' and direction='outbound' and status in ('sent','delivered') then 'outbound'
       else 'unknown' end)
-  from public.outreach_communications
+  from public.outreach_communications cross join trim_chars
+  left join blocked b on b.recipient=nullif(lower(btrim(
+    case when direction='inbound' then sender_email else recipient_email end,ws)),'')
   union all select 'reply',project_id,gen_random_uuid(),outreach_lead_id,'{}' from public.outreach_reply_outcomes
   union all select 'suppression',null,gen_random_uuid(),null,'{}' from public.outreach_suppressions
   union all select 'note',project_id,gen_random_uuid(),null,'{}' from public.project_notes
