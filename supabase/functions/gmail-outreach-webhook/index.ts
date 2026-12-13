@@ -2,11 +2,9 @@ import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
-  buildGmailHistoryPath,
   inboundLeadStatus,
   latestHistoryCursor,
-  mergeHistoryMessageIds,
-  nextHistoryPageToken,
+  readMailboxHistory,
 } from '../_shared/gmail-reliability.js';
 
 function json(body: unknown, status = 200) {
@@ -93,20 +91,20 @@ function databaseError(context: string, error: any) {
 async function advanceMailboxCursor(
   db: any,
   mailboxEmail: string,
-  previousCursor: string | null,
+  connectedAt: string,
+  previousCursor: string,
   nextCursor: string,
 ) {
-  let query = db
+  const query = db
     .from('outreach_mailbox_state')
     .update({
       gmail_history_id: nextCursor,
       updated_at: new Date().toISOString(),
     })
     .eq('mailbox_email', mailboxEmail)
-    .eq('is_active', true);
-  query = previousCursor === null
-    ? query.is('gmail_history_id', null)
-    : query.eq('gmail_history_id', previousCursor);
+    .eq('is_active', true)
+    .eq('connected_at', connectedAt)
+    .eq('gmail_history_id', previousCursor);
   const { data, error } = await query.select('mailbox_email').maybeSingle();
   if (error) throw databaseError('Could not advance the Gmail history cursor', error);
   if (!data) {
@@ -149,34 +147,22 @@ Deno.serve(async req => {
       );
     }
 
+    if (!state.connected_at) throw new Error('Mailbox connection requires reconciliation');
     const token = await accessToken(state);
     const startHistoryId = String(state.gmail_history_id);
-    let messageIds: string[] = [];
-    let pageToken = '';
-    let pagesFetched = 0;
-    let terminalHistoryId = startHistoryId;
-    do {
-      const historyPage = await gmail(
-        token,
-        buildGmailHistoryPath(startHistoryId, pageToken),
-      );
-      pagesFetched += 1;
-      messageIds = mergeHistoryMessageIds(messageIds, historyPage);
-      terminalHistoryId = latestHistoryCursor(
-        terminalHistoryId,
-        historyPage.historyId,
-      );
-      pageToken = nextHistoryPageToken(historyPage, pagesFetched);
-    } while (pageToken);
+    const {messageIds, pagesFetched, nextCursor} = await readMailboxHistory(
+      startHistoryId, notificationHistoryId, (path: string) => gmail(token, path),
+    );
 
     let processed = 0;
 
     for (const messageId of messageIds) {
       const message = await gmail(token, `/messages/${encodeURIComponent(messageId)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject`);
       const from = emailFromHeader(header(message, 'From'));
-      if (!from || from === senderEmail) continue;
+      if (message.id !== messageId || !from) throw new Error('Incomplete Gmail message metadata');
+      if (from === senderEmail) continue;
       const threadId = String(message.threadId || '').trim();
-      if (!threadId) continue;
+      if (!threadId) throw new Error('Missing Gmail thread reference');
       const { data: lead, error: leadLookupError } = await db
         .from('outreach_leads')
         .select('*')
@@ -255,12 +241,7 @@ Deno.serve(async req => {
       processed += 1;
     }
 
-    const nextCursor = latestHistoryCursor(
-      startHistoryId,
-      terminalHistoryId,
-      notificationHistoryId,
-    );
-    await advanceMailboxCursor(db, senderEmail, startHistoryId, nextCursor);
+    await advanceMailboxCursor(db, senderEmail, state.connected_at, startHistoryId, nextCursor);
     return json({
       ok: true,
       pages_fetched: pagesFetched,

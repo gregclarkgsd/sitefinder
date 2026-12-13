@@ -1,6 +1,7 @@
 export const MAX_GMAIL_HISTORY_PAGES = 10;
 
 function decimalHistoryId(value) {
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) return '';
   const historyId = String(value || '').trim();
   if (!/^\d+$/.test(historyId)) return '';
   return historyId.replace(/^0+(?=\d)/, '');
@@ -21,10 +22,16 @@ export function buildGmailHistoryPath(startHistoryId, pageToken = '') {
 export function mergeHistoryMessageIds(existingIds, page) {
   const merged = [...existingIds];
   const seen = new Set(merged);
-  for (const historyItem of page?.history || []) {
-    for (const added of historyItem?.messagesAdded || []) {
-      const messageId = String(added?.message?.id || '').trim();
-      if (!messageId || seen.has(messageId)) continue;
+  if (page.history !== undefined && !Array.isArray(page.history))
+    throw new Error('Invalid Gmail history page');
+  for (const historyItem of page.history ?? []) {
+    if (!Array.isArray(historyItem?.messagesAdded) || !historyItem.messagesAdded.length)
+      throw new Error('Expected message additions in filtered Gmail history');
+    for (const added of historyItem.messagesAdded) {
+      const messageId = added?.message?.id;
+      if (typeof messageId !== 'string' || !messageId || messageId.trim() !== messageId)
+        throw new Error('Incomplete Gmail message addition');
+      if (seen.has(messageId)) continue;
       seen.add(messageId);
       merged.push(messageId);
     }
@@ -37,7 +44,9 @@ export function nextHistoryPageToken(
   pagesFetched,
   maxPages = MAX_GMAIL_HISTORY_PAGES,
 ) {
-  const nextPageToken = String(page?.nextPageToken || '').trim();
+  const nextPageToken = page.nextPageToken === undefined ? '' : page.nextPageToken;
+  if (typeof nextPageToken !== 'string' || nextPageToken.trim() !== nextPageToken)
+    throw new Error('Invalid Gmail history continuation');
   if (nextPageToken && pagesFetched >= maxPages) {
     throw new Error(`Gmail history exceeded the safe ${maxPages}-page limit`);
   }
@@ -53,6 +62,40 @@ export function latestHistoryCursor(...values) {
     }
     return candidate > latest ? candidate : latest;
   });
+}
+
+// A push is a wake-up signal, not a checkpoint. Only a completed history
+// traversal can supply the next position, and only after processing succeeds
+// may the caller persist it against the unchanged mailbox and old cursor.
+export async function readMailboxHistory(start, notification, fetchPage) {
+  const initial = latestHistoryCursor(start);
+  const required = latestHistoryCursor(initial, latestHistoryCursor(notification));
+  let cursor = initial;
+  let messageIds = [];
+  let token = '';
+  const visited = new Set();
+  for (let pagesFetched = 1; ; pagesFetched++) {
+    const page = await fetchPage(buildGmailHistoryPath(initial, token));
+    const observed = latestHistoryCursor(page?.historyId);
+    if (latestHistoryCursor(cursor, observed) !== observed)
+      throw new Error('Gmail history moved backwards');
+    cursor = observed;
+    messageIds = mergeHistoryMessageIds(messageIds, page);
+    for (const item of page.history ?? []) {
+      const id = latestHistoryCursor(item.id);
+      if (id === initial || latestHistoryCursor(id, initial) !== id ||
+          latestHistoryCursor(id, cursor) !== cursor)
+        throw new Error('Gmail history record outside requested range');
+    }
+    token = nextHistoryPageToken(page, pagesFetched);
+    if (!token) {
+      if (latestHistoryCursor(cursor, required) !== cursor)
+        throw new Error('Gmail history has not reached the notification');
+      return {messageIds, pagesFetched, nextCursor:cursor};
+    }
+    if (visited.has(token)) throw new Error('Repeated Gmail history continuation');
+    visited.add(token);
+  }
 }
 
 export function watchRenewalUpdate(watchResponse, updatedAt) {

@@ -1,7 +1,7 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
-import { initialWatchState } from '../_shared/gmail-reliability.js';
+import { initialWatchState, latestHistoryCursor } from '../_shared/gmail-reliability.js';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -119,6 +119,14 @@ Deno.serve(async req => {
       if (!profileResponse.ok || !mailboxEmail.endsWith('@gsdecorating.com')) {
         throw new Error('Only a @gsdecorating.com mailbox can be connected');
       }
+      // Reauthorising a connected mailbox must not acknowledge unread replies.
+      // Snapshot its generation before the watch call, not after it.
+      const {data: prior, error: lookupError} = await db.from('outreach_mailbox_state')
+        .select('is_active,connected_at,gmail_history_id')
+        .eq('mailbox_email', mailboxEmail)
+        .maybeSingle();
+      if (lookupError) throw new Error('Could not verify the previous mailbox connection');
+      if (prior?.is_active) latestHistoryCursor(prior.gmail_history_id);
       const encrypted = await encryptRefreshToken(String(tokens.refresh_token));
       const watchResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
         method: 'POST',
@@ -131,16 +139,34 @@ Deno.serve(async req => {
 
       const connectedAt = new Date().toISOString();
       const watchState = initialWatchState(watch, connectedAt);
-      const { error: saveError } = await db.from('outreach_mailbox_state').upsert({
+      const connection = {
         mailbox_email: mailboxEmail,
         connected_by: oauthState.requested_by,
         display_name: String(profile.name || mailboxEmail),
         ...encrypted,
         is_active: true,
         connected_at: connectedAt,
-        ...watchState,
-      });
-      if (saveError) throw saveError;
+        watch_expiration: watchState.watch_expiration,
+        last_error: null,
+        updated_at: connectedAt,
+        // Omit the cursor entirely for an active connection. A concurrent
+        // webhook may already have committed a newer checkpoint.
+        ...(prior?.is_active ? {} : {gmail_history_id:watchState.gmail_history_id}),
+      };
+      const table = db.from('outreach_mailbox_state');
+      if (prior) {
+        const update = table.update(connection)
+          .eq('mailbox_email', mailboxEmail)
+          .eq('is_active', prior.is_active);
+        const guarded = prior.connected_at == null
+          ? update.is('connected_at', null)
+          : update.eq('connected_at', prior.connected_at);
+        const {data, error} = await guarded.select('mailbox_email').maybeSingle();
+        if (error || !data) throw new Error('Mailbox changed during setup. Check its status before reconnecting.');
+      } else {
+        const {error} = await table.insert(connection);
+        if (error) throw new Error('Could not confirm the new mailbox. Check its status before reconnecting.');
+      }
       return Response.redirect(`${oauthState.return_to}?gmail=connected&mailbox=${encodeURIComponent(mailboxEmail)}`, 302);
     } catch (error) {
       const message = String(error instanceof Error ? error.message : error).slice(0, 500);

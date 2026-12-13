@@ -22,6 +22,7 @@ const gatewayPolicy = {
   'sync-approved-leads-to-attio': true,
   'send-approved-outreach': true,
   'connect-gmail-watch': true,
+  'renew-gmail-watches': false,
   'sync-ccs-projects': false,
   'sync-ccs-projects-to-attio': false,
   'gmail-mailboxes': false,

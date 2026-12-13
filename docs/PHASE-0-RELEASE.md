@@ -51,6 +51,49 @@ production pending an explicit decision on the existing commercial workflow.
 Preserve reply evidence and human review; a positive reply is not proof
 of an award. Never transfer a fixed deal owner between contractors.
 
+## Gmail checkpoint reconciliation
+
+13 December 01:13 UTC, local candidate only. The historical comparison
+below predates these changes. No function, scheduler, OAuth grant or
+mailbox was changed externally. Do **not** deploy the directory wholesale.
+
+- #11's daily `renew-gmail-watches` could overwrite unread history with a
+  watch response. Preserve the existing scheduled route and cron-only
+  authentication, not that cursor assignment. The candidate requires
+  explicit legacy mode and uses the same renewal operation as the manual
+  gateway-authenticated route. It now returns 502 on partial failure.
+  Confirm alerting and the [gateway policy](https://supabase.com/docs/guides/functions/auth-headers)
+  before deployment. Never change the manual route's gateway to accommodate cron.
+- Initial or disconnected mailbox: initialise with the watch result.
+  Reauthorising an active mailbox: preserve its existing cursor, including
+  any concurrent progress. Guard credential replacement and renewal results
+  against a changed connection. Missing history requires reconciliation.
+- Push is a [notification](https://developers.google.com/workspace/gmail/api/guides/push),
+  not proof of processing. Read all [history pages](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list)
+  from the original checkpoint. Require a complete terminal page covering
+  the notification. Only commit that returned position after processing,
+  matching active connection timestamp and old cursor. A 404 requires
+  independent reconciliation, never silent reset or automatic full import.
+- Remaining: validate the real sandbox contract, interrupted delivery and
+  replay, mailbox ownership/aliases, and legitimate legacy records with no
+  connection timestamp. Guarding the cursor does not make separate lead and
+  communication writes atomic. The missing production reply/deal path,
+  scheduled initial mail and sender drift are unresolved. Do not enable
+  them in workspace mode or infer consent from a reply.
+
+Reproduction: `deno test --cached-only --frozen supabase/functions/_shared/integration-gates.test.ts`
+booted nine handlers in workspace mode. `node --test supabase-config.test.js supabase/functions/_shared/legacy-boundary.test.js supabase/functions/_shared/gmail-reliability.test.js`
+passed 17 checks. In Deno 2.8.1 with in-memory fetch and local dummy
+credentials, start at 80, notify 99, return two pages ending at 100 with
+one repeated message. One message read and one checkpoint update to 100.
+Empty and replayed notifications passed. Behind, missing, cyclic, partial,
+changed connection, expired, wrong message, regressing and notification
+101 against 100 committed no checkpoint. New and inactive callbacks set
+123; active reconnect omitted the field. Missing history and lost update
+made no connection change. Both renewal routes handled success, provider
+error and absent history without writing the cursor. The scheduled route
+denied absent or wrong secrets and a request carrying workspace selection.
+
 ## Production comparison · 12 December 2026, 22:47 UTC
 
 Review plan only. Not a release, approval,
@@ -117,7 +160,7 @@ request bodies, environment values or tokens. No handler invoked.
    settings, credential references and prior versions for recovery. Review
    the ten source diffs and caller dependencies. Reconcile by function and
    test in isolation. Keep the legacy Render and Edge settings separate:
-   the eight guarded handlers require explicit legacy mode even for cron.
+   the nine local handlers require explicit legacy mode even for cron.
    Do not enable legacy mode for workspace traffic. Missing configuration
    must stop processing, not fall back to a shared credential.
 4. **Integration owners:** separate importer, worker, CRM, watch and mail

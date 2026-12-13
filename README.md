@@ -314,11 +314,12 @@ the lead moves to `reconciliation_required`; the function returns
 duplicate. Woodpecker remains separate and is used for planned bulk campaigns,
 not this project-by-project workflow.
 
-## GSD Gmail outreach activation
+## Legacy GSD Gmail outreach · reference only
 
-The Gmail functions are deployed but remain unable to send until an authorised
-GSD mailbox is deliberately connected. Configure these server-only Supabase
-Edge Function secrets:
+Do not follow the activation steps in Phase 0 or workspace staging. This
+section describes the single-company setup, not the current state of
+production mailboxes or permission to connect one. Server-only Supabase
+Edge Function settings:
 
 ```text
 GMAIL_CLIENT_ID
@@ -342,16 +343,11 @@ Then:
 3. Open Outreach and select **Add** under Connected GSD mailboxes. Repeat this
    OAuth flow for each authorised `@gsdecorating.com` mailbox. Each refresh
    token is encrypted independently at rest using `MAILBOX_ENCRYPTION_KEY`.
-4. Schedule one daily `connect-gmail-watch` request with
-   `x-sitefinder-cron-secret: OUTREACH_CRON_SECRET` and a valid Supabase gateway
-   authorisation header. Cron mode renews every active mailbox; a signed-in GSD
-   user can still renew one selected mailbox manually. Renewal updates the
-   watch expiration and health only—it never moves the reply-processing history
-   cursor.
-5. Schedule `process-outreach-followups` hourly with the
-   `x-sitefinder-cron-secret: OUTREACH_CRON_SECRET` header.
-6. Send one internal test project to a GSD-owned address before enabling live
-   recipients.
+4. Production has a separate daily
+   `renew-gmail-watches` target. Do not add another watch schedule, re-enable
+   follow-ups or trigger sends. See [existing jobs](docs/OPERATIONAL-CRON-JOBS.md)
+   and the [release hold](docs/PHASE-0-RELEASE.md#gmail-checkpoint-reconciliation).
+   `connect-gmail-watch` remains a separate manual entry with a gateway JWT.
 
 Initial messages and chasers are stored against the SiteFinder lead with Gmail
 message/thread IDs. Replies, bounces and opt-outs are written to the
