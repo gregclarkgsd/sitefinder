@@ -48,6 +48,16 @@ On any failed read discard the whole briefing, including concurrent pages;
 reconnect and recheck the setup before starting over. This helper does not
 install itself in external chat clients or grant access to any workspace.
 
+After confirming identity and the CRM mapping, call
+`session.taskCards(tasks.map(task => task.ccs_site_id ?? null))` with
+the exact linked site references in task order. Keep task text, contacts
+and CRM links in the caller. Join `cards[i]` to `tasks[i]`, not to a
+person or bidder by name. Only distinct valid site references are sent,
+25 per read. Longer lists require the same recorded import timestamp on
+every batch; this is not a snapshot of intervening manual edits.
+Unmatched cards require manual review. Never treat a card as permission
+to contact anyone.
+
 1. Call `get_workspace_context` with `{}` before sharing task IDs. Check the
    contractor name, role and workspace ID. For CRM tasks also confirm the ID
    against the intended CRM organisation's verified mapping. These systems

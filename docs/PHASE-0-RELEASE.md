@@ -11,6 +11,20 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:36 UTC · Shared buyer pending; SDK cards local
+
+Temporary install and removal passed inside a rollback. The subsequent
+Supabase confirmation expired. Independent readback at 20:34 UTC showed
+the original baseline (two projects, zero leads or sessions). No shared
+buyer hosted walkthrough on this revision. Require fresh setup and cleanup
+access together. Render still b8466eb; GitHub 6144910. Production on hold.
+
+Node 22: 217/217 passed, including both teams with 57 task slots and
+52 distinct valid references across three requests. Missing import time,
+changed capture or reordered rows stop the whole multi-batch result.
+The loopback HTTP rollback exercise also passed with repeated, missing
+and invalid task references. No live CRM or external assistant connected.
+
 ## 14 December 2026 · 20:20 UTC · Candidate and interrupted briefing
 
 [PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) ·

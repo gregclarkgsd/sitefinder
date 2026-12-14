@@ -1,3 +1,5 @@
+import {workspaceSitePattern} from '../src/projectInbox.js';
+
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
 // can silently ignore expected_revision; check the reply before returning it.
 export async function openWorkspaceSession(agent, workspaceId, expectedRevision) {
@@ -26,15 +28,53 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     return data;
   }
   const identity = await receive('get_workspace_context', {});
+  const scope = {expected_workspace_id:workspaceId,
+    ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
   return {
     identity,
+    // Keep private CRM tasks in the caller. Only exact, distinct site IDs
+    // cross the wire. Never publish a partially prepared call list.
+    async taskCards(references) {
+      if (stopped || !Array.isArray(references)) stop();
+      const keys = Array.from(references, value =>
+        typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] : undefined);
+      const sites = [...new Set(keys.filter(Boolean))];
+      const cards = new Map();
+      let capture;
+      for (let i = 0; i < sites.length; i += 25) {
+        const site_ids = sites.slice(i, i + 25);
+        const data = await receive('get_task_project_context', {...scope,site_ids});
+        if (!Array.isArray(data.results) || data.results.length !== site_ids.length ||
+            (i && (!capture || capture !== data.captured_at))) stop();
+        capture = data.captured_at;
+        if (sites.length > 25 && (typeof capture !== 'string' || !Number.isFinite(Date.parse(capture)))) stop();
+        for (const [index, id] of site_ids.entries()) {
+          const row = data.results[index];
+          if (row?.site_id !== id || typeof row.matched !== 'boolean') stop();
+          if (!row.matched) {
+            cards.set(id, {matched:false, site_id:id, reason:row.reason ?? 'No verified match'});
+            continue;
+          }
+          const checks = data.call_preparation_by_site?.[id];
+          const lookup = data.conversation_lookup_by_site?.[id];
+          if (!checks || lookup?.reference !== 'CCS ' + id || lookup.thread_verified !== false ||
+              !Object.hasOwn(data.other_jobs_by_site ?? {}, id)) stop();
+          cards.set(id, {matched:true, site_id:id, project:row, checks,
+            other_jobs:data.other_jobs_by_site[id], manual_reference:lookup.reference});
+        }
+      }
+      return {
+        captured_at:capture ?? null,
+        cards:keys.map(id => id ? structuredClone(cards.get(id)) :
+          {matched:false, reason:'Check project reference'}),
+      };
+    },
     async read(name, args = {}) {
       if (!['search_projects','get_project','list_contractors','list_locations',
             'get_task_project_context','get_bd_brief','sitefinder_status'].includes(name) ||
           (args.expected_workspace_id !== undefined && args.expected_workspace_id !== workspaceId) ||
           (args.expected_revision !== undefined && args.expected_revision !== expectedRevision)) stop();
-      return receive(name, {...args, expected_workspace_id:workspaceId,
-        ...(expectedRevision ? {expected_revision:expectedRevision} : {})});
+      return receive(name, {...args,...scope});
     },
   };
 }

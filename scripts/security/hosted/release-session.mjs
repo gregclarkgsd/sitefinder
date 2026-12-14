@@ -83,6 +83,13 @@ try {
       if(rollback)await releases.walk(client,team,value=>{legacy=value;});
       const session=await openWorkspaceSession(client,team,revision);
       await session.read('get_bd_brief');
+      const {cards}=await session.taskCards(['site42',null,'0042','43','42','123456']);
+      assert.deepEqual(cards.map(card=>card.matched),[true,false,false,true,true,false]);
+      assert.equal(cards[0].manual_reference,'CCS 42');
+      assert.equal(cards[0].other_jobs.examples[0].site_id,'43');
+      assert.deepEqual(cards[0],cards[4]);
+      assert.notEqual(cards[0],cards[4]);
+      assert.doesNotMatch(JSON.stringify(cards),team===teams[0]?/Birch/:/Alder/);
       const read=async(name,args)=>{
         const result=await call(name,args);
         assert.ok(!result.isError,result.content[0].text);

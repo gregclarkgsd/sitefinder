@@ -7,6 +7,7 @@ import {stableResearchTaskId} from './research-agent-ingest.js';
 import { workspaceMode, workspaceProjects, workspaceDetail } from './workspace-access.js';
 import { createSiteFinderClient, createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { openWorkspaceSession } from './mcp/workspace-session.js';
+import { taskProjectContext } from './mcp/bd-brief.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -730,6 +731,49 @@ test('agent verifies the release before every follow-up tool for each contractor
       }
       if (name==='get_task_project_context')
         assert.equal(data.other_jobs_by_site['42'].search_all_including_current.expected_revision,revision);
+    }
+  }
+});
+
+test('SDK cards preserve task slots, send unique references and stop on mixed imports',async()=>{
+  for (const team of [a,b]) {
+    const calls=[];
+    const references=Array.from({length:51},(_,i)=>String(i+1));
+    const projects=references.map(Id=>({Id,Name:team+' Site '+Id,Contact:{
+      group:'none',label:'No contact logged',referenceConflict:Id==='26',
+    }}));
+    let change;
+    const agent={callTool:async({name,arguments:args})=>{
+      const data={workspace_id:team};
+      if(name!=='get_workspace_context'){
+        assert.equal(name,'get_task_project_context');
+        calls.push(args);
+        const capturedAt=change==='missing' ? null :
+          change==='changed' && calls.length===2 ? '2026-12-14T11:00:00Z' : '2026-12-14T10:00:00Z';
+        Object.assign(data,taskProjectContext({workspace:team,projects,lastImport:{capturedAt}},args.site_ids));
+        if(change==='order')data.results.reverse();
+      }
+      return {content:[{type:'text',text:JSON.stringify(data)}]};
+    }};
+    const session=await openWorkspaceSession(agent,team);
+    const ids=[null,'unrelated private task','01',1,...references,'site1','99'];
+    const {cards}=await session.taskCards(ids);
+    assert.equal(cards.length,ids.length);
+    assert.deepEqual(calls.map(call=>call.site_ids.length),[25,25,2]);
+    assert.deepEqual(calls.flatMap(call=>call.site_ids),[...references,'99']);
+    assert.ok(calls.every(call=>call.expected_workspace_id===team));
+    assert.doesNotMatch(JSON.stringify(calls),/private task/);
+    assert.deepEqual(cards.map((c,i)=>c.matched?null:i).filter(i=>i!==null),[0,1,2,3,29,56]);
+    assert.equal(cards[29].reason,'Check project reference');
+    assert.equal(cards[29].manual_reference,undefined);
+    assert.deepEqual(cards[4],cards[55]);
+    cards[4].project.project='separate task';
+    assert.equal(cards[55].project.project,team+' Site 1');
+    for(change of ['changed','missing','order']){
+      calls.length=0;
+      const fresh=await openWorkspaceSession(agent,team);
+      await assert.rejects(fresh.taskCards(ids),/Discard the briefing/);
+      assert.ok(calls.length<=2);
     }
   }
 });
