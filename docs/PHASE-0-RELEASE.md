@@ -11,6 +11,38 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 18:27 UTC · Agent worklists and team questions
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [4 checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49357843874) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg35mcs728c73c1sgf0).
+Deployed `4ae71dcebc3dfea1eeb1946ae0cfcdc8f204e3b1` over bceca46.
+Eight standard workspace files matched the Node 22 build (bytes and SHA-256,
+no-store and nosniff), workspace ready at the full revision before and after.
+
+- `node scripts/security/hosted/operator.mjs render-ui 4ae71dcebc3dfea1eeb1946ae0cfcdc8f204e3b1 --catchup --files` with the updated local verifier.
+  First pass timed out on the company buyer action after API/MCP passed.
+  Zero sessions remained. A bounded retry was added only for a missing
+  company drawer after a click timeout. Full rerun exited 0 without that
+  retry: both admins and both viewer selections, API and MCP daily review
+  (including page after last), call questions, drawer, notes, 23 research
+  rows per team, recovery and private files.
+- Rehearsed shared-buyers.sql install/removal under rollback, then installed
+  on idle synthetic staging. Same command with `--shared-buyers` exited 0.
+  For both roles across API/MCP, drawer and shortlist: Alder held Yard 43
+  and 44 was new; Birch held 44 and 43 was new. Held cards displayed only
+  the internal ownership question in the team questions section.
+- After sessions drained, guarded removal of six fictional sites and four
+  synthetic leads. Independent read: two tenants, five identities, four
+  intended memberships, two projects, two files; zero test rows, leads,
+  sessions, active workers, open runs, public buckets or public tables
+  without RLS. Staging still ready on the exact revision.
+
+**Synthetic staging PASS; production HOLD.** No new expiry or worker run.
+Historical ownership, authorised isolated masked recovery, migration ledger,
+runtime and service identities, rollback sign-off remain outstanding.
+No production change, provider calls or outreach. No merge.
+Ranked shortlist paging and the company drawer refresh change are local
+only. A simulated update is not proof of the original timeout's cause.
+
 ## 14 December 2026 · 17:52 UTC · Daily review and call preparation
 
 [PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [CI 4/4](https://github.com/gregclarkgsd/sitefinder/actions/runs/49350512467) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg2lcnf3r2c7392fgt0).

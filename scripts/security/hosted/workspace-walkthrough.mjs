@@ -145,6 +145,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.ok(await checked.isVisible());
           await drawer.getByText(/The same email address has recent activity/).waitFor();
           await prep.getByText(/other job with its owner/).waitFor();
+          await prep.getByText('Questions for your team').click();
+          await prep.getByText(/Who owns the other conversation/).waitFor();
+          assert.equal(await prep.locator('details li').count(),1);
           const lookup=drawer.getByRole('region',{name:'Find correspondence'});
           await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
           assert.equal(await lookup.getByRole('link').count(),0);
@@ -345,14 +348,26 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await button('Companies').click();
           const company=['Alder Finishes','Birch Roofing'][t];
           mark('company name match '+i+':'+t);
-          await p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true}).click();
+          const companyRow=p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true});
           const portfolio=p.getByRole('region',{name:'Project activity'});
-          assert.match(await portfolio.innerText(),t?/Price returned\s*1/:/Price returned\s*0/);
-          const overview=await p.getByRole('dialog').innerText();
-          if(t)assert.match(overview,/Price returned to Hillmere Projects.*Main award: Fenbrook Build · Check contractor/s);
-          else assert.doesNotMatch(overview,/Hillmere|Fenbrook/);
-          mark('company drawer buyer action '+i+':'+t);
-          await button('Check project buyers · 1').click();
+          const buyerAction=button('Check project buyers · 1');
+          for(let attempt=0;attempt<2;attempt++){
+            await companyRow.click();
+            await portfolio.waitFor();
+            assert.match(await portfolio.innerText(),t?/Price returned\s*1/:/Price returned\s*0/);
+            const overview=await p.getByRole('dialog').innerText();
+            if(t)assert.match(overview,/Price returned to Hillmere Projects.*Main award: Fenbrook Build · Check contractor/s);
+            else assert.doesNotMatch(overview,/Hillmere|Fenbrook/);
+            mark('company drawer buyer action '+i+':'+t);
+            try {
+              await buyerAction.click({timeout:5000});
+              break;
+            } catch(error) {
+              if(attempt || error.name!=='TimeoutError' || await p.getByRole('dialog').count()) throw error;
+              await companyRow.waitFor();
+              console.log('CHECK company drawer closed before action',i,t);
+            }
+          }
           mark('company buyer filters '+i+':'+t);
           const filters=p.getByRole('group',{name:'Buyer research filters'});
           await filters.getByRole('button',{name:/^All checks/}).waitFor();
@@ -396,6 +411,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           if(t)await p.getByText('No review date recorded.').waitFor();
           const prep=p.getByRole('region',{name:'Call preparation'});
           await prep.getByText(/Team history not checked/).waitFor();
+          await prep.getByText('Questions for your team').click();
+          await prep.getByText(t ? /different bidder/ : /another tender round/).waitFor();
+          assert.doesNotMatch(await prep.locator('details').innerText(),/Alder|Birch|Fenbrook|Hillmere|@/);
           assert.equal((await prep.innerText()).includes('bidder'),t===1);
         }
         if(origin===app){

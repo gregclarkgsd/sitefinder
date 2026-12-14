@@ -381,6 +381,20 @@ async function exercise({
         assert.equal(brief.contacted.total, t);
         assert.equal(brief.sitefinder_reviews_due.total, t);
         assert.equal(brief.daily_review.total, t);
+        const daily = brief.daily_review.search_projects;
+        assert.deepEqual(daily,{expected_workspace_id:teams[t],daily_review:worklist.action_due_by});
+        const fromApi = await request(t,'/api/projects?daily_review='+daily.daily_review);
+        assert.deepEqual(fromApi.projects.map(p=>p.Name),t ? [names[t]] : []);
+        for (const offset of [0,1]) {
+          const page = JSON.parse(rpc);
+          page.params.arguments = {...daily,offset,limit:1};
+          const response = await request(t,'/mcp',200,JSON.stringify(page));
+          assert.ok(!response.result.isError);
+          const data = JSON.parse(response.result.content[0].text);
+          assert.equal(data.total_matches,t);
+          assert.deepEqual(data.projects.map(p=>[p.project_name,p.daily_review]),
+            fromApi.projects.slice(offset,offset+1).map(p=>[p.Name,p.DailyReview]));
+        }
         assert.deepEqual(brief.daily_review.examples.map(row=>[row.project,row.reasons.map(r=>r.label)]),
           t ? [[names[t],['Team action']]] : []);
         assert.equal(brief.quotes_due.total, 0);
@@ -393,6 +407,8 @@ async function exercise({
         assert.deepEqual(Object.keys(context.call_preparation_by_site),['42']);
         const preparation = context.call_preparation_by_site['42'];
         assert.equal(preparation.external_history, 'not_checked');
+        assert.match(preparation.team_questions[0],t ? /different bidder/ : /another tender round/);
+        assert.doesNotMatch(preparation.team_questions.join(' '),/Alder|Birch|Fenbrook|Hillmere|@/);
         assert.equal(preparation.checks.some(reason=>reason.includes('bidder')),t===1);
         assert.deepEqual(context.results, [brief.buyer_checks.examples[0],
           {matched:false,site_id:"999999"},brief.buyer_checks.examples[0]]
