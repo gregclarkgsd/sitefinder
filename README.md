@@ -24,8 +24,13 @@ Start from your review point or the last seven UK calendar days. Add
 priorities by exact CCS company IDs, location, stage or trade. A project
 matches its first qualifying priority; each group starts newest first.
 Search narrows these results. These are temporary choices, not saved
-preferences: refreshing or leaving the view resets them. Supply the same
-criteria explicitly to your agent. The shortlist never moves your review point.
+preferences: refreshing or leaving the view resets them. After adding a
+priority, clear free-text search and expand **Use these priorities with my agent**.
+Review the workspace ID, period, ordered criteria and any staging revision
+before copying to an authorised agent. Verify the workspace and revision
+first (below). Use the JSON as arguments for `get_bd_brief`, not as a
+record export. Results use current data and the signed-in user's own review
+date. Nothing is sent automatically. The shortlist never moves your review point.
 
 When no verified link exists, the drawer and workspace `get_project` give
 the same CCS reference for manual correspondence lookup. Confirm mailbox,

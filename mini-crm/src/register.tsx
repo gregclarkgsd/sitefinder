@@ -1086,7 +1086,7 @@ function Board({
           ) : section === "Shortlist" ? (
             <>
               <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} reviewCounts={null} />
-              <Shortlist projects={projects} cutoff={cutoff} today={today} query={query}
+              <Shortlist team={preview ? undefined : team} projects={projects} cutoff={cutoff} today={today} query={query}
                 pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
             </>
           ) : section !== "Projects" ? (

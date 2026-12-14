@@ -5,9 +5,10 @@ import {
   companyGroups,
   projectSearchText,
   rankOpportunities,
+  shortlistArguments,
 } from "../../src/projectInbox.js";
 import { ProjectGrid } from "./project-grid";
-import { distinct, type Project, type RelatedActivity } from "./projects";
+import { distinct, type Project, type RelatedActivity, type Team } from "./projects";
 
 type Rule = Partial<
   Record<
@@ -20,6 +21,7 @@ type Rule = Partial<
   >
 >;
 type Props = {
+  team?: Team;
   projects: Project[];
   cutoff?: string | null;
   today: string;
@@ -72,7 +74,31 @@ function optionsFor(projects: Project[]) {
   };
 }
 
+function AgentSettings({ settings }: { settings: string }) {
+  const [message, setMessage] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(settings);
+      setMessage("Settings copied.");
+    } catch {
+      setMessage("Select and copy the settings above.");
+    }
+  }
+  return (
+    <details className="border-t pt-2 space-y-2">
+      <summary className="cursor-pointer font-medium">Use these priorities with my agent</summary>
+      <p>In your authorised agent, check the workspace with get_workspace_context first.
+        If it matches, use these settings with get_bd_brief. This reads current results, not a saved list.</p>
+      <textarea className="field w-full font-mono text-xs" readOnly rows={5}
+        aria-label="Agent shortlist settings" value={settings} />
+      <Button size="sm" variant="outline" onClick={copy}>Copy settings</Button>
+      <span role="status" className="ml-2">{message}</span>
+    </details>
+  );
+}
+
 export function Shortlist({
+  team,
   projects,
   cutoff,
   today,
@@ -118,6 +144,7 @@ export function Shortlist({
     fields.some((k) => choice[k]) &&
     !rules.some((r) => fields.every((k) => r[k] === choice[k]));
   const packages = projects.every((p) => p.Package !== undefined);
+  const settings = shortlistArguments(team, period, rules);
   return (
     <>
       <div className="toolbar">
@@ -247,6 +274,10 @@ export function Shortlist({
             </Button>
           </div>
         ))}
+        {settings && ranked && !pending && (
+          query.trim() ? <p>Clear search to share the same priorities with your agent.</p>
+            : <AgentSettings key={JSON.stringify(settings)} settings={JSON.stringify(settings, null, 2)} />
+        )}
       </section>
       {pending || !ranked ? (
         <p role="status">

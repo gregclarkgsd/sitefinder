@@ -236,9 +236,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await button(held).count(),0);
           assert.equal(await button('Remove priority 1').count(),0);
           if(origin===app){
+            const settings=p.getByLabel('Agent shortlist settings');
+            assert.equal(await settings.count(),0);
             await p.getByLabel('Priority Location').selectOption('Camden');
             await button('Add priority').click();
             await table.getByText('Priority #1',{exact:true}).waitFor();
+            await p.getByText('Use these priorities with my agent',{exact:true}).click();
+            assert.deepEqual(JSON.parse(await settings.inputValue()),{
+              expected_workspace_id:'20000000-0000-4000-8000-00000000000'+(t+1),
+              new_since:'7',priorities:[{location:'Camden'}],
+            });
             assert.equal(await button(held).count(),0);
             assert.equal(await button(names[t]).count(),0);
             await button(fresh).waitFor();

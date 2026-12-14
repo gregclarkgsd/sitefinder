@@ -5,7 +5,7 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
+import { callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
@@ -125,7 +125,16 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
     assert.ok(!response.isError,response.content[0].text);
     return JSON.parse(response.content[0].text);
   };
-  const limited=await read({priorities,limit:1});
+  const settings=shortlistArguments({id:workspace,name:'Private',sample:{subject:'Private'}},'7',
+    priorities.map(rule=>({...rule,email:'Private'})));
+  assert.deepEqual(settings,{expected_workspace_id:workspace,new_since:'7',priorities});
+  assert.equal(shortlistArguments({id:workspace},'7',[]),null);
+  assert.equal(shortlistArguments(undefined,'7',priorities),null);
+  const pinned=shortlistArguments({id:workspace,stagingRevision:'b'.repeat(40)},'7',priorities);
+  assert.equal(pinned.expected_revision,'b'.repeat(40));
+  assert.ok((await call(pinned)).isError);
+  assert.ok((await call({...settings,expected_workspace_id:'20000000-0000-4000-8000-000000000002'})).isError);
+  const limited=await read({...settings,limit:1});
   assert.equal(limited.new_without_contact.examples[0].site_id,'1');
   assert.equal(limited.new_business_shortlist.total,3);
   assert.deepEqual(limited.new_business_shortlist.examples.map(p=>p.site_id),['3']);

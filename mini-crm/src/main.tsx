@@ -454,6 +454,7 @@ function Workspace({
               id,
               name,
               syntheticFile,
+              stagingRevision: pinnedRevision || undefined,
               markReviewed: (capturedAt, signal) =>
                 workspaceRequest(
                   id,

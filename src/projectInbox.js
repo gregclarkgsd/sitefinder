@@ -350,6 +350,19 @@ export function checkedConversationReference(project) {
   return conversationReference(project.Id);
 }
 
+// Copy only explicit criteria. Never serialise the team, project rows or credentials.
+export function shortlistArguments(team, period, rules) {
+  if (!team || !rules.length) return null;
+  return {
+    expected_workspace_id: team.id,
+    ...(team.stagingRevision ? {expected_revision:team.stagingRevision} : {}),
+    new_since: period,
+    priorities: rules.map(rule => Object.fromEntries(
+      ['main_contractor_id','client_id','location','trade','main_contract_stage']
+        .filter(key=>rule[key]).map(key=>[key,rule[key]]))),
+  };
+}
+
 // Same ordered research selection in the project register and the agent.
 // Callers supply one authorised feed. Never rank incomplete history as fresh.
 export function rankOpportunities(projects, priorities, period, cutoff, today) {
