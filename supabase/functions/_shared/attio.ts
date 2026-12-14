@@ -5,6 +5,7 @@ export type AttioAttribute = {
   title: string;
   type: string;
   is_writable: boolean;
+  is_unique?: boolean;
   is_multiselect: boolean;
   is_archived: boolean;
   id?: { attribute_id?: string };

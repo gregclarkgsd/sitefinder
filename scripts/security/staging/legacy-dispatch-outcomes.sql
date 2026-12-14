@@ -48,8 +48,16 @@ begin
   update public.outreach_leads set sent_at=now()-interval '10 days',
     gmail_message_id='first',gmail_thread_id='thread',follow_up_step=1 where project_id='dispatch'||other;
   if fixture.attempt(other) then raise exception 'Legacy default allowed follow-up'; end if;
-  insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,project_id,message_id,thread_id,due_at)
-    select id,0,approved_by,approved_at,sender_email,recipient_email,project_id,'first','thread',now()-interval '5 days'
+  begin
+    insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,project_id,message_id,thread_id,due_at,attio_id)
+      select id,0,approved_by,approved_at,sender_email,recipient_email,project_id,'first','thread',now()-interval '5 days','other'
+      from public.outreach_leads where project_id='dispatch'||other;
+    if fixture.attempt(other) then raise exception 'Receipt was for a different Attio project'; end if;
+    raise sqlstate 'SF001'; -- discard the deliberately mismatched fixture
+  exception when sqlstate 'SF001' then null;
+  end;
+  insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,project_id,message_id,thread_id,due_at,attio_id)
+    select id,0,approved_by,approved_at,sender_email,recipient_email,project_id,'first','thread',now()-interval '5 days','fictional'
     from public.outreach_leads where project_id='dispatch'||other;
   update public.outreach_leads set gmail_thread_id='other' where project_id='dispatch'||other;
   if fixture.attempt(other) then raise exception 'Missed changed thread'; end if;
@@ -67,6 +75,9 @@ begin
     values(hold.project_id,hold.lead_id,'outbound','email','sent','gmail','second',
       hold.sender,hold.recipient,now(),hold.actor);
   if public.finish_legacy_dispatch(hold.ticket,'first') then raise exception 'Stale message'; end if;
+  update public.outreach_leads set attio_record_id='other',attio_project_record_id='other' where id=hold.lead_id;
+  if public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Closed against a different CRM project'; end if;
+  update public.outreach_leads set attio_record_id='fictional',attio_project_record_id='fictional' where id=hold.lead_id;
   if not public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Receipt rejected'; end if;
   if public.finish_legacy_dispatch(hold.ticket,'second') then raise exception 'Replayed message'; end if;
   if not exists(select from legacy_dispatch.receipts where lead_id=hold.lead_id and step=1

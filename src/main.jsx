@@ -344,7 +344,7 @@ function App({session,cloudEnabled}){
       let write=supabase.from('outreach_leads').update({...updates,updated_by:session.user.id})
         .eq('id',lead.id).eq('status',lead.status);
       if(lead.updated_at)write=write.eq('updated_at',lead.updated_at);
-      if(['approved','queued'].includes(changes.status))write=requireNoPriorContact(write.eq('follow_up_step',0));
+      if(['approved','queued'].includes(changes.status))write=requireNoPriorContact(write.eq('follow_up_step',0).is('attio_sync_error',null));
       const {data,error:outreachError}=await write.select().single();
       if(outreachError||!data){
         setError('Outreach could not be updated. Reload to check the latest record.');
@@ -378,7 +378,8 @@ function App({session,cloudEnabled}){
         ? {...item,...outcome.link,...(outcome.reconciliationRequired?{status:'reconciliation_required'}:{}),
           ...(outcome.sent?{gmail_message_id:outcome.receipt.gmail_message_id,gmail_thread_id:outcome.receipt.gmail_thread_id}:{})}
         : item));
-      return {ok:false,sent:outcome.sent===true,approved:true,error:outcome.error,reconciliationRequired:outcome.reconciliationRequired};
+      return {ok:false,sent:outcome.sent===true,approved:true,error:outcome.error,
+        crmReviewRequired:outcome.link?.attio_sync_error != null,reconciliationRequired:outcome.reconciliationRequired};
     }
     const data=outcome.receipt;
     setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'?{...item,...outcome.link,status:'sent',sent_at:data.sent_at,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:data.revision}:item));

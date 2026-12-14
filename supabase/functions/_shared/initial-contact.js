@@ -12,6 +12,15 @@ export function hasPriorContact(lead) {
   return contactFields.some(key => lead[key] != null);
 }
 
+// An unsynced draft can have no ID. Once a link is claimed, all known
+// spellings on the reviewed draft, saved lead and receipt must agree.
+export function consistentAttioLinks(...rows) {
+  const ids = rows.flatMap(row => [row.attio_record_id, row.attio_project_record_id])
+    .filter(value => value != null);
+  return rows.every(row => row.attio_sync_error == null) &&
+    ids.every(id => typeof id === 'string' && id.trim() !== '' && id === id.trim() && id === ids[0]);
+}
+
 export function requireNoPriorContact(query) {
   return contactFields.reduce((q, field) => q.is(field, null), query);
 }

@@ -112,7 +112,7 @@ export async function reserveLegacyDispatch(db, claim, sender, start, actor, con
     if (!isTodayStart(Date.parse(start), now())) return null;
     const {data,error} = await db.rpc('reserve_legacy_dispatch', {
       p_lead:claim.lead.id, p_claim:claim.claimedAt, p_version:claim.version,
-      p_project:claim.lead.project_id, p_recipient:claim.lead.recipient_email,
+      p_project:claim.lead.project_id, p_attio:claim.lead.attio_record_id, p_recipient:claim.lead.recipient_email,
       p_follow:claim.lead.follow_up_enabled, p_due:claim.previous.next_follow_up_at,
       p_sender:sender, p_day:start, p_actor:actor, p_connected:connectedAt, p_history:historyId,
     });

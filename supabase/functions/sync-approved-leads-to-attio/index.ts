@@ -6,7 +6,6 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { canonicalCcsSiteId, canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
 
-const ATTIO_API = 'https://api.attio.com/v2';
 const SITEFINDER_URL = 'https://gsd-sitefinder.onrender.com';
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -42,23 +41,6 @@ function normaliseName(value: unknown) {
 
 function recordId(record: any) {
   return String(record?.id?.record_id || '');
-}
-
-async function attioFetch(token: string, path: string, init: RequestInit = {}) {
-  const response = await fetch(`${ATTIO_API}${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...(init.headers || {}),
-    },
-    signal: init.signal || AbortSignal.timeout(25_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(String(body?.message || `Attio returned ${response.status}`).slice(0, 1000));
-  }
-  return body;
 }
 
 export async function resolveLeadContacts(
@@ -107,11 +89,6 @@ export async function resolveLeadContacts(
     companyResult: {record: company, created: companyCreated, matched_by: trustedDomain ? 'domain' : company ? 'exact_name' : null},
     personResult: {record: person, created: personCreated, matched_by: 'email'},
   };
-}
-
-async function projectAttributes(token: string) {
-  const body = await attioFetch(token, '/objects/projects/attributes?limit=200');
-  return Array.isArray(body?.data) ? body.data : [];
 }
 
 function relationshipSlug(
@@ -177,7 +154,7 @@ Deno.serve(async (req: Request) => {
     .from('outreach_leads')
     .select(`
       id, project_id, project_name, recipient_email, recipient_name,
-      attio_company_record_id, attio_person_record_id,
+      attio_record_id, attio_project_record_id, attio_company_record_id, attio_person_record_id, attio_sync_error,
       company_name, status, approved_at, approved_by, updated_at,
       sender_email, email_subject, email_body, follow_up_enabled, follow_up_step,
       gmail_message_id, gmail_thread_id, gmail_rfc_message_id, sent_at, next_follow_up_at,
@@ -194,6 +171,8 @@ Deno.serve(async (req: Request) => {
     .single();
 
   if (leadError || !lead) return json({ error: 'Approved lead not found' }, 404);
+  if (lead.attio_sync_error !== null)
+    return json({error:'Reconcile the previous Attio handoff before retrying.'},409);
   if (!await matchesApproval(lead, operator.id, requestBody) ||
       lead.sender_email.toLowerCase() !== operator.email) {
     return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
@@ -202,7 +181,7 @@ Deno.serve(async (req: Request) => {
   const currentApproval = (query: any) => requireNoPriorContact(query
     .eq('id', lead.id).eq('status', 'approved').eq('updated_at', lead.updated_at)
     .eq('approved_by', lead.approved_by).eq('approved_at', lead.approved_at)
-    .eq('follow_up_step', 0));
+    .eq('follow_up_step', 0).is('attio_sync_error', null));
   try {
     const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
     if (!canContactSite(project) || !await latestImportCovers(db,[project]))
@@ -217,15 +196,39 @@ Deno.serve(async (req: Request) => {
     const personName = normaliseName(lead.recipient_name || project?.site_manager_name);
     const companyName = normaliseName(lead.company_name || project?.main_contractor);
 
+    // Check both project spellings before creating even a contact. A lead
+    // and the separate project mirror may each have a historical mapping.
+    const ccsNumber = canonicalCcsSiteId(lead.project_id);
+    const {data: links, error: linkError} = await db.from('attio_sync_links')
+      .select('source_key,project_id,attio_object_slug,attio_record_id,sync_status')
+      .eq('entity_type','project')
+      .or(`source_key.in.(${ccsNumber},site${ccsNumber}),project_id.in.(${ccsNumber},site${ccsNumber})`)
+      .limit(2);
+    const link = links?.[0];
+    const mapped = [lead.attio_record_id, lead.attio_project_record_id, link?.attio_record_id]
+      .filter(id => id != null);
+    if (linkError || !Array.isArray(links) || links.length > 1 ||
+        (links.length && (!link || link.source_key !== lead.project_id || link.project_id !== lead.project_id ||
+          link.attio_object_slug !== 'projects' || link.sync_status !== 'synced' || !link.attio_record_id)) ||
+        mapped.some(id => typeof id !== 'string' || !id.trim() || id !== mapped[0]))
+      return json({error:'Review the saved Attio project links before syncing.'},409);
+    const attio = new AttioClient(attioToken);
+    const attributes = await attio.listAttributes('projects');
+    const keys = attributes.filter(a => a.api_slug === 'ccs_site_id');
+    if (keys.length !== 1 || keys[0].is_writable !== true || keys[0].is_archived !== false)
+      return json({error:'Verify the active CCS site ID attribute before syncing.'},409);
+    const existing = await attio.projectRecordId('projects',keys[0],ccsNumber,mapped[0]);
+    if (!existing && keys[0].is_unique !== true)
+      return json({error:'A unique CCS site ID is required before creating a new project.'},409);
+
     const {companyResult, personResult} = await resolveLeadContacts(
-      new AttioClient(attioToken), companyName, personName, email,
+      attio, companyName, personName, email,
       lead.attio_company_record_id, lead.attio_person_record_id,
     );
     const companyId = recordId(companyResult.record);
     const personId = recordId(personResult.record);
 
-    const attributes = await projectAttributes(attioToken);
-    const available = new Set(attributes.map((attribute: any) => attribute.api_slug));
+    const available = new Set(attributes.filter(a => a.is_writable).map(a => a.api_slug));
     const companyAttribute = relationshipSlug(
       attributes,
       'companies',
@@ -237,7 +240,6 @@ Deno.serve(async (req: Request) => {
       Deno.env.get('ATTIO_PROJECT_PEOPLE_ATTRIBUTE'),
     );
 
-    const ccsNumber = canonicalCcsSiteId(lead.project_id);
     const sourceUrl = `https://portal.ccscheme.org.uk/api/searchwebapi/getsiteposterdetails/${ccsNumber}/null`;
     const summary = project?.summary
       || `${lead.project_name} is a CCS-registered construction project in ${project?.local_authority || 'the GSD target area'}.`;
@@ -247,7 +249,8 @@ Deno.serve(async (req: Request) => {
         referenced_actor_type: 'workspace-member',
         referenced_actor_id: ownerId,
       }],
-      ccs_site_id: ccsNumber,
+      // Do not rename a pre-existing "site42" match to "42".
+      ccs_site_id: existing ? null : keys[0].type === 'number' ? Number(ccsNumber) : ccsNumber,
       sitefinder_source_url: sourceUrl,
       local_authority: project?.local_authority,
       main_contractor: project?.main_contractor || lead.company_name,
@@ -273,14 +276,14 @@ Deno.serve(async (req: Request) => {
       Object.entries(candidateValues).filter(([slug]) => available.has(slug)),
     );
 
-    const attioBody = await attioFetch(
-      attioToken,
-      '/objects/projects/records?matching_attribute=ccs_site_id',
-      { method: 'PUT', body: JSON.stringify({ data: { values } }) },
-    );
-    const projectRecordId = recordId(attioBody?.data);
-    if (!projectRecordId) throw new Error('Attio returned no Project record identifier');
-    const projectWebUrl = String(attioBody?.data?.web_url || '').trim() || null;
+    const record = existing
+      ? await attio.updateRecord('projects',existing,values)
+      : await attio.createRecord('projects',values);
+    const projectRecordId = record.id.record_id;
+    // A successful provider response alone cannot clear the next email step.
+    // Reconfirm the exact ID, including alternate spellings, without retrying a write.
+    await attio.projectRecordId('projects',keys[0],ccsNumber,projectRecordId);
+    const projectWebUrl = String(record.web_url || '').trim() || null;
     const syncedAt = new Date().toISOString();
     const { data: persistedLead, error: persistenceError } = await currentApproval(db.from('outreach_leads').update({
       attio_record_id: projectRecordId,
@@ -292,13 +295,12 @@ Deno.serve(async (req: Request) => {
       attio_synced_at: syncedAt,
       attio_sync_error: null,
       updated_at: syncedAt,
-    })).select('id,updated_at').maybeSingle();
-    if (persistenceError || !persistedLead) {
-      throw new Error(
-        `Attio Project ${projectRecordId} was written, but SiteFinder could not persist the link: ${
-          persistenceError?.message || 'lead row was not updated'
-        }`,
-      );
+    })).select('id,updated_at,attio_record_id,attio_project_record_id,attio_synced_at,attio_sync_error').maybeSingle();
+    if (persistenceError || persistedLead?.id !== lead.id ||
+        persistedLead.attio_record_id !== projectRecordId || persistedLead.attio_project_record_id !== projectRecordId ||
+        persistedLead.attio_sync_error !== null || persistedLead.attio_synced_at !== persistedLead.updated_at ||
+        Date.parse(persistedLead.updated_at) !== Date.parse(syncedAt)) {
+      throw new Error('Project link not confirmed');
     }
 
     return json({
@@ -306,6 +308,7 @@ Deno.serve(async (req: Request) => {
       lead_id: lead.id,
       revision: persistedLead.updated_at,
       attio_record_id: projectRecordId,
+      attio_project_record_id: projectRecordId,
       attio_company_record_id: companyId || null,
       attio_person_record_id: personId || null,
       company_created: companyResult.created,
@@ -316,8 +319,8 @@ Deno.serve(async (req: Request) => {
       web_url: projectWebUrl,
       source: SITEFINDER_URL,
     });
-  } catch (error) {
-    const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
+  } catch {
+    const message = 'Attio handoff not confirmed. Reconcile the project and contacts before retrying.';
     const { error: errorPersistenceError } = await currentApproval(db.from('outreach_leads').update({
       attio_sync_error: message,
       updated_at: new Date().toISOString(),
@@ -325,7 +328,7 @@ Deno.serve(async (req: Request) => {
     return json({
       error: message,
       ...(errorPersistenceError
-        ? { persistence_error: `Attio error state could not be saved: ${errorPersistenceError.message}` }
+        ? { persistence_error: 'Attio error state could not be saved.' }
         : {}),
     }, 502);
   }

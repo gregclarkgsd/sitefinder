@@ -1,4 +1,4 @@
-import {hasPriorContact, stopFields} from '../supabase/functions/_shared/initial-contact.js';
+import {consistentAttioLinks, hasPriorContact, stopFields} from '../supabase/functions/_shared/initial-contact.js';
 import {needsHistoryReview} from './projectInbox.js';
 import {authorHold} from '../supabase/functions/_shared/gmail-author.js';
 
@@ -12,12 +12,15 @@ export function canSendInitial(status) {
   const lead = status && typeof status === 'object' ? status : { status };
   return INITIAL_SEND_STATUSES.has(String(lead.status || ''))
     && (lead.follow_up_step ?? 0) === 0
+    && consistentAttioLinks(lead)
     && !hasPriorContact(lead);
 }
 
 function displayStatus(lead, now = Date.now()) {
   if (!lead) return '';
   if (lead.status === 'suppressed' || lead.last_unsubscribe_at != null) return 'suppressed';
+  if (INITIAL_SEND_STATUSES.has(lead.status) && !hasPriorContact(lead) &&
+      !consistentAttioLinks(lead)) return 'check_attio';
   if (['reconciliation_required','failed','bounced','sending'].includes(lead.status)) return lead.status;
   if (lead.last_bounce_at != null || needsHistoryReview(lead, now)
       || (lead.status !== 'replied' && stopFields.some(key => lead[key] != null))
@@ -40,6 +43,7 @@ export function outreachStatusLabel(lead) {
     queued: 'Needs review',
     reviewing: 'Needs review',
     approved: 'Ready to send',
+    check_attio: 'Review Attio link',
     check_history: 'Check history',
     sending: 'Send not confirmed',
     sent: 'Waiting for reply',
@@ -71,14 +75,9 @@ export function outreachTimelineFor(lead = {}) {
     : step('draft', 'Email draft ready', 'pending', 'Draft incomplete');
 
   let attio = step('attio', 'Project linked to Attio', 'pending', 'CRM sync pending');
-  if (lead.attio_sync_error) {
-    attio = step(
-      'attio',
-      'Project linked to Attio',
-      'error',
-      String(lead.attio_sync_error).slice(0, 180),
-    );
-  } else if (lead.attio_synced_at || lead.attio_record_id) {
+  if (!consistentAttioLinks(lead)) {
+    attio = step('attio', 'Review Attio link', 'error', 'Confirm the project and contact in Attio');
+  } else if (lead.attio_record_id) {
     attio = step(
       'attio',
       'Project linked to Attio',
@@ -91,6 +90,8 @@ export function outreachTimelineFor(lead = {}) {
   let email = step('email', 'Email status', 'pending', outreachStatusLabel(lead));
   if (status === 'suppressed') {
     email = step('email', 'Email status', 'error', 'Do not contact');
+  } else if (status === 'check_attio') {
+    email = step('email', 'Email on hold', 'error', 'Check the Attio link first');
   } else if (status === 'check_history') {
     email = step('email', 'Check history', 'error', 'Check Gmail before taking any further action');
   } else if (status === 'failed') {
@@ -114,6 +115,7 @@ export function outreachStatusGuidance(lead) {
   const status = displayStatus(lead);
   return {
     reviewing: 'This draft is still being prepared and cannot be sent yet.',
+    check_attio: 'Check the project and contact in Attio. Have the saved link reconciled before sending.',
     check_history: 'The email history is incomplete or conflicting. Do not retry. Check Gmail and reconcile this record first.',
     sending: 'The send result is not yet recorded. Do not retry. Refresh and check Gmail.',
     sent: 'An initial send is recorded. Check the original thread for replies before any further contact.',

@@ -69,6 +69,21 @@ test('only queued, approved and failed drafts are eligible for an initial send',
   }
 });
 
+test('unresolved CRM links stay out of ready without hiding suppression or rewriting sent history', () => {
+  for (const problem of [{attio_sync_error:'internal detail'}, {attio_sync_error:''},
+    {attio_record_id:'a',attio_project_record_id:'b'}, {attio_record_id:' '}]) {
+    const lead = {status:'approved',...problem};
+    assert.equal(canSendInitial(lead),false);
+    assert.equal(outreachFolderFor(lead),'review');
+    assert.equal(outreachStatusLabel(lead),'Review Attio link');
+    assert.match(outreachStatusGuidance(lead),/Attio/);
+    assert.equal(outreachTimelineFor(lead)[2].state,'error');
+    assert.doesNotMatch(JSON.stringify(outreachTimelineFor(lead)),/internal detail/);
+    assert.equal(outreachStatusLabel({...lead,last_unsubscribe_at:sent.sent_at}),'Do not contact');
+    assert.equal(outreachStatusLabel({...sent,...problem}),'Waiting for reply');
+  }
+});
+
 test('keeps outreach records in their operational folders', () => {
   assert.equal(outreachFolderFor({status: 'queued'}), 'review');
   assert.equal(outreachFolderFor({status: 'failed'}), 'review');
@@ -96,7 +111,7 @@ test('timeline distinguishes pending, completed and failed integration steps', (
     attio_sync_error: 'Attio unavailable',
   });
   assert.equal(failed[2].state, 'error');
-  assert.equal(failed[2].detail, 'Attio unavailable');
+  assert.equal(failed[2].label, 'Review Attio link');
   assert.equal(failed[3].state, 'error');
 
   const sent = outreachTimelineFor({

@@ -1,6 +1,6 @@
 import { stillConnected, verifiedGmailProfile } from '../_shared/legacy-gmail-identity.ts';
 import { readMailboxHistory, replyTrackingCurrent } from '../_shared/gmail-reliability.js';
-import { approvalDigest, matchesApproval, matchesListedContact, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
+import { approvalDigest, consistentAttioLinks, matchesApproval, matchesListedContact, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { currentApprover, scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
@@ -163,6 +163,9 @@ async function claimSend(
     .eq('id', lead.id)
     .eq('approved_by', lead.approved_by)
     .eq('approved_at', lead.approved_at)
+    .eq('attio_record_id', lead.attio_record_id)
+    .eq('attio_project_record_id', lead.attio_record_id)
+    .is('attio_sync_error', null)
     .eq('follow_up_enabled', lead.follow_up_enabled)
     .eq('updated_at', lead.updated_at);
   if (isFollowUp) {
@@ -270,7 +273,7 @@ Deno.serve(async req => {
     return json({ error: 'Unsupported delivery request' }, 403);
   // Older clients can request dry_run or a batch. Never reinterpret either
   // as authorisation to send, even when a valid single lead is also present.
-  const fields = ['mode', 'lead_id', 'revision', ...(isCron ? ['step'] : ['approval','follow_up'])];
+  const fields = ['mode', 'lead_id', 'revision', ...(isCron ? ['step'] : ['approval','follow_up','attio_record_id'])];
   if (Object.keys(requestBody).some(key => !fields.includes(key))) {
     return json({error:'Only a single reviewed delivery is supported', email_sent:false},400);
   }
@@ -317,9 +320,13 @@ Deno.serve(async req => {
         !await matchesApproval(lead, actorId, requestBody)))) {
     return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
   }
-  if (!lead.attio_record_id || lead.attio_sync_error ||
-      (!isFollowUp && Date.parse(lead.attio_synced_at) !== Date.parse(lead.updated_at))) {
-    return json({ error: 'Complete the approved Attio Project handoff before sending email' }, 409);
+  if (!lead.attio_record_id || lead.attio_project_record_id !== lead.attio_record_id ||
+      lead.attio_sync_error !== null || !consistentAttioLinks(lead) ||
+      !(Date.parse(lead.attio_synced_at) <= Date.now()) ||
+      (!isFollowUp && (requestBody.attio_record_id !== lead.attio_record_id ||
+        lead.attio_synced_at !== lead.updated_at))) {
+    return json({lead_id:lead.id, attio_blocked:true, email_sent:false,
+      error: 'Complete the approved Attio Project handoff before sending email' }, 409);
   }
   const senderEmail = cleanHeader(lead.sender_email).toLowerCase();
   if (!singleMailbox(lead.sender_email) || !senderEmail.endsWith('@gsdecorating.com')) {
@@ -464,7 +471,9 @@ Deno.serve(async req => {
       !await stillConnected(db, mailbox, true) ||
       (await currentApprover(db, actorId))?.email !== senderEmail ||
       claim.lead.attio_record_id !== lead.attio_record_id ||
-      claim.lead.attio_sync_error || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
+      claim.lead.attio_project_record_id !== lead.attio_record_id ||
+      claim.lead.attio_synced_at !== lead.attio_synced_at ||
+      claim.lead.attio_sync_error !== null || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
     const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';
     const reconciliation = await markSendReconciliation(db, claim, actorId, message);
     return json({

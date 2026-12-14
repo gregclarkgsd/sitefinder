@@ -44,6 +44,8 @@ let size=1445;
 let loseReceipt=false;
 let lost=0;
 let submissions=0;
+const crmWrites:string[]=[];
+let crmProject=false;
 let profileHistory='123';
 let lateOptOut=false;
 let unexpected=0;
@@ -62,6 +64,24 @@ globalThis.fetch=async (input,init)=>{
   if(url.hostname==='portal.ccscheme.org.uk' && id>0 && id<=size)
     return Response.json({Id:id,SiteClosed:false,MainContractor:'Fictional',SiteManagerFirstName:'Test',
       MarkerEmail:'buyer'+id+'@example.test',Summary:'Fictional summary. '.repeat(115)});
+  if(url.origin==='https://api.attio.com'){
+    const record=(id:string)=>({id:{record_id:id}});
+    if(url.pathname==='/v2/objects/projects/attributes' && req.method==='GET')
+      return Response.json({data:[{api_slug:'ccs_site_id',type:'text',is_writable:true,is_unique:true,is_archived:false}]});
+    if(req.method==='POST' && url.pathname.endsWith('/records/query')){
+      const filter=(await req.json()).filter;
+      return Response.json({data:crmProject && filter.ccs_site_id==='1446'?[record('fictional')]:[]});
+    }
+    const object=url.pathname.match(/^\/v2\/objects\/(companies|people|projects)\/records$/)?.[1];
+    if(object && req.method==='POST'){
+      crmWrites.push(object);
+      if(object==='projects'){
+        assert.equal((await req.json()).data.values.ccs_site_id,'1446');
+        crmProject=true;
+      }
+      return Response.json({data:record(object==='projects'?'fictional':object)});
+    }
+  }
   if(url.href==='https://oauth2.googleapis.com/token')
     return Response.json({token_type:'Bearer',access_token:'fixture'});
   if(url.origin==='https://gmail.googleapis.com'){
@@ -118,7 +138,7 @@ for(const [total,baseline,added] of [[1445,true,0],[1446,false,1],[1446,false,0]
 }
 assert.equal(unexpected,0);
 
-// Simulate a reviewed draft, CRM handoff and an encrypted fictional token.
+// Exercise the real approval handoff against an intercepted CRM and isolated REST.
 const encode = (value:string)=>new TextEncoder().encode(value);
 const raw = await crypto.subtle.digest('SHA-256',encode(env.MAILBOX_ENCRYPTION_KEY));
 const key = await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt']);
@@ -130,13 +150,15 @@ await table('outreach_mailbox_state','POST',{mailbox_email:sender,connected_by:a
 const revision=new Date().toISOString();
 const [lead]=await table('outreach_leads?project_id=eq.site1446&status=eq.queued','PATCH',{
   sender_email:sender,status:'approved',approved_by:actor,approved_at:revision,updated_by:actor,
-  updated_at:revision,attio_record_id:'fictional',attio_synced_at:revision,follow_up_enabled:true,
+  updated_at:revision,follow_up_enabled:true,
 });
 assert.equal(lead.recipient_email,'buyer1446@example.test');
-const body=JSON.stringify({lead_id:lead.id,mode:'initial',revision:lead.updated_at,approval:await approvalDigest(lead),follow_up:true});
+const approval={lead_id:lead.id,revision:lead.updated_at,approval:await approvalDigest(lead)};
+const sync=()=>handlers[2](new Request(api,{method:'POST',headers:{Authorization:'Bearer fixture'},body:JSON.stringify(approval)}));
+let body=JSON.stringify({...approval,mode:'initial',follow_up:true});
 const send=()=>handlers[1](new Request(api,{method:'POST',headers:{Authorization:'Bearer fixture'},body}));
 await table('ccs_projects?project_id=eq.site1446','PATCH',{marker_email:'replacement@example.test'});
-const stale=await handlers[2](new Request(api,{method:'POST',headers:{Authorization:'Bearer fixture'},body}));
+const stale=await sync();
 assert.equal(stale.status,409);
 assert.match((await stale.json()).error,/current site contact/);
 assert.equal((await send()).status,409);
@@ -144,6 +166,22 @@ assert.equal(submissions,0);
 assert.equal(unexpected,0);
 await table('ccs_projects?project_id=eq.site1446','PATCH',{marker_email:lead.recipient_email});
 console.error('PASS changed site contact held before CRM and delivery');
+assert.deepEqual(crmWrites,[]);
+const handoff=await sync();
+const receipt=await handoff.json();
+assert.equal(handoff.status,200,JSON.stringify(receipt));
+const [linked]=await table('outreach_leads?id=eq.'+lead.id);
+assert.equal(receipt.revision,linked.updated_at);
+assert.equal(receipt.attio_record_id,'fictional');
+assert.equal(linked.attio_record_id,receipt.attio_record_id);
+assert.equal(linked.attio_project_record_id,receipt.attio_record_id);
+assert.equal(linked.attio_sync_error,null);
+assert.equal((await sync()).status,409);
+assert.deepEqual(crmWrites,['companies','people','projects']);
+body=JSON.stringify({...approval,mode:'initial',follow_up:true,revision:receipt.revision,attio_record_id:'other'});
+assert.equal((await (await send()).json()).attio_blocked,true);
+body=JSON.stringify({...approval,mode:'initial',follow_up:true,revision:receipt.revision,attio_record_id:receipt.attio_record_id});
+console.error('PASS exact CRM link persisted, stale approval and wrong receipt held');
 const mailboxPath='outreach_mailbox_state?mailbox_email=eq.'+encodeURIComponent(sender);
 const heldTracking=async (response:Response,expected:number)=>{
   assert.equal(response.status,409);
@@ -180,6 +218,12 @@ const [due]=await table('outreach_leads?id=eq.'+lead.id);
 const follow=()=>handlers[1](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'dispatch-only'},
   body:JSON.stringify({mode:'followup',lead_id:due.id,revision:due.updated_at,step:0})}));
 const schedule=()=>handlers[3](new Request(api,{method:'POST',headers:{'x-sitefinder-cron-secret':'schedule-only'}}));
+await table('outreach_leads?id=eq.'+lead.id,'PATCH',{attio_record_id:'other',attio_project_record_id:'other'});
+const changed=await (await schedule()).json();
+assert.deepEqual([changed.due,changed.held,changed.attempted],[22,22,0]);
+assert.equal(submissions,1);
+await table('outreach_leads?id=eq.'+lead.id,'PATCH',{attio_record_id:'fictional',attio_project_record_id:'fictional'});
+console.error('PASS a different CRM project cannot inherit the scheduled follow-up');
 profileHistory='125';
 await heldTracking(await follow(),1);
 assert.equal((await table('outreach_leads?id=eq.'+lead.id))[0].updated_at,due.updated_at);

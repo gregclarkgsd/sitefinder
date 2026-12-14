@@ -27,6 +27,46 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · bind the legacy CRM handoff to delivery
+
+**Offline candidate only. Do not enable or deploy the legacy handlers.**
+The old approval path could overwrite a different project or accept inconsistent
+project IDs before sending. A simulated split link reached submission. The CRM
+step now checks both saved lead IDs, the project mirror and the numeric or text
+CCS identity (including the site prefix) before writing contacts. It patches
+only an exact existing match or creates under an explicitly unique CCS key.
+No confirmed key, no creation. Recheck the mapping after writing and require
+the database to return both IDs and the expected sync revision.
+
+The sales screen routes an unresolved initial handoff to **Review Attio link**,
+not a Gmail retry. A local hold after a lost response is not a durable lock.
+Check persisted state, actual provider records and any partial contact writes
+before manually reconciling errors. There is no atomic transaction across
+providers. Never use another send to resolve a missing receipt.
+
+The browser, two Edge handlers and disposable dispatch SQL are a paired
+contract. The initial request must identify the confirmed project. Its ID
+must agree at claim, reservation, finish and selection of a later follow-up.
+The offline RPC now also takes `p_attio`; no prior overload, private receipts
+or scheduled jobs are to be installed, backfilled or enabled by this test.
+These are single-company checks, not evidence of hosted tenant isolation.
+
+Reproduce with Node 22 `npm test`, `npm run build`,
+`SF_STANDARD_UI=1 npm run build:workspace`, Deno
+`deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`,
+`node scripts/security/rehearse-ledger.mjs` and
+`node scripts/security/rehearse-handlers.mjs`. The latter two use only
+disposable databases. See [recovery scope](PHASE-0-RECOVERY.md).
+
+08:33 UTC · Passed 175 Node tests, 13 Deno tests (40 intercepted
+handoffs across two sets of fictional inputs), both builds (workspace
+chunk warning), offline ledger and handlers. Imported 1,445 fictional
+sites, added one, replayed after lost acknowledgement, linked the new
+lead through the real handler with intercepted provider calls. One
+simulated initial submission. Replacing the CRM link held all 22 due
+rows. With the link restored, only the verified follow-up ran; a lost
+receipt, late opt-out and replay stayed held through stopped recovery.
+
 ## 14 December 2026 · shared buyer detail and agent
 
 08:15 UTC · **Isolated stack passed; targeted hosted rehearsal pending.**

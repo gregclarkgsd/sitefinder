@@ -16,7 +16,7 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
     status:'approved', approved_by:actor, approved_at:stamp, updated_at:stamp,
     sender_email:sender, recipient_email:'buyer@example.test', email_subject:'Test',
     recipient_name:'Test Buyer',company_name:'Test Ltd',
-    email_body:'Fixture', attio_record_id:'test', attio_synced_at:stamp,
+    email_body:'Fixture', attio_record_id:'test', attio_project_record_id:'test', attio_synced_at:stamp,attio_sync_error:null,
     ccs_projects:site, follow_up_step:0, follow_up_enabled:true,
   };
   const secret = 'synthetic-only'.repeat(3);
@@ -46,8 +46,9 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
       const lead = follow ? {...base,status:'sent',sent_at:'2000-01-01T00:00:00Z',
         gmail_message_id:'first',gmail_thread_id:'thread',next_follow_up_at:stamp} : base;
       const body = {lead_id:base.id,revision:stamp,...(follow
-        ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base),follow_up:true})};
+        ? {mode:'followup',step:0} : {mode:'initial',approval:await approvalDigest(base),follow_up:true,attio_record_id:'test'})};
       for (const scenario of [...(follow?[]:['new_missing_choice','new_wrong_choice']),'new_contact','new_contractor','late_contact','dry_run','lead_ids','revoked','banned','other_sender','other_owner',
+          'new_crm_split','new_crm_error','late_crm',...(follow?[]:['new_crm_changed','new_crm_missing']),
           'tracking_missing','tracking_zero','tracking_error','tracking_expired','tracking_webhook',
           'profile_missing','profile_ahead','profile_behind','profile_unavailable','profile_partial',
           'profile_unread','profile_many','late_tracking','late_cursor',
@@ -107,11 +108,14 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
                 email_confirmed_at:stamp,is_anonymous:false,banned_until:scenario==='banned' ||
                  (scenario==='late_ban' && calls.includes('sending'))?'2099-01-01':null});
             case '/rest/v1/outreach_leads': {
+              if (req.method==='GET' && scenario==='new_crm_split') return Response.json({...lead,attio_project_record_id:'other'});
+              if (req.method==='GET' && scenario==='new_crm_error') return Response.json({...lead,attio_sync_error:''});
               if (req.method==='GET') return Response.json({...lead,ccs_projects:scenario==='new_contact'
                 ? {...site,marker_email:'replacement@example.test'} : scenario==='new_contractor'
                 ? {...site,main_contractor:'Other Ltd'} : site});
               const update = await req.json();
               calls.push(update.status);
+              if (scenario==='late_crm' && update.status==='sending') return row({...lead,...update,attio_project_record_id:'other'});
               return row({...lead,...update});
             }
             case '/rest/v1/ccs_projects': return row(scenario==='late_contact'?{...site,site_manager_name:'New Buyer'}:site);
@@ -142,7 +146,8 @@ Deno.test('manual and follow-up delivery require policy clearance and quota befo
             default: throw Error('Unexpected fixture path');
           }
         };
-        const extra = scenario==='new_missing_choice'?{follow_up:undefined}:scenario==='new_wrong_choice'?{follow_up:false}:
+        const extra = scenario==='new_crm_changed'?{attio_record_id:'other'}:scenario==='new_crm_missing'?{attio_record_id:undefined}:
+          scenario==='new_missing_choice'?{follow_up:undefined}:scenario==='new_wrong_choice'?{follow_up:false}:
           scenario==='dry_run'?{dry_run:true}:scenario==='lead_ids'?{lead_ids:[base.id]}:{};
         const req = new Request('https://fixture.invalid/',{method:'POST',
           headers:follow?{'x-sitefinder-cron-secret':'dispatch-only'}:{Authorization:'Bearer fixture'},

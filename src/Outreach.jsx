@@ -73,6 +73,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
   const initialSendEligible = canSendInitial(selected);
   const contactHeld = (initialSendEligible || ['sent','followup_due'].includes(selected?.status)) && !currentContact(selected);
   const timeline = selected ? outreachTimelineFor(selected) : [];
+  const crmStep = timeline.find(item => item.id === 'attio');
 
   useEffect(() => {
     if (!selected) return;
@@ -190,7 +191,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
       setSaving(false);
     }
     if (result?.approved || result?.ok) {
-      setFolder(result.reconciliationRequired ? 'review' : result.sent ? 'waiting' : 'ready');
+      setFolder(result.reconciliationRequired || result.crmReviewRequired ? 'review' : result.sent ? 'waiting' : 'ready');
       setSelectedId(selected.id);
     }
     if (result?.ok) {
@@ -266,7 +267,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
               <div><span>Project</span><strong>{projectType(selected)}</strong></div>
               <div><span>Company</span><strong>{selected.company_name || 'Not published'}</strong></div>
               <div><span>Best contact</span><strong>{selected.recipient_name || 'Site contact'}</strong></div>
-              <div><span>CRM status</span><strong className={selected.attio_record_id ? 'positive' : ''}>{selected.attio_record_id ? 'Project linked in Attio' : 'Project sync pending'}</strong></div>
+              <div><span>CRM status</span><strong className={crmStep.state === 'complete' ? 'positive' : ''}>{crmStep.state === 'pending' ? 'Project sync pending' : crmStep.label}</strong></div>
             </div>
 
             <section className="email-draft">

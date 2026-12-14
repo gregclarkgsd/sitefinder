@@ -21,6 +21,7 @@ create table legacy_dispatch.pending (
   follow_requested boolean not null,
   actor uuid not null,
   project_id text not null,
+  attio_id text not null,
   recipient text not null,
   reserved_at timestamptz not null default clock_timestamp()
 );
@@ -39,6 +40,7 @@ create table legacy_dispatch.receipts (
   sender text not null,
   recipient text not null,
   project_id text not null,
+  attio_id text not null,
   message_id text not null,
   thread_id text,
   due_at timestamptz,
@@ -64,6 +66,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
       on r.lead_id=l.id and r.step=l.follow_up_step and r.due_at=l.next_follow_up_at
       and r.sender=lower(l.sender_email) and r.actor=l.approved_by and r.approved_at=l.approved_at
       and r.recipient=lower(l.recipient_email) and r.project_id=l.project_id
+      and r.attio_id=l.attio_record_id and r.attio_id=l.attio_project_record_id and l.attio_sync_error is null
       and r.message_id=l.gmail_message_id and r.thread_id=l.gmail_thread_id
     where l.status in ('sent','followup_due') and l.follow_up_enabled
       and l.follow_up_step between 0 and 1 and l.next_follow_up_at<=statement_timestamp()
@@ -84,7 +87,7 @@ grant execute on function public.legacy_followup_queue() to service_role;
 -- Never age out a pending ticket, including at midnight or on a worker crash.
 create function public.reserve_legacy_dispatch(p_lead uuid,p_claim timestamptz,p_version timestamptz,
   p_sender text,p_day timestamptz,p_actor uuid,p_connected timestamptz,p_project text,p_recipient text,
-  p_follow boolean,p_due timestamptz,p_history text)
+  p_follow boolean,p_due timestamptz,p_history text,p_attio text)
 returns uuid language plpgsql security invoker set search_path='' as $$
 declare
   r public.outreach_leads%rowtype;
@@ -107,7 +110,9 @@ begin
     and project_id=p_project and nullif(trim(recipient_email),'')=p_recipient and send_error is null
     and last_reply_at is null and last_bounce_at is null and last_unsubscribe_at is null
     and reply_message_id is null and reply_outcome is null
-    and attio_record_id is not null and attio_sync_error is null for update nowait;
+    and attio_record_id=p_attio and attio_project_record_id=p_attio
+    and p_attio ~ '^[^[:space:]]+$' and attio_sync_error is null
+    and isfinite(attio_synced_at) and attio_synced_at<=clock_timestamp() for update nowait;
   if not found or exists(select from public.outreach_suppressions
       where lower(trim(email))=lower(trim(r.recipient_email)))
     then return null; end if;
@@ -131,7 +136,7 @@ begin
       or r.gmail_thread_id is not null then return null; end if;
   elsif not p_follow or not exists (
     select from legacy_dispatch.receipts where lead_id=p_lead and step=r.follow_up_step-1
-      and actor=p_actor and approved_at=r.approved_at and project_id=p_project
+      and actor=p_actor and approved_at=r.approved_at and project_id=p_project and attio_id=p_attio
       and recipient=lower(p_recipient) and sender=p_sender
       and message_id=r.gmail_message_id and thread_id=r.gmail_thread_id
       and due_at=p_due and due_at<=clock_timestamp()
@@ -165,8 +170,8 @@ begin
     and gmail_history_id=p_history and p_history ~ '^[1-9][0-9]*$'
     for share nowait;
   if not found then return null; end if;
-  insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step,approved_at,follow_requested)
-    values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step,r.approved_at,p_follow)
+  insert into legacy_dispatch.pending(sender,lead_id,claimed_at,actor,project_id,recipient,prior_message,claimed_step,approved_at,follow_requested,attio_id)
+    values(p_sender,p_lead,p_claim,p_actor,r.project_id,lower(r.recipient_email),r.gmail_message_id,r.follow_up_step,r.approved_at,p_follow,p_attio)
     on conflict do nothing returning ticket into token;
   return token;
 end $$;
@@ -185,6 +190,7 @@ begin
   if not found then return false; end if;
   select * into lead from public.outreach_leads where id=pending.lead_id
     and project_id=pending.project_id and lower(sender_email)=pending.sender
+    and attio_record_id=pending.attio_id and attio_project_record_id=pending.attio_id and attio_sync_error is null
     and lower(recipient_email)=pending.recipient and updated_by=pending.actor
     and approved_by=pending.actor and send_claimed_at is null and send_error is null
     and approved_at=pending.approved_at and follow_up_enabled=pending.follow_requested
@@ -217,14 +223,14 @@ begin
     elsif lead.next_follow_up_at is not null then return false;
     end if;
     insert into legacy_dispatch.receipts(lead_id,step,actor,approved_at,sender,recipient,
-      project_id,message_id,thread_id,due_at)
+      project_id,message_id,thread_id,due_at,attio_id)
       values(lead.id,pending.claimed_step,pending.actor,pending.approved_at,pending.sender,
-        pending.recipient,pending.project_id,p_message,lead.gmail_thread_id,lead.next_follow_up_at);
+        pending.recipient,pending.project_id,p_message,lead.gmail_thread_id,lead.next_follow_up_at,pending.attio_id);
   end if;
   delete from legacy_dispatch.pending where ticket=p_ticket;
   return found;
 end $$;
-revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text),
+revoke execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text,text),
   public.finish_legacy_dispatch(uuid,text) from public,anon,authenticated;
-grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text),
+grant execute on function public.reserve_legacy_dispatch(uuid,timestamptz,timestamptz,text,timestamptz,uuid,timestamptz,text,text,boolean,timestamptz,text,text),
   public.finish_legacy_dispatch(uuid,text) to service_role;

@@ -1,5 +1,10 @@
-import { approvalDigest, matchesApproval } from '../supabase/functions/_shared/initial-contact.js';
+import { approvalDigest, consistentAttioLinks, matchesApproval } from '../supabase/functions/_shared/initial-contact.js';
 import { pairedSend, recordedAt } from './projectInbox.js';
+
+function holdForAttio() {
+  const message = 'Review the Attio project and contact links before trying again.';
+  return {link:{attio_sync_error:message}, error:message + ' No email was requested.'};
+}
 
 // Use the persisted approval (including the database timestamp representation).
 // The CRM handoff must return the next revision of this exact lead.
@@ -11,14 +16,21 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
     if (!await matchesApproval(saved, reviewed.approved_by, request)) {
       return {error:'Approval changed. Refresh and review the draft again. No email was requested.'};
     }
+    if (!consistentAttioLinks(reviewed, saved)) return holdForAttio();
     const crm = await invoke('sync-approved-leads-to-attio', {body: request});
     const receipt = crm?.data;
+    const checkedAt = Date.now();
     if (crm?.error || receipt?.error || receipt?.ok !== true || receipt.lead_id !== reviewed.id ||
-        !receipt.attio_record_id || !Number.isFinite(Date.parse(receipt.revision))) {
-      return {error:'Check the Attio link and refresh the project. No email was requested.'};
+        !receipt.attio_record_id || receipt.attio_project_record_id !== receipt.attio_record_id ||
+        !consistentAttioLinks(reviewed, saved, receipt) ||
+        !recordedAt(receipt.revision, checkedAt) || !recordedAt(receipt.attio_synced_at, checkedAt) ||
+        Date.parse(receipt.revision) !== Date.parse(receipt.attio_synced_at) ||
+        !recordedAt(saved.updated_at, Date.parse(receipt.revision))) {
+      return holdForAttio();
     }
     link = {
       attio_record_id: receipt.attio_record_id,
+      attio_project_record_id: receipt.attio_record_id,
       attio_company_record_id: receipt.attio_company_record_id || null,
       attio_person_record_id: receipt.attio_person_record_id || null,
       attio_synced_at: receipt.attio_synced_at,
@@ -26,9 +38,16 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
       updated_at: receipt.revision,
     };
     const {data,error} = await invoke('send-approved-outreach', {
-      body: {...request, revision:receipt.revision, mode:'initial',follow_up:reviewed.follow_up_enabled},
+      body: {...request, revision:receipt.revision, attio_record_id:receipt.attio_record_id,
+        mode:'initial',follow_up:reviewed.follow_up_enabled},
     });
     const result = error?.context ? await error.context.clone().json() : data;
+    if (result?.lead_id === reviewed.id && result.attio_blocked === true &&
+        result.email_sent === false && !result.gmail_message_id && !result.ok &&
+        result.reconciliation_required == null) {
+      return {link:{...link,attio_sync_error:'Review the Attio link.'},
+        error:'No email sent. The Attio link could not be confirmed. Review the project before trying again.'};
+    }
     if (result?.lead_id === reviewed.id && result.reconciliation_required === true) {
       const confirmed = result.email_sent === true && typeof result.gmail_message_id === 'string' &&
         Boolean(result.gmail_message_id.trim());
@@ -61,7 +80,7 @@ export async function deliverApprovedDraft(invoke, reviewed, saved) {
       }
     }
   } catch {
-    if (!link) return {error:'Attio sync could not be confirmed. Check the project before retrying. No email was requested.'};
+    if (!link) return holdForAttio();
   }
   // A timeout or malformed response may follow a successful send. Never
   // manufacture a sent timestamp or leave a one-click retry on this screen.
