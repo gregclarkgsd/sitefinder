@@ -421,6 +421,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             else assert.doesNotMatch(overview,/Hillmere|Fenbrook/);
             mark('company drawer buyer action '+i+':'+t);
             try {
+              // The button can be stable relative to the sheet while its
+              // parent is still sliding. Wait for the actual open animation.
+              await p.getByRole('dialog').evaluate(async sheet=>{
+                const opening=sheet.getAnimations().filter(a=>a.effect?.getTiming().iterations===1);
+                await Promise.allSettled(opening.map(a=>a.finished));
+              },undefined,{timeout:5000});
               await buyerAction.click({timeout:5000});
               break;
             } catch(error) {
@@ -434,7 +440,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           }
           mark('company buyer filters '+i+':'+t);
           const filters=p.getByRole('group',{name:'Buyer research filters'});
-          await filters.getByRole('button',{name:/^All checks/}).waitFor();
+          try {
+            await filters.getByRole('button',{name:/^All checks/}).waitFor();
+          } catch(error) {
+            console.error('Buyer transition flags: action, stale, directory, filters, page error',
+              await buyerAction.isVisible(),await refreshCompany.isVisible(),
+              await companyRow.isVisible(),await filters.isVisible(),failed);
+            throw error;
+          }
           assert.equal(await filters.getByRole('button',{name:/^Buyer recorded/}).count(),0);
           mark('company buyer project '+i+':'+t);
           await button(names[t]).waitFor();
