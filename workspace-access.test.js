@@ -737,11 +737,41 @@ test('agent verifies the release before every follow-up tool for each contractor
         const original=job.Contact;
         job.Contact={group:'review',label:'Do not contact'};
         const stale=await call(name,continuation);
+        const held=await call('get_bd_brief',scope);
+        assert.ok(!held.isError,held.content[0].text);
+        assert.equal(JSON.parse(held.content[0].text).do_not_contact.total,1);
+        const mixed=await call('get_bd_brief',{...scope,task_context_digest:data.task_context_digest});
+        assert.equal(mixed.isError,true);
+        assert.match(mixed.content[0].text,/restart/i);
+        assert.doesNotMatch(mixed.content[0].text,/Private/);
+        const morning=await openWorkspaceSession(agent,workspace,revision);
+        await morning.read('get_bd_brief');
         job.Contact=original;
+        await assert.rejects(morning.taskCards(['42']),/Discard the briefing/);
+        await assert.rejects(morning.read('sitefinder_status'),/Discard the briefing/);
         assert.equal(stale.isError,true);
         assert.match(stale.content[0].text,/restart/i);
         assert.doesNotMatch(stale.content[0].text,/Private/);
       }
+    }
+  }
+});
+
+test('SDK rejects mixed briefing snapshots even for parallel reads or servers ignoring the digest',async()=>{
+  for (const team of [a,b]) {
+    const response=digest=>({content:[{type:'text',text:JSON.stringify({
+      workspace_id:team,task_context_digest:digest,
+    })}]});
+    const first='1'.repeat(64);
+    for (const changed of [undefined,'2'.repeat(64)]) {
+      const pending=Promise.withResolvers();
+      const agent={callTool:async({name})=>name==='get_bd_brief' ? pending.promise : response(first)};
+      const session=await openWorkspaceSession(agent,team);
+      const brief=session.read('get_bd_brief');
+      await session.read('get_task_project_context',{site_ids:['42']});
+      pending.resolve(response(changed));
+      await assert.rejects(brief,/Discard the briefing/);
+      await assert.rejects(session.read('sitefinder_status'),/Discard the briefing/);
     }
   }
 });

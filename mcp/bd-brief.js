@@ -52,25 +52,12 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
   if (registerCoverage(projects).missingHistory)
     throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
   const byId = new Map();
-  // A hold, callback or bidder can change without a new feed import.
-  // Include the entire authorised listing: an earlier batch may depend
-  // on another job at the same firm. Never hash private CRM task text.
-  const hash = createHash('sha256').update(JSON.stringify([
-    feed.workspace, feed.stagingRevision, today, lastImport?.capturedAt,
-  ]));
   for (const project of projects) {
     const id = project.Id.replace(/^site/i, '');
     if (byId.has(id)) throw Error('Conflicting site identifiers. Check project links.');
     byId.set(id,project);
-    const reference = checkedConversationReference(project);
-    hash.update(JSON.stringify(reference ? [
-      reference, summary(project,today), callPreparation(project),
-      matchesContact(project,'contacted'), project.DiscoveredAfterBaseline,
-    ] : [id,null]));
   }
-  const digest = hash.digest('hex');
-  if (expectedDigest !== undefined && expectedDigest !== digest)
-    throw Error('Task context changed. Discard the call cards and restart the briefing.');
+  const digest = checkTaskSnapshot(discoverySnapshot(feed,today),expectedDigest);
   const results = siteIds.map(raw => {
     const site_id = raw.replace(/^site/, '');
     const p = byId.get(site_id);
@@ -163,7 +150,16 @@ export function discoverySnapshot(feed,today) {
     .filter(([,value])=>value!==undefined).sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
 }
 
-export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) {
+// A hold on a different job may change a call card without a new import.
+// Bind cards and discovery to the same listing, never to private CRM text.
+function checkTaskSnapshot(version,expected) {
+  const digest=version({purpose:'task-context-v2'});
+  if (expected !== undefined && expected !== digest)
+    throw Error('Task context changed. Discard the call cards and restart the briefing.');
+  return digest;
+}
+
+export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest}) {
   const {projects, lastImport} = feed;
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
@@ -173,6 +169,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Refresh before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
   const version=discoverySnapshot(feed,today);
+  const digest=checkTaskSnapshot(version,task_context_digest);
   const list = (filters, rows, order = newestFirst) => ({
     search_projects: {...searchScope(feed),...filters,...(filters.new_since || filters.updated_since
       ? {discovery_digest:version(filters)} : {})},
@@ -192,6 +189,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   const daily = dailyReviewRows(projects, today);
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
+    task_context_digest:digest,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
       ...(period==='review' && unavailable ? [unavailable] : []),

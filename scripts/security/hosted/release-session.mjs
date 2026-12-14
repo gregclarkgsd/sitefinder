@@ -96,6 +96,12 @@ try {
       holdOnRead=1;
       await assert.rejects(interruptedList.read('search_projects',{...discovery,offset:1,limit:1}),/discard/i);
       assert.equal(holdOnRead,0);
+      const interruptedMorning=await openWorkspaceSession(client,team,revision);
+      await interruptedMorning.taskCards(['42']);
+      holdOnRead=1; // Existing job now suppressed; no new import or version.
+      await assert.rejects(interruptedMorning.read('get_bd_brief'),/discard/i);
+      await assert.rejects(interruptedMorning.read('sitefinder_status'),/discard/i);
+      assert.equal(holdOnRead,0);
       const {cards}=await session.taskCards(['site42',null,'0042','43','42','123456']);
       assert.deepEqual(cards.map(card=>card.matched),[true,false,false,true,true,false]);
       assert.equal(cards[0].manual_reference,'CCS 42');

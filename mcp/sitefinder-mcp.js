@@ -213,6 +213,8 @@ export function createSiteFinderMcpServer(options = {}) {
     }
   });
 
+  const taskSnapshot = z.string().regex(/^[a-f0-9]{64}$/).optional()
+    .describe('Repeat the first task_context_digest across all later task batches and get_bd_brief calls. Discard the briefing if missing or changed.');
   if (client.workspace) server.registerTool('get_task_project_context', {
     title: 'Check projects for existing CRM tasks',
     description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context, other jobs by main contractor ID (not buyer identity), and manual correspondence references, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
@@ -220,8 +222,7 @@ export function createSiteFinderMcpServer(options = {}) {
       ...briefingScope,
       site_ids: z.array(z.string().regex(workspaceSitePattern)).min(1).max(25)
         .describe('Up to 25 exact CCS IDs from linked projects in the same authorised workspace. Repeats preserved.'),
-      task_context_digest: z.string().regex(/^[a-f0-9]{64}$/).optional()
-        .describe('Repeat the first response digest on every later task batch. Discard all cards on change or missing digest.'),
+      task_context_digest: taskSnapshot,
     },
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
   }, async ({site_ids,expected_workspace_id,expected_revision,task_context_digest}) => {
@@ -238,6 +239,7 @@ export function createSiteFinderMcpServer(options = {}) {
     description: 'Review new jobs, contact history, buyer checks, returned quotes with different main award names and internal review dates. No CRM required. These are not assigned tasks. For linked CRM tasks use get_task_project_context. Never a call or send authorisation. Does not advance the personal review.',
     inputSchema: {
       ...briefingScope,
+      task_context_digest: taskSnapshot,
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
       priorities: z.array(z.strictObject({
         main_contractor_id: companyIdFilter,

@@ -77,7 +77,11 @@ to contact anyone.
 3. Call `get_task_project_context` with those IDs, e.g. for an unversioned workspace:
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
-   For another batch, repeat the first response's `task_context_digest`.
+   Repeat the first `task_context_digest` on subsequent calls to both
+   `get_task_project_context` and `get_bd_brief`, in either order. The SDK
+   helper does this automatically within one session. If the server does
+   not return the digest, do not combine its answer with a second read.
+   A new hold can invalidate a call list even if the import date is unchanged.
    Verify that both the digest and `captured_at` are present and unchanged
    on every batch. If either changes or is missing, discard all batches.
    Results preserve order and repeats. A missing match is unresolved,

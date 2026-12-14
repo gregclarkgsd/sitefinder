@@ -9,12 +9,18 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         !/^[a-f0-9]{40}$/.test(expectedRevision))))
     throw Error('Verify the intended workspace and release before connecting.');
   let stopped = false;
+  let snapshot;
   function stop() {
     stopped = true;
     throw Error('Cannot verify this workspace read. Discard the briefing and reconnect.');
   }
   async function receive(name, args) {
     if (stopped) stop();
+    const briefing=name==='get_task_project_context' || name==='get_bd_brief';
+    if (briefing && snapshot !== undefined) {
+      if (!snapshot || (args.task_context_digest !== undefined && args.task_context_digest !== snapshot)) stop();
+      args={...args,task_context_digest:snapshot};
+    }
     let data;
     try {
       const response = await agent.callTool({name, arguments:args});
@@ -25,6 +31,15 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     }
     if (stopped || data?.workspace_id !== workspaceId ||
         data.staging_revision !== expectedRevision) stop();
+    if (briefing) {
+      // Allow a single legacy read, never combine it with another snapshot.
+      // Recheck after awaiting: concurrent replies may arrive in either order.
+      const digest=data.task_context_digest;
+      if ((digest !== undefined && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) ||
+          (args.task_context_digest !== undefined && args.task_context_digest !== digest) ||
+          (snapshot !== undefined && (!snapshot || snapshot !== digest))) stop();
+      snapshot=digest ?? null;
+    }
     return data;
   }
   const identity = await receive('get_workspace_context', {});
@@ -40,17 +55,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] : undefined);
       const sites = [...new Set(keys.filter(Boolean))];
       const cards = new Map();
-      let capture, digest;
+      let capture;
       for (let i = 0; i < sites.length; i += 25) {
         const site_ids = sites.slice(i, i + 25);
-        const data = await receive('get_task_project_context', {
-          ...scope, site_ids, ...(i ? {task_context_digest:digest} : {}),
-        });
-        if (sites.length > 25) {
-          if (!i) digest = data.task_context_digest;
-          if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
-              data.task_context_digest !== digest) stop();
-        }
+        const data = await receive('get_task_project_context', {...scope, site_ids});
         if (!Array.isArray(data.results) || data.results.length !== site_ids.length ||
             (i && (!capture || capture !== data.captured_at))) stop();
         capture = data.captured_at;
