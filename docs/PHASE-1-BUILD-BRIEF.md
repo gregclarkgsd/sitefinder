@@ -155,4 +155,12 @@ now return the same manual search hint as project detail, once per site
 even across repeated CRM tasks. The agent still has to check the mailbox,
 bidder and scope for each task. No thread, sender or contact is inferred.
 
+**One morning briefing (local follow-up):** The two read tools for linked
+tasks and new business now share a register snapshot. Carry the first
+`task_context_digest` across both tools, including subsequent batches.
+If a new contact block appears between reads, start again. A fresh brief
+shows the block. Do not rely on a shared import time alone. A standalone
+discovery briefing needs no CRM or task IDs. This checks SiteFinder data
+only; check the external task and conversation before acting.
+
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

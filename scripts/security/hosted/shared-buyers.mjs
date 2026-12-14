@@ -182,7 +182,7 @@ export async function agentConversation(base, token, team, t, role, version, rev
       assert.equal(Boolean(tool.inputSchema.required?.includes("expected_workspace_id")),
         ["get_task_project_context","get_bd_brief"].includes(tool.name));
     }
-    const {identity,read}=await openWorkspaceSession(agent,team,revision);
+    let {identity,read}=await openWorkspaceSession(agent,team,revision);
     async function call(name,args) {
       const item=await read(name,args);
       const text=JSON.stringify(item);
@@ -203,7 +203,19 @@ export async function agentConversation(base, token, team, t, role, version, rev
     assert.deepEqual(tasks.call_preparation_by_site["42"],project.call_preparation);
     assert.equal(project.call_preparation.external_history,"not_checked");
     assert.equal(project.call_preparation.checks.some(check=>check.includes("bidder")),t===1);
+    if(version && version!=="candidate"){
+      // The previous server supports both tools in isolation, but not a
+      // combined briefing. Verify rejection before a separate fresh read.
+      await assert.rejects(read("get_bd_brief",args),/discard/i);
+      const fresh=await openWorkspaceSession(agent,team,revision);
+      assert.deepEqual(fresh.identity,identity);
+      read=fresh.read;
+    }
     const brief=await call("get_bd_brief",args);
+    if(!version || version==="candidate"){
+      assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
+      assert.equal(brief.task_context_digest,tasks.task_context_digest);
+    }
     if(version){
       // Verify the server changed, not just the script or the revision label.
       const daily=brief.daily_review.search_projects;
@@ -211,7 +223,6 @@ export async function agentConversation(base, token, team, t, role, version, rev
       assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
       const arrivals=brief.new_projects.search_projects;
       if(version==="candidate"){
-        assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
         assert.match(arrivals.discovery_digest,/^[a-f0-9]{64}$/);
         const first=await call("search_projects",{...arrivals,limit:1});
         assert.equal(first.discovery_digest,arrivals.discovery_digest);

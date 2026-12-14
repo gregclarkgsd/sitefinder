@@ -61,7 +61,10 @@ globalThis.fetch=async(input,init)=>{
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
     case '/rest/v1/lead_tracking':return rows([]);
     case '/rest/v1/outreach_leads':
-      return rows(holdOnRead && --holdOnRead===0 ? [{project_id:'site42',status:'suppressed'}] : []);
+      return rows(holdOnRead && --holdOnRead===0 ? [{
+        id:'30000000-0000-4000-8000-000000000042',project_id:'site42',status:'suppressed',
+        recipient_email:'held@example.test',
+      }] : []);
     case '/rest/v1/outreach_suppressions':
     case '/rest/v1/outreach_communications':return rows([]);
     default:throw Error('Unexpected fixture request');
@@ -98,6 +101,11 @@ try {
       assert.equal(holdOnRead,0);
       const interruptedMorning=await openWorkspaceSession(client,team,revision);
       await interruptedMorning.taskCards(['42']);
+      const isolated=await openWorkspaceSession(client,team,revision);
+      holdOnRead=1;
+      const held=await isolated.read('get_bd_brief');
+      assert.equal(held.do_not_contact.total,1);
+      assert.notEqual(held.task_context_digest,morning.task_context_digest);
       holdOnRead=1; // Existing job now suppressed; no new import or version.
       await assert.rejects(interruptedMorning.read('get_bd_brief'),/discard/i);
       await assert.rejects(interruptedMorning.read('sitefinder_status'),/discard/i);
