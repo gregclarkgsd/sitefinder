@@ -9,7 +9,15 @@ insert into auth.users(id,email_confirmed_at) values('50000000-0000-4000-8000-00
 insert into sitefinder_authz.mail_readers(user_id,tenant_id,account,generation,expires_at)
   select replace(tenant_id::text,'20000000-','50000000-')::uuid,tenant_id,account,generation,now()+interval '10 minutes'
     from sitefinder_authz.provider_accounts where provider='gmail';
+do $$ begin
+  begin
+    update sitefinder_authz.mail_readers set expires_at='infinity';
+    raise exception 'Unbounded mailbox access';
+  exception when check_violation then null;
+  end;
+end $$;
 update public.outreach_leads set status='sent',sent_at=now(),gmail_thread_id='shared',
+  follow_up_enabled=true,next_follow_up_at=now()+interval '1 day',
   gmail_message_id='original',recipient_email='buyer@example.test' where project_id='same' and status='approved';
 -- Force a suppression failure; neither history nor lead state may commit.
 savepoint fail_optout;
@@ -41,6 +49,52 @@ do $$ begin
 end $$;
 rollback to fail_optout;
 release savepoint fail_optout;
+-- A late opt-out during an ambiguous follow-up must protect this buyer
+-- without erasing the open claim or changing another workspace.
+savepoint late_stop;
+update public.outreach_leads set status='reconciliation_required',send_claimed_at=now(),send_error='pending'
+  where gmail_thread_id='shared';
+do $$ declare
+  x record;
+  seen int:=0;
+begin
+  for x in select * from sitefinder_authz.mail_readers loop
+    set local role authenticated;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
+    if sitefinder_authz.record_reply(x.account,'shared','late','buyer@example.test','opt_out')<>'recorded'
+      or sitefinder_authz.record_reply(x.account,'shared','late','buyer@example.test','opt_out')<>'duplicate'
+      then raise exception 'Lost late opt-out'; end if;
+    reset role;
+    seen:=seen+1;
+    if (select count(*) from public.outreach_suppressions where email='buyer@example.test')<>seen
+      or not exists(select from public.outreach_suppressions where tenant_id=x.tenant_id and email='buyer@example.test')
+      or not exists(select from public.outreach_leads where tenant_id=x.tenant_id and gmail_thread_id='shared'
+        and status='reconciliation_required' and send_claimed_at=now() and send_error='pending'
+        and last_unsubscribe_at is not null and last_reply_at is null and not follow_up_enabled and next_follow_up_at is null)
+      then raise exception 'Late opt-out boundary'; end if;
+  end loop;
+  if seen<>2 then raise exception 'Missing readers'; end if;
+end $$;
+rollback to late_stop;
+release savepoint late_stop;
+savepoint missing_receipt;
+update public.outreach_leads set gmail_message_id=U&'\202f\feff' where gmail_thread_id='shared';
+do $$ declare x record;
+begin
+  for x in select * from sitefinder_authz.mail_readers loop
+    set local role authenticated;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
+    if sitefinder_authz.record_reply(x.account,'shared','stop','buyer@example.test','opt_out')<>'hold'
+      or sitefinder_authz.record_reply(x.account,'shared','ordinary','buyer@example.test','reply')<>'hold'
+      then raise exception 'Attributed reply without send evidence'; end if;
+    reset role;
+    if not exists(select from public.outreach_suppressions where tenant_id=x.tenant_id and email='buyer@example.test')
+      or exists(select from public.outreach_communications where direction='inbound')
+      then raise exception 'Missing stop or invented reply'; end if;
+  end loop;
+end $$;
+rollback to missing_receipt;
+release savepoint missing_receipt;
 set local role authenticated;
 set local "request.jwt.claims"='{"sub":"10000000-0000-4000-8000-000000000001"}';
 do $$ begin
@@ -73,6 +127,8 @@ do $$ declare
   a uuid := '20000000-0000-4000-8000-000000000001';
 begin
   if (select count(*) from public.outreach_communications where direction='inbound')<>3
+    or exists(select from public.outreach_leads where gmail_thread_id='shared'
+      and (follow_up_enabled or next_follow_up_at is not null or last_reply_at is null))
     or (select count(*) from public.outreach_suppressions where email='buyer@example.test')<>1
     or not exists(select from public.outreach_suppressions where tenant_id=a and email='buyer@example.test')
     or not exists(select from public.outreach_leads where tenant_id=a and status='suppressed' and last_unsubscribe_at is not null)

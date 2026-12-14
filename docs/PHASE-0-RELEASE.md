@@ -27,6 +27,25 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · simulated mailbox recovery
+
+- 00:00 UTC · Offline only. `bash scripts/security/hosted/offline.sh`
+  reproduced “Lost late opt-out” on an unresolved follow-up. The corrected
+  [inbound exercise](../scripts/security/staging/inbound-test.sql) passed
+  on Node 22 / PostgreSQL 17. Both tenants reused the same buyer, thread
+  and inbound IDs. Each retained one stop, no invented reply time, no
+  scheduled follow-up and the original unresolved claim and error. A
+  repeated event returned duplicate. An ordinary reply also stops further
+  chases. A unique matching thread with blank send evidence retains the
+  opt-out but returns hold without attributing a response. Ambiguous
+  threads still need human review. Unbounded dispatcher and reader
+  expiries rejected. Queue contention and recovery assertions passed.
+- The separate [legacy exercise](PHASE-0-RECOVERY.md#post-submission-recovery--13-december-2330-utc)
+  now covers a late opt-out while outbound is disabled through a stopped
+  restore. The two designs are not interchangeable: only the synthetic
+  workspace commits reply history and the stop in one transaction.
+  No real provider proof, production changes, hosted migration or release.
+
 ## 13 December 2026 · latest evidence and rebuild
 
 - 23:54 UTC · Legacy candidate only. Missing checkpoint reached simulated

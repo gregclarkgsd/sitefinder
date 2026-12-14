@@ -21,6 +21,13 @@ with created as (
 insert into sitefinder_authz.dispatchers(user_id,tenant_id,provider,account,expires_at)
 select a.id,p.tenant_id,p.provider,p.account,now()+interval '5 minutes'
 from providers p join actors a using(n);
+do $$ begin
+  begin
+    update sitefinder_authz.dispatchers set expires_at='infinity';
+    raise exception 'Unbounded dispatcher access';
+  exception when check_violation then null;
+  end;
+end $$;
 
 do $$
 declare

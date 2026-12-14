@@ -12,7 +12,7 @@ create table sitefinder_authz.dispatchers (
   tenant_id uuid not null,
   provider text not null,
   account text not null,
-  expires_at timestamptz not null,
+  expires_at timestamptz not null check(isfinite(expires_at)),
   binding_id uuid unique not null default gen_random_uuid(),
   foreign key(user_id,kind) references sitefinder_authz.principals(user_id,kind),
   foreign key(tenant_id,provider,account) references sitefinder_authz.provider_accounts(tenant_id,provider,account),
