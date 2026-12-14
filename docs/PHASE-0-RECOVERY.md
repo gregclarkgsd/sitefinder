@@ -258,9 +258,28 @@ project and dependants stayed private. 69 held, only the other team's
 independent opt-out restored, then rolled back. Reproduce both cases
 with the offline command above.
 
+### Buyer history on another project · 14 December
+
+In the disposable single-operator rehearsal, an approved project could
+survive removal of a queued lead for the same buyer on another job.
+Before removing addresses, match the normalised marker to lead recipients,
+outbound email recipients and inbound email senders. Carry a boolean only.
+Direct opt-outs and same-job held history retain their prior reasons.
+Other matches require private review even for older mail: this batch cannot
+establish that delivery or a reply was resolved. This is not a contact
+timestamp, a new suppression or a lookup across independent contractors.
+
+Run `bash scripts/security/hosted/offline.sh` with Node 22 and PostgreSQL 17.
+The queued case failed before the change. Queue, three-day draft, inbound
+reply and unassigned draft now each hold 62/70 records, including the
+project and five dependants. Both authenticated views, the unrelated
+project, private opt-outs and rollback are checked. Omitting the flag
+stops the batch. These synthetic results do not establish real ownership
+or replace the separate hosted shared-buyer walkthrough.
+
 ### Different project and opt-out owners · 13 December 20:58 UTC
 
-The [split ownership case](../scripts/security/staging/transfer-split-optout.sql)
+The [split ownership case](../scripts/security/staging/transfer-held-project.sql)
 failed before the fix. Two fictional legacy markers match one opt-out.
 Even when the opt-out has a single reviewed owner, a project assigned to
 the other team cannot take the address without the protection. The

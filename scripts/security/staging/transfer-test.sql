@@ -150,6 +150,20 @@ insert into source_members values
     where email not in ('one@example.test','two@example.test','unassigned@example.test')
     union all select id,'beta','admin',true from auth.users where email='conflict@example.test';
 \endif
+\if :{?shared_history}
+  -- The same legacy buyer appears on a separately approved project.
+  update public.ccs_projects set marker_email=U&'\202fNOBODY@EXAMPLE.TEST\feff' where project_id='two';
+  update public.outreach_leads set recipient_email='unrelated@example.test'
+    where recipient_email='nobody@example.test' and :'shared_history'<>'queued';
+  update public.outreach_communications
+    set channel='email', direction=case when :'shared_history'='reply' then 'inbound' else 'outbound' end,
+        status=case when :'shared_history'='reply' then 'received' else 'draft' end,
+        sender_email=case when :'shared_history'='reply' then 'nobody@example.test' else 'one@example.test' end,
+        recipient_email=case when :'shared_history'='reply' then 'one@example.test' else 'nobody@example.test' end,
+        occurred_at=case when :'shared_history'='reply' then now() else now()-interval '3 days' end
+    where (project_id='mail-only' and :'shared_history' in ('draft','reply'))
+       or (project_id is null and :'shared_history'='unassigned');
+\endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
 \if :{?feed_replay}
@@ -266,7 +280,7 @@ insert into decisions
 \unset legacy_projects
 create temp table transfer (
   receipt_id uuid unique not null default gen_random_uuid(),
-  lead_optout boolean, marker_optout boolean, ambiguous_key boolean, invalid_call boolean,
+  lead_optout boolean, marker_optout boolean, buyer_history boolean, ambiguous_key boolean, invalid_call boolean,
   kind text not null, source_id text not null, payload jsonb not null,
   project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
@@ -279,10 +293,13 @@ insert into suppression_decisions
   from jsonb_array_elements(:'legacy_reviews'::jsonb) s
   left join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
-insert into transfer(kind,source_id,payload,lead_optout,marker_optout,ambiguous_key,invalid_call)
-  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,ambiguous_key,invalid_call
+insert into transfer(kind,source_id,payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call)
+  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call
   from jsonb_to_recordset(:'legacy_batch'::jsonb)
-    m(kind text,payload jsonb,lead_optout boolean,marker_optout boolean,ambiguous_key boolean,invalid_call boolean);
+    m(kind text,payload jsonb,lead_optout boolean,marker_optout boolean,buyer_history boolean,ambiguous_key boolean,invalid_call boolean);
+\if :{?missing_history_signal}
+  update transfer set buyer_history=null where kind='project' and project_id=:'legacy_second_project';
+\endif
 \unset legacy_batch
 \unset legacy_reviews
 \unset legacy_actors
@@ -325,9 +342,17 @@ from transfer group by rollup(kind) order by kind;
   \q
 \endif
 \if :{?split_optout}
-  \ir transfer-split-optout.sql
+  \set expected_hold 'unresolved opt-out'
+  \ir transfer-held-project.sql
   rollback;
   \echo HOLD: split opt-out withheld without sharing the suppression
+  \q
+\endif
+\if :{?shared_history}
+  \set expected_hold 'other buyer history'
+  \ir transfer-held-project.sql
+  rollback;
+  \echo HOLD: shared buyer withheld with dependants
   \q
 \endif
 \if :{?all_raw}

@@ -55,7 +55,7 @@ do $$ begin
     then raise exception 'Masked project collides with original identifier'; end if;
 end $$;
 
--- Only four boolean review signals may travel alongside the projected
+-- Only five boolean review signals may travel alongside the projected
 -- fields. Check original call time before backdating the rehearsal.
 alter table pg_temp.masked_rows add column ambiguous_key boolean, add column invalid_call boolean;
 update pg_temp.masked_rows m set ambiguous_key=r.ambiguous from pg_temp.recovery_ids r

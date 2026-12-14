@@ -102,13 +102,14 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   fi
   [[ "$failure" == *'History link mismatch'* ]] || exit 1
   echo 'Inconsistent reply and project rejected at source'
-  for fault in missing_review swap_mapping; do
+  for fault in missing_review swap_mapping missing_history_signal; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1
     fi
     case "$fault" in
       missing_review) expected='Missing or extraneous exclusion review' ;;
       swap_mapping) expected='Recovery mapping changed' ;;
+      missing_history_signal) expected='Requires isolated blank restore and fresh batch' ;;
     esac
     [[ "$failure" == *"$expected"* ]] || { echo "$failure" >&2; exit 1; }
     "${restore[@]}" -f "$stage/check-interruption.sql"
@@ -127,6 +128,12 @@ result=$("${restore[@]}" -v split_optout=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: split opt-out withheld'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"
 echo 'HOLD: split opt-out withheld without sharing the suppression'
+for history in queued draft reply unassigned; do
+  result=$("${restore[@]}" -v shared_history="$history" -f "$stage/transfer-test.sql")
+  [[ "$result" == *'HOLD: shared buyer withheld with dependants'* ]] || exit 1
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  echo "HOLD: shared buyer ($history) withheld; both authenticated views and rollback checked"
+done
 result=$("${restore[@]}" -v inactive_staff=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: inactive staff'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"

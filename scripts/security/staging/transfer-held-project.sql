@@ -1,19 +1,26 @@
--- Only for transfer-test.sql's synthetic split ownership scenario.
+-- The second project and all dependants stay private, the first remains usable.
 create temp table split_projects on commit drop as
-  select :'legacy_first_project'::text as kept, :'legacy_second_project'::text as withheld;
+  select :'legacy_first_project'::text as kept, :'legacy_second_project'::text as withheld,
+    :'expected_hold'::text as reason;
 revoke all on split_projects from public,anon,authenticated,service_role;
 do $$
 declare actor uuid; team uuid; slug_name text; expected text; other_email text;
 begin
   if (select count(*) from pg_temp.transfer where hold is not null)<>62
+    or (select count(*) from pg_temp.transfer,pg_temp.split_projects where project_id=withheld)<>6
+    or (select count(*) from public.ccs_projects)<>1
     or (select count(*) from public.outreach_suppressions)<>2
     or (select count(*) from public.tenant_members)<>2
     or not exists(select from pg_temp.transfer,pg_temp.split_projects
-      where kind='project' and project_id=withheld and ownership is null and hold='unresolved opt-out')
+      where kind='project' and project_id=withheld and ownership is null and hold=reason)
     or exists(select from pg_temp.transfer,pg_temp.split_projects
       where project_id=withheld and (ownership is not null or hold is null))
     or exists(select from public.outreach_leads) or exists(select from sitefinder_authz.handoffs)
-    then raise exception 'Split suppression did not protect the disputed project'; end if;
+    then raise exception 'Buyer history mismatch: % holds, % restored projects, disputed reason %',
+      (select count(*) from pg_temp.transfer where hold is not null),
+      (select count(*) from public.ccs_projects),
+      (select hold from pg_temp.transfer,pg_temp.split_projects where kind='project' and project_id=withheld);
+  end if;
   select kept into strict expected from pg_temp.split_projects;
   for actor,team,slug_name in select m.user_id,t.id,t.slug from public.tenant_members m
     join public.tenants t on t.id=m.tenant_id loop

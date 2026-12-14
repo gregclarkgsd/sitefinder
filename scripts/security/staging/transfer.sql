@@ -14,6 +14,7 @@ do $$ begin
     or exists(select from pg_temp.transfer where ownership is not null or hold is not null
       or (kind='lead')<>(lead_optout is not null)
       or (kind='project')<>(marker_optout is not null)
+      or (kind='project')<>(buyer_history is not null)
       or (kind='project')<>(ambiguous_key is not null)
       or (kind='communication')<>(invalid_call is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
@@ -94,6 +95,10 @@ update pg_temp.transfer p set hold='dependent history pending',ownership=null
 where p.kind='project' and p.ownership is not null and exists(
   select from pg_temp.transfer c where c.project_id=p.source_id and c.hold is not null
 );
+-- Same-project leads and emails already vetoed their parent above. A
+-- remaining match is elsewhere or unassigned, not proof of local contact.
+update pg_temp.transfer set hold='other buyer history',ownership=null
+where kind='project' and ownership is not null and buyer_history;
 
 -- Actors can veto a decision, not establish ownership. Match the entire
 -- address (uniquely), never just its domain. A supplied ID must also agree.

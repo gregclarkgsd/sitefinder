@@ -27,6 +27,13 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · offline buyer history recovery
+
+The [recovery rehearsal](PHASE-0-RECOVERY.md#buyer-history-on-another-project--14-december)
+now withholds projects matching removed mail history, including unassigned
+mail. Both fictional contractor views and rollback passed. This changes
+only the offline rehearsal, not the hosted candidate or live data.
+
 ## 14 December 2026 · refreshed project details
 
 On opening a project, use the current detail record instead of overlaying

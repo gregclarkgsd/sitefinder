@@ -147,9 +147,21 @@ update pg_temp.masked_rows m set lead_optout=l.last_unsubscribe_at is not null o
 from public.outreach_leads l
 where m.kind='lead' and m.payload->>'id'=l.id::text;
 alter table pg_temp.masked_rows add check ((kind='lead')=(lead_optout is not null));
-alter table pg_temp.masked_rows add column marker_optout boolean;
+-- Single legacy operator only. Before discarding mail, retain a review
+-- flag, never an address or another project's ID. Even older mail needs
+-- reconciliation because the masked batch cannot prove delivery state.
+alter table pg_temp.masked_rows add column marker_optout boolean, add column buyer_history boolean;
+with buyers as (
+  select pg_temp.address_key(recipient_email) as address from public.outreach_leads
+  union
+  select pg_temp.address_key(case when direction='inbound' then sender_email else recipient_email end)
+  from public.outreach_communications where channel='email' and direction in ('inbound','outbound')
+)
 update pg_temp.masked_rows m set marker_optout=exists(
   select from pg_temp.unsubscribed_addresses u where u.address=pg_temp.address_key(p.marker_email)
-)
-from public.ccs_projects p where m.kind='project' and m.payload->>'project_id'=p.project_id;
+), buyer_history=b.address is not null
+from public.ccs_projects p left join buyers b
+  on b.address<>'' and b.address=pg_temp.address_key(p.marker_email)
+where m.kind='project' and m.payload->>'project_id'=p.project_id;
 alter table pg_temp.masked_rows add check ((kind='project')=(marker_optout is not null));
+alter table pg_temp.masked_rows add check ((kind='project')=(buyer_history is not null));
