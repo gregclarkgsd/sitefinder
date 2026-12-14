@@ -11,6 +11,14 @@ does not authorise creating these accounts or connecting existing GSD ones.
 
 ## Offline grant checks · 14 December 2026
 
+The two injected Gmail mailboxes also exercise [time-limited Google
+consent](https://developers.google.com/identity/protocols/oauth2/web-server).
+Keep the earliest refresh deadline from exchange or renewal, including
+time spent checking membership. A short access token limits the current
+identity check, not renewal of a still-authorised grant. Invalid refresh
+lifetimes invalidate an existing pairing. These are process-local checks
+with synthetic responses only; no mailbox connection or delivery.
+
 Follow-up: a shorter deadline returned on a later Attio identity check
 must also shorten the paired session, not just the current request. The
 server now returns remaining time for successful temporary checks. The UI

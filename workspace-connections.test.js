@@ -71,7 +71,104 @@ function records(n) {
   };
 }
 
+function mailFixture(n, lifetime, configured = false) {
+  const id = team(n), actor = "owner-" + n;
+  const token = "synthetic-refresh-" + n;
+  const mailbox = i => ({ subject: "123456" + i, address: "team" + i + "@example.test" });
+  const config = {
+    [team(1)]: { gmail: mailbox(1) }, [team(2)]: { gmail: mailbox(2) },
+    google: { clientId: "fixture.apps.googleusercontent.com", clientSecret: "synthetic-client-secret" },
+  };
+  if (configured) config[id].gmail.refreshToken = token;
+  const calls = [];
+  const connections = sandboxConnections(stage, config, async url => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    const { subject: sub, address: email } = mailbox(n);
+    if (path === "/token") return Response.json({
+      token_type: "Bearer", access_token: "synthetic-access-" + n, expires_in: 60,
+      refresh_token: token, refresh_token_expires_in: lifetime(),
+      scope: "openid email https://www.googleapis.com/auth/gmail.metadata",
+    });
+    if (path === "/v1/userinfo") return Response.json({ sub, email, email_verified: true });
+    if (path === "/gmail/v1/users/me/profile") return Response.json({ emailAddress: email });
+    throw Error("Unexpected provider request");
+  });
+  const { pairing } = connections;
+  if (!configured) {
+    const { url, cookie } = pairing.start(id, actor, "https://localhost");
+    const state = new URL(url).searchParams.get("state");
+    assert.equal(pairing.receive({ state, code: "synthetic" }, cookie), true);
+  }
+  return {
+    calls, available: () => connections.available(id, actor),
+    finish: (check = allowed) => pairing.finish(id, actor, check),
+    verify: (check = allowed) => connections.verify(id, "gmail", actor, check),
+    remaining: () => pairing.remainingMs(id, actor),
+  };
+}
+
 for (const n of [1, 2]) {
+  test("Gmail " + n + ": retain earliest refresh deadline across checks", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    const limits = [120, undefined, 10, 600];
+    const f = mailFixture(n, () => limits.shift());
+    assert.equal(await f.finish(), true);
+    assert.equal(f.remaining(), 120_000);
+    assert.equal((await f.verify()).remainingMs, 10_000);
+    assert.equal((await f.verify()).remainingMs, 10_000);
+    t.mock.timers.setTime(expiry);
+    assert.deepEqual(f.available(), []);
+    assert.equal(await f.verify(), null);
+    assert.equal(f.calls.length, 12);
+  });
+
+  test("Gmail " + n + ": expiry during membership check prevents next profile read", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    const f = mailFixture(n, () => 10);
+    assert.equal(await f.finish(async () => {
+      if (f.calls.at(-1) === "/v1/userinfo") t.mock.timers.setTime(expiry);
+      return true;
+    }), false);
+    assert.deepEqual(f.calls, ["/token", "/v1/userinfo"]);
+    assert.deepEqual(f.available(), []);
+  });
+
+  test("Gmail " + n + ": an expired identity check is not proof, but the grant can refresh", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    const f = mailFixture(n, () => undefined);
+    assert.equal(await f.finish(), true);
+    assert.equal(f.remaining(), 1_800_000);
+    const stale = await f.verify(async () => {
+      if (f.calls.length === 9) t.mock.timers.setTime(start + 60_000);
+      return true;
+    });
+    assert.equal(stale.verified, false);
+    assert.equal((await f.verify()).verified, true);
+  });
+
+  test("Gmail " + n + ": reject bad lifetimes; respect configured mailbox expiry", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    for (const value of [0, -1, null, "60", 2.5, Number.MAX_SAFE_INTEGER]) {
+      const f = mailFixture(n, () => value);
+      assert.equal(await f.finish(), false);
+      assert.deepEqual(f.calls, ["/token"]);
+    }
+    const f = mailFixture(n, () => 10, true);
+    assert.equal((await f.verify()).verified, true);
+    t.mock.timers.setTime(expiry);
+    assert.deepEqual(f.available(), []);
+    assert.equal(await f.verify(), null);
+    assert.equal(f.calls.length, 3);
+    const limits = [120, undefined, 0];
+    const paired = mailFixture(n, () => limits.shift());
+    assert.equal(await paired.finish(), true);
+    assert.equal((await paired.verify()).verified, false);
+    assert.deepEqual(paired.available(), []);
+    assert.equal(await paired.verify(), null);
+    assert.equal(paired.calls.length, 7);
+  });
+
   test("Attio " + n + ": same email, independent employer evidence", async () => {
     const rows = records(n);
     const f = fixture(n, path => rows[path.split("/")[3]], null);

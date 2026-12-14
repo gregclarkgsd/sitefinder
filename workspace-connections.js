@@ -53,6 +53,7 @@ function temporaryPairing(accounts, busy, send, provider) {
     teams.some((id) => accounts[id][provider]?.[field] === value);
   const pending = new Map();
   const paired = new Map();
+  const configuredExpiry = new Map();
   const eligible = new Set(
     teams.filter(
       (id) => accounts[id][provider] && !accounts[id][provider][field],
@@ -90,6 +91,10 @@ function temporaryPairing(accounts, busy, send, provider) {
   }
   return {
     shorten(id, actor, expires) {
+      if (!eligible.has(id)) {
+        configuredExpiry.set(id, Math.min(configuredExpiry.get(id) ?? Infinity, expires));
+        return;
+      }
       const grant = current(id);
       if (!grant || grant.actor !== actor || expires >= grant.expires) return;
       clearTimeout(grant.timer);
@@ -97,9 +102,8 @@ function temporaryPairing(accounts, busy, send, provider) {
       grant.timer = setTimeout(() => disconnect(id, actor), Math.max(0, expires - Date.now())).unref();
     },
     permits(id, actor) {
-      return (
-        !eligible.has(id) || Boolean(actor && current(id)?.actor === actor)
-      );
+      if (!eligible.has(id)) return Date.now() < (configuredExpiry.get(id) ?? Infinity);
+      return Boolean(actor && current(id)?.actor === actor);
     },
     release(id, actor) {
       clear(id, owned(id, actor));
@@ -214,8 +218,12 @@ function temporaryPairing(accounts, busy, send, provider) {
       if (!item?.code || busy.has(key) || paired.has(id)) return false;
       busy.add(key);
       try {
-        const exchange = guardedProvider(send, authorised, () => active(id, item));
+        let providerExpiry = Infinity;
+        let proofExpiry = Infinity;
+        const current = () => active(id, item) && Date.now() < Math.min(providerExpiry, proofExpiry);
+        const exchange = guardedProvider(send, authorised, current);
         const account = accounts[id][provider];
+        const started = Date.now();
         const grant = await request(
           exchange,
           mail
@@ -237,19 +245,24 @@ function temporaryPairing(accounts, busy, send, provider) {
           mail ? grant.refresh_token : grant.access_token,
         );
         ensure(!used(credential));
-        let providerExpiry = Infinity;
         if (mail) {
-          await matchMailbox(exchange, account, grant);
+          const limit = (access, refresh) => {
+            proofExpiry = access;
+            providerExpiry = Math.min(providerExpiry, refresh);
+          };
+          await matchMailbox(exchange, account, grant, started, limit);
+          ensure(current());
           await identifyGoogle(
             exchange,
             { ...account, refreshToken: credential },
             client,
+            limit,
           );
         } else {
           const identity = await identifyAttio(exchange, { ...account, token: credential });
           providerExpiry = identity.expires;
         }
-        if (!(await authorised()) || !active(id, item) || used(credential))
+        if (!(await authorised()) || !current() || used(credential))
           return false;
         const now = Date.now();
         const expires = Math.min(now + 30 * 60_000, providerExpiry);
@@ -356,7 +369,10 @@ export function sandboxConnections(url, config, send = fetch) {
           }
         } else {
           const original = account.refreshToken;
-          await identifyGoogle(verifyRequest, account, accounts.google);
+          await identifyGoogle(verifyRequest, account, accounts.google, (access, refresh) => {
+            expires = Math.min(access, refresh);
+            pairing.shorten(id, actor, refresh);
+          });
           ensure(account.refreshToken === original);
         }
         ensure(current());
@@ -507,7 +523,8 @@ async function identifyAttio(send, account) {
   return { scopes, expires: self.exp === null ? Infinity : self.exp * 1000 };
 }
 
-async function identifyGoogle(send, account, client) {
+async function identifyGoogle(send, account, client, limit) {
+  const started = Date.now();
   const grant = await request(send, "https://oauth2.googleapis.com/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -517,15 +534,24 @@ async function identifyGoogle(send, account, client) {
       grant_type: "refresh_token",
     }),
   });
-  await matchMailbox(send, account, grant);
+  await matchMailbox(send, account, grant, started, limit);
 }
 
-async function matchMailbox(send, account, grant) {
-  ensure(
-    grant.token_type === "Bearer" &&
-      Number.isSafeInteger(grant.expires_in) &&
-      grant.expires_in > 30,
-  );
+function deadline(started, seconds) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return 0;
+  const expires = started + seconds * 1000;
+  return Number.isSafeInteger(expires) ? expires : 0;
+}
+
+async function matchMailbox(send, account, grant, started, limit) {
+  // Count from before the exchange, so delays cannot extend either lifetime.
+  // Access only proves this identity check. Refresh consent caps the pairing.
+  const refresh = grant.refresh_token_expires_in === undefined
+    ? Infinity : deadline(started, grant.refresh_token_expires_in);
+  const access = deadline(started, grant.expires_in);
+  // Apply even a zero deadline before rejecting a malformed renewal.
+  limit(access, refresh);
+  ensure(access && refresh && grant.token_type === "Bearer" && grant.expires_in > 30);
   const scopes = grant.scope.split(/\s+/);
   ensure(
     scopes.includes("openid") &&
