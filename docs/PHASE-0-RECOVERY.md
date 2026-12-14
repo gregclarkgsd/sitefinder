@@ -279,6 +279,16 @@ mapping, independent review of scope and a tested recovery/rollback plan.
 Run the same offline command above. This is a separate, all-held exercise
 before the existing restore test. Neither script is a real-data importer.
 
+**14 December · unresolved dispatch.** An earlier send is not a receipt
+for a later attempt. Carry a separate `dispatchReview` boolean for a claim,
+failure, sending or reconciliation state. Never export error text or claim
+times. The fictional masking owner alone can inspect these additional
+columns. Five of 2,000 leads require this check, three with a paired send
+and two without. Do not label these as opt-outs or authorise a retry.
+Swapping two flags while preserving totals must fail the source digest.
+The restored private archive must match it. This does not determine
+delivery or review real provider receipts.
+
 **14 December · source permissions and buyer review.** Run
 `bash scripts/security/hosted/offline.sh` (PostgreSQL 17, Node 22).
 Granting the fixture masking role access to reply excerpts previously
@@ -401,8 +411,8 @@ For 2,000 fictional projects the receiving database found:
 
 | Decision signal | Projects |
 | --- | ---: |
-| Missing or unreviewed decision | 1,893 |
-| Disputed decision or ambiguous project ID | 4 |
+| Missing or unreviewed decision | 1,892 |
+| Disputed decision or ambiguous project ID | 5 |
 | Source use not confirmed | 1 |
 | Missing author | 92 |
 | Inactive account | 1 |

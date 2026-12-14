@@ -42,6 +42,11 @@ begin
       and not exists(select from pg_temp.held l where l.project=p.token
         and l.kind in ('lead','communication')))<>3
     then raise exception 'Unexpected buyer review signals'; end if;
+  if (select count(*) from pg_temp.held where dispatch_review)<>5
+    or (select count(*) from pg_temp.held where dispatch_review and paired)<>3
+    or (select count(*) from pg_temp.held where dispatch_review and incomplete)<>2
+    or exists(select from pg_temp.held where paired and incomplete)
+    then raise exception 'Unexpected dispatch evidence'; end if;
   with jobs as (
     select p.token,p.raw,bool_or(l.paired) as sent,
       p.marker_hold or coalesce(bool_or(coalesce(l.recipient_hold,l.party_hold)),false) as blocked

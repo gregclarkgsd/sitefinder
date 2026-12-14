@@ -43,7 +43,7 @@ do $$ begin
       ('history_input.staff','actor,team,reviewed'),
       ('history_input.decisions','project_id,team,reviewed,source_allowed'),
       ('public.ccs_projects','project_id,marker_email,source_data,detail_data,detail_error'),
-      ('public.outreach_leads','id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,created_by,updated_by,approved_by'),
+      ('public.outreach_leads','id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,created_by,updated_by,approved_by,send_claimed_at,send_error'),
       ('public.outreach_communications','project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email,created_by'),
       ('public.outreach_reply_outcomes','project_id,outreach_lead_id'),
       ('public.outreach_suppressions','email,created_by'),

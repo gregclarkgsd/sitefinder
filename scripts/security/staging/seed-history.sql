@@ -100,6 +100,13 @@ insert into public.outreach_leads(project_id,project_name,recipient_email,status
     case when n<180 then 'queued' else 'sent' end,
     case when n>=180 then now() end,case when n>=180 then 'second-'||n end
   from generate_series(100,189) n;
+-- A previous receipt and a later unresolved attempt can coexist. Keep
+-- missing receipts and opt-outs independent of dispatch status.
+update public.outreach_leads set status='reconciliation_required' where gmail_message_id='receipt-100';
+update public.outreach_leads set send_claimed_at=now() where gmail_message_id='second-180';
+update public.outreach_leads set send_error='private failure' where gmail_message_id='receipt-181';
+update public.outreach_leads set status='sending' where project_id='fiction-1500';
+update public.outreach_leads set status='failed' where project_id='fiction-1501';
 insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,occurred_at,body,created_by)
   select l.project_id,l.id,'inbound','email','received',now(),'private',null::uuid
   from generate_series(200,278) n join public.outreach_leads l on l.project_id='fiction-'||n
@@ -193,7 +200,7 @@ grant select(saved_by) on public.saved_projects to sf_mask_owner;
 grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf_mask_owner;
 grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_mask_owner;
 grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_mask_owner;
-grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
+grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,send_claimed_at,send_error)
   on public.outreach_leads to sf_mask_owner;
 grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
   on public.outreach_communications to sf_mask_owner;

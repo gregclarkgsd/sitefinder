@@ -38,7 +38,11 @@ trim_chars as (
     (sent_at is not null and isfinite(sent_at) and sent_at<=now()
       and nullif(btrim(gmail_message_id,ws),'') is not null) as paired,
     (sent_at is not null or gmail_message_id is not null or status in
-      ('sent','replied','bounced','followup_due','sending','reconciliation_required')) as signal
+      ('sent','replied','bounced','followup_due')) as signal,
+    -- Never emit provider errors or timestamps. A previous send receipt
+    -- is not evidence that a later attempt finished or is safe to retry.
+    (send_claimed_at is not null or send_error is not null or
+      status in ('sending','failed','reconciliation_required')) as dispatch_review
   from public.outreach_leads cross join trim_chars
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
@@ -144,7 +148,8 @@ evidence(kind,project_id,token,lead_id,flags) as (
   select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold,
     'ownership',ownership,'buyerHistory',buyer_history) from projects
   union all
-  select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
+  select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,
+    'dispatchReview',dispatch_review,'incomplete',(signal or dispatch_review) and not paired,
     'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)
   from leads l left join blocked b using(recipient)
   union all

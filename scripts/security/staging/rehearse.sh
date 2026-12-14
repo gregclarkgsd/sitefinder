@@ -85,6 +85,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   for probe in 'select marker_email,source_data from public.ccs_projects limit 0' \
     'select email from auth.users limit 0' 'select email from public.outreach_suppressions limit 0' \
     'select recipient_email from public.outreach_leads limit 0' \
+    'select send_error from public.outreach_leads limit 0' \
     'select actor from history_input.staff limit 0' 'set role sf_mask_owner'; do
     if failure=$("${history_db[@]}" -U sf_history_reader -c "$probe" 2>&1); then
       echo 'Unexpected source access for export login' >&2; exit 1

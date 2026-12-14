@@ -7,7 +7,7 @@ from (
     jsonb_strip_nulls(jsonb_build_object(
       'raw',raw,'markerHold',marker_hold,'buyerHistory',buyer_history,'ownership',ownership,
       'missingCreator',missing_creator,'entity',entity,
-      'paired',paired,'incomplete',incomplete,'recipientHold',recipient_hold,
+      'paired',paired,'incomplete',incomplete,'recipientHold',recipient_hold,'dispatchReview',dispatch_review,
       'partyHold',party_hold,'activity',activity)) as flags
   from :held_relation
 ) m
