@@ -11,6 +11,44 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 23:02 UTC · Hosted agent client and contractor isolation
+
+[Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg6ttbncjis73fppkcg)
+deployed d8c02fb7b4aa12b6c0e2f26de04e972f01f0ef54 over b8466eb.
+[Four checks green](https://github.com/gregclarkgsd/sitefinder/actions/runs/49398658554)
+on draft PR #25. Standard Node 22 build (size warning), all eight files
+byte-identical to Render and archived ffed268 UI hashes, no-store/nosniff.
+Health pinned before and after. Verification changes below are local only.
+
+Run from clean local verifier d5d84befc0fd9e34d0cc8ebc49f2da03a8e17ff0
+using node scripts/security/hosted/operator.mjs with the full deployed SHA:
+
+- render-ui SHA --catchup --files: first run passed API/MCP but timed out
+  after the Alder company buyer action. Zero sessions left. ae6bb44 waits for
+  sheet animation before clicking, same assertions. Rerun passed, cause of
+  initial timeout unconfirmed. Both admins and viewer in both workspaces:
+  Alder Mill no contact logged; Birch Hall call logged. Each saw 25 research
+  records for that team, private file, notes, daily review and recovery.
+- Same command plus --shared-buyers: guarded install and removal first
+  rehearsed under rollback. 8 sites and 4 leads during test. All four
+  selections matched across API, MCP, drawer and shortlist: only Alder 43
+  and Birch 44 held. Alder admin refreshed during detail. After logout,
+  guarded removal of six fictional sites and four fictional history rows.
+- render SHA --catchup --files --sdk: baseline restored. All eight tools
+  discovered and called with MCP SDK over hosted Streamable HTTP, both
+  admins and both viewer selections, including post-logout denial. Not
+  a test of external client onboarding, OAuth or provider accounts.
+
+Independent final count: 5 users, 2 teams, 4 memberships, 2 projects,
+2 notes and 2 files. No test buyer sites, leads, sessions, active workers,
+open runs, public buckets or public tables without RLS.
+
+**Synthetic staging PASS. Production HOLD.** No new natural expiry, worker,
+provider or changed-site overlay test on this SHA. Ownership and masked
+recovery approval, ledger and runtime reconciliation, service identities
+and production rollback sign-off remain separate. Later local features
+through 25381ea are not deployed.
+
 ## 14 December 2026 · Staging candidate, not production clearance
 
 - The staging release keeps the existing GitHub workflow unchanged.

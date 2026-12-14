@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
-import { agentConversation, checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
+import { agentConversation, stagingConversation, checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
 import { londonDay } from "../../../src/projectInbox.js";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
@@ -164,6 +164,7 @@ async function exercise({
   catchup = false,
   files = false,
   expiry = false,
+  sdk = false,
   buyers = false,
   updates = false,
   revision,
@@ -660,10 +661,17 @@ async function exercise({
   for (const i of accounts.keys()) {
     const actor = await login(i);
     try {
-      await probe(i, actor.current, true);
+      if (sdk) {
+        assert.ok(!candidateBase && catchup && files && !buyers && !updates && target==="Render");
+        for(const t of i===2?[0,1]:[i]){
+          await verify();
+          await stagingConversation(actor.current.access_token,teams[t],t,i===2?"viewer":"admin",revision);
+        }
+      } else await probe(i, actor.current, true);
     } finally {
       await logout(actor);
     }
     await probe(i, actor.current, false);
   }
+  if(sdk)await verify();
 }
