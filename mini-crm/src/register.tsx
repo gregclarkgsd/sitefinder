@@ -1070,6 +1070,8 @@ function Board({
           ) : section !== "Projects" ? (
             <Directory
               key={section}
+              pendingUpdate={pendingUpdate}
+              updateDrawer={updateDrawer}
               team={team}
               read={read}
               section={section}

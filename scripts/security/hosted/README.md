@@ -449,6 +449,13 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
   Also run `node --test browser-session.test.js` for stale and pending file
   responses using a loopback HTTP double, not actual Storage.
 
+- Run `node scripts/security/hosted/company-refresh.mjs` from the repository
+  root with the same Chromium and Playwright setup as the browser walkthrough.
+  It uses an in-memory fictional preview with browser requests blocked.
+  An invalidation while viewing each company's portfolio must hide stale
+  activity and buyer actions, permit refresh and allow the company to reopen.
+  This simulates the notification, not a hosted Realtime connection.
+
 - For local browser failure testing, run `node scripts/security/hosted/local-register.mjs`
   from the repository root. Use the printed loopback URL in one tab, with
   one simulated session. It runs the same React entry point with fixed test

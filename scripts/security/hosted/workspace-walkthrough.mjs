@@ -351,9 +351,21 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const companyRow=p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true});
           const portfolio=p.getByRole('region',{name:'Project activity'});
           const buyerAction=button('Check project buyers · 1');
+          const refreshCompany=p.getByRole('dialog').getByText(/Company activity may have changed/);
+          async function closeStaleCompany(){
+            assert.equal(await portfolio.count(),0);
+            assert.equal(await buyerAction.count(),0);
+            await button('Close and refresh').click();
+            await p.getByRole('dialog').waitFor({state:'hidden'});
+          }
           for(let attempt=0;attempt<2;attempt++){
             await companyRow.click();
-            await portfolio.waitFor();
+            await portfolio.or(refreshCompany).first().waitFor();
+            if (await refreshCompany.isVisible()){
+              assert.equal(attempt,0);
+              await closeStaleCompany();
+              continue;
+            }
             assert.match(await portfolio.innerText(),t?/Price returned\s*1/:/Price returned\s*0/);
             const overview=await p.getByRole('dialog').innerText();
             if(t)assert.match(overview,/Price returned to Hillmere Projects.*Main award: Fenbrook Build · Check contractor/s);
@@ -363,7 +375,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               await buyerAction.click({timeout:5000});
               break;
             } catch(error) {
-              if(attempt || error.name!=='TimeoutError' || await p.getByRole('dialog').count()) throw error;
+              if(attempt || error.name!=='TimeoutError') throw error;
+              if(await refreshCompany.isVisible()){
+                await closeStaleCompany();
+              } else if(await p.getByRole('dialog').count()) throw error;
               await companyRow.waitFor();
               console.log('CHECK company drawer closed before action',i,t);
             }

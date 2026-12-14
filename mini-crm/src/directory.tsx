@@ -87,7 +87,11 @@ export function Directory({
   showCompany,
   showGaps,
   checkBuyers,
+  pendingUpdate,
+  updateDrawer,
 }: {
+  pendingUpdate: boolean;
+  updateDrawer: (open: boolean) => void;
   section: Section;
   team: Team;
   read: Read;
@@ -122,7 +126,14 @@ export function Directory({
   );
   function inspect(entry: Entry) {
     if (people) open(entry.projects[0]);
-    else select(entry.key);
+    else {
+      updateDrawer(true);
+      select(entry.key);
+    }
+  }
+  function closeCompany() {
+    select(null);
+    updateDrawer(false);
   }
   const columns: ColumnDef<Entry>[] = [
     {
@@ -346,7 +357,7 @@ export function Directory({
         <RecordDrawer
           open
           onOpenChange={(v) => {
-            if (!v) select(null);
+            if (!v) closeCompany();
           }}
           title={selection.name}
           subtitle={
@@ -357,13 +368,21 @@ export function Directory({
             companyRef(selection)
           }
         >
-          <div>
+          {pendingUpdate ? (
+            <div role="status">
+              <p>Company activity may have changed. Refresh before reviewing buyers or project details.</p>
+              <Button className="mt-3" onClick={closeCompany}>Close and refresh</Button>
+            </div>
+          ) : <div>
             <Portfolio projects={selection.projects} />
             {checkBuyers && (
               <Button
                 className="w-full mt-4"
                 disabled={!buyerChecks(selection)}
-                onClick={() => checkBuyers(selection.name + " · " + companyRef(selection), selection.role, selection.key)}
+                onClick={() => {
+                  closeCompany();
+                  checkBuyers(selection.name + " · " + companyRef(selection), selection.role, selection.key);
+                }}
               >
                 Check project buyers · {buyerChecks(selection)}
               </Button>
@@ -405,11 +424,14 @@ export function Directory({
             ))}
             <Button
               className="w-full mt-5"
-              onClick={() => showCompany(selection.name + " · " + companyRef(selection), selection.role, selection.key)}
+              onClick={() => {
+                closeCompany();
+                showCompany(selection.name + " · " + companyRef(selection), selection.role, selection.key);
+              }}
             >
               Show in project table
             </Button>
-          </div>
+          </div>}
         </RecordDrawer>
       )}
     </>
