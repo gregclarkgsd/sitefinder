@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  matchesQuoteAward, quoteAward, quoteAwards,
+  earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -136,7 +136,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('search_projects', {
     title: 'Search SiteFinder projects',
-    description: 'Search active CCS projects. Workspace results are newest first except quote reviews, ordered by team date. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
+    description: 'Search active CCS projects. Workspace quote reviews sort by team date, otherwise due actions sort earliest first and other searches newest first. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
     inputSchema: {
       query: z.string().trim().max(200).optional().describe('Search project, contractor, client, local authority, CCS site ID and, in a workspace, site contact or job title'),
       contractor: z.string().trim().max(200).optional().describe('Exact or partial main-contractor name'),
@@ -202,11 +202,11 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,exact_match};
+      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,exact_match,action_due_by,related_activity};
       const issue = coverage && discoveryIssue(discovery,feed.lastImport,coverage);
       if (issue) throw Error(issue);
       const today = londonDay(Date.now());
-      const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today);
+      const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today,related);
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
           if (!matchesSiteFinish(project,site_finish_quarter)) return false;
@@ -216,12 +216,9 @@ export function createSiteFinderMcpServer(options = {}) {
               missing_site_contact!==missingSiteContact(project))) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
           if (site_role && !lower(project.SiteContact?.role).includes(lower(site_role))) return false;
-          const status=project.Contact?.group || 'review';
-          if(action_due_by && (status==='review' || !inDateRange(londonDay(project.Contact?.next?.at),undefined,action_due_by)))return false;
           if (!matchesBuyer(project,buyer_research)) return false;
           if (!matchesQuote(project,quote_review,today)) return false;
           if (!matchesQuoteAward(project,quote_award)) return false;
-          if (related_activity && !related.has(project.Id)) return false;
         }
         const haystack = client.workspace ? projectSearchText(project)
           : lower([project.Name, project.MainContractor, project.Client, project.LaId, project.Id].join(' '));
@@ -233,7 +230,7 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       if (client.workspace) {
-        matches.sort(quote_review || quote_award ? compareQuotes : newestFirst);
+        matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : newestFirst);
       }
       return textResult({
         source: feed.source,

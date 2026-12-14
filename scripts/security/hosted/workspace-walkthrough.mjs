@@ -318,9 +318,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           interrupt('history');
           await button('Refresh').click();
           await p.getByText(/Contact history unknown for/).waitFor();
-          for(const view of ['Buyer research','Quotes to review']){
+          for(const view of ['Due or overdue','New, no contact','Contacted','In queue','Buyer research','Quotes to review']){
             await p.getByRole('button',{name:new RegExp('^'+view)}).click();
             await p.getByText(view+' paused.',{exact:false}).waitFor();
+            assert.equal(await p.getByText(/No dated actions due/).count(),0);
             assert.equal(await p.locator('table').count(),0);
             assert.equal(await p.getByText(/No matching/).count(),0);
           }

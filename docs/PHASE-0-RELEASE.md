@@ -27,6 +27,23 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · daily sales worklists
+
+Local candidate only. The API ignored the action cut-off and returned four
+jobs instead of two. `node --test workspace-discovery.test.js` now checks
+both tenants through HTTP and MCP: London midnight, earliest action before
+paging, same-contractor activity, combined filters, holds and missing
+history. Quote review keeps its own ordering. On partial history, six
+history-dependent lists pause; unfiltered projects and Needs review remain
+available. Cross-job contact totals are withheld.
+
+Node 22: 179 tests and both builds passed (standard workspace bundle size
+warning). Offline demo built. A local React static render checked 76 states
+across both synthetic teams and admin/viewer, including missing and partial
+history and recovery. This is not browser acceptance. Repeat the local
+interrupted-history walkthrough in scripts/security/hosted/workspace-walkthrough.mjs
+and the signed-in Render walk on the deployed candidate. No provider calls.
+
 ## 14 December 2026 · signed-in candidate and catalogue handoff
 
 Before Render, commit 886fdd4: run the [candidate command](../scripts/security/hosted/README.md#repeat-on-the-existing-staging-project-only)

@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
+  actionDueBy,
   buyerResearch,
   matchesPackage,
   matchesSiteFinish,
@@ -586,6 +587,10 @@ const views = [
   ["Needs review", Ban, "Opportunities"],
 ] as const;
 type View = (typeof views)[number][0];
+const historyViews = new Set<View>([
+  "New, no contact", "Contacted", "In queue", "Due or overdue",
+  "Buyer research", "Quotes to review",
+]);
 function Board({
   role,
   roleChanged,
@@ -714,10 +719,7 @@ function Board({
       Contacted: projects.filter((p) => matchesContact(p, "contacted")),
       "In queue": projects.filter((p) => matchesContact(p, "queued")),
       "Quotes to review": projects.filter((p) => p.Contact?.quoteReview),
-      "Due or overdue": projects.filter((p) => {
-        const date = day(p.Contact?.next?.at);
-        return date && date <= today && p.Contact?.group !== "review";
-      }),
+      "Due or overdue": projects.filter((p) => actionDueBy(p, today)),
       "Needs review": projects.filter((p) => matchesContact(p, "review")),
       "Buyer research": projects.filter((p) => buyerResearch(p) !== null),
       "All projects": projects,
@@ -798,10 +800,12 @@ function Board({
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
-  const hasContacts = coverage.missingHistory < projects.length;
+  const hasContacts = coverage.missingHistory === 0;
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
-  const reviewUnavailable = buyers && sinceReview && !canCompare;
-  const historyUnavailable = coverage.missingHistory > 0 && (buyers || view === "Quotes to review");
+  const reviewUnavailable = !canCompare &&
+    (view === "Since my review" || (buyers && sinceReview));
+  const historyUnavailable = !hasContacts && (historyViews.has(view) ||
+    (catchUp && contactFilter !== "all" && contactFilter !== "review"));
   const worklists = useMemo(() => {
     const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
     if (catchUp)
@@ -906,18 +910,9 @@ function Board({
                         <Icon data-page={page} />
                         {label}
                         <span className="count">
-                          {(label === "Since my review" &&
-                            coverage.missingDiscovery > 0) ||
+                          {(label === "Since my review" && !canCompare) ||
                           (!hasDates && label.startsWith("New")) ||
-                          (coverage.missingHistory > 0 &&
-                            (label === "Buyer research" || label === "Quotes to review")) ||
-                          (!hasContacts &&
-                            [
-                              "Contacted",
-                              "In queue",
-                              "New, no contact",
-                              "Due or overdue",
-                            ].includes(label))
+                          (!hasContacts && historyViews.has(label))
                             ? "—"
                             : groups[label].length}
                         </span>
@@ -1184,7 +1179,7 @@ function Board({
                   !pendingUpdate,
                 )}
               />
-              {((view === "Since my review" && !cutoff) || reviewUnavailable) && (
+              {reviewUnavailable && (
                 <p role="alert">
                   Review unavailable. Reset the view and choose a date range.
                 </p>
@@ -1228,7 +1223,7 @@ function Board({
                         onClick={() => setContactFilter(key)}
                       >
                         {label} ·{" "}
-                        {unavailable ? "—" : worklists.get(key)?.length}
+                        {unavailable || reviewUnavailable ? "—" : worklists.get(key)?.length}
                       </Button>
                     );
                   })}
@@ -1303,7 +1298,7 @@ function Board({
                   )}
                 </div>
               )}
-              {historyUnavailable ? (
+              {reviewUnavailable && !buyers ? null : historyUnavailable ? (
                 <p role="alert" className="my-4 text-sm">
                   {view} paused. Contact history is incomplete. Select Refresh to try again.
                 </p>

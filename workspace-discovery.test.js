@@ -5,6 +5,21 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+import { actionDueBy, contractorHistory, earliestAction } from './src/projectInbox.js';
+
+test('Due lists omit held or invalid dates, preserve precision and withhold partial company totals',()=>{
+  const project=(Id,at,group='contacted')=>({Id,MainContractorId:7,Contact:{group,next:{at}}});
+  const first=project('site1','2026-07-01T12:00:00.123456Z');
+  const next=project('site2','2026-07-01T12:00:00.123457Z');
+  const day='2026-07-01';
+  assert.equal(actionDueBy(project('site3',day),day),true);
+  assert.equal(actionDueBy(project('site3',day,'review'),day),false);
+  assert.equal(actionDueBy(project('site3','2026-02-29'),day),false);
+  assert.deepEqual([next,first].sort(earliestAction),[first,next]);
+  assert.equal(contractorHistory([first,next]).get('site2').count,1);
+  for(const Contact of [undefined,{group:'review',label:'History unavailable'}])
+    assert.equal(contractorHistory([first,next,{Id:'site3',Contact}]).size,0);
+});
 
 test('API and agent: two contractors catch up without misclassifying old or contacted jobs',async t=>{
   const env=process.env;
@@ -19,7 +34,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam, pendingTeam;
+  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false;
   t.mock.method(globalThis,'fetch',async url=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     assert.equal(origin,'https://fixture.invalid');
@@ -41,7 +56,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
             marker_email:'buyer@example.test',
-            source_data:{MainContractor:team+' Build',LaId:'Camden',Name:team+i},
+            source_data:{MainContractor:team+' Build',MainContractorId:i===0?2:1,LaId:'Camden',Name:team+i},
             detail_data:{SiteClosed:false},site_closed:false,detail_last_checked_at:now}))
           .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')'));
       }
@@ -50,7 +65,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       case '/rest/v1/outreach_suppressions':
         if(outage)return Response.json({message:'offline'},{status:400});
         return rows([]);
-      case '/rest/v1/lead_tracking':return rows([]);
+      case '/rest/v1/lead_tracking':return rows(withTasks ? [
+        {project_id:'site42',stage:'new',next_action_at:'2026-07-03T23:00:00Z'},
+        {project_id:'site44',stage:'new',next_action_at:'2026-07-03T22:59:59Z'},
+        {project_id:'site45',stage:'new',next_action_at:'2026-07-01T11:00:00Z'},
+      ] : []);
       case '/rest/v1/outreach_leads':
         if(pendingTeam===tenant_id)return rows([{
           id:'queue',project_id:'inactive',recipient_email:' Buyer@example.test ',status:'queued'}]);
@@ -116,7 +135,25 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(!report.isError);
       assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
     }
-    for(const bad of ['contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
+    withTasks=true;
+    for(const [args,expected] of [
+      [{action_due_by:'2026-07-03'},[3,2]],
+      [{action_due_by:'2026-07-02'},[3]],
+      [{action_due_by:'2026-06-30'},[]],
+      [{related_activity:true},i?[1,3]:[2,3]],
+      [{action_due_by:'2026-07-03',related_activity:true},i?[3]:[3,2]],
+    ]){
+      const names=expected.map(n=>team+n);
+      assert.deepEqual((await api(args)).projects.map(p=>p.Name),names);
+      const report=await search(args);
+      assert.ok(!report.isError);
+      assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
+    }
+    const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
+    assert.equal(first.projects[0].site_id,'45');
+    withTasks=false;
+    for(const bad of ['action_due_by=2026-02-29','action_due_by=2026-07-03&action_due_by=2026-07-04',
+        'related_activity=false','contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
         'seen_from=2026-07-02&seen_to=2026-06-01','exact_match=0'])await api(bad,400);
     for (heldTeam of [id,teams[1-i]]) {
       const args={new_since:'review',contact:'new_uncontacted'};
@@ -151,6 +188,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);
     assert.equal((await search({contact:'new_uncontacted'})).isError,true);
+    for(const args of [{action_due_by:'2026-07-03'},{related_activity:true}]){
+      const result=await search(args);
+      assert.equal(result.isError,true);
+      assert.match(result.content[0].text,/history unavailable/i);
+      await api(args,503);
+    }
     assert.equal((await api({})).coverage.missingHistory,4);
     outage=false;
   }

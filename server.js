@@ -35,7 +35,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { discoveryFilter, discoveryIssue, discoveryQuery, newestFirst } from './workspace-discovery.js';
-import { buyerFilters, compareQuotes, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
+import { buyerFilters, compareQuotes, contractorHistory, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
   matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
@@ -582,7 +582,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const award = req.query.quote_award;
     const discovery = discoveryQuery.safeParse(req.query);
     if (!discovery.success || (!historyEnabled &&
-        (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to)) ||
+        (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to ||
+          discovery.data.action_due_by || discovery.data.related_activity)) ||
         (!req.workspace && (discovery.data.contractor || discovery.data.location || discovery.data.exact_match))) {
       return res.status(400).json({error:'Invalid or unavailable project discovery filter.'});
     }
@@ -630,7 +631,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const issue = coverage && discoveryIssue(discovery.data,receipt,coverage);
     if (issue) return res.status(503).set('Cache-Control','private, no-store').json({error:issue});
     const reviewDay = londonDay(Date.now());
-    const discover = req.workspace && discoveryFilter(discovery.data,receipt,reviewDay);
+    const related = discovery.data.related_activity && contractorHistory(all);
+    const discover = req.workspace && discoveryFilter(discovery.data,receipt,reviewDay,related);
     const filtered = all.filter(x => {
       const haystack = req.workspace ? projectSearchText(x) : [x.Name, x.Client, x.MainContractor, x.LaId].join(' ');
       return (req.workspace || region === 'all' || isTargetProject(x))
@@ -643,7 +645,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         && matchesQuoteAward(x,award)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
-    if (req.workspace) filtered.sort(quote || award ? compareQuotes : newestFirst);
+    if (req.workspace) filtered.sort(quote || award ? compareQuotes :
+      discovery.data.action_due_by ? earliestAction : newestFirst);
     if (req.workspace && !(await stillSelected(req.workspace))) {
       return res.status(403).json({error:'Workspace access changed'});
     }

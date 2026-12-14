@@ -29,6 +29,7 @@ import {
   buyerResearch,
   contractorId,
   discoveryTime,
+  earliestAction,
   newestFirst,
   quoteAwardLabels,
   quoteTiming,
@@ -266,7 +267,9 @@ export function ProjectGrid({
               ? Date.parse(p.Contact[key].at)
               : undefined,
         sortUndefined: "last",
-        sortingFn: "basic",
+        sortingFn: mode === "due" && key === "next"
+          ? (a,b) => earliestAction(a.original,b.original)
+          : "basic",
         cell: ({ row }) => {
           if (key === "next" && mode === "quotes") {
             const timing = quoteTiming(row.original, today);

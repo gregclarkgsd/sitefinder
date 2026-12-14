@@ -93,6 +93,20 @@ export function compareQuotes(a, b) {
   return quoteOrder(a) - quoteOrder(b) || newestFirst(a,b);
 }
 
+// Team actions and follow-up reviews are internal work, not consent to send.
+export function actionDueBy(project, day) {
+  const record = project.Contact;
+  if (!record || record.group === 'review' || record.label === 'History unavailable') return false;
+  const value = record.next?.at;
+  const due = siteDate(value) || londonDay(contactTime(value));
+  return Boolean(due && due <= day);
+}
+
+export function earliestAction(a,b) {
+  const left = a.Contact.next.at, right = b.Contact.next.at;
+  return Date.parse(left) - Date.parse(right) || tail(left) - tail(right) || newestFirst(a,b);
+}
+
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {
@@ -129,11 +143,14 @@ export function projectSearchText(p) {
     p.Package?.trade, p.Package?.awarded_to, p.Package?.priced_for, p.Package?.buyer]
     .join(' ').toLowerCase();
 }
+function missingContactHistory(project) {
+  return !project.Contact || project.Contact.label === 'History unavailable';
+}
 export function registerCoverage(projects) {
   let missingDiscovery = 0, missingHistory = 0;
   for (const p of projects) {
     if (discoveryTime(p) === undefined || typeof p.DiscoveredAfterBaseline !== 'boolean') missingDiscovery++;
-    if (!p.Contact || p.Contact.label === 'History unavailable') missingHistory++;
+    if (missingContactHistory(p)) missingHistory++;
   }
   return {projects: projects.length, missingDiscovery, missingHistory};
 }
@@ -202,6 +219,8 @@ export function contractorId(project) {
 export function contractorHistory(projects) {
   const byFirm = new Map();
   for (const p of projects) {
+    // A partial register cannot support a count or a latest contact claim.
+    if (missingContactHistory(p)) return new Map();
     const id = contractorId(p);
     if (!id || !matchesContact(p, 'contacted')) continue;
     const group = byFirm.get(id) || {count:0, first:null, second:null};

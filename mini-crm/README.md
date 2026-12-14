@@ -71,10 +71,12 @@ follow-up** task, not confirmation of sending. A missing thread, an
 unconfirmed send or conflicting dates hold the lead for review. The
 agent sees the same summary without mailbox identifiers.
 
-If any project is missing contact history, **Buyer research** and
-**Quotes to review** pause and show a dash instead of an incomplete
-count. Choose **Refresh** to retry. All projects stays available for
-inspection. Filtered API requests return 503 and MCP returns an error;
+If any project is missing contact history, **New, no contact**, **Contacted**,
+**In queue**, **Due or overdue**, **Buyer research** and **Quotes to review**
+pause. A dash replaces incomplete totals and cross-project contact counts
+are withheld. Choose **Refresh** to retry. All projects and Needs review
+stay available for inspection. History-filtered API requests return 503
+and MCP returns an error;
 don't interpret this as an empty worklist. A known opt-out is a review
 hold, not a history outage.
 
@@ -327,7 +329,11 @@ Queued work remains separate. Unknown history goes to review. No write or delive
 
 “Due or overdue” includes dated team actions and enabled email follow-ups
 through today in London. See the project drawer for the action type.
-MCP search_projects supports action_due_by (YYYY-MM-DD). Neither a follow-up
+In the workspace API use `GET /api/projects?action_due_by=2026-07-03`
+or pass `action_due_by` (YYYY-MM-DD) to MCP search_projects. Earliest
+action first, unless a quote filter requests quote order. Combine with
+`related_activity=true` for jobs with logged contact on another project
+under the same main contractor ID in this workspace. Neither a follow-up
 nor a logged call establishes permission to contact someone. Open the
 fictional Alder workspace → Due or overdue → Foundry Court to review an
 example. The optional isolated [history fixture](../scripts/security/hosted/README.md)
