@@ -24,7 +24,9 @@ an account rule that permits an unbounded confirmation date.
 
 For the isolated agent path only (Node 22 and the offline Docker images
 listed below), run `node scripts/security/hosted/local-expiry.mjs --shared-buyers-agent`.
-The same Auth, PostgREST, project history, API and MCP checks also run in
+The SDK client initialises a Streamable HTTP connection and verifies the
+eight read-only tool schemas, then calls each tool under each admin and
+both viewer selections. The same Auth, PostgREST, history and MCP checks run in
 the full `--shared-buyers` walkthrough. Confirm the workspace before
 reading linked tasks. The inactive ID must stay unresolved, the repeat
 must stay in place, and only the held job may appear in the briefing's
@@ -392,8 +394,10 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
   read-only. It creates fresh users, credentials and two projects numbered
   42, runs both research workflows, holds five original tokens through their
   30-second lifetime, checks denial, refreshes, checks the original tokens
-  again and signs out. It exercises the staging file handler with real user
-  lookups and RLS and a simulated Storage response. The admin signs out
+  again and signs out. It checks identity, task matching and brief access for
+  both roles; worker accounts must not be able to use those tools.
+  The file handler uses real Auth lookups and RLS with simulated Storage.
+  The admin signs out
   between the two membership checks; no bytes should be released.
   Expect zero sessions and enabled workers. On abnormal
   termination inspect only the printed random stack prefix for cleanup.
@@ -411,7 +415,11 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
   to reconnect on its existing channels. Expect a channel error for each
   interrupted socket, then both channel and database acknowledgement,
   scoped INSERT markers and rechecked project visibility. It signs out,
-  restores the viewer and repeats with the other membership removed.
+  restores the viewer, closes the first worker grants, issues fresh
+  bindings and repeats with the other membership removed. Both completed
+  runs remain in the database; the new bindings must see neither. After
+  each reconnect, check that no briefing tool accepts a pin for the
+  previous contractor in the remaining workspace.
   This exercises the Node SDK and local database, not a hosted outage or
   replay of missed changes. No commands affect the host network.
 

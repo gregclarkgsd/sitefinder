@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {connect} from 'node:net';
 import {setTimeout as wait} from 'node:timers/promises';
-import {marker,expectMarkers,watchMarkers,subscriptions,research} from './surfaces.mjs';
+import {marker,expectMarkers,watchMarkers,subscriptions,research,agentAccess} from './surfaces.mjs';
 import {fileCheck} from './verify-private-file.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
@@ -74,6 +74,7 @@ export async function verifyRecovery({gateway,accounts,client,base,removedIndex,
       const result=await request(2,team,'/api/projects',status);
       const agent=await request(2,team,'/mcp',status,search);
       const buyers=await request(2,team,'/api/workspace/research',status);
+      await agentAccess(request,2,team,status);
       if(allowed){
         assert.deepEqual(result.projects.map(p=>p.Name),[name]);
         assert.deepEqual(JSON.parse(agent.result.content[0].text).projects.map(p=>p.project_name),[name]);
@@ -138,6 +139,8 @@ export async function verifyRecovery({gateway,accounts,client,base,removedIndex,
     await until(()=>humans.every(c=>c.joins===2&&c.ready>=2&&c.db.realtime.isConnected()));
     await viewerAccess(removedIndex,false);
     await viewerAccess(remaining,true);
+    await agentAccess(request,2,teams[remaining],200,teams[removedIndex]);
+    console.log('PASS stale contractor pin refused across all seven dependent tools');
     console.log('PASS workers, in-flight file revocation, API, MCP and research after reconnect');
     await check();
     for(const [i,c] of humans.entries()){

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {research} from './surfaces.mjs';
+import {research,agentAccess} from './surfaces.mjs';
 import {fileCheck} from './verify-private-file.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
@@ -20,8 +20,8 @@ export async function verifyExpiry({base,accounts,client,mark}){
   // Supabase may silently renew short sessions on getSession. Pin each test bearer.
   const clients=tokens.map((_,i)=>client(async()=>tokens[i].access_token));
   const original=tokens.slice();
-  const request=async(i,team,path,status,body)=>{
-    const headers={Authorization:'Bearer '+tokens[i].access_token,'X-SiteFinder-Workspace':team};
+  const request=async(i,team,path,status,body,sessions=tokens)=>{
+    const headers={Authorization:'Bearer '+sessions[i].access_token,'X-SiteFinder-Workspace':team};
     if(body)Object.assign(headers,{'Content-Type':'application/json',Accept:'application/json, text/event-stream'});
     const res=await fetch(base+path,{method:body?'POST':'GET',headers,body:JSON.stringify(body),
       redirect:'error',signal:AbortSignal.timeout(8000)});
@@ -66,6 +66,9 @@ export async function verifyExpiry({base,accounts,client,mark}){
       const list=await request(i,team,'/api/projects',expected);
       const detail=await request(i,team,'/api/projects/42',expected);
       const mcp=await request(i,team,'/mcp',expected,search);
+      await agentAccess(request,i,team,expected);
+      await agentAccess(request,2,team,expected);
+      await agentAccess(request,3+i,team,expected===200 ? 403 : expected);
       if(expected===200) {
         assert.equal(access.workspace,team);
         assert.deepEqual(list.projects.map(p=>p.Name),[names[i]]);
@@ -99,6 +102,11 @@ export async function verifyExpiry({base,accounts,client,mark}){
   await check(200);
   mark('expired bearers still denied after renewal');
   await direct(false,original.map(s=>client(async()=>s.access_token)));
+  const expiredRequest=(...args)=>request(...args,original);
+  for(const i of [0,1]){
+    await agentAccess(expiredRequest,i,teams[i],[401,403]);
+    await agentAccess(expiredRequest,2,teams[i],[401,403]);
+  }
   for(const i of [0,1]) await fileCheck(original[i].access_token,teams[i],403);
   mark('sign out before renewed tokens expire');
   for(const [i,db] of authClients.entries()){

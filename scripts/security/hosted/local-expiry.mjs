@@ -164,8 +164,10 @@ try {
   phase='worker bindings';
   sql(fixture('token-expiry.sql'));
   sql(fixture('evidence-receipts.sql'));
-  if(workspaceApp){
+  if(!browser){
     sql(fixture('register-history.sql')+'\n'+fixture('package-evidence.sql')+'\n'+fixture('workspace-note.sql'));
+  }
+  if(workspaceApp){
     // This disposable overlay, never the hosted seed, has a named person
     // for the same project number in each contractor's register.
     sql(`update public.ccs_projects set detail_data=detail_data || jsonb_build_object(
@@ -213,6 +215,13 @@ try {
         '--realtime',String(removedIndex),concurrent?'concurrent':'serial'],JSON.stringify(accounts)));
       sql(fixture('restore-viewer.sql').replace('{viewer}',identities.viewer));
       if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
+      // Each direction simulates a separate operator run. Preserve the old
+      // research rows, but use fresh bindings after all clients sign out.
+      if(removedIndex===0){
+        if(sql("select count(distinct tenant_id) from public.research_runs where status='completed' and worker_binding is not null;")!=='2')throw Error();
+        sql(fixture('close.sql')+'\n'+fixture('bind.sql'));
+        console.log('CHECK both completed histories retained; new worker bindings for reverse outage');
+      }
     }
   }else if(workspaceApp){
     if(buyers){

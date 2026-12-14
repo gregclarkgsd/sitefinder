@@ -1,5 +1,7 @@
 // Same assertions for the isolated stack and the pinned Render staging service.
 import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const names = ["Alder Mill", "Birch Hall"];
 export async function checkBuyerHistory(reader, active, selected, teams) {
@@ -148,6 +150,61 @@ export async function checkBuyerSearch(t, feed, request) {
   );
 }
 
+// Unlike direct JSON-RPC assertions, run initialization, discovery and a
+// complete read-only conversation using the SDK's HTTP transport.
+async function agentConversation(base, token, team, t, role) {
+  const agent=new Client({name:"synthetic-bd",version:"1"});
+  const transport=new StreamableHTTPClientTransport(new URL("/mcp",base),{
+    requestInit:{headers:{Authorization:"Bearer "+token,"X-SiteFinder-Workspace":team}},
+  });
+  try {
+    await agent.connect(transport);
+    const {tools}=await agent.listTools();
+    assert.deepEqual(tools.map(tool=>tool.name).sort(),[
+      "get_bd_brief","get_project","get_task_project_context","get_workspace_context",
+      "list_contractors","list_locations","search_projects","sitefinder_status",
+    ]);
+    for (const tool of tools) {
+      assert.equal(tool.annotations.readOnlyHint,true);
+      assert.equal(tool.annotations.destructiveHint,false);
+      if(tool.name==="get_workspace_context")continue;
+      assert.equal(tool.inputSchema.properties.expected_workspace_id.type,"string");
+      assert.equal(Boolean(tool.inputSchema.required?.includes("expected_workspace_id")),
+        ["get_task_project_context","get_bd_brief"].includes(tool.name));
+    }
+    async function call(name,args) {
+      const result=await agent.callTool({name,arguments:args});
+      assert.ok(!result.isError);
+      const text=result.content[0].text;
+      assert.doesNotMatch(text,t?/Alder/:/Birch/);
+      assert.doesNotMatch(text,/joint-buyer-v1|@example\.test|Yard 45/);
+      const item=JSON.parse(text);
+      assert.equal(item.workspace_id,team);
+      return item;
+    }
+    const identity=await call("get_workspace_context",{});
+    assert.equal(identity.role,role);
+    const args={expected_workspace_id:identity.workspace_id};
+    const status=await call("sitefinder_status",args);
+    assert.equal(status.sitefinder_url,base);
+    assert.equal(status.active_projects,3);
+    const tasks=await call("get_task_project_context",{...args,site_ids:["42"]});
+    assert.equal(tasks.results[0].project,names[t]);
+    const brief=await call("get_bd_brief",args);
+    const list=await call("search_projects",brief.review.search_projects);
+    const site_id=String(43+t);
+    assert.deepEqual(list.projects.map(row=>row.site_id),[site_id]);
+    assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");
+    const firms=await call("list_contractors",args);
+    assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");
+    const places=await call("list_locations",args);
+    assert.ok(places.locations.some(row=>row.location===(t?"Leeds":"London")));
+    console.log("PASS SDK initialize, discover and call all eight tools",role,names[t]);
+  } finally {
+    await agent.close();
+  }
+}
+
 // Only called from inside the network-disabled, disposable Docker stack.
 export async function localBuyers({ base, client, accounts }) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -194,6 +251,7 @@ export async function localBuyers({ base, client, accounts }) {
         const feed = await request(t, "/api/projects");
         assert.equal(feed.workspace, teams[t]);
         assert.equal(feed.role, i === 2 ? "viewer" : "admin");
+        await agentConversation(base,session.access_token,teams[t],t,feed.role);
         await checkBuyerSearch(t, feed, request);
       }
     } finally {

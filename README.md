@@ -48,8 +48,10 @@ total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue. Lists overlap; never add the totals.
 
 Use `get_project` to verify each site ID before recommending a next step.
-Include `expected_workspace_id` when following up with `get_project` or
-`search_projects` (optional for standalone lookups).
+Include `expected_workspace_id` on all follow-ups: `get_project`,
+`search_projects`, `list_contractors`, `list_locations` and
+`sitefinder_status` (optional only for standalone lookups). Stop if any
+returned `workspace_id` differs. Do not combine partial results.
 Distinguish site contacts from package buyers, trade dates from completion,
 and queued work from logged activity. Contact holds take priority. A task
 or a quote review is not permission to call. The brief never marks a review,

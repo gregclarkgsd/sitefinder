@@ -27,6 +27,28 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · agent continuity during access changes
+
+Offline, Node 22: the directory ignored a stale workspace expectation
+and returned its currently authorised result. No unauthorised access
+observed. Contractor, location and status calls now also reject a
+different expected ID and return the current ID on success. Two briefing
+calls require the ID; the five legacy-compatible tools accept it for
+follow-ups. See [the operator commands](../scripts/security/hosted/README.md#offline-first).
+
+- Default local-expiry: five 30-second tokens expired, were renewed and
+  signed out. Old tokens remained denied. Both admins and viewer selections
+  passed agent identity, task, brief and private-file checks. Workers
+  performed synthetic research but could not use the BD tools.
+- Initially the reverse outage reused the same worker bindings, invalidating
+  the replacement-worker check. After ending both grants and renewing them
+  without deleting history, serial and simultaneous subscriptions passed in
+  both directions. All seven tools rejected the removed contractor's ID
+  when connected to the remaining team. No foreign markers were observed.
+- Shared-buyers-agent: SDK HTTP discovery and calls to all eight tools
+  passed across four selections. Test databases closed with zero sessions
+  and enabled workers. Not a hosted, browser, real Storage or OAuth result.
+
 ## 14 December 2026 · contractor identity before CRM task lookup
 
 Node 22, 184 tests. Initially the agent could continue with a stale

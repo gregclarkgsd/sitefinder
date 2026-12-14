@@ -193,10 +193,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     for(const [name,args] of [['get_bd_brief',{}],['get_task_project_context',{site_ids:taskIds}]]){
       assert.ok((await httpTool(id,200,{name,arguments:args})).isError);
     }
-    for (const name of ['get_project','search_projects']) {
+    for (const name of ['get_project','search_projects','list_contractors','list_locations','sitefinder_status']) {
       const args={expected_workspace_id:teams[1-i],...(name==='get_project'?{site_id:'44'}:{})};
       const rejected=await httpTool(id,200,{name,arguments:args});
-      assert.ok(rejected.isError);
+      assert.ok(rejected.isError,name+' must stop on workspace change');
       assert.match(rejected.content[0].text,/Workspace changed/);
     }
     for (const wrong of [teams[1-i],null]) {

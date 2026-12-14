@@ -3,6 +3,48 @@ import {randomUUID} from 'node:crypto';
 import {stableResearchTaskId} from '../../../research-agent-ingest.js';
 
 const bucket='sitefinder-phase-zero';
+
+// Exercise the same pinned briefing before and after an Auth or membership
+// transition. No third-party credentials or external connector involved.
+export async function agentAccess(request,actor,team,status,expected=team) {
+  const i=Number(team.endsWith('2'));
+  const name=['Alder Mill','Birch Hall'][i];
+  const call=async(name,args={})=>{
+    const response=await request(actor,team,'/mcp',status,{
+      jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args},
+    });
+    if(status!==200)return;
+    const result=response.result;
+    const text=result.content[0].text;
+    if(expected!==team){
+      assert.equal(result.isError,true);
+      assert.match(text,/Workspace changed/);
+      assert.doesNotMatch(text,/Alder|Birch|Hillmere|Fenbrook/);
+      return;
+    }
+    assert.ok(!result.isError);
+    const item=JSON.parse(text);
+    assert.equal(item.workspace_id,team);
+    return item;
+  };
+  if(expected===team){
+    const identity=await call('get_workspace_context');
+    if(status===200)assert.equal(identity.role,actor===2?'viewer':'admin');
+  }
+  const args={expected_workspace_id:expected};
+  const context=await call('get_task_project_context',{...args,site_ids:['42']});
+  const brief=await call('get_bd_brief',args);
+  if(status===200 && expected===team){
+    assert.deepEqual(context.results.map(p=>p.project),[name]);
+    assert.equal(context.results[0].contact,i?'Call logged':'No contact logged');
+    assert.equal(brief.contacted.total,i);
+    assert.equal(brief.new_without_contact.total,1-i);
+  }
+  if(expected!==team){
+    for (const name of ['list_contractors','list_locations','sitefinder_status','search_projects','get_project'])
+      await call(name,name==='get_project'?{...args,site_id:'42'}:args);
+  }
+}
 export async function denyDirectFiles(db,teams) {
   for(const j of [0,1]) {
     const storage=db.storage.from(bucket);
