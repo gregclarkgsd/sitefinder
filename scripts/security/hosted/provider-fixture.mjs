@@ -7,6 +7,7 @@ import {once} from 'node:events';
 import {createRequire} from 'node:module';
 import {stageURL} from './prepare.mjs';
 import {launch} from './provider-ui.mjs';
+import {exerciseInbox} from './inbox-preview.mjs';
 
 const origin='https://localhost:5243';
 const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
@@ -72,31 +73,6 @@ function transport(stage,reads){
       default: throw Error('Unexpected destination');
     }
   };
-}
-
-async function exerciseInbox(inbox,t){
-  const click=name=>inbox.getByRole('button',{name,exact:true}).click();
-  const status=inbox.getByRole('status');
-  const labels=async (first,second)=>{
-    assert.deepEqual(await status.locator('strong').allTextContents(),[first,second]);
-  };
-  const none='No contact logged', blocked='Do not contact';
-  await inbox.getByText(t?'Sample Court':'Sample Wharf',{exact:true}).waitFor();
-  await labels(none,none);
-  await inbox.getByRole('combobox').selectOption('timing');
-  await click('Save to test inbox');
-  await labels(none,none);
-  await click('Simulate buyer reply');
-  await labels('Reply received','Check other job');
-  await click('Simulate opt-out');
-  await labels(blocked,blocked);
-  await status.getByText(/earlier reply still counts/).waitFor();
-  await click('Reset exercise');
-  await click('Save to test inbox');
-  await click('Simulate opt-out');
-  await labels(blocked,blocked);
-  assert.doesNotMatch(await status.innerText(),/earlier reply/);
-  console.log('PASS test inbox: draft, reply, shared opt-out with and without prior contact',t);
 }
 
 let phase='setup';

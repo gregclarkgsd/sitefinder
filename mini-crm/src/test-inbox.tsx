@@ -6,7 +6,7 @@ import { testEmail } from "../../src/attioComparison.js";
 import type { Team } from "./projects";
 import { packageDraft } from "./package-enquiry";
 
-type Stage = "draft" | "saved" | "reply" | "stop" | "stopAfterReply";
+type Stage = "draft" | "saved" | "queued" | "reply" | "stop" | "stopAfterReply";
 
 // Run the same contact classification as the register, with no actual project,
 // recipient, provider or persistence. Both jobs share one fictional buyer.
@@ -19,7 +19,9 @@ function exampleHistory(stage: Stage) {
       jobs.map((id) => [id, { marker_email: testEmail }]),
     ),
     tracking: {},
-    leads: [],
+    leads: stage === "queued"
+      ? [{ project_id: "first", status: "queued", recipient_email: testEmail }]
+      : [],
     communications: replied
       ? [
           {
@@ -108,6 +110,8 @@ export function TestInbox({ team }: { team: Team }) {
             ? "Preview only. No recipient."
             : stage === "saved"
               ? "One draft saved locally. A draft is not contact."
+              : stage === "queued"
+                ? "Nothing sent. Check the existing queue before approaching this buyer about Sample Yard."
               : stage === "reply"
                 ? "The buyer asked for a call about this job. The same address is on Sample Yard, so check the reply before approaching them there."
                 : "The buyer opted out. Both jobs are blocked for this address." +
@@ -123,11 +127,16 @@ export function TestInbox({ team }: { team: Team }) {
           </Button>
         )}
         {stage === "saved" && (
+          <Button size="sm" onClick={() => setStage("queued")}>
+            Simulate queue
+          </Button>
+        )}
+        {stage === "queued" && (
           <Button size="sm" onClick={() => setStage("reply")}>
             Simulate buyer reply
           </Button>
         )}
-        {(stage === "saved" || stage === "reply") && (
+        {captured && stage !== "stop" && stage !== "stopAfterReply" && (
           <Button
             size="sm"
             variant="outline"

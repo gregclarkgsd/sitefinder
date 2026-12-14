@@ -133,7 +133,7 @@ This inbox is in tab memory only; reload clears it. No delivery address,
 provider or send path. The signed-in UI can preview a typed trade on
 eligible projects but has no inbox. Build passed; hosted run pending.
 
-## Test inbox · 13 December, 01:32 UTC
+## Test inbox · 14 December · local candidate
 
 In the local candidate, open **Connections → Test inbox** as either
 synthetic admin. The two example jobs are separate from the project
@@ -141,14 +141,21 @@ drawer and live only on that screen. The hosted fixture jobs have
 incomplete dates and Birch already has a call. Do not bypass their holds.
 
 1. Select timing, save one draft. Both jobs still show No contact logged.
-2. Simulate a buyer reply. Only the first job shows Reply received.
-3. Simulate an opt-out. Both jobs show Do not contact for the shared
+2. Simulate queue. Only the first job shows In queue. Sample Yard shows
+   Check other job; no email was sent.
+3. Simulate a buyer reply. Only the first job shows Reply received.
+4. Simulate an opt-out. Both jobs show Do not contact for the shared
    address. The first still counts as contacted.
-4. Reset, save and opt out directly: no prior reply. Leave Connections
+5. Reset, save, simulate queue and opt out directly: no prior reply. Leave Connections
    and return: no draft. A viewer has no test inbox.
 
-Both admin and viewer paths passed offline and in the compiled signed-in
-UI with intercepted Auth and workspace responses. No API mutation,
+08:51 UTC · Both fictional admins and viewer exclusions passed in the
+standalone demo at 1440 and 390 pixels. Reproduce after building the demo
+with `npm --prefix mini-crm run demo` by running
+`node scripts/security/hosted/inbox-preview.mjs` with the Playwright
+setup from the [hosted guide](../scripts/security/hosted/README.md).
+This uses the same inbox assertions as the signed-in provider fixture,
+but that fixture has not been rerun with the new queue step. No API mutation,
 mailbox, Attio or register change. This exercises draft text and the
 register classifier, not provider events or delivery. Not deployed.
 

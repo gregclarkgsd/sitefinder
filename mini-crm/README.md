@@ -27,7 +27,8 @@ manual review. A viewer has no comparison action. This offline demo makes
 no provider requests. [Sandbox limits](../docs/PHASE-0-SANDBOX.md#test-contact-comparison).
 
 In **Connections → Test inbox**, choose a package question, save it,
-then simulate a reply and an opt-out. The example uses one buyer across
+then simulate queue, reply and opt-out. Only the queued job shows **In queue**.
+The other shows **Check other job**. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
