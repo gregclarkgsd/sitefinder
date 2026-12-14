@@ -3,7 +3,7 @@ import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-disco
 import {
   callPreparation, conversationReference, dailyReviewRows, rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
-  matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
+  matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 // Only include the evidence needed for triage. Open get_project for details.
@@ -36,7 +36,7 @@ export function conversationLookup(siteId) {
 
 // A CRM task may concern an older job, including one outside the discovery
 // window. Match exact site keys only and never infer a CRM relationship.
-export function taskProjectContext({projects, lastImport, source}, siteIds) {
+export function taskProjectContext({projects, lastImport, source, workspace}, siteIds) {
   const today = londonDay(Date.now());
   if (registerCoverage(projects).missingHistory)
     throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
@@ -52,11 +52,37 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
     return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
   });
   const linked = new Set(results.filter(row => row.matched).map(row => row.site_id));
+  // Limit to firms of matched tasks in this one authorised feed. A missing
+  // source ID is unknown; a similar name or a client ID is not a substitute.
+  const firms = new Map();
+  for (const id of linked) {
+    const firm = contractorId(byId.get(id));
+    if (firm) firms.set(firm, []);
+  }
+  for (const p of projects) firms.get(contractorId(p))?.push(p);
+  for (const rows of firms.values()) rows.sort(newestFirst);
+  const otherJobs = id => {
+    const current = byId.get(id);
+    const firm = contractorId(current);
+    if (!firm) return null;
+    const others = firms.get(firm).filter(p => p !== current);
+    return {
+      total: others.length, ...portfolioActivity(others),
+      examples: others.slice(0,3).map(p => ({
+        site_id:p.Id.replace(/^site/i,''), project:p.Name, contact:p.Contact.label,
+        needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
+        package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
+      })),
+      search_all_including_current:{expected_workspace_id:workspace,main_contractor_id:firm},
+    };
+  };
   return {
     source, captured_at: lastImport?.capturedAt ?? null,
     capture_today: londonDay(lastImport?.capturedAt) === today,
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results,
+    other_jobs_by_site: Object.fromEntries([...linked].map(id => [id,otherJobs(id)])),
+    other_jobs_guidance: 'Same CCS main contractor ID in this register only, excluding the current project. Null means unavailable. Up to three examples. Activity is on those jobs, not proof of the same buyer, quote recipient or permission to contact. Check CRM history separately.',
     call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
     conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(id)])),
   };

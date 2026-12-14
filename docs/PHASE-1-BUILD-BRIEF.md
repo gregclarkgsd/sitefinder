@@ -116,6 +116,14 @@ matches. Stop and restart if they change. Sites on hold stay excluded.
 The 1,001-site fixture returned every expected ID once across 101 pages;
 the same cursor on a second contractor's identical register was rejected.
 
+**Other jobs on call cards (local follow-up):** For each distinct matched
+site, show a separate register summary for the same CCS main contractor ID.
+Exclude the current project. Report contact, pricing, returned quote and
+review counts separately. Provide three examples at most and a scoped
+search for the full listing. Missing IDs do not trigger name or client
+matches. Keep same-person activity and confirmed recipients in the CRM.
+Node 22: 211/211 passed, including both contractors, holds and namesakes.
+
 **Linked task correspondence (local follow-up):** Exact matched site IDs
 now return the same manual search hint as project detail, once per site
 even across repeated CRM tasks. The agent still has to check the mailbox,

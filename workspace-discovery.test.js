@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { callPreparation, conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
-import { bdBrief } from './mcp/bd-brief.js';
+import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
 test('internal questions separate appointment, buying and delivery without carrying private values',()=>{
@@ -218,6 +218,28 @@ test('company lists distinguish roles, namesakes and uncertain IDs; unavailable 
     assert.equal(companyContactCount([held,{Contact}]),undefined);
 });
 
+test('call cards show other listed jobs without guessing a buyer or joining by name',()=>{
+  const rows = [1,2,3,4,5,6,7].map(n=>({
+    Id:'site'+n, Name:'Job '+n, MainContractor:'Same Name', ClientId:12,
+    MainContractorId:n===6?undefined:n===7?99:12,
+    FirstSeenAt:'2026-06-0'+n+'T09:00:00Z', DiscoveredAfterBaseline:true,
+    Contact:n===2?{group:'contacted',label:'Call logged'}:{group:'none',label:'No contact logged'},
+    Package:n===3?{quote_status:'Returned',priced_for:'Unrelated bidder'}:null,
+  }));
+  const read=()=>taskProjectContext({workspace:'a',projects:rows},['1','6','7','100','1']).other_jobs_by_site;
+  const data=read();
+  assert.deepEqual(Object.keys(data),['1','6','7']);
+  assert.equal(data[6],null);
+  assert.equal(data[7].total,0);
+  assert.equal(data[1].total,4);
+  assert.deepEqual(data[1].examples.map(p=>p.site_id),['5','4','3']);
+  assert.equal(data[1].jobs_with_contact,1);
+  assert.equal(data[1].jobs_with_returned_price,1);
+  assert.doesNotMatch(JSON.stringify(data),/Unrelated bidder/);
+  delete rows[1].Package;
+  assert.equal(read()[1].jobs_with_returned_price,null);
+});
+
 test('company portfolio separates pricing, returns, activity and reviews on listed jobs',()=>{
   const rows=[
     {Package:{quote_status:'Returned',priced_for:'Another contractor'},Contact:{group:'review',contacted:true}},
@@ -402,7 +424,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(!result.isError);
       assert.doesNotMatch(result.content[0].text,/example\.test|gmail_message_id/);
       const {results,capture_today,call_preparation_by_site:cards,
-        conversation_lookup_by_site:lookup}=JSON.parse(result.content[0].text);
+        conversation_lookup_by_site:lookup,other_jobs_by_site:others}=JSON.parse(result.content[0].text);
+      assert.deepEqual(Object.keys(others),['43','44']);
+      for (const [site,other] of Object.entries(others)) {
+        assert.equal(other.total,2);
+        assert.deepEqual(other.search_all_including_current,{expected_workspace_id:id,main_contractor_id:'1'});
+        assert.deepEqual(other.examples.map(p=>p.project),[team+(site==='43'?2:1),team+'3']);
+        assert.ok(other.examples.every(p=>p.needs_review===(heldTeam===id)));
+      }
       assert.deepEqual(Object.keys(cards),['43','44']);
       assert.deepEqual(Object.keys(lookup),['43','44']);
       for(const [site,entry] of Object.entries(lookup)){

@@ -172,7 +172,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   if (client.workspace) server.registerTool('get_task_project_context', {
     title: 'Check projects for existing CRM tasks',
-    description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context and manual correspondence search references for matches, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
+    description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context, other jobs by main contractor ID (not buyer identity), and manual correspondence references, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
     inputSchema: {
       expected_workspace_id: expectedWorkspace,
       site_ids: z.array(z.string().regex(/^(?:site)?[1-9][0-9]{0,63}$/)).min(1).max(25)

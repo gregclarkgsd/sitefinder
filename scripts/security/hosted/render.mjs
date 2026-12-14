@@ -408,6 +408,19 @@ async function exercise({
         const context = JSON.parse(linked.result.content[0].text);
         assert.equal(context.workspace_id,teams[t]);
         assert.deepEqual(Object.keys(context.call_preparation_by_site),['42']);
+        assert.deepEqual(Object.keys(context.conversation_lookup_by_site),['42']);
+        const lookup=context.conversation_lookup_by_site['42'];
+        assert.equal(lookup.reference,'CCS 42');
+        assert.equal(lookup.thread_verified,false);
+        assert.deepEqual(Object.keys(context.other_jobs_by_site),['42']);
+        const others=context.other_jobs_by_site['42'];
+        if (context.results[0].main_contractor_id === null) assert.equal(others,null);
+        else {
+          assert.equal(others.total,0);
+          assert.deepEqual(others.search_all_including_current,{
+            expected_workspace_id:teams[t],main_contractor_id:context.results[0].main_contractor_id,
+          });
+        }
         const preparation = context.call_preparation_by_site['42'];
         assert.equal(preparation.external_history, 'not_checked');
         assert.match(preparation.team_questions[0],t ? /different bidder/ : /another tender round/);

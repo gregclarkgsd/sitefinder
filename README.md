@@ -63,6 +63,12 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    in an authorised CRM or mailbox only. Unmatched tasks have no entry.
    The reference identifies a site, not a thread. Check each task's mailbox,
    bidder and scope separately. Never build a message URL or infer a send.
+   Use `other_jobs_by_site[site_id]` for a separate company section. It
+   excludes the current job and offers up to three examples, newest first.
+   Pass `search_all_including_current` to `search_projects` for the full
+   listing. A null section means no reliable contractor ID. Never attribute
+   another project's contact or quote to this person or bidder. A zero
+   count only covers this workspace's register, not the CRM.
    `get_project` returns the same checks in `call_preparation` for the
    current detail. If the evidence changed, stop and reload the list.
    `external_history: "not_checked"` always means SiteFinder has not
