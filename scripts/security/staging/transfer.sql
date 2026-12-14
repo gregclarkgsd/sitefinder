@@ -47,7 +47,8 @@ where kind='project' and ownership is not null and invalid_history;
 update pg_temp.transfer set hold='raw source pending', ownership=null
 where kind='project' and ownership is not null and (
   payload->'source_data' is distinct from '{}'::jsonb
-  or payload->>'detail_data' is not null or payload->>'detail_error' is not null
+  or payload->'detail_data' is distinct from 'null'::jsonb
+  or payload->'detail_error' is distinct from 'null'::jsonb
 );
 
 -- A missing mail history must never look like a fresh opportunity. Do not

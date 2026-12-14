@@ -182,6 +182,10 @@ update source_decisions set project_id=U&'\feff044\000a' where project_id='44';
     detail_last_checked_at=case when :'invalid_history'='future-check' then now()+interval '1 day' end
   where project_id='two';
 \endif
+\if :{?explicit_null_detail}
+  -- SQL NULL is absence. A supplied JSON null is still a source payload.
+  update public.ccs_projects set detail_data='null'::jsonb where project_id='two';
+\endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
 \if :{?feed_replay}
@@ -322,6 +326,10 @@ insert into transfer(kind,source_id,payload,lead_optout,marker_optout,buyer_hist
 \if :{?missing_history_signal}
   update transfer set buyer_history=null where kind='project' and project_id=:'legacy_second_project';
 \endif
+\if :{?missing_detail_signal}
+  update transfer set payload=payload-:'missing_detail_signal'::text
+    where kind='project' and project_id=:'legacy_second_project';
+\endif
 \unset legacy_batch
 \unset legacy_reviews
 \unset legacy_actors
@@ -340,6 +348,20 @@ do $$ begin
 end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
+\if :{?missing_detail_signal}
+  \set expected_hold 'raw source pending'
+  \ir transfer-held-project.sql
+  rollback;
+  \echo HOLD: missing detail signal withheld with dependants
+  \q
+\endif
+\if :{?explicit_null_detail}
+  \set expected_hold 'raw source pending'
+  \ir transfer-held-project.sql
+  rollback;
+  \echo HOLD: explicit null detail withheld with dependants
+  \q
+\endif
 \if :{?invalid_history}
   \set expected_hold 'invalid project history'
   \ir transfer-held-project.sql

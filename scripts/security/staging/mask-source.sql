@@ -135,6 +135,14 @@ begin
   end loop;
 end $$;
 
+-- to_jsonb(row) collapses SQL NULL and an explicit JSON null. Compare the
+-- original column before discarding keys; only absence permits transfer.
+update pg_temp.masked_rows m
+set payload=jsonb_set(m.payload,'{detail_data}','{"held":true}'::jsonb)
+from public.ccs_projects p
+where m.kind='project' and m.payload->>'project_id'=p.project_id
+  and p.detail_data='null'::jsonb;
+
 -- Check every lead, not just the site's marker. Preserve the hold even
 -- when the project already has a different reason for quarantine. Keep
 -- the recipient, matching address and suppression ID out of the snapshot.

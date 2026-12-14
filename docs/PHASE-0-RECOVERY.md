@@ -27,6 +27,22 @@ including the affected project and its five dependants. Both authenticated
 views, independent opt-outs and rollback checked after each. A missing
 verdict stopped the restore. No production extraction or hosted change.
 
+### Distinguish missing evidence from empty details · 14 December 2026 22:00 UTC
+
+The synthetic reader treated a supplied JSON null as detail data, but
+serialising the source row for transfer made it look like SQL NULL.
+Preserve a hold marker before discarding source keys. The receiving side
+also withholds a project if any of source_data, detail_data or detail_error
+is absent from its masked record. An explicitly empty source object and
+genuinely absent details/errors still pass this check, not the other gates.
+
+Node 22, PostgreSQL 17.10: `bash scripts/security/hosted/offline.sh`.
+Before: both projects restored, 56 of 70 rows held. After: each of four
+cases held 62 including the affected site and all five dependants. The
+other site and both independent opt-outs survived. Both authenticated
+views and a new connection after rollback were checked. The separate
+all-raw run restored no projects. No historical source accessed.
+
 ### Incomplete history and conflicting details · 14 December 2026 21:01 UTC
 
 Local synthetic candidate 8ec244e, not an applied migration. Before the

@@ -164,6 +164,16 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   "${restore[@]}" -At -v split_optout=1 -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js" --split
   "${restore[@]}" -f "$stage/check-interruption.sql"
 fi
+result=$("${restore[@]}" -v explicit_null_detail=1 -f "$stage/transfer-test.sql")
+[[ "$result" == *'HOLD: explicit null detail withheld with dependants'* ]] || exit 1
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'HOLD: explicit null detail withheld; both authenticated views and rollback checked'
+for field in detail_data detail_error source_data; do
+  result=$("${restore[@]}" -v missing_detail_signal="$field" -f "$stage/transfer-test.sql")
+  [[ "$result" == *'HOLD: missing detail signal withheld with dependants'* ]] || exit 1
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  echo "HOLD: absent $field marker; both authenticated views and rollback checked"
+done
 for history in future reversed unbounded future-check; do
   result=$("${restore[@]}" -v invalid_history="$history" -f "$stage/transfer-test.sql")
   [[ "$result" == *'HOLD: invalid project history withheld with dependants'* ]] || exit 1
