@@ -29,6 +29,27 @@ and separate production approval still apply.
 
 ## 14 December 2026 · simulated mailbox recovery
 
+- 00:11 UTC · Cross-project contact holds. Reproduced a three-day-old send
+  with a missing message ID clearing Attio preview, and an incomplete lead
+  on an inactive site leaving another job in the new list. The register,
+  API and agent now flag a matching address for review without copying
+  contact evidence. Recalculate on reload, not a live countdown. The
+  simulated handoff checks additional private fields not in the register
+  projection. Its current lead must be a clean initial approach. A prior
+  unresolved send or pending follow-up cannot age out like a completed send.
+  No live provider or legacy delivery changes deployed.
+- Node 22: `npm test` (173), `npm run build`, `SF_STANDARD_UI=1 npm run build:workspace`
+  (size warning), `bash scripts/security/hosted/offline.sh` with PostgreSQL 17
+  passed. [84 preview cases](../scripts/security/staging/contact-guards.sql)
+  over both tenants and routes, including positive controls. Late imported
+  incomplete history also blocked all four previously sealed handoffs.
+  `node scripts/security/hosted/operator.mjs pairing-fixture` with the standard
+  local UI and hosted synthetic Auth passed the shared buyer, draft, reply,
+  opt-out and comparison exercises. Six redirects and three sign-outs for
+  each simulated provider. Both viewers excluded. Zero sessions, bound
+  active workers and open runs before and after. No email rows on Render
+  staging; browser scenario uses local fictional records.
+
 - 00:02 UTC · [Worker expiry](../scripts/security/hosted/finite-worker-dates.sql)
   on synthetic staging only. `bash scripts/security/hosted/ci.sh` in the
   network-disabled database and `bash scripts/security/hosted/offline.sh`

@@ -109,7 +109,7 @@ export function TestInbox({ team }: { team: Team }) {
             : stage === "saved"
               ? "One draft saved locally. A draft is not contact."
               : stage === "reply"
-                ? "The buyer asked for a call about this job. Review their reply before following up."
+                ? "The buyer asked for a call about this job. The same address is on Sample Yard, so check the reply before approaching them there."
                 : "The buyer opted out. Both jobs are blocked for this address." +
                   (history.get("first")?.contacted
                     ? " The earlier reply still counts as contact."

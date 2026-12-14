@@ -86,9 +86,10 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
     join sitefinder_authz.provider_accounts crm on crm.tenant_id=t and crm.provider='attio' and crm.enabled
     join public.tenant_members a on a.tenant_id=t and a.user_id=l.approved_by and a.role in ('admin','member')
     where actor=a.user_id and sitefinder_authz.active_account(actor)
-      and l.tenant_id=t and l.id=lead and l.status='approved' and l.approved_at<=now()
+      and l.tenant_id=t and l.id=lead and l.status='approved' and isfinite(l.approved_at) and l.approved_at<=now()
       and p.is_active and p.site_closed is false and p.outreach_disposition='open'
       and l.sent_at is null and l.send_claimed_at is null and l.gmail_message_id is null and l.gmail_thread_id is null
+      and l.gmail_rfc_message_id is null and l.follow_up_step=0 and l.next_follow_up_at is null
       and l.reply_message_id is null and l.reply_outcome is null and l.send_error is null
       and l.last_reply_at is null and l.last_bounce_at is null and l.last_unsubscribe_at is null
       and l.recipient_email ~ '^[^@[:space:][:cntrl:],;<>]+@[^@[:space:][:cntrl:],;<>]+$'
@@ -103,12 +104,19 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
         and sitefinder_authz.contact_key(old.recipient_email)=lower(l.recipient_email)
         and (old.status in ('suppressed','sending','reconciliation_required','bounced')
           or old.last_unsubscribe_at is not null or old.last_bounce_at is not null
-          or (old.sent_at is null and (old.status in ('sent','replied','followup_due')
-            or old.gmail_message_id is not null or old.gmail_thread_id is not null or old.send_claimed_at is not null))
-          or (old.last_reply_at is null and (old.reply_message_id is not null or old.status='replied'))
-          or (greatest(old.sent_at,old.last_reply_at) is not null and
-            (old.project_id=l.project_id or greatest(old.sent_at,old.last_reply_at)>=now()-interval '24 hours'
-              or not isfinite(greatest(old.sent_at,old.last_reply_at))))))
+          or old.send_claimed_at is not null or old.send_error is not null
+          or old.status='followup_due' or old.next_follow_up_at is not null
+          -- Only a completed, consistent history can age out on another job.
+          or (old.sent_at is null and (old.status in ('sent','replied') or old.follow_up_step<>0
+            or old.gmail_message_id is not null or old.gmail_thread_id is not null
+            or old.gmail_rfc_message_id is not null or old.last_reply_at is not null))
+          or (old.sent_at is not null and (old.status not in ('sent','replied') or not isfinite(old.sent_at)
+            or coalesce(sitefinder_authz.contact_key(old.gmail_message_id),'')=''
+            or old.project_id=l.project_id or old.sent_at>=now()-interval '24 hours'))
+          or (old.status='replied' and (old.last_reply_at is null or not isfinite(old.last_reply_at)
+            or old.last_reply_at<old.sent_at or old.last_reply_at>=now()-interval '24 hours'))
+          or (old.status<>'replied' and (old.last_reply_at is not null
+            or old.reply_message_id is not null or old.reply_outcome is not null))))
       and not exists(select from public.outreach_communications c where c.tenant_id=t
         and ((c.direction='outbound' and c.status in ('sent','delivered','replied','bounced')
             and sitefinder_authz.contact_key(c.recipient_email)=lower(l.recipient_email))

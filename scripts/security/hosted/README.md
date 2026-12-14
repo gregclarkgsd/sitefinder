@@ -47,7 +47,8 @@ fixture, verify and disconnect. The viewer should see neither connect
 action, comparison or inbox in either workspace. Expect a linked employer
 in Alder and a conflict in Birch despite the same fictional email, with
 comparison hidden before pairing and after disconnect. A saved draft must
-not count as contact, a reply affects only the first job, and an opt-out
+not count as contact, a reply counts only on the first job and flags
+the other for review ("Check other job"), and an opt-out
 blocks both jobs with or without an earlier reply. Require six 303 returns per provider and
 three sign-outs per provider. Verify zero sessions, active worker bindings
 and pending runs on exit. If interrupted, reconcile before repeating.

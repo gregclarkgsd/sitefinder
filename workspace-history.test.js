@@ -40,6 +40,39 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': matching buyer on another job needs review, not borrowed contact history', async () => {
+    const recipient_email='\u202fBUYER@example.test\ufeff';
+    const old={project_id:'inactive',recipient_email,status:'sent',sent_at:past,gmail_message_id:'older'};
+    const recent=new Date(Date.now()-3600_000).toISOString();
+    const reply={project_id:'inactive',channel:'email',direction:'inbound',sender_email:recipient_email,
+      status:'received',occurred_at:recent};
+    for (const input of [
+      {leads:[{...old,gmail_message_id:'\t\u202f'}]},
+      {leads:[{...old,sent_at:recent}]},
+      {leads:[{...old,status:'reconciliation_required'}]},
+      {leads:[{...old,next_follow_up_at:future,follow_up_enabled:true,follow_up_step:0,gmail_thread_id:'thread'}]},
+      {calls:[reply]},
+      {calls:[{...reply,occurred_at:null}]},
+      {calls:[{...reply,direction:'outbound',recipient_email,status:'sent'}]},
+    ]) {
+      const [held,called]=await register(team,{...input,calls:[...(input.calls??[]),{...phone,project_id:'43'}]});
+      assert.equal(held.Contact.label,'Check other job');
+      assert.equal(held.Contact.last,undefined);
+      assert.equal(matchesContact(held,'contacted'),false);
+      assert.equal(matchesContact(held,'new_uncontacted'),false);
+      assert.equal(buyerResearch(held),null);
+      assert.equal(called.Contact.last.label,'Call logged');
+      assert.ok(matchesContact(called,'contacted'));
+    }
+    const [own,other]=await register(team,{calls:[{...reply,project_id:'42'}]});
+    assert.equal(own.Contact.label,'Reply received');
+    assert.equal(other.Contact.label,'Check other job');
+    for (const input of [{leads:[old]},{calls:[{...reply,occurred_at:past}]},
+      {calls:[{...reply,sender_email:'other@example.test',recipient_email}]}]) {
+      assert.ok((await register(team,input)).every(p=>matchesContact(p,'new_uncontacted')));
+    }
+  });
+
   test(team+': require a paired send on one lead, keep separate activity and hold uncertain chases', async () => {
     const sent = {status:'sent',sent_at:past,gmail_message_id:'private-id',gmail_thread_id:'thread',
       follow_up_step:0,follow_up_enabled:true,next_follow_up_at:future};

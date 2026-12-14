@@ -87,7 +87,7 @@ async function exerciseInbox(inbox,t){
   await click('Save to test inbox');
   await labels(none,none);
   await click('Simulate buyer reply');
-  await labels('Reply received',none);
+  await labels('Reply received','Check other job');
   await click('Simulate opt-out');
   await labels(blocked,blocked);
   await status.getByText(/earlier reply still counts/).waitFor();

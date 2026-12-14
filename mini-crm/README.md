@@ -49,6 +49,13 @@ Jobs with a scheduled team action or queued outreach are excluded from
 the new, uncontacted list. An undated sent or replied status needs review;
 it isn't proof of contact. A known opt-out also protects the same address
 on other projects in that workspace.
+
+**Check other job** means a matching address has recent email activity
+(within 24 hours), a pending follow-up or unresolved history elsewhere in
+this workspace. This job moves to Needs review, not Contacted, unless it
+also has its own evidence of contact. Refresh the register to re-evaluate
+the time window. Opt-outs take priority and do not expire after 24 hours.
+This is a review signal, not an identity match or permission to send.
 No external search, enrichment, CRM write or message is triggered.
 
 The register requires both the initial send time and a non-blank message

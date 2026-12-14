@@ -19,7 +19,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin';
+  let outage=false, role='admin', heldTeam;
   t.mock.method(globalThis,'fetch',async url=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     assert.equal(origin,'https://fixture.invalid');
@@ -39,6 +39,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       case '/rest/v1/ccs_projects':
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
+            marker_email:'buyer@example.test',
             source_data:{MainContractor:team+' Build',LaId:'Camden',Name:team+i},
             site_closed:false,detail_last_checked_at:now})));
       case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
@@ -46,8 +47,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       case '/rest/v1/outreach_suppressions':
         if(outage)return Response.json({message:'offline'},{status:400});
         return rows([]);
-      case '/rest/v1/lead_tracking':
-      case '/rest/v1/outreach_leads':return rows([]);
+      case '/rest/v1/lead_tracking':return rows([]);
+      case '/rest/v1/outreach_leads':return rows(heldTeam===tenant_id?[{
+        id:'older',project_id:'inactive',recipient_email:'Buyer@example.test',status:'sent',
+        sent_at:'2026-06-01T12:00:00Z',gmail_message_id:null,
+      }]:[]);
       default:throw Error('Unexpected path');
     }
   });
@@ -89,6 +93,19 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     for(const bad of ['contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
         'seen_from=2026-07-02&seen_to=2026-06-01','exact_match=0'])await api(bad,400);
+    for (heldTeam of [id,teams[1-i]]) {
+      const args={new_since:'review',contact:'new_uncontacted'};
+      const expected=heldTeam===id?[]:[team+(i?1:2)];
+      assert.deepEqual((await api(args)).projects.map(p=>p.Name),expected);
+      const report=await search(args);
+      assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),expected);
+      const review=await search({contact:'review'});
+      const held=JSON.parse(review.content[0].text).projects;
+      assert.equal(held.length,heldTeam===id?4:0);
+      assert.ok(held.every(row=>row.needs_review && !row.next_action));
+      assert.doesNotMatch(review.content[0].text,/buyer@example.test|inactive/i);
+    }
+    heldTeam=undefined;
     role='viewer';
     await api({new_since:'review'},503);
     assert.equal((await search({new_since:'review'})).isError,true);

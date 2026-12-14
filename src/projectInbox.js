@@ -292,11 +292,43 @@ export function blockedRecipients(leads, suppressions) {
 
 const email = v=>String(v||'').trim().toLowerCase();
 
+// Tenant-scoped input includes inactive jobs. Keep just one source job per
+// address, or null for multiple jobs. Never copy another job's activity.
+function otherJobReview(leads, communications, now) {
+  const sources = new Map();
+  const hold = (address, id) => {
+    const key = email(address);
+    if (key) sources.set(key, sources.has(key) && sources.get(key) !== id ? null : id);
+  };
+  const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
+  for (const lead of leads) {
+    if (['sending','reconciliation_required','bounced','followup_due'].includes(lead.status)
+        || lead.last_bounce_at != null || lead.next_follow_up_at != null
+        || needsHistoryReview(lead, now) || (lead.sent_at != null && recent(lead.sent_at))
+        || (lead.last_reply_at != null && recent(lead.last_reply_at))) {
+      hold(lead.recipient_email, lead.project_id);
+    }
+  }
+  for (const c of communications) {
+    if (!recent(c.occurred_at)) continue;
+    if (c.direction === 'outbound' && ['sent','delivered','replied','bounced'].includes(c.status))
+      hold(c.recipient_email, c.project_id);
+    if (c.channel === 'email' && c.direction === 'inbound' && ['received','replied'].includes(c.status))
+      hold(c.sender_email, c.project_id);
+  }
+  return (address, id) => {
+    const key = email(address);
+    return sources.has(key) && sources.get(key) !== id;
+  };
+}
+
 // Project evidence, never company-wide. This is a work list, not consent to send.
 export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}, now = Date.now()) {
   const blocked = blockedRecipients(leads,suppressions);
+  const checkOther = otherJobReview(leads,communications,now);
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
+    related:checkOther(history[Id]?.marker_email,Id),
     manual:tracking[Id]?.stage==='contacted',
     checkSite:history[Id]?.checkSite,
     closed:SiteClosed===true || history[Id]?.site_closed===true,
@@ -307,6 +339,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     const r=records.get(lead.project_id);
     if (!r) continue;
     r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
+    r.related ||= checkOther(lead.recipient_email,lead.project_id);
     r.review ||= Boolean(lead.last_bounce_at);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
     const sent = pairedSend(lead, now);
@@ -339,6 +372,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     }
     if (r.checkSite) return [id,{group:'review',label:'Check site details',contacted:Boolean(evidence)}];
     if (r.review) return [id,{group:'review',label:evidence?evidence+' · Review':'Check history',contacted:Boolean(evidence)}];
+    if (r.related) return [id,{group:'review',label:'Check other job',contacted:Boolean(evidence)}];
     if (evidence) return [id,{group:'contacted',label:evidence}];
     if (r.queued) return [id,{group:'queued',label:'In queue'}];
     return [id,{group:'none',label:'No contact logged'}];

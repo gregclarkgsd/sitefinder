@@ -380,6 +380,12 @@ export function ProjectDrawer({
         {p.Contact?.label !== "Do not contact" && (
           <p>{p.Contact?.label || "Contact history unavailable"}</p>
         )}
+        {p.Contact?.label === "Check other job" && (
+          <p className="text-sm muted">
+            The same email address has recent activity, a pending follow-up or
+            unclear history on another job. Check with the team before making contact.
+          </p>
+        )}
         {(p.Contact?.last || p.Contact?.next) && (
           <dl>
             {p.Contact.last && (
