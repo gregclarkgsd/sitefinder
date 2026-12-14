@@ -510,8 +510,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.daily_review.total,2);
     assert.deepEqual(morning.daily_review.examples.map(p=>p.site_id),['45']);
     const daily=morning.daily_review.search_projects;
-    assert.deepEqual(daily,{expected_workspace_id:id,daily_review:'2026-07-03'});
+    assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
+    assert.deepEqual(daily,{expected_workspace_id:id,daily_review:'2026-07-03',daily_review_digest:daily.daily_review_digest});
     const page=JSON.parse((await search({...daily,offset:1,limit:1})).content[0].text);
+    assert.equal(page.daily_review_digest,daily.daily_review_digest);
+    assert.ok((await search({expected_workspace_id:id,daily_review_digest:daily.daily_review_digest})).isError);
     assert.equal(page.total_matches,2);
     assert.equal(page.returned,1);
     assert.equal(page.projects[0].site_id,'44');
@@ -544,6 +547,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
     assert.equal(first.projects[0].site_id,'45');
     withTasks=false;
+    const stale=await search({...daily,offset:1,limit:1});
+    assert.ok(stale.isError);
+    assert.match(stale.content[0].text,/Daily review changed/);
     const priorities=[{main_contractor_id:'1',location:'Camden'}];
     const ranked=await brief({priorities});
     assert.deepEqual(ranked.new_business_shortlist.examples.map(p=>p.project),[team+(i?1:2)]);

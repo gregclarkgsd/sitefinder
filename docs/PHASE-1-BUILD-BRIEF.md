@@ -100,6 +100,15 @@ window. A hold, pending approach or incomplete site check replaces those
 prompts with an internal check. No bidder names, amounts or addresses are
 interpolated. Node 22: 209 tests passed; standard workspace build passed.
 
+**Daily review continuity (local follow-up):** Repeat the brief's
+`daily_review_digest` on MCP daily pages. Each page checks the selected
+workspace, day, source capture and ordered set of due sites, reasons and
+brief summaries. A moved callback or a new hold can invalidate the list
+without changing its size. Discard earlier pages and restart in that case.
+No CRM tasks are created, completed or refreshed by this operation.
+Node 22: 210/210 passed, including changed and missing lists for both teams.
+Not yet verified on Render.
+
 **Ranked new business (local follow-up):** The agent can page beyond the
 first ten matches in priority order. Each page rechecks eligibility,
 workspace, London day, import and review dates, ranking rules and ordered

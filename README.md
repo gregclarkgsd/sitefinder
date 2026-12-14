@@ -84,9 +84,13 @@ never add the totals. Use **Daily review** in the register or `daily_review`
 in the brief for a distinct count of projects with dated actions or quotes
 due. One site can have both reasons. When the brief includes
 `daily_review.search_projects`, pass those arguments unchanged to
-`search_projects` with a `limit` and `offset`. Advance by the returned count.
-Keep the verified workspace and London day; refresh the brief if the day
-or register changes. Pages are live reads, not a frozen snapshot. On older
+`search_projects` with a `limit` and `offset`. Advance by the returned count
+and stop at the total. Keep the verified workspace, London day and
+`daily_review_digest`. For a filtered daily list, start at offset zero
+without the digest, then use the digest returned for that filtered list.
+If a page reports a change, discard all prior pages and restart. Do not
+drop the digest to force continuation. Pages are live reads, not a frozen
+snapshot. This does not check whether CRM tasks have changed. On older
 builds open the two source lists and group by site within the workspace.
 Keep holds visible and CRM tasks separate.
 

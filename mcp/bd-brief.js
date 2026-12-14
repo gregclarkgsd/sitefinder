@@ -78,6 +78,17 @@ function shortlist(matches, limit, cursor, scope) {
   };
 }
 
+// Bind continuation to the ordered, visible work, not just its size.
+// This is a change detector, never authority to read a workspace.
+export function dailyReviewDigest(feed, today, rows) {
+  const hash = createHash('sha256').update(JSON.stringify([
+    feed.workspace, today, feed.lastImport?.capturedAt,
+  ]));
+  for (const {project,review} of rows)
+    hash.update(JSON.stringify([summary(project,today),review]));
+  return hash.digest('hex');
+}
+
 export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) {
   const {projects, lastImport} = feed;
   const coverage = registerCoverage(projects);
@@ -119,7 +130,8 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
     daily_review: {
-      search_projects:{expected_workspace_id:feed.workspace, daily_review:today},
+      search_projects:{expected_workspace_id:feed.workspace, daily_review:today,
+        daily_review_digest:dailyReviewDigest(feed,today,daily)},
       total:daily.length,
       examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review})),
       guidance:'Distinct sites from sitefinder_reviews_due and quotes_due, not extra tasks. Internal checks only. Keep contact holds and verify ownership and callbacks in team records.',

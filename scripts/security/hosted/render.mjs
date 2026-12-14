@@ -382,7 +382,9 @@ async function exercise({
         assert.equal(brief.sitefinder_reviews_due.total, t);
         assert.equal(brief.daily_review.total, t);
         const daily = brief.daily_review.search_projects;
-        assert.deepEqual(daily,{expected_workspace_id:teams[t],daily_review:worklist.action_due_by});
+        assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
+        assert.deepEqual(daily,{expected_workspace_id:teams[t],daily_review:worklist.action_due_by,
+          daily_review_digest:daily.daily_review_digest});
         const fromApi = await request(t,'/api/projects?daily_review='+daily.daily_review);
         assert.deepEqual(fromApi.projects.map(p=>p.Name),t ? [names[t]] : []);
         for (const offset of [0,1]) {
@@ -392,6 +394,7 @@ async function exercise({
           assert.ok(!response.result.isError);
           const data = JSON.parse(response.result.content[0].text);
           assert.equal(data.total_matches,t);
+          assert.equal(data.daily_review_digest,daily.daily_review_digest);
           assert.deepEqual(data.projects.map(p=>[p.project_name,p.daily_review]),
             fromApi.projects.slice(offset,offset+1).map(p=>[p.Name,p.DailyReview]));
         }

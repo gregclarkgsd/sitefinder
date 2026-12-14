@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { bdBrief, taskProjectContext } from './bd-brief.js';
+import { bdBrief, dailyReviewDigest, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
@@ -247,6 +247,7 @@ export function createSiteFinderMcpServer(options = {}) {
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
         daily_review: z.string().date().optional().describe('Use the London date and expected_workspace_id from get_bd_brief.daily_review.search_projects. One row per project with due internal actions or quote reviews, earliest day first. Keep holds; not permission to contact.'),
+        daily_review_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('Repeat the digest from the brief or first daily review page. If it changes, discard earlier pages and restart. Only for daily_review.'),
         missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),
         site_check_needed: z.boolean().optional().describe('True for nonclosed sites without a confirmed check, including details older than the latest workspace snapshot'),
         site_role: z.string().trim().min(1).max(120).optional().describe('Partial site contact job title'),
@@ -272,7 +273,7 @@ export function createSiteFinderMcpServer(options = {}) {
     expected_workspace_id,
     location,
     site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
-    daily_review,
+    daily_review, daily_review_digest,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
@@ -284,6 +285,9 @@ export function createSiteFinderMcpServer(options = {}) {
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       if (daily_review && !expected_workspace_id) throw Error('Daily review requires a verified workspace.');
+      if (daily_review_digest && !daily_review) throw Error('A daily review digest requires the original review date.');
+      if (daily_review && offset && !daily_review_digest)
+        throw Error('Restart daily review at offset zero and repeat daily_review_digest on later pages.');
       const feed = await readRegister(expected_workspace_id);
       const related = client.workspace ? contractorHistory(feed.projects) : null;
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
@@ -322,6 +326,9 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
       const daily = daily_review ? dailyReviewRows(matches, today) : null;
+      const digest = daily && dailyReviewDigest(feed,today,daily);
+      if (daily_review_digest && daily_review_digest !== digest)
+        throw Error('Daily review changed. Discard earlier pages and restart with the verified workspace.');
       if (client.workspace && !daily) {
         matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : newestFirst);
       }
@@ -338,6 +345,7 @@ export function createSiteFinderMcpServer(options = {}) {
           },
         } : {}),
         feed_stale: feed.stale ?? null,
+        ...(daily ? {daily_review_digest:digest} : {}),
         total_matches: total,
         offset,
         returned: Math.min(limit, Math.max(0, total - offset)),

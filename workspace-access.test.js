@@ -54,11 +54,14 @@ test('workspace agent orders quote reviews before paging and reports history out
     assert.equal(page.total_matches,4);
     assert.equal(page.projects[0].quote_review.team_date,'2026-07-02');
     assert.equal(page.projects[0].quote_review.timing,'Today');
-    const daily=async offset=>agent.callTool({name:'search_projects',arguments:{
-      expected_workspace_id:workspace,daily_review:'2026-07-02',limit:1,offset,
+    const daily=async (offset,daily_review_digest)=>agent.callTool({name:'search_projects',arguments:{
+      expected_workspace_id:workspace,daily_review:'2026-07-02',limit:1,offset,daily_review_digest,
     }});
+    const digest=JSON.parse((await daily(0)).content[0].text).daily_review_digest;
+    assert.match(digest,/^[a-f0-9]{64}$/);
+    assert.ok((await daily(1)).isError);
     for(const [offset,site] of ['45','44'].entries()){
-      const result=JSON.parse((await daily(offset)).content[0].text);
+      const result=JSON.parse((await daily(offset,digest)).content[0].text);
       assert.equal(result.total_matches,2);
       assert.equal(result.returned,1);
       const [row]=result.projects;
@@ -66,7 +69,22 @@ test('workspace agent orders quote reviews before paging and reports history out
       assert.ok(row.project_name.startsWith(team) && row.needs_review && !row.next_action);
       assert.deepEqual(row.daily_review.reasons,[{label:'Quote review',day:row.quote_review.team_date}]);
     }
-    assert.deepEqual(JSON.parse((await daily(2)).content[0].text).projects,[]);
+    assert.deepEqual(JSON.parse((await daily(2,digest)).content[0].text).projects,[]);
+    // Same number of jobs, but a colleague moved the first review after the second.
+    const original=projects[3].Contact.quoteReview.at;
+    projects[3].Contact.quoteReview.at='2026-07-02T10:00:00Z';
+    const changed=await daily(1,digest);
+    assert.ok(changed.isError);
+    assert.match(changed.content[0].text,/Daily review changed/);
+    const refreshed=JSON.parse((await daily(0)).content[0].text);
+    assert.equal(refreshed.total_matches,2);
+    assert.equal(refreshed.projects[0].site_id,'44');
+    projects[3].Contact.quoteReview.at=original;
+    // A changed hold must invalidate a previous briefing even in the same order.
+    projects[3].Contact.label='Check other job';
+    assert.ok((await daily(1,digest)).isError);
+    projects[3].Contact.label='Do not contact';
+    assert.ok(!(await daily(1,digest)).isError);
     assert.ok((await call('invalid')).isError);
     for(const contact of [undefined,{group:'review',label:'History unavailable'}]){
       projects[0].Contact=contact;
