@@ -401,8 +401,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(forwarded.splice(0),[id]);
       assert.ok(!result.isError);
       assert.doesNotMatch(result.content[0].text,/example\.test|gmail_message_id/);
-      const {results,capture_today,call_preparation_by_site:cards}=JSON.parse(result.content[0].text);
+      const {results,capture_today,call_preparation_by_site:cards,
+        conversation_lookup_by_site:lookup}=JSON.parse(result.content[0].text);
       assert.deepEqual(Object.keys(cards),['43','44']);
+      assert.deepEqual(Object.keys(lookup),['43','44']);
+      for(const [site,entry] of Object.entries(lookup)){
+        assert.equal(entry.reference,'CCS '+site);
+        assert.equal(entry.thread_verified,false);
+        assert.match(entry.guidance,/bidder and scope/);
+        assert.doesNotMatch(JSON.stringify(entry),/@|https?:|mailto:|Alder|Birch/);
+      }
       for (const card of Object.values(cards)) {
         assert.equal(card.external_history,'not_checked');
         assert.match(card.handover,/agreed callback/);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, dailyReviewRows, rankOpportunities,
+  callPreparation, conversationReference, dailyReviewRows, rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -23,6 +23,14 @@ function summary(p, today) {
     site_check_needed: siteCheckNeeded(p), package_hold: packageHold(p) ?? null,
     buyer_check: p.Package === undefined ? null : buyerResearch(p),
     quote_timing: quoteTiming(p, today), quote_review_day: londonDay(p.Contact.quoteReview?.at) || null,
+  };
+}
+
+export function conversationLookup(siteId) {
+  return {
+    reference: conversationReference(siteId),
+    thread_verified: false,
+    guidance: 'Manual search only. Confirm the mailbox, job, bidder and scope for each task. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
   };
 }
 
@@ -50,6 +58,7 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results,
     call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
+    conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(id)])),
   };
 }
 

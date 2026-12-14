@@ -59,6 +59,10 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    For each matched `results` row, look up its normalised `site_id` in
    `call_preparation_by_site`. Repeated tasks share the site checks only;
    their bidders, contacts, prices and callbacks may all differ.
+   Use `conversation_lookup_by_site[site_id].reference` for manual search
+   in an authorised CRM or mailbox only. Unmatched tasks have no entry.
+   The reference identifies a site, not a thread. Check each task's mailbox,
+   bidder and scope separately. Never build a message URL or infer a send.
    `get_project` returns the same checks in `call_preparation` for the
    current detail. If the evidence changed, stop and reload the list.
    `external_history: "not_checked"` always means SiteFinder has not

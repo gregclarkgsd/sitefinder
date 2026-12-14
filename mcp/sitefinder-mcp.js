@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { bdBrief, dailyReviewDigest, taskProjectContext } from './bd-brief.js';
+import { bdBrief, conversationLookup, dailyReviewDigest, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
@@ -172,7 +172,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   if (client.workspace) server.registerTool('get_task_project_context', {
     title: 'Check projects for existing CRM tasks',
-    description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context only. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
+    description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context and manual correspondence search references for matches, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
     inputSchema: {
       expected_workspace_id: expectedWorkspace,
       site_ids: z.array(z.string().regex(/^(?:site)?[1-9][0-9]{0,63}$/)).min(1).max(25)
@@ -392,11 +392,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
           call_preparation:callPreparation(detail),
-          conversation_lookup: {
-            reference:conversationReference(detail.Id),
-            thread_verified:false,
-            guidance:'Manual search only. Confirm the mailbox, job and bidder. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
-          },
+          conversation_lookup: conversationLookup(detail.Id),
           ...contactSummary(detail),
           ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,
