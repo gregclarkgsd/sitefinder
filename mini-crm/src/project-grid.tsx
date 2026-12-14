@@ -215,9 +215,12 @@ export function ProjectGrid({
               }[contact.group]
             : "neutral";
           return (
-            <span className={"status " + color}>
-              {contact?.label || "Unknown"}
-            </span>
+            <div>
+              <span className={"status " + color}>
+                {contact?.label || "Unknown"}
+              </span>
+              {contact?.queued && <small className="block muted">In queue · Review</small>}
+            </div>
           );
         },
       },

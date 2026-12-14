@@ -66,6 +66,7 @@ export async function attachProjectHistory({ db, id }, projects) {
       status = {
         group: "review",
         label: "Check site status",
+        ...(status.group === "queued" || status.queued ? {queued:true} : {}),
         contacted: status.group === "contacted" || Boolean(status.contacted),
       };
     }

@@ -7,7 +7,7 @@ import AuthGate from './AuthGate';
 import { CommunicationTimeline, OutreachPage } from './Outreach';
 import { ResearchAgentPage } from './ResearchAgent';
 import { deliverApprovedDraft } from './initialDelivery.js';
-import { canSendInitial } from './outreachState';
+import { canSendInitial, projectAllowsInitial } from './outreachState';
 import { apiFetch } from './api';
 import { projectSession, loadProjectFeed, latestRequest } from './projectSession';
 import { projectHistory, teamRecords, outreachRecords, communicationHistory } from './projectData';
@@ -326,6 +326,10 @@ function App({session,cloudEnabled}){
     const existing=outreachLeads.find(lead=>lead.project_id===p.Id);
     setOutreachFocusProjectId(p.Id);
     if(existing){goToView('outreach');return true}
+    if(!projectAllowsInitial(contacts.get(p.Id))){
+      setError('Review the existing activity or hold before adding outreach.');
+      return false;
+    }
     if(!siteReady(p.Id)){
       setError('Check the imported site details before adding to outreach.');
       return false;
@@ -359,13 +363,16 @@ function App({session,cloudEnabled}){
   const currentContact=lead=>{
     if(!cloudEnabled)return true;
     const site=history[lead.project_id];
+    const summary=contacts.get(lead.project_id);
+    if(!summary || summary.group==='review')return false;
+    if(canSendInitial(lead) && !projectAllowsInitial(summary,true))return false;
     return siteReady(lead.project_id) && site.site_closed===false &&
       site.outreach_disposition==='open' && matchesListedContact(lead,site);
   };
   const approveAndSendOutreach=async(lead,changes)=>{
     if(!outreachReady||!canSendInitial(lead))return {ok:false,sent:false,approved:false,error:'This outreach status is not eligible for an initial email.'};
     if(!currentContact(lead))
-      return {ok:false,sent:false,approved:false,error:'Check the current site contact and contractor before approval.'};
+      return {ok:false,sent:false,approved:false,error:'Check the project history, contact and contractor before approval.'};
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
     if(!cloudEnabled)return {ok:true,sent:false,approved:true};
@@ -534,11 +541,12 @@ function LeadDrawer({siteReady,contactSummary,contactNotice,detailError,classNam
     <div className="drawer-actions">
       <button onClick={toggleSave}><Star size={16} fill={saved?'currentColor':'none'}/>{saved?'Saved':'Save lead'}</button>
       <button onClick={addNote}><StickyNote size={16}/>{note?'Edit note':'Add note'}</button>
-      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||!siteReady))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
+      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||!siteReady||!projectAllowsInitial(contactSummary)))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
       {attioLink?.attio_web_url&&<a className={`attio-action${attioRefreshFailed?' refresh-failed':''}`} href={attioLink.attio_web_url} target="_blank" rel="noreferrer"><ExternalLink size={16}/>{attioRefreshFailed?'Open last linked Attio record':'Open in Attio'}</a>}
     </div>
     <section className="lead-workflow"><h3>Lead workflow</h3><label>Stage<select value={tracking.stage||'new'} onChange={e=>updateTracking({stage:e.target.value})}>{STAGES.map(stage=><option key={stage} value={stage}>{stage[0].toUpperCase()+stage.slice(1)}</option>)}</select></label><label>Next action<input key={tracking.next_action||''} defaultValue={tracking.next_action||''} placeholder="e.g. Call the site manager" onBlur={e=>updateTracking({next_action:e.target.value})}/></label><label>Follow-up date<input type="date" value={tracking.next_action_at?.slice(0,10)||''} onChange={e=>updateTracking({next_action_at:e.target.value?new Date(`${e.target.value}T09:00:00`).toISOString():null})}/></label></section>
     <ProjectTaskList tasks={tasks} createTask={createTask} toggleTask={toggleTask} deleteTask={deleteTask}/>
+    {contactSummary?.queued&&<p role="status">In queue · Check pending outreach alongside the project history before taking action.</p>}
     <section><div className="section-title"><h3>Communication history</h3><strong>{contactSummary?.label}</strong></div>{contactNotice||<><CommunicationTimeline communications={communications}/><div className="communication-actions"><button onClick={()=>logCommunication('phone')}><Phone size={15}/> Log call</button><button onClick={()=>logCommunication('note')}><StickyNote size={15}/> Add note</button></div></>}</section>
   </ProjectDrawer>;
 }

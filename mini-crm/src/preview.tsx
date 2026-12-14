@@ -233,6 +233,7 @@ function previewReader(role: "admin" | "viewer"): Read {
             : [4, 7, 9, 10].includes(i)
               ? {
                   group: "review",
+                  queued: i === 9,
                   label:
                     i === 9
                       ? "Do not contact"
@@ -245,7 +246,9 @@ function previewReader(role: "admin" | "viewer"): Read {
                     at: i === 7 ? null : date(i === 10 ? -2 : i === 4 ? 0 : 3)!,
                   },
                 }
-              : contacts[i % contacts.length],
+              : i === 2
+                ? { ...contacts[2]!, queued: true }
+                : contacts[i % contacts.length],
         DiscoveredAfterBaseline: i < 10,
         FirstSeenAt: date(i < 2 ? -1 : -i * 3),
         SiteClosed: i === 3 ? null : false,

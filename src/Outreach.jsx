@@ -295,7 +295,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
               </div>}
               {draftNotice && <div className="draft-feedback success" role="status"><Check size={15}/><span>{draftNotice}</span></div>}
               {draftError && <div className="draft-feedback error" role="alert"><ShieldX size={15}/><span>{draftError}</span></div>}
-              {contactHeld && !suppressed && <div className="suppressed-warning" role="alert"><ShieldX size={17}/><strong>Approval paused. Open the project and check the latest contact and contractor against this draft.</strong></div>}
+              {contactHeld && !suppressed && <div className="suppressed-warning" role="alert"><ShieldX size={17}/><strong>Approval paused. Open the project and check past activity, holds, the listed contact and the contractor.</strong></div>}
               {suppressed && <div className="suppressed-warning"><ShieldX size={17}/><strong>This address is on the do-not-contact list.</strong></div>}
             </section>
 
@@ -320,7 +320,7 @@ export function OutreachPage({ currentContact, leads, communications, suppressio
             <div className="next-step">
               <strong>What you need to do next:</strong>
               <span>{suppressed ? 'Do not contact this address.' : contactHeld
-                ? 'Keep this draft on hold. Check the listed contact and contractor on the project.'
+                ? 'Keep this draft on hold. Review the project history and confirm the buyer.'
                 : needsSenderReview(selected)
                 ? 'Open the original thread in the sending mailbox. Ask the mailbox administrator to reconcile the message before resuming.'
                 : initialSendEligible

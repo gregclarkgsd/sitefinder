@@ -151,6 +151,29 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
     assert.deepEqual(await search('needs_check'),['42','43','44','51','52','53','54','56','58']);
     assert.deepEqual(await search('needs_check',{main_contractor_id:'2'}),['58']);
     assert.deepEqual(await search('needs_check',{client_id:'2'}),['42']);
+    const directory=async query=>{
+      const result=await agent.callTool({name:'list_contractors',arguments:{query}});
+      assert.ok(!result.isError);
+      return JSON.parse(result.content[0].text);
+    };
+    const name=team+' Build';
+    for (const p of projects) p.MainContractor=name;
+    projects[0].MainContractor='Former name';
+    const report=await directory(team);
+    assert.deepEqual(report.contractors.map(c=>[c.main_contractor_id,c.active_projects,c.buyer_checks]),
+      [['1',15,8],['2',3,1]]);
+    assert.equal((await directory('former')).contractors[0].active_projects,15);
+    projects[0].MainContractor=name;
+    projects[0].MainContractorId='unknown';
+    projects[1].MainContractorId=0;
+    projects[2].MainContractor='';
+    const regrouped=await directory('');
+    assert.equal(regrouped.projects_without_contractor_name,1);
+    const byName=regrouped.contractors.filter(c=>c.name_match_only);
+    assert.equal(byName.length,1);
+    assert.equal(byName[0].main_contractor_id,null);
+    assert.equal(byName[0].active_projects,2);
+    assert.equal(byName[0].buyer_checks,2);
     assert.deepEqual(await search('recorded'),['57']);
     assert.deepEqual(await search('recheck'),['58']);
     assert.equal(buyerResearch({...site,Package:{buyer:team,buyer_source:'  '}}),'possible');

@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  companyBuyerChecks, companyContactCount, companyGroups, companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -38,6 +38,8 @@ function contactSummary(project) {
     project_contact_history: project.Contact?.label || 'History unavailable',
     needs_review: review,
     contact_logged: matchesContact(project,'contacted') ? true : review ? null : false,
+    outreach_pending: !project.Contact || project.Contact.label === 'History unavailable'
+      ? null : matchesContact(project,'queued'),
     last_contact: project.Contact?.last ?? null,
     next_action: review ? null : project.Contact?.next ?? null,
   };
@@ -149,7 +151,7 @@ export function createSiteFinderMcpServer(options = {}) {
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, existing quotes, queued outreach and already scheduled actions.'),
+        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts even on contacted or held jobs; not permission to send.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
@@ -307,7 +309,9 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('list_contractors', {
     title: 'List active contractors',
-    description: 'Rank main contractors by their number of active SiteFinder projects.',
+    description: client.workspace
+      ? 'Group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Counts refer to jobs, not confirmed buyer contact or permission to send. Null means unavailable.'
+      : 'Rank main contractors by their number of active SiteFinder projects.',
     inputSchema: {
       query: z.string().trim().max(200).optional().describe('Optional contractor-name search'),
       limit: z.number().int().min(1).max(100).default(25),
@@ -321,6 +325,27 @@ export function createSiteFinderMcpServer(options = {}) {
   }, async ({ query, limit }) => {
     try {
       const feed = await client.listProjects();
+      if (client.workspace) {
+        const projects = feed.projects;
+        const checksAvailable = !registerCoverage(projects).missingHistory &&
+          projects.every(p => p.Package !== undefined);
+        const groups = companyGroups(projects, ['Main contractor']);
+        const contractors = groups
+          .filter(group => !query || group.projects.some(p => lower(p.MainContractor).includes(lower(query))))
+          .sort((a,b) => b.projects.length - a.projects.length || a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
+          .slice(0, limit)
+          .map(({name,sourceId,projects: jobs}) => ({
+            contractor: name,
+            main_contractor_id: sourceId ?? null,
+            name_match_only: !sourceId,
+            active_projects: jobs.length,
+            jobs_with_contact: companyContactCount(jobs) ?? null,
+            buyer_checks: checksAvailable ? companyBuyerChecks(jobs) : null,
+            locations: [...new Set(jobs.map(p => p.LaId).filter(Boolean))].sort(),
+          }));
+        return textResult({returned: contractors.length, contractors,
+          projects_without_contractor_name: projects.filter(p => !clean(p.MainContractor)).length});
+      }
       const grouped = new Map();
       for (const project of feed.projects || []) {
         const name = clean(project.MainContractor) || 'Not published';

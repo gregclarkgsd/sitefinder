@@ -27,6 +27,21 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · overlapping outreach and contractor identity
+
+Local follow-up to 0954faa. Pending outbound email now stays visible
+alongside calls and holds without clearing either. The legacy UI pauses
+initial approval on conflicting history. No mailer or provider change.
+The workspace agent and Companies use the same role/ID grouping, with
+name-only groups separate. See [demo examples](../mini-crm/README.md).
+
+Node 22: 183 tests passed, including workspace-history.test.js,
+workspace-access.test.js, workspace-discovery.test.js and src/outreachState.test.js.
+Both builds passed (workspace bundle size warning), demo rebuilt.
+128 static React renders across both roles and teams passed. These are
+not a deployment or browser result. Hosted shared-buyer acceptance and
+cleanup remain outstanding; production held.
+
 ## 14 December 2026 · company buyer checks
 
 Local candidate. Companies → Check project buyers follows the selected

@@ -50,6 +50,11 @@ Use positive decimal ID strings, not a name. Both ID filters together mean
 both roles must match. Add `contact=new_uncontacted` for the narrower list.
 These are read-only searches, not messages or enrichment requests.
 
+Workspace MCP `list_contractors` groups by main contractor ID, including
+previous names on that ID. A name-only match is explicitly unconfirmed.
+Contact and buyer-check counts describe jobs, not named buyers or permission
+to contact them. A null count means the underlying evidence is incomplete.
+
 **Buyer research** uses sourced package evidence before site job titles.
 On synthetic staging, choose Birch → Buyer research → Recheck buyer.
 The recorded QS needs checking with the winning contractor. Alder must
@@ -71,6 +76,12 @@ Jobs with a scheduled team action or queued outreach are excluded from
 the new, uncontacted list. An undated sent or replied status needs review;
 it isn't proof of contact. A known opt-out also protects the same address
 on other projects in that workspace.
+
+**In queue** can overlap Contacted and Needs review. Try Foundry Court
+in Alder or Victoria Mills in Birch: a logged call doesn't clear a pending
+email. Alder's Market Yard remains **Do not contact** even in the queue.
+Don't add the worklist totals together. MCP `outreach_pending` is null
+when history is unavailable. Queue membership never authorises a send.
 
 **Check other job** means a matching address has recent email activity
 (within 24 hours), an outstanding draft, queue entry, approval, pending

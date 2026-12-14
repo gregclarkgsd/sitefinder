@@ -223,6 +223,7 @@ export function ProjectDrawer({
     listed.Contact?.label !== detail.Contact?.label ||
     listed.Contact?.group !== detail.Contact?.group ||
     listed.Contact?.contacted !== detail.Contact?.contacted ||
+    listed.Contact?.queued !== detail.Contact?.queued ||
     JSON.stringify(listed.Contact?.quoteReview) !== JSON.stringify(detail.Contact?.quoteReview)
   );
   const [failed, setFailed] = useState(false);
@@ -403,6 +404,12 @@ export function ProjectDrawer({
         <h3>Outreach</h3>
         {p.Contact?.label !== "Do not contact" && (
           <p>{p.Contact?.label || "Contact history unavailable"}</p>
+        )}
+        {p.Contact?.queued && (
+          <p className="text-sm muted">
+            In queue · Review the pending outreach before any further action.
+            This is not confirmation of a send.
+          </p>
         )}
         {p.Contact?.label === "Check other job" && (
           <p className="text-sm muted">

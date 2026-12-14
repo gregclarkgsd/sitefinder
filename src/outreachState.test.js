@@ -4,6 +4,7 @@ import {matchesListedContact} from '../supabase/functions/_shared/initial-contac
 import {blockedRecipients} from './projectInbox.js';
 import {
   canSendInitial,
+  projectAllowsInitial,
   outreachFolderFor,
   outreachStatusGuidance,
   outreachStatusLabel,
@@ -11,6 +12,22 @@ import {
 } from './outreachState.js';
 
 const sent = {status:'sent',sent_at:'2025-01-01T12:00:00.123456+00:00',gmail_message_id:'message'};
+
+test('a clean draft never overrides existing project contact, holds or missing history',()=>{
+  const draft={status:'approved'};
+  assert.equal(canSendInitial(draft),true);
+  for(const summary of [undefined,{group:'review',queued:true,label:'Do not contact'},
+    {group:'contacted',queued:true},{group:'review',label:'History unavailable'},
+    {group:'queued',contacted:true},{group:'none',queued:true}]){
+    assert.equal(projectAllowsInitial(summary),false);
+    assert.equal(projectAllowsInitial(summary,true),false);
+    assert.equal(outreachFolderFor(draft,projectAllowsInitial(summary,true)),'review');
+  }
+  assert.equal(projectAllowsInitial({group:'queued'}),false);
+  assert.equal(projectAllowsInitial({group:'none'}),true);
+  assert.equal(projectAllowsInitial({group:'none'},true),false);
+  assert.equal(projectAllowsInitial({group:'queued'},true),true);
+});
 const follow = {...sent,status:'followup_due',gmail_thread_id:'thread',follow_up_step:0,
   follow_up_enabled:true,next_follow_up_at:'2025-01-06T12:00:00Z'};
 

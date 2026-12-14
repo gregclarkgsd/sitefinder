@@ -8,6 +8,14 @@ export function needsSenderReview(lead) {
 
 const INITIAL_SEND_STATUSES = new Set(['queued', 'approved', 'failed']);
 
+// The draft's own history is not the entire project history. This only
+// narrows the UI; it cannot authorise delivery or replace send-time checks.
+export function projectAllowsInitial(summary, existingDraft = false) {
+  return summary?.group === (existingDraft ? 'queued' : 'none') &&
+    !summary.contacted && !summary.last && !summary.next && !summary.quoteReview &&
+    !summary.queued && summary.label !== 'History unavailable';
+}
+
 export function canSendInitial(status) {
   const lead = status && typeof status === 'object' ? status : { status };
   return INITIAL_SEND_STATUSES.has(String(lead.status || ''))

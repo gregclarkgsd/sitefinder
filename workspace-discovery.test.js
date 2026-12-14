@@ -54,7 +54,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false;
+  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam;
   t.mock.method(globalThis,'fetch',async url=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     assert.equal(origin,'http://127.0.0.1:57981');
@@ -95,6 +95,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         {project_id:'site45',stage:'new',next_action_at:'2026-07-01T11:00:00Z'},
       ] : []);
       case '/rest/v1/outreach_leads':
+        if(queuedCallTeam===tenant_id)return rows([{
+          id:'pending',project_id:team==='Alder'?'site43':'site44',recipient_email:'buyer@example.test',status:'queued'}]);
         if(pendingTeam===tenant_id)return rows([{
           id:'queue',project_id:'inactive',recipient_email:' Buyer@example.test ',status:'queued'}]);
         return rows(heldTeam===tenant_id?[{
@@ -136,6 +138,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await agent.connect(left);
     t.after(async()=>{await agent.close();await mcp.close()});
     const search=args=>agent.callTool({name:'search_projects',arguments:args});
+    const companies=async(query=team)=>{
+      const result=await agent.callTool({name:'list_contractors',arguments:{query}});
+      assert.ok(!result.isError);
+      return JSON.parse(result.content[0].text).contractors;
+    };
+    const groups=await companies();
+    assert.deepEqual(groups.map(g=>[g.main_contractor_id,g.active_projects,g.jobs_with_contact,g.buyer_checks]),
+      [['1',3,1,null],['2',1,0,null]]);
+    assert.ok(groups.every(g=>g.contractor===team+' Build'&&!g.name_match_only));
+    assert.deepEqual(await companies(i?'Alder':'Birch'),[]);
     const open=async (site_id,label,review,logged)=>{
       const detail=await getProject(site_id);
       assert.equal(detail.Contact?.label,label);
@@ -195,6 +207,22 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const checks={buyer_research:'needs_check',main_contractor_id:'1'};
     assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
     assert.deepEqual((await api({...checks,client_id:'2'},200,withPackages)).projects.map(p=>p.Name),[team+'2']);
+    for(queuedCallTeam of [id,teams[1-i]]){
+      const called=i?'44':'43';
+      const expected=queuedCallTeam===id?[called]:[];
+      const args={contact:'queued'};
+      assert.deepEqual((await api(args)).projects.map(p=>p.Id.slice(4)),expected);
+      const queued=JSON.parse((await search(args)).content[0].text).projects;
+      assert.deepEqual(queued.map(p=>p.site_id),expected);
+      const [contacted]=JSON.parse((await search({contact:'contacted'})).content[0].text).projects;
+      const details=await agent.callTool({name:'get_project',arguments:{site_id:called}});
+      for(const item of [contacted,JSON.parse(details.content[0].text),...queued]){
+        assert.equal(item.outreach_pending,queuedCallTeam===id);
+        assert.equal(item.contact_logged,true);
+        assert.equal(item.project_contact_history,'Call logged');
+      }
+    }
+    queuedCallTeam=undefined;
     for(const bad of ['action_due_by=2026-02-29','action_due_by=2026-07-03&action_due_by=2026-07-04',
         'related_activity=false','contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
         'seen_from=2026-07-02&seen_to=2026-06-01','exact_match=0'])await api(bad,400);
@@ -229,6 +257,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;
+    assert.ok((await companies()).every(g=>g.jobs_with_contact===null && g.buyer_checks===null));
+    assert.ok(JSON.parse((await search({})).content[0].text).projects.every(p=>p.outreach_pending===null));
     await api(checks,503,withPackages);
     await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);

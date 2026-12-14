@@ -47,6 +47,7 @@ export function ProjectTable({readOnly=false,loading,projects,selected,saved,not
       <td className={`date-cell ${endDate?'':'missing'}`}>{fmtDate(endDate)}<small>{programmeLabel(intelligence.programme_stage)}</small></td>
       <td><button className="contact-summary" onClick={()=>open(p)}><b>{meta.checkSite?'Not verified':meta.site_manager_name||'Not published'}</b><small>{!meta.checkSite&&contactChannels||'Open project details'}</small>
         {contacts?.has(p.Id)&&<span className={`inbox-tag ${contacts.get(p.Id).group}`}>{contacts.get(p.Id).label}</span>}
+        {contacts?.get(p.Id)?.queued&&<span className="inbox-tag queued">In queue · Review</span>}
       </button></td>
       {!readOnly&&<><td>{attioLink?.attio_web_url?<span className="attio-link-status"><a className="attio-row-link" href={attioLink.attio_web_url} target="_blank" rel="noreferrer">Open <ExternalLink size={13}/></a>{attioLink.sync_status==='error'&&<small className="attio-refresh-error">Refresh failed</small>}</span>:<span className="pending-link">Pending</span>}</td>
       <td><button className={'row-icon '+(saved.has(p.Id)?'saved':'')} onClick={()=>toggleSave(p)} aria-label={`${saved.has(p.Id)?'Remove':'Save'} ${p.Name}`}><Star size={18} fill={saved.has(p.Id)?'currentColor':'none'}/></button></td>

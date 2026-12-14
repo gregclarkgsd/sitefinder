@@ -1243,8 +1243,8 @@ function Board({
                     );
                   })}
                   <span className="muted">
-                    First seen after the initial import. Contacted jobs can also
-                    need review.
+                    First seen after the initial import. Contacted, In queue
+                    and Needs review can overlap.
                   </span>
                 </div>
               )}

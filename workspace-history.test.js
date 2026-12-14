@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachProjectHistory } from './workspace-history.js';
-import { matchesContact, registerCoverage, buyerResearch, packageHold } from './src/projectInbox.js';
+import { matchesContact, registerCoverage, buyerResearch, packageHold, projectInbox, contactIndex } from './src/projectInbox.js';
 
 const past = '2025-01-01T12:00:00Z';
 const future = '2999-01-01T12:00:00Z';
@@ -40,6 +40,39 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': a pending enquiry remains visible alongside a call or hold, never as a fresh job',async()=>{
+    const pending={channel:'email',direction:'outbound',status:'draft',recipient_email:address,occurred_at:past};
+    for(const blocks of [[],[{email:address}]]) {
+      for(const input of [
+        {calls:[phone,pending]},
+        {calls:[phone],leads:[{status:'reviewing',recipient_email:address}]},
+        {calls:[phone,pending],leads:[{status:'approved',recipient_email:address}]},
+      ]) {
+        const [own,other]=await register(team,{...input,blocks});
+        assert.equal(own.Contact.label,blocks.length?'Do not contact':'Call logged');
+        assert.equal(own.Contact.last.label,'Call logged');
+        assert.equal(matchesContact(own,'queued'),true);
+        assert.equal(matchesContact(own,'review'),Boolean(blocks.length));
+        assert.equal(matchesContact(own,'contacted'),true);
+        assert.equal(matchesContact(own,'new_uncontacted'),false);
+        assert.equal(matchesContact(other,'queued'),false);
+        assert.equal(matchesContact(other,'contacted'),false);
+        assert.equal(other.Contact.label,blocks.length?'Do not contact':'Check other job');
+        const contacts=new Map([own,other].map(p=>[p.Id,p.Contact]));
+        const history={42:{first_seen_at:past,discovered_after_baseline:true}};
+        const {rows,counts}=projectInbox([own,other],history,contacts,{view:'queued',includeQueued:true});
+        assert.deepEqual(rows,[own]);
+        assert.deepEqual(counts,{all:2,new:0,contacted:1,queued:1,review:blocks.length?2:1});
+      }
+    }
+    const [inbound]=await register(team,{calls:[{...pending,direction:'inbound'}]});
+    assert.equal(inbound.Contact.group,'review');
+    assert.equal(matchesContact(inbound,'queued'),false);
+    const input={projects:[{Id:'42'}],history:{},tracking:{},leads:[{status:'queued',project_id:'42'}],
+      communications:[],suppressions:[],ready:false};
+    assert.deepEqual(contactIndex(input).get('42'),{group:'review',label:'History unavailable'});
+  });
+
   test(team+': outstanding emails are not fresh prospects or proof of contact on another job', async () => {
     const recipient_email=' BUYER@example.test ';
     for (const pending of ['queued','approved','reviewing','draft']) {

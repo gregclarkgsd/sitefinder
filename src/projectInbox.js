@@ -157,10 +157,10 @@ export function registerCoverage(projects) {
 export function matchesContact(p, filter) {
   const record = p.Contact;
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
-  if (filter === 'queued') return record?.group === 'queued';
+  if (filter === 'queued') return record?.group === 'queued' || record?.queued === true;
   if (filter === 'review') return !record || record.group === 'review';
   if (filter === 'new_uncontacted') return newDiscovery(p) && !packageHold(p) && record?.group === 'none' &&
-    !record.contacted && !record.last && !record.next && researchEligible(p);
+    !record.queued && !record.contacted && !record.last && !record.next && researchEligible(p);
   return false;
 }
 
@@ -227,6 +227,28 @@ export function companyGroupKey(project, role) {
   const name = client ? project.Client : project.MainContractor;
   if (typeof name !== 'string' || !name.trim()) return;
   return JSON.stringify([role, id ? 'id' : 'name', id ?? name.trim().toLowerCase()]);
+}
+
+// Caller supplies one authorised workspace, newest jobs first. Never pool
+// client and contractor roles or assume two equal names share an ID.
+export function companyGroups(projects, roles = ['Main contractor','Client']) {
+  const groups = new Map();
+  for (const project of projects) for (const role of roles) {
+    const key = companyGroupKey(project, role);
+    if (!key) continue;
+    if (!groups.has(key)) {
+      const client = role === 'Client';
+      const name = (client ? project.Client : project.MainContractor).trim();
+      const sourceId = companySourceId(client ? project.ClientId : project.MainContractorId);
+      groups.set(key, {key, name, role, sourceId, projects:[]});
+    }
+    groups.get(key).projects.push(project);
+  }
+  return [...groups.values()];
+}
+
+export function companyBuyerChecks(projects) {
+  return projects.filter(p => matchesBuyer(p,'needs_check')).length;
 }
 
 export function companyContactCount(projects) {
@@ -338,7 +360,7 @@ export function blockedRecipients(leads, suppressions) {
 
 const email = v=>String(v||'').trim().toLowerCase();
 const pendingLead = status => ['approved','queued','reviewing'].includes(status);
-const pendingEmail = c => c.channel === 'email' && ['draft','approved','queued'].includes(c.status);
+const pendingEmail = c => c.channel === 'email' && c.direction === 'outbound' && ['draft','approved','queued'].includes(c.status);
 
 // Tenant-scoped input includes inactive jobs. Keep just one source job per
 // address, or null for multiple jobs. Never copy another job's activity.
@@ -359,7 +381,7 @@ function otherJobReview(leads, communications, now) {
   }
   for (const c of communications) {
     // A pending enquiry isn't a completed send and cannot age out as one.
-    if (c.direction === 'outbound' && pendingEmail(c)) hold(c.recipient_email, c.project_id);
+    if (pendingEmail(c)) hold(c.recipient_email, c.project_id);
     if (!recent(c.occurred_at)) continue;
     if (c.direction === 'outbound' && ['sent','delivered','replied','bounced'].includes(c.status))
       hold(c.recipient_email, c.project_id);
@@ -414,16 +436,19 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
   return new Map([...records].map(([id,r])=>{
     const evidence=r.reply?'Reply received':r.sent?'Email sent':r.call?'Call logged':r.manual?'Marked contacted':'';
     if (!ready) return [id,{group:'review',label:'History unavailable'}];
-    if (r.blocked) return [id,{group:'review',label:'Do not contact',contacted:Boolean(evidence)}];
+    // Pending work overlaps activity and holds; it must never replace the hold.
+    const pending = r.queued ? {queued:true} : {};
+    const review = label => [id,{group:'review',label,contacted:Boolean(evidence),...pending}];
+    if (r.blocked) return review('Do not contact');
     if (r.closed || (r.disposition && r.disposition!=='open')) {
       const label=r.closed?'Site closed':r.disposition==='deal_created'?'Deal created':
         r.disposition==='dead'?'Opportunity closed':'Manual review';
-      return [id,{group:'review',label,contacted:Boolean(evidence)}];
+      return review(label);
     }
-    if (r.checkSite) return [id,{group:'review',label:'Check site details',contacted:Boolean(evidence)}];
-    if (r.review) return [id,{group:'review',label:evidence?evidence+' · Review':'Check history',contacted:Boolean(evidence)}];
-    if (r.related) return [id,{group:'review',label:'Check other job',contacted:Boolean(evidence)}];
-    if (evidence) return [id,{group:'contacted',label:evidence}];
+    if (r.checkSite) return review('Check site details');
+    if (r.review) return review(evidence?evidence+' · Review':'Check history');
+    if (r.related) return review('Check other job');
+    if (evidence) return [id,{group:'contacted',label:evidence,...pending}];
     if (r.queued) return [id,{group:'queued',label:'In queue'}];
     return [id,{group:'none',label:'No contact logged'}];
   }));
@@ -445,9 +470,10 @@ export function projectInbox(projects,history,contacts,filters,now=Date.now()) {
     counts.all++;
     if (fresh) counts.new++;
     if (status?.contacted) counts.contacted++;
+    if (status?.queued && contact!=='queued') counts.queued++;
     if (contact in counts) counts[contact]++;
     return filters.view==='all'||filters.view===contact||(filters.view==='new'&&fresh)||
-      (filters.view==='contacted'&&status?.contacted);
+      (filters.view==='contacted'&&status?.contacted)||(filters.view==='queued'&&status?.queued);
   });
   return {rows,counts};
 }

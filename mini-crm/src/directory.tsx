@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { companyContactCount, companyGroupKey, companySourceId, matchesBuyer, missingSiteContact } from "../../src/projectInbox.js";
+import { companyBuyerChecks, companyContactCount, companyGroups, missingSiteContact } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -36,34 +36,18 @@ type Entry = {
 const companyRef = (entry: Entry) =>
   entry.sourceId ? "CCS ID " + entry.sourceId : "Name match only";
 type Section = "Companies" | "People";
-function directory(projects: Project[], section: Section) {
+function directory(projects: Project[], section: Section): Entry[] {
+  if (section === "Companies") return companyGroups(projects);
   const rows = new Map<string, Entry>();
   for (const p of projects) {
-    if (section === "People") {
-      // A person is a project attribution, not an inferred CRM identity.
-      if (p.SiteContact?.name)
-        rows.set(p.Id, {
-          key: p.Id,
-          name: p.SiteContact.name,
-          role: p.SiteContact.role,
-          projects: [p],
-        });
-      continue;
-    }
-    for (const [role, name, id] of [
-      ["Main contractor", p.MainContractor, p.MainContractorId],
-      ["Client", p.Client, p.ClientId],
-    ] as const) {
-      if (!name?.trim()) continue;
-      const key = companyGroupKey(p, role);
-      if (!key) continue;
-      let entry = rows.get(key);
-      if (!entry) {
-        entry = { key, name, role, sourceId: companySourceId(id), projects: [] };
-        rows.set(key, entry);
-      }
-      entry.projects.push(p);
-    }
+    // A person is a project attribution, not an inferred CRM identity.
+    if (p.SiteContact?.name)
+      rows.set(p.Id, {
+        key: p.Id,
+        name: p.SiteContact.name,
+        role: p.SiteContact.role,
+        projects: [p],
+      });
   }
   return Array.from(rows.values());
 }
@@ -75,7 +59,7 @@ const newest = (entry: Entry) =>
     return d && (!value || d > value) ? d : value;
   }, undefined);
 function buyerChecks(entry: Entry) {
-  return entry.projects.filter(p => matchesBuyer(p,"needs_check")).length;
+  return companyBuyerChecks(entry.projects);
 }
 export function Directory({
   team,

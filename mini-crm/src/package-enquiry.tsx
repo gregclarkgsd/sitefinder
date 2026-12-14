@@ -21,7 +21,8 @@ type Context = {
 
 function hold({ project: p, detail, today, pendingUpdate }: Context) {
   if (pendingUpdate) return "Refresh before drafting.";
-  if (p.Contact?.group === "queued")
+  if (p.Contact?.group === "review") return "First contact on hold.";
+  if (p.Contact?.group === "queued" || p.Contact?.queued)
     return "In the queue, not confirmed sent. Review the existing entry.";
   if (p.Contact?.group === "contacted")
     return "Check the last conversation before following up.";
