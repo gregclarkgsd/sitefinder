@@ -60,9 +60,19 @@ do $$ begin
     then raise exception 'Masked project collides with original identifier'; end if;
 end $$;
 
--- Only five boolean review signals may travel alongside the projected
--- fields. Check original call time before backdating the rehearsal.
-alter table pg_temp.masked_rows add column ambiguous_key boolean, add column invalid_call boolean;
+-- Only boolean review signals travel alongside the projected fields.
+-- Check observations before the shift hides future or infinite values.
+-- Planned start, finish, callback and due dates may legitimately be future.
+alter table pg_temp.masked_rows add column ambiguous_key boolean, add column invalid_call boolean,
+  add column invalid_history boolean;
+update pg_temp.masked_rows m set invalid_history=not coalesce(
+  isfinite(p.first_seen_at) and isfinite(p.last_changed_at) and isfinite(p.last_seen_at)
+  and p.first_seen_at<=p.last_changed_at and p.last_changed_at<=p.last_seen_at
+  and p.last_seen_at<=now()
+  and (p.detail_last_checked_at is null or
+    (isfinite(p.detail_last_checked_at) and p.detail_last_checked_at<=now())), false)
+from public.ccs_projects p
+where m.kind='project' and p.project_id=m.payload->>'project_id';
 update pg_temp.masked_rows m set ambiguous_key=r.ambiguous from pg_temp.recovery_ids r
   where m.kind='project' and r.namespace='project' and r.original=m.payload->>'project_id';
 update pg_temp.masked_rows set invalid_call=coalesce(

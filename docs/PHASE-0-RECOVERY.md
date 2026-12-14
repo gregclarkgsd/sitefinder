@@ -10,6 +10,23 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Validate original observation dates · 14 December 2026 21:43 UTC
+
+Disposable recovery only. Before masking, require finite first-seen,
+last-change and last-seen timestamps in that order, no later than the
+transaction snapshot. An optional detail check must also be finite and not
+in the future. This does not restrict planned construction or callback dates.
+Carry the verdict, not the original timestamps. A missing verdict aborts
+the batch. A failed check withholds the project and its dependent rows.
+
+Reproduce with `bash scripts/security/hosted/offline.sh` on PostgreSQL 17.
+Before the fix, shifting tomorrow's observations back restored both
+projects (56 of 70 records held). Afterward each of four cases (future,
+reversed, infinite last seen, future detail check) held 62 of 70 records,
+including the affected project and its five dependants. Both authenticated
+views, independent opt-outs and rollback checked after each. A missing
+verdict stopped the restore. No production extraction or hosted change.
+
 ### Incomplete history and conflicting details · 14 December 2026 21:01 UTC
 
 Local synthetic candidate 8ec244e, not an applied migration. Before the

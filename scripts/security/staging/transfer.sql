@@ -16,6 +16,7 @@ do $$ begin
       or (kind='project')<>(marker_optout is not null)
       or (kind='project')<>(buyer_history is not null)
       or (kind='project')<>(ambiguous_key is not null)
+      or (kind='project')<>(invalid_history is not null)
       or (kind='communication')<>(invalid_call is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
 end $$;
@@ -37,6 +38,9 @@ where kind='project' and ownership is null and hold is null;
 -- replaced. Their competing spellings are detected at source.
 update pg_temp.transfer set hold='ambiguous project key',ownership=null
 where kind='project' and ownership is not null and ambiguous_key;
+
+update pg_temp.transfer set hold='invalid project history',ownership=null
+where kind='project' and ownership is not null and invalid_history;
 
 -- Source blobs and error text can carry unreviewed contact data. Keep the
 -- whole record private until a separately reviewed masking step has run.
