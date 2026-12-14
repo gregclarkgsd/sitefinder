@@ -205,11 +205,11 @@ async function exercise({
   });
   const briefRpc = t => JSON.stringify({
     jsonrpc: "2.0", id: 5, method: "tools/call",
-    params: { name: "get_bd_brief", arguments: {expected_workspace_id: teams[t]} },
+    params: { name: "get_bd_brief", arguments: {expected_workspace_id: teams[t],expected_revision:revision} },
   });
   const taskRpc = t => JSON.stringify({
     jsonrpc: "2.0", id: 6, method: "tools/call",
-    params: { name: "get_task_project_context", arguments: {expected_workspace_id:teams[t],site_ids:["site42","999999","42"]} },
+    params: { name: "get_task_project_context", arguments: {expected_workspace_id:teams[t],expected_revision:revision,site_ids:["site42","999999","42"]} },
   });
   const client = (accessToken) =>
     createClient(url, key, {
@@ -344,7 +344,7 @@ async function exercise({
       assert.equal(feed.role, i === 2 ? "viewer" : "admin");
       if (buyers) {
         if (candidateBase) await agentConversation(candidateBase,session.access_token,teams[t],t,feed.role);
-        await checkBuyerSearch(t, feed, request);
+        await checkBuyerSearch(t, feed, request,revision);
         continue;
       }
       assert.equal(feed.projects.length, 1);
@@ -359,7 +359,7 @@ async function exercise({
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const identity = await request(t, "/mcp", 200, identityRpc);
         assert.deepEqual(JSON.parse(identity.result.content[0].text), {
-          workspace_id:teams[t], role:feed.role,
+          workspace_id:teams[t], role:feed.role, staging_revision:revision,
           workspace_name:t ? "Birch Roofing (synthetic)" : "Alder Finishes (synthetic)",
         });
         for(const wrong of [briefRpc(1-t),taskRpc(1-t)]) {
@@ -374,6 +374,13 @@ async function exercise({
         assert.ok(!text.includes(names[1-t]));
         assert.doesNotMatch(text, /@|gmail_message_id|Alder review|Birch review/i);
         const brief = JSON.parse(text);
+        assert.equal(brief.staging_revision,revision);
+        const stale = JSON.parse(briefRpc(t));
+        stale.params.arguments.expected_revision=(revision[0]==='a'?'b':'a').repeat(40);
+        const rejected=(await request(t,"/mcp",200,JSON.stringify(stale))).result;
+        assert.equal(rejected.isError,true);
+        assert.match(rejected.content[0].text,/release changed/);
+        assert.doesNotMatch(rejected.content[0].text,/Alder|Birch/);
         assert.equal(brief.workspace_id,teams[t]);
         assert.equal(brief.new_since, i === 2 ? "7" : "review");
         assert.equal(brief.captured_at, receipt.capturedAt);
@@ -383,7 +390,7 @@ async function exercise({
         assert.equal(brief.daily_review.total, t);
         const daily = brief.daily_review.search_projects;
         assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
-        assert.deepEqual(daily,{expected_workspace_id:teams[t],daily_review:worklist.action_due_by,
+        assert.deepEqual(daily,{expected_workspace_id:teams[t],expected_revision:revision,daily_review:worklist.action_due_by,
           daily_review_digest:daily.daily_review_digest});
         const fromApi = await request(t,'/api/projects?daily_review='+daily.daily_review);
         assert.deepEqual(fromApi.projects.map(p=>p.Name),t ? [names[t]] : []);
@@ -418,7 +425,7 @@ async function exercise({
         else {
           assert.equal(others.total,0);
           assert.deepEqual(others.search_all_including_current,{
-            expected_workspace_id:teams[t],main_contractor_id:context.results[0].main_contractor_id,
+            expected_workspace_id:teams[t],expected_revision:revision,main_contractor_id:context.results[0].main_contractor_id,
           });
         }
         const preparation = context.call_preparation_by_site['42'];
@@ -576,6 +583,7 @@ async function exercise({
       if (catchup) {
         const lookup=JSON.parse(detailRpc);
         lookup.params.arguments.expected_workspace_id=teams[t];
+        lookup.params.arguments.expected_revision=revision;
         const reply = await request(t,"/mcp",200,JSON.stringify(lookup));
         const detail = JSON.parse(reply.result.content[0].text);
         const listed = result.projects[0];

@@ -878,7 +878,7 @@ app.all('/mcp', validateMcpOrigin, requireSiteFinderAuth, async (req, res) => {
     });
   }
 
-  const client = createSiteFinderClient(`http://127.0.0.1:${PORT}`, req.siteFinderToken, req.workspace?.id);
+  const client = createSiteFinderClient(`http://127.0.0.1:${PORT}`, req.siteFinderToken, req.workspace?.id, stagingRevision);
   const server = createSiteFinderMcpServer({ client, publicOrigin:siteFinderOrigin });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

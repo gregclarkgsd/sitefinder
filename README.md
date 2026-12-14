@@ -46,10 +46,15 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    have different IDs. If unsure, stop; a name alone is not a link. Carry
    that ID as `expected_workspace_id` throughout this briefing. It can
    reject a changed connection, never select or authorise a workspace.
+   When the identity also returns `staging_revision`, include its full
+   value as `expected_revision` on **every** subsequent call, including
+   the example below. The staging brief and linked tasks require it.
+   If the version changes, disappears or is rejected, discard the
+   unfinished briefing, reconnect, rediscover tools and verify identity.
 2. From each linked Project in the same organisation, read the exact
    `ccs_site_id` as text. Keep unlinked tasks in place for manual review.
    Never guess a match from a name, address or a CRM record ID.
-3. Call `get_task_project_context` with those IDs, e.g.
+3. Call `get_task_project_context` with those IDs, e.g. for an unversioned workspace:
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
    Results preserve order and repeats. A missing match is unresolved,

@@ -34,9 +34,17 @@ export function conversationLookup(siteId) {
   };
 }
 
+function searchScope(feed) {
+  return {
+    expected_workspace_id:feed.workspace,
+    ...(feed.stagingRevision ? {expected_revision:feed.stagingRevision} : {}),
+  };
+}
+
 // A CRM task may concern an older job, including one outside the discovery
 // window. Match exact site keys only and never infer a CRM relationship.
-export function taskProjectContext({projects, lastImport, source, workspace}, siteIds) {
+export function taskProjectContext(feed, siteIds) {
+  const {projects, lastImport, source} = feed;
   const today = londonDay(Date.now());
   if (registerCoverage(projects).missingHistory)
     throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
@@ -73,7 +81,7 @@ export function taskProjectContext({projects, lastImport, source, workspace}, si
         needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
         package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
       })),
-      search_all_including_current:{expected_workspace_id:workspace,main_contractor_id:firm},
+      search_all_including_current:{...searchScope(feed),main_contractor_id:firm},
     };
   };
   return {
@@ -117,7 +125,7 @@ function shortlist(matches, limit, cursor, scope) {
 // This is a change detector, never authority to read a workspace.
 export function dailyReviewDigest(feed, today, rows) {
   const hash = createHash('sha256').update(JSON.stringify([
-    feed.workspace, today, feed.lastImport?.capturedAt,
+    feed.workspace, today, feed.lastImport?.capturedAt, feed.stagingRevision,
   ]));
   for (const {project,review} of rows)
     hash.update(JSON.stringify([summary(project,today),review]));
@@ -134,7 +142,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Refresh before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
   const list = (filters, rows, order = newestFirst) => ({
-    search_projects: {expected_workspace_id:feed.workspace,...filters},
+    search_projects: {...searchScope(feed),...filters},
     total: rows.length,
     examples: rows.sort(order).slice(0,limit).map(p => summary(p,today)),
   });
@@ -143,7 +151,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
   const ranked = priorities && shortlist(
     rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
-    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities]);
+    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision]);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
@@ -165,7 +173,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
     daily_review: {
-      search_projects:{expected_workspace_id:feed.workspace, daily_review:today,
+      search_projects:{...searchScope(feed), daily_review:today,
         daily_review_digest:dailyReviewDigest(feed,today,daily)},
       total:daily.length,
       examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review})),

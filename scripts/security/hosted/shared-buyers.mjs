@@ -27,7 +27,7 @@ export async function checkBuyerHistory(reader, active, selected, teams) {
   }
 }
 
-export async function checkBuyerSearch(t, feed, request) {
+export async function checkBuyerSearch(t, feed, request, revision) {
   const held = String(43 + t),
     fresh = String(44 - t);
   const yard = (n) => ["Alder", "Birch"][t] + " Yard " + n;
@@ -55,8 +55,10 @@ export async function checkBuyerSearch(t, feed, request) {
   assert.equal(identity.workspace_id,feed.workspace);
   assert.equal(identity.role,feed.role);
   const expected_workspace_id=identity.workspace_id;
+  assert.equal(identity.staging_revision,revision);
+  const scope={expected_workspace_id,expected_revision:revision};
   const context=await call("get_task_project_context",{
-    expected_workspace_id, site_ids:[held,"45",fresh,held],
+    ...scope, site_ids:[held,"45",fresh,held],
   });
   assert.equal(context.workspace_id,feed.workspace);
   const [check,inactive,available,again]=context.results;
@@ -70,7 +72,7 @@ export async function checkBuyerSearch(t, feed, request) {
   assert.equal(available.project,yard(fresh));
   assert.equal(available.contact,"No contact logged");
   assert.equal(available.needs_review,false);
-  const brief=await call("get_bd_brief",{expected_workspace_id,new_since:"7"});
+  const brief=await call("get_bd_brief",{...scope,new_since:"7"});
   assert.equal(brief.workspace_id,feed.workspace);
   assert.deepEqual(brief.review.examples.map(p=>p.site_id),[held]);
   assert.equal(brief.do_not_contact.total,0);
@@ -84,7 +86,7 @@ export async function checkBuyerSearch(t, feed, request) {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "get_project", arguments: { site_id: id, expected_workspace_id } },
+      params: { name: "get_project", arguments: { site_id: id, ...scope } },
     };
     const detail = await request(t, "/api/projects/" + id);
     const reply = await request(t, "/mcp", 200, JSON.stringify(query));
@@ -191,7 +193,7 @@ export async function agentConversation(base, token, team, t, role, version) {
     }
     const identity=await call("get_workspace_context",{});
     assert.equal(identity.role,role);
-    const args={expected_workspace_id:identity.workspace_id};
+    const args={expected_workspace_id:identity.workspace_id,expected_revision:identity.staging_revision};
     const status=await call("sitefinder_status",args);
     assert.equal(status.sitefinder_url,base);
     assert.equal(status.active_projects,3);

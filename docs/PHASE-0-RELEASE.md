@@ -11,6 +11,24 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 19:57 UTC · Agent continuity across releases (local)
+
+The old agent accepted both a changed API release and an earlier build's
+shortlist cursor. The local candidate requires the identity revision on
+versioned task and BD brief calls. Other lookups validate it when supplied.
+Daily digests and shortlist cursors include the revision. The persisted
+stdio client refuses further reads on a version change until reconnected.
+A previous server may ignore new fields, so the caller must still reject a
+missing revision on rollback. A version never grants access.
+
+Node 22: `npm test` (213 passed), `SF_STANDARD_UI=1 npm run build:workspace`
+and [HTTP rehearsal](../scripts/security/hosted/README.md#agent-release-checks--no-hosted-login)
+passed. Both teams, seven downstream tools, stale requests denied before
+project reads. Real local HTTP and SDK; synthetic Auth and PostgREST only.
+Docker Desktop was stopped. No new Docker, live provider or hosted run.
+PR #25 and staging still at b8466eb. Recheck the candidate, shared buyer
+holds and cleanup after deployment approval. **Production HOLD.**
+
 ## 14 December 2026 · 19:38 UTC · Agent worklists deployed
 
 [PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [4 checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49363941516) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg3mldg1s2s73d5e82g).

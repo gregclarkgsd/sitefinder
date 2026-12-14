@@ -682,6 +682,72 @@ test('workspace briefing works without a CRM and never defaults to the legacy te
   assert.equal(JSON.parse(result.content[0].text).new_projects.total,0);
 });
 
+test('agent verifies the release before every follow-up tool for each contractor',async t=>{
+  const revision='a'.repeat(40);
+  for (const n of [1,2]) {
+    const workspace='20000000-0000-4000-8000-00000000000'+n;
+    const job={Id:'42',Name:'Private '+n,MainContractorId:n,FirstSeenAt:'2026-01-01T00:00:00Z',
+      DiscoveredAfterBaseline:true,Contact:{group:'none',label:'No contact logged'}};
+    let reads=0;
+    const client={workspace:true,workspaceId:workspace,revision,
+      identity:async()=>({workspace_id:workspace,role:'viewer'}),
+      listProjects:async()=>{reads++;return {workspace,projects:[job]}},
+      getProject:async()=>{reads++;return job},health:async()=>({ok:true})};
+    const server=createSiteFinderMcpServer({client});
+    const agent=new Client({name:'versioned',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const call=(name,args)=>agent.callTool({name,arguments:args});
+    const identity=JSON.parse((await call('get_workspace_context',{})).content[0].text);
+    assert.equal(identity.staging_revision,revision);
+    const scope={expected_workspace_id:workspace,expected_revision:identity.staging_revision};
+    for (const [name,params] of Object.entries({
+      get_task_project_context:{site_ids:['42']},get_project:{site_id:'42'},get_bd_brief:{},
+      list_locations:{},list_contractors:{},sitefinder_status:{},search_projects:{},
+    })) {
+      const before=reads;
+      const refused=await call(name,{...scope,...params,expected_revision:'b'.repeat(40)});
+      assert.equal(refused.isError,true,name);
+      assert.match(refused.content[0].text,/reconnect/);
+      assert.doesNotMatch(refused.content[0].text,/Private/);
+      assert.equal(reads,before);
+      const result=await call(name,{...scope,...params});
+      assert.ok(!result.isError,result.content[0].text);
+      const data=JSON.parse(result.content[0].text);
+      assert.equal(data.staging_revision,revision);
+      if (name==='get_bd_brief') {
+        assert.equal(data.daily_review.search_projects.expected_revision,revision);
+        assert.equal(data.new_projects.search_projects.expected_revision,revision);
+      }
+      if (name==='get_task_project_context')
+        assert.equal(data.other_jobs_by_site['42'].search_all_including_current.expected_revision,revision);
+    }
+  }
+});
+
+test('workspace MCP stops on changed or missing staging revision and requires reconnection',async t=>{
+  const first='a'.repeat(40);
+  let revision;
+  let sent;
+  t.mock.method(globalThis,'fetch',async (url,{headers})=>{
+    sent=headers['X-SiteFinder-Revision'];
+    if (revision==='conflict') return new Response(null,{status:409});
+    return Response.json({workspace:a,projects:[]},{headers:revision?{'X-SiteFinder-Revision':revision}:{}});
+  });
+  for (const [before,after] of [[first,'b'.repeat(40)],[first,null],[null,first],[first,'conflict'],[first,'invalid']]) {
+    const client=createSiteFinderClient('https://fixture.invalid','session',a);
+    revision=before;
+    await client.identity();
+    revision=after;
+    await assert.rejects(client.listProjects(),/reconnect/i);
+    assert.equal(sent,before??undefined);
+    revision=before;
+    await assert.rejects(client.getProject('42'),/reconnect/i);
+  }
+});
+
 test('MCP passes workspace and user credentials on each lookup, refuses redirects',async t=>{
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,options)=>{

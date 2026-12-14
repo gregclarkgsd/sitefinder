@@ -162,6 +162,15 @@ test('page a large shortlist without losing jobs or mixing contractors on a matc
   const options={priorities:[{location:'West'},{location:'East'}],limit:10};
   const page=(shortlist_cursor,source=feed)=>bdBrief(source,{...options,shortlist_cursor}).new_business_shortlist;
   const first=page();
+  const staged={...feed,stagingRevision:'a'.repeat(40)};
+  const changed={...feed,stagingRevision:'b'.repeat(40)};
+  const stagedCursor=page(null,staged).next_cursor;
+  assert.throws(()=>page(stagedCursor,changed),/restart/i);
+  assert.throws(()=>page(stagedCursor,feed),/restart/i);
+  assert.throws(()=>page(first.next_cursor,staged),/restart/i);
+  const daily=source=>bdBrief(source,options).daily_review.search_projects.daily_review_digest;
+  assert.notEqual(daily(staged),daily(changed));
+  assert.notEqual(daily(staged),daily(feed));
   assert.throws(()=>page(first.next_cursor,{...feed,workspace:'Birch'}),/restart/i);
   assert.throws(()=>page(first.next_cursor,{...feed,lastImport:null}),/restart/i);
   const ids=[];

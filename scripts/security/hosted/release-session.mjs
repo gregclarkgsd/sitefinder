@@ -1,0 +1,116 @@
+// Real read-only HTTP routes and MCP transport. Synthetic Auth and PostgREST
+// replies only; the sole allowed network destination is this loopback port.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {loadRoutes} from './local-api.mjs';
+import {stageURL} from './prepare.mjs';
+
+const revision='a'.repeat(40),old='b'.repeat(40);
+const url=stageURL('ezkqrrufvstfvbtrdjao');
+const teams=[1,2].map(n=>'20000000-0000-4000-8000-00000000000'+n);
+const now=new Date(Date.now()-10000).toISOString();
+const server=createServer();
+const request=globalThis.fetch;
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const port=String(server.address().port);
+const base='http://127.0.0.1:'+port;
+let mode='normal',reads=0;
+globalThis.fetch=async(input,init)=>{
+  const {origin,pathname,searchParams}=new URL(input.url??input);
+  const headers=new Headers(init?.headers??input.headers);
+  if(origin===base){
+    const internal=pathname.startsWith('/api/');
+    if(internal){
+      assert.equal(headers.get('x-sitefinder-revision'),revision);
+      reads++;
+    }
+    const response=await request(input,{...init,redirect:'error'});
+    if(internal && mode!=='normal'){
+      const altered=new Headers(response.headers);
+      if(mode==='missing')altered.delete('x-sitefinder-revision');
+      else altered.set('x-sitefinder-revision',old);
+      return new Response(response.body,{status:response.status,headers:altered});
+    }
+    return response;
+  }
+  assert.equal(origin,url);
+  assert.equal(headers.get('authorization'),'Bearer fictional');
+  assert.equal(init?.method??'GET','GET');
+  if(pathname==='/auth/v1/user')
+    return Response.json({id:'10000000-0000-4000-8000-000000000001',is_anonymous:false});
+  const team=teams.find(id=>searchParams.get(pathname==='/rest/v1/tenants'?'id':'tenant_id')==='eq.'+id);
+  assert.ok(team);
+  const name=team===teams[0]?'Alder':'Birch';
+  const rows=data=>Response.json(data.map(row=>({...row,tenant_id:team})),{
+    headers:{'Content-Range':data.length?'0-'+(data.length-1)+'/'+data.length:'*/0'}});
+  switch(pathname){
+    case '/rest/v1/tenants':return rows([{id:team,name}]);
+    case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
+    case '/rest/v1/ccs_projects':return rows([{project_id:'site42',first_seen_at:now,
+      discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
+      source_data:{Name:name+' Works',MainContractorId:7},package:null}]);
+    case '/rest/v1/lead_tracking':
+    case '/rest/v1/outreach_leads':
+    case '/rest/v1/outreach_suppressions':
+    case '/rest/v1/outreach_communications':return rows([]);
+    default:throw Error('Unexpected fixture request');
+  }
+};
+try {
+  server.on('request',await loadRoutes({
+    PORT:port,SITEFINDER_URL:base,SITEFINDER_LOOPBACK:'enabled',
+    SITEFINDER_ACCESS_MODE:'workspace',SITEFINDER_WORKSPACE_UI:'enabled',
+    SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_STAGING_REVISION:revision,
+    VITE_SUPABASE_URL:url,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',
+  }));
+  for(const team of teams){
+    const client=new Client({name:'synthetic-release',version:'1'});
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL('/mcp',base),{
+        requestInit:{headers:{Authorization:'Bearer fictional','X-SiteFinder-Workspace':team}},
+      }));
+      const call=(name,args)=>client.callTool({name,arguments:args});
+      const read=async(name,args)=>{
+        const result=await call(name,args);
+        assert.ok(!result.isError,result.content[0].text);
+        const data=JSON.parse(result.content[0].text);
+        assert.equal(data.workspace_id,team);
+        assert.equal(data.staging_revision,revision);
+        return data;
+      };
+      const identity=await read('get_workspace_context',{});
+      const scope={expected_workspace_id:team,expected_revision:identity.staging_revision};
+      const brief=await read('get_bd_brief',scope);
+      await read('search_projects',brief.daily_review.search_projects);
+      const tasks=await read('get_task_project_context',{...scope,site_ids:['42']});
+      assert.equal(tasks.results[0].project,identity.workspace_name+' Works');
+      const before=reads;
+      for(const name of ['get_bd_brief','get_task_project_context']){
+        const result=await call(name,{expected_workspace_id:team,...(name==='get_task_project_context'?{site_ids:['42']}:{})});
+        assert.equal(result.isError,true);
+        assert.match(result.content[0].text,/expected_revision/);
+        assert.equal(reads,before);
+      }
+      for(const state of ['stale','missing','changed']){
+        mode=state==='stale'?'normal':state;
+        const result=await call('get_bd_brief',{...scope,expected_revision:state==='stale'?old:revision});
+        assert.equal(result.isError,true);
+        assert.match(result.content[0].text,/release changed/);
+        assert.doesNotMatch(result.content[0].text,/Alder|Birch/);
+        if(state==='stale')assert.equal(reads,before);
+      }
+      mode='normal';
+      assert.equal(reads,before+2);
+      await read('sitefinder_status',scope);
+      console.log('PASS release continuity and older API response rejection:',identity.workspace_name);
+    } finally {await client.close();}
+  }
+} finally {
+  globalThis.fetch=request;
+  server.close();
+  server.closeAllConnections();
+}

@@ -20,6 +20,18 @@ recreates the old account check and exercises the guarded upgrade before
 worker binding. Keep the previous body for comparison only; don't restore
 an account rule that permits an unbounded confirmation date.
 
+## Agent release checks · no hosted login
+
+After the standard workspace build, run
+`node scripts/security/hosted/release-session.mjs`. The real workspace
+HTTP routes and SDK use a disposable loopback listener. Auth, memberships,
+register rows and API version changes are simulated. Both fictional teams
+must reject missing and old pins on briefings and reject missing or
+changed response versions. No database, Docker or Render connection.
+This does not replace the hosted checks below. The current verifier expects
+a server with revision-aware agent tools; use the matching verifier from
+the prior commit when checking a rollback to an older server.
+
 ## Open tabs during deployment · disposable fixture only
 
 Run `SF_STANDARD_UI=1 npm run build:workspace`, then
