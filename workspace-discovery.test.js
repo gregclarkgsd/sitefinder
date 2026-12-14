@@ -444,6 +444,21 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.sitefinder_reviews_due.total,2);
     assert.equal(morning.daily_review.total,2);
     assert.deepEqual(morning.daily_review.examples.map(p=>p.site_id),['45']);
+    const daily=morning.daily_review.search_projects;
+    assert.deepEqual(daily,{expected_workspace_id:id,daily_review:'2026-07-03'});
+    const page=JSON.parse((await search({...daily,offset:1,limit:1})).content[0].text);
+    assert.equal(page.total_matches,2);
+    assert.equal(page.returned,1);
+    assert.equal(page.projects[0].site_id,'44');
+    const dates=await api({daily_review:daily.daily_review});
+    assert.deepEqual(dates.projects.map(p=>p.Id),['site45','site44']);
+    assert.deepEqual(page.projects[0].daily_review,dates.projects[1].DailyReview);
+    assert.deepEqual(page.projects[0].daily_review.reasons,[{day:'2026-07-03',label:'Team action'}]);
+    assert.ok((await search({daily_review:daily.daily_review})).isError);
+    assert.ok((await search({...daily,expected_workspace_id:teams[1-i]})).isError);
+    assert.ok((await search({...daily,daily_review:'2026-07-02'})).isError);
+    await api({daily_review:'2026-07-02'},409);
+    await api({daily_review:'wat'},400);
     assert.equal(morning.sitefinder_reviews_due.examples[0].site_id,'45');
     assert.equal(morning.sitefinder_reviews_due.examples[0].sitefinder_review.label,'Team action');
     assert.equal(morning.buyer_checks,null);
@@ -555,6 +570,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await api(checks,503,withPackages);
     await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);
+    await api({daily_review:daily.daily_review},503);
+    assert.ok((await search(daily)).isError);
     for(const contact of ['other_job','do_not_contact']) {
       await api({contact},503);
       assert.ok((await search({contact})).isError);

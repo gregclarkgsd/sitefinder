@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { bdBrief, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -242,6 +242,7 @@ export function createSiteFinderMcpServer(options = {}) {
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
+        daily_review: z.string().date().optional().describe('Use the London date and expected_workspace_id from get_bd_brief.daily_review.search_projects. One row per project with due internal actions or quote reviews, earliest day first. Keep holds; not permission to contact.'),
         missing_site_contact: z.boolean().optional().describe('Exclude closed sites. True for a contact gap (including unverified sites), false for a named contact.'),
         site_check_needed: z.boolean().optional().describe('True for nonclosed sites without a confirmed check, including details older than the latest workspace snapshot'),
         site_role: z.string().trim().min(1).max(120).optional().describe('Partial site contact job title'),
@@ -267,6 +268,7 @@ export function createSiteFinderMcpServer(options = {}) {
     expected_workspace_id,
     location,
     site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
+    daily_review,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
@@ -277,6 +279,7 @@ export function createSiteFinderMcpServer(options = {}) {
   }) => {
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
+      if (daily_review && !expected_workspace_id) throw Error('Daily review requires a verified workspace.');
       const feed = await readRegister(expected_workspace_id);
       const related = client.workspace ? contractorHistory(feed.projects) : null;
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
@@ -288,9 +291,9 @@ export function createSiteFinderMcpServer(options = {}) {
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
       const discovery = {new_since,seen_from,seen_to,contact,contractor,location,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
-      const issue = coverage && discoveryIssue(discovery,feed.lastImport,coverage);
-      if (issue) throw Error(issue);
       const today = londonDay(Date.now());
+      const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
+      if (issue) throw Error(issue);
       const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today,related);
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
@@ -314,9 +317,12 @@ export function createSiteFinderMcpServer(options = {}) {
           && inDateRange(project.SiteStartDate, startFrom, startTo)
           && inDateRange(project.SiteEndDate, completionFrom, completionTo);
       });
-      if (client.workspace) {
+      const daily = daily_review ? dailyReviewRows(matches, today) : null;
+      if (client.workspace && !daily) {
         matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : newestFirst);
       }
+      const total = daily ? daily.length : matches.length;
+      const present = project=>publicProject(project,client.workspace,related?.get(project.Id),today);
       return textResult({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
@@ -328,10 +334,12 @@ export function createSiteFinderMcpServer(options = {}) {
           },
         } : {}),
         feed_stale: feed.stale ?? null,
-        total_matches: matches.length,
+        total_matches: total,
         offset,
-        returned: Math.min(limit, Math.max(0, matches.length - offset)),
-        projects: matches.slice(offset, offset + limit).map(project=>publicProject(project,client.workspace,related?.get(project.Id),today)),
+        returned: Math.min(limit, Math.max(0, total - offset)),
+        projects: daily ? daily.slice(offset, offset + limit).map(({project,review})=>({
+          ...present(project), daily_review:review,
+        })) : matches.slice(offset, offset + limit).map(present),
       });
     } catch (error) {
       return errorResult(error);

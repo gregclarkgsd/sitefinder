@@ -122,6 +122,13 @@ export function dailyReview(project, today) {
   return {day:reasons[0].day, reasons};
 }
 
+export function dailyReviewRows(projects, today) {
+  return projects.flatMap(project => {
+    const review = dailyReview(project, today);
+    return review ? [{project, review}] : [];
+  }).sort((a,b) => a.review.day.localeCompare(b.review.day) || newestFirst(a.project,b.project));
+}
+
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {

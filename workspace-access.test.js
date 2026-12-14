@@ -33,7 +33,8 @@ test('workspace agent orders quote reviews before paging and reports history out
     const projects = [null,'2026-07-03T10:00:00Z','2026-07-01T23:00:00Z','2026-07-01T22:59:59Z']
       .map((at,i)=>({Id:String(42+i),Name:team+' '+i,
         Contact:{group:'review',label:'Do not contact',quoteReview:at?{at}:{source:'package',at}}}));
-    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
+    const workspace='20000000-0000-4000-8000-00000000000'+(team==='Alder'?1:2);
+    const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,listProjects:async()=>({projects,workspace})}});
     const agent=new Client({name:'quotes',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
     t.after(async()=>{await agent.close();await server.close()});
@@ -53,6 +54,19 @@ test('workspace agent orders quote reviews before paging and reports history out
     assert.equal(page.total_matches,4);
     assert.equal(page.projects[0].quote_review.team_date,'2026-07-02');
     assert.equal(page.projects[0].quote_review.timing,'Today');
+    const daily=async offset=>agent.callTool({name:'search_projects',arguments:{
+      expected_workspace_id:workspace,daily_review:'2026-07-02',limit:1,offset,
+    }});
+    for(const [offset,site] of ['45','44'].entries()){
+      const result=JSON.parse((await daily(offset)).content[0].text);
+      assert.equal(result.total_matches,2);
+      assert.equal(result.returned,1);
+      const [row]=result.projects;
+      assert.equal(row.site_id,site);
+      assert.ok(row.project_name.startsWith(team) && row.needs_review && !row.next_action);
+      assert.deepEqual(row.daily_review.reasons,[{label:'Quote review',day:row.quote_review.team_date}]);
+    }
+    assert.deepEqual(JSON.parse((await daily(2)).content[0].text).projects,[]);
     assert.ok((await call('invalid')).isError);
     for(const contact of [undefined,{group:'review',label:'History unavailable'}]){
       projects[0].Contact=contact;

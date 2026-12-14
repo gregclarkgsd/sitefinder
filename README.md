@@ -79,8 +79,13 @@ total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue on the individual worklists. Lists overlap;
 never add the totals. Use **Daily review** in the register or `daily_review`
 in the brief for a distinct count of projects with dated actions or quotes
-due. One site can have both reasons. Open the two source lists for the
-full breakdown. Keep holds visible and CRM tasks separate.
+due. One site can have both reasons. When the brief includes
+`daily_review.search_projects`, pass those arguments unchanged to
+`search_projects` with a `limit` and `offset`. Advance by the returned count.
+Keep the verified workspace and London day; refresh the brief if the day
+or register changes. Pages are live reads, not a frozen snapshot. On older
+builds open the two source lists and group by site within the workspace.
+Keep holds visible and CRM tasks separate.
 
 For a separate research shortlist, pass optional `priorities` to
 `get_bd_brief`, e.g. `[{"main_contractor_id":"42","location":"North"},{"client_id":"17"}]`

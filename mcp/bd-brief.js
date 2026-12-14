@@ -1,6 +1,6 @@
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, dailyReview, rankOpportunities,
+  callPreparation, dailyReviewRows, rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -85,10 +85,7 @@ export function bdBrief(feed, {new_since, limit, priorities}) {
   const ranked = priorities && shortlist(rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
-  const daily = projects.flatMap(project => {
-    const review = dailyReview(project, today);
-    return review ? [{project, review}] : [];
-  }).sort((a,b) => a.review.day.localeCompare(b.review.day) || newestFirst(a.project,b.project));
+  const daily = dailyReviewRows(projects, today);
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
@@ -107,6 +104,7 @@ export function bdBrief(feed, {new_since, limit, priorities}) {
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
     daily_review: {
+      search_projects:{expected_workspace_id:feed.workspace, daily_review:today},
       total:daily.length,
       examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review})),
       guidance:'Distinct sites from sitefinder_reviews_due and quotes_due, not extra tasks. Internal checks only. Keep contact holds and verify ownership and callbacks in team records.',

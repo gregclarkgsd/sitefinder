@@ -13,11 +13,14 @@ export const discoveryQuery = z.object({
   exact_match:z.enum(['true','false']).optional().transform(v=>v==='true'),
   contact:z.enum(contactGroups).optional(),
   action_due_by:z.iso.date().optional(),
+  daily_review:z.iso.date().optional(),
   related_activity:z.literal('true').optional(),
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
 
-export function discoveryIssue({new_since,contact,action_due_by,related_activity},receipt,coverage) {
-  if ((contact || action_due_by || related_activity) && coverage.missingHistory)
+export function discoveryIssue({new_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
+  if (daily_review && daily_review !== today)
+    return 'Daily review date changed. Refresh the briefing before continuing.';
+  if ((contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
     return 'Contact history unavailable. Refresh before filtering.';
   if (new_since !== 'review') return;
   if (!Number.isFinite(Date.parse(receipt?.reviewedThrough)))
