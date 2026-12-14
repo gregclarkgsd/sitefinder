@@ -11,6 +11,19 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · Staging candidate, not production clearance
+
+- The staging release keeps the existing GitHub workflow unchanged.
+  The CI change at a9e46ca is deferred: the publishing identity lacks
+  workflow permission. Runtime pins and the lockfile are included;
+  frozen verification below was local, not a required CI step.
+- ffed268 on loopback with hosted synthetic Supabase passed both
+  reconnect directions, including revocation with a private file in
+  flight. The retained workspace stayed usable. Both runs finished
+  with two local markers and no foreign markers per contractor.
+  Restored four memberships; no active workers, sessions or open runs.
+  This does not verify Render, deployed Edge handlers or live providers.
+
 ## 14 December 2026 · 21:22 UTC · Returning sites and Edge dependencies
 
 - fc5cbec: the same inactive site returned unchanged in both fictional
