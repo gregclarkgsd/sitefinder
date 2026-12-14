@@ -53,13 +53,39 @@ try {
         assert.equal(await button(job).count(),0);
         assert.equal(await button(other).count(),0);
         assert.equal(await page.getByRole('table').locator('tbody tr').count(),team.startsWith('Alder')?3:1);
+        const impact='This clears both lists: 2 new and '+(team.startsWith('Alder')?3:1)+' updated since your review.';
+        await page.getByText(impact,{exact:true}).waitFor();
+        let confirmation;
+        page.once('dialog',async dialog=>{
+          confirmation=dialog.message();
+          await dialog.dismiss();
+        });
+        await review.click();
+        assert.ok(confirmation.includes(impact));
         await arrivals.click();
         await button(job).waitFor();
+        await page.getByText(impact,{exact:true}).waitFor();
         page.once('dialog',dialog=>dialog.accept());
         await review.click();
         await page.getByText(/No new projects since your review/).waitFor();
         await updated.click();
         await page.getByText(/No matching projects/).waitFor();
+        // Emulate a workspace with an existing review but incomplete source history.
+        const fault=await page.addInitScript(() => {
+          const json=Response.json.bind(Response);
+          Response.json=(body,init)=>{
+            if(body?.projects?.length && body.lastImport?.reviewedThrough)
+              delete body.projects[0].LastChangedAt;
+            return json(body,init);
+          };
+        });
+        await page.reload();
+        await fault.dispose();
+        await page.getByRole('radio',{name:role}).check();
+        await button(team).click();
+        await button(job).waitFor();
+        await page.getByText(/Refresh before marking reviewed/).waitFor();
+        assert.equal(await review.count(),0);
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(failures,[]);

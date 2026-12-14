@@ -105,20 +105,26 @@ function ImportSummary({
   receipt,
   team,
   allowReview,
+  reviewCounts,
   reload,
 }: {
   receipt?: ImportReceipt;
   team: Team;
   allowReview: boolean;
+  reviewCounts: { added: number; updated: number } | null;
   reload: () => void;
 }) {
   const request = useRef<AbortController | null>(null);
   const [saving, save] = useState(false);
   const [notice, notify] = useState("");
+  const incomplete = !!receipt?.reviewedThrough && !reviewCounts;
+  const impact = reviewCounts
+    ? `This clears both lists: ${reviewCounts.added} new and ${reviewCounts.updated} updated since your review.`
+    : "This sets your first review point for both lists.";
   useEffect(() => () => request.current?.abort(), []);
   async function mark() {
     if (
-      !allowReview ||
+      !allowReview || incomplete ||
       !team.markReviewed ||
       !receipt ||
       request.current ||
@@ -127,7 +133,7 @@ function ImportSummary({
           team.name +
           " as reviewed through " +
           stamp.format(Date.parse(receipt.importedAt)) +
-          "? This advances both your new and updated project lists. Only your own view changes.",
+          "? " + impact + " Only your own view changes.",
       )
     )
       return;
@@ -183,14 +189,21 @@ function ImportSummary({
               : "No personal review yet"}
           </span>
           {allowReview && receipt.reviewedThrough !== receipt.importedAt && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={saving || !!notice}
-              onClick={mark}
-            >
-              {saving ? "Saving…" : "Mark reviewed"}
-            </Button>
+            incomplete ? (
+              <span role="status">Update history is incomplete. Refresh before marking reviewed.</span>
+            ) : (
+              <>
+                <span>{impact}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving || !!notice}
+                  onClick={mark}
+                >
+                  {saving ? "Saving…" : "Mark reviewed"}
+                </Button>
+              </>
+            )
           )}
           {notice && <span role="alert">{notice}</span>}
         </>
@@ -1070,7 +1083,7 @@ function Board({
             />
           ) : section === "Shortlist" ? (
             <>
-              <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} />
+              <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} reviewCounts={null} />
               <Shortlist projects={projects} cutoff={cutoff} today={today} query={query}
                 pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
             </>
@@ -1201,6 +1214,10 @@ function Board({
                 receipt={receipt}
                 team={team}
                 reload={reload}
+                reviewCounts={canCheckChanges ? {
+                  added: groups["Since my review"].length,
+                  updated: groups["Updated since my review"].length,
+                } : null}
                 allowReview={Boolean(
                   !stagingLabel &&
                   team.markReviewed &&
@@ -1216,6 +1233,8 @@ function Board({
                   (view === "All projects" ||
                     (view === "Since my review" &&
                       !!cutoff &&
+                      contactFilter === "all") ||
+                    (updates &&
                       contactFilter === "all")) &&
                   projects.length &&
                   !coverage.missingDiscovery &&
@@ -1283,7 +1302,9 @@ function Board({
                   <span className="muted">
                     {reviewHolds
                       ? "Check who is handling the conversation before chasing. Do not contact restrictions still apply."
-                      : "First seen after the initial import. Contacted, In queue and Needs review can overlap."}
+                      : updates
+                        ? "Contacted, In queue and Needs review can overlap. Check existing conversations first."
+                        : "First seen after the initial import. Contacted, In queue and Needs review can overlap."}
                   </span>
                 </div>
               )}
