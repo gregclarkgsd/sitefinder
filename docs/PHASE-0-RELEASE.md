@@ -11,6 +11,22 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 21:01 UTC · Local recovery and import fixes
+
+- GitHub PR #25 at cd8268d: all four checks successful. Render staging
+  `/health` still reported b8466eb. No deployment evidence for cd8268d or
+  later commits. Recheck the exact revision before the two hosted runs.
+- 7ef153e: disabled client session persistence and background refresh in
+  request-scoped Edge handlers. Six tests reported leaked refresh timers
+  on Deno 2.5.6 before the fix; CI runtime 2.8.1 already passed. Both
+  now pass 13/13: `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+  (add `--no-check` on 2.5.6). No lock change. Docker daemon unavailable;
+  container-based PostgREST handler rehearsal not rerun.
+- 8ec244e: Node 22 `npm test` passed 226 tests for the shared import guards.
+  Both [offline SQL rehearsals](PHASE-0-RECOVERY.md#incomplete-history-and-conflicting-details--14-december-2026-2101-utc)
+  reproduced the unsafe detail join before the fix and passed afterwards.
+  No production or live provider action. Production release remains held.
+
 ## 14 December 2026 · 20:52 UTC · Local follow-ups, simulated providers
 
 - e0d7546 keeps the provider lock across the final membership read,

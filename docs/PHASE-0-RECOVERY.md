@@ -10,6 +10,31 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Incomplete history and conflicting details · 14 December 2026 21:01 UTC
+
+Local synthetic candidate 8ec244e, not an applied migration. Before the
+fix, a note without a parent project let the legacy catalogue publish
+the site as new. Both import paths also accepted a detail belonging
+to another site. Reproduce with Node 22 and PostgreSQL 17:
+
+- `node scripts/security/rehearse-ledger.mjs`: empty-parent note under
+  site44, 44 or a padded mixed-case spelling vetoes the batch. Check prior
+  keys across schedule, catalogue and nine dependent tables; never attach
+  history by alias. Reject 65 digits, missing or conflicting detail IDs
+  and error envelopes. The valid 1,445-site batch and its replay pass;
+  a schedule failure leaves no partial queue entry. Ledger restore and
+  concurrent synthetic mailbox reservations pass.
+- `bash scripts/security/hosted/offline.sh`: both importer logins refuse
+  wrong, null or array-valued secondary IDs and explicit errors before
+  accepting matching numeric and string aliases. Four receipts total
+  across both baselines and deltas; no outreach or CRM handoff.
+  All 11,182 historical rows held, independent restore matched, register,
+  worker checks and disposal passed. A 65-digit key is now disputed
+  instead of unreviewed. Raw workspace markers still cap IDs at 24 digits;
+  the register and legacy limit of 64 is not a new source entitlement.
+
+No production ownership or real source eligibility is established here.
+
 ### Repeat-discovery guard · 14 December 2026 19:46 UTC
 
 Synthetic only. A leading zero let an old site appear new. The history
