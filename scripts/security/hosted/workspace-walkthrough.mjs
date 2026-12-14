@@ -123,12 +123,28 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await holds.getByRole('button',{name:'Check other job · 1'}).click();
           await button(held).waitFor();
           assert.equal(await button(fresh).count(),0);
-          await button(held).click();
           const drawer=p.getByRole('dialog');
           const prep=drawer.getByRole('region',{name:'Call preparation'});
+          const checked=drawer.getByText(/Site details checked/);
+          const stale=drawer.getByText(/Workspace updates available/);
+          const unavailable=drawer.getByText(/Additional site details unavailable|Site details not checked|Site details changed|import didn’t confirm|Site contact hidden/);
+          for(let attempt=0;attempt<2;attempt++){
+            mark('held project detail '+i+':'+t);
+            await button(held).click();
+            await checked.or(stale).or(unavailable).first().waitFor();
+            if(!await stale.isVisible())break;
+            console.log('CHECK refresh notification while opening shared buyer',i,t);
+            assert.equal(await button('Preview package enquiry').count(),0);
+            assert.equal(await drawer.getByRole('region',{name:'Find correspondence'}).count(),0);
+            await p.keyboard.press('Escape');
+            await drawer.waitFor({state:'hidden'});
+            await button(held).waitFor();
+            assert.equal(await button(fresh).count(),0);
+          }
+          mark('held project evidence '+i+':'+t);
+          assert.ok(await checked.isVisible());
           await drawer.getByText(/The same email address has recent activity/).waitFor();
           if(origin===app) await prep.getByText(/other job with its owner/).waitFor();
-          await drawer.getByText(/Site details checked/).waitFor();
           const lookup=drawer.getByRole('region',{name:'Find correspondence'});
           await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
           assert.equal(await lookup.getByRole('link').count(),0);

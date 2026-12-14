@@ -79,6 +79,12 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
       const page=browser?.contexts()[0]?.pages()[0];
       if(page){
         outage=false;
+        // A modal hides the sidebar from the accessibility tree. Close the
+        // synthetic read-only drawer before looking for Sign out on failure.
+        if(await page.getByRole('dialog').first().isVisible()){
+          await page.keyboard.press('Escape');
+          await page.getByRole('dialog').first().waitFor({state:'hidden',timeout:4000});
+        }
         const logout=page.getByRole('button',{name:'Sign out',exact:true});
         if(await logout.isVisible()){
           // The signed-out notice can render before Auth has revoked the session.

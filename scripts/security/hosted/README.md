@@ -522,6 +522,15 @@ and the read-only browser on that same loopback server. No Render or
 hosted Edge proof. Remove the fixture and verify idle counts even if it
 fails. Never leave these rows installed for a later Render run.
 
+If a test browser exits with a stranded session, first independently
+confirm the sole session belongs to that exact run, matching fixture,
+creation time and browser. Do not proceed on ambiguity. Only with
+approved synthetic account rotation, run
+`node scripts/security/hosted/operator.mjs recover-browser <alpha|beta|viewer>`
+for that test user. This rotates its password and signs out all sessions
+for that one synthetic account using Auth. Confirm zero sessions from a
+fresh read before running guarded removal. Never delete Auth rows manually.
+
 **New compiled UI, separate approval required:** build with `npm run build:workspace`
 and use trusted Playwright and Chromium paths as above. After the preflight
 and explicit permission to rotate just the three human test passwords, run

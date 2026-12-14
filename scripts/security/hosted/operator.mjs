@@ -24,6 +24,7 @@ async function launch(mode){
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const pairing=mode==='pairing-fixture';
+  const cleanup=mode==='recover-browser' && process.argv.length===4 && roles.slice(0,3).includes(direction);
   const candidateBuyers=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--shared-buyers';
   const candidate=mode==='candidate';
   if(candidate){
@@ -43,8 +44,8 @@ async function launch(mode){
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
-    process.argv.length===3 || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
-  insist(['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
+    process.argv.length===3 || cleanup || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
+  insist(cleanup || ['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
   const useBrowser=mode==='workspace' || browserOnRender || reconnect || candidateBuyers;
   if(useBrowser || pairing){
     const {accessSync}=await import('node:fs');
@@ -102,6 +103,22 @@ async function launch(mode){
     return;
   }
   insist(users.size===5);
+  if(cleanup){
+    // Only after independent attribution of a stranded fixture session.
+    // Rotate exactly that synthetic identity and revoke via Auth, never SQL.
+    step='synthetic browser sign-out';
+    const user=users.get(direction);
+    const pass=password();
+    const rotated=await admin.updateUserById(user.id,{password:pass});
+    insist(!rotated.error && rotated.data.user.id===user.id);
+    const {auth}=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+      global:{fetch:(u,i)=>{insist(new URL(u).origin===url);return fetch(u,{...i,redirect:'error',signal:AbortSignal.timeout(15000)})}}});
+    const signed=await auth.signInWithPassword({email:user.email,password:pass});
+    insist(!signed.error && signed.data.user.id===user.id);
+    insist(!(await auth.signOut({scope:'global'})).error);
+    console.log('PASS synthetic sign-out',direction);
+    return;
+  }
   if(deployedCheck){
     step='Render isolation target';
     const {verifyTarget}=await import('./render.mjs');

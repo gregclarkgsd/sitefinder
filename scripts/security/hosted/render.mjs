@@ -145,12 +145,12 @@ export async function visitCandidate({ ref, key, accounts, teams, revision, buye
     assert.match(local.base, /^http:\/\/127\.0\.0\.1:\d+$/);
     const read = readerFor(local.base);
     assert.equal(await verifyService(options, read), true);
-    await exercise(options, read, "Loopback + hosted staging", local.base);
     if (buyers) {
       const {visitBrowser} = await import("./workspace-browser.mjs");
       await visitBrowser({...options,ref,candidate:{base:local.base,revision}});
       assert.equal(await verifyService(options, read), true);
     }
+    await exercise(options, read, "Loopback + hosted staging", local.base);
   } finally {
     await new Promise(resolve => local.server.close(resolve));
   }
