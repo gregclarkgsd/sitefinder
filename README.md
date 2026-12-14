@@ -1,6 +1,10 @@
-# GSD SiteFinder
+# SiteFinder
 
-Private construction-lead identification tool for GSD Decorating. It reads the public Considerate Constructors Scheme marker feed, exposes the full London and selected Home Counties result set, and retrieves an individual public CCS record when a user opens a project.
+Construction opportunity management for independent contractor workspaces.
+Follow the [workflow design](docs/CONSTRUCTION-WORKFLOWS.md): share the
+capabilities, not a tenant's trade, territory, people, priorities or software.
+The legacy GSD Decorating application reads the public Considerate Constructors
+Scheme marker feed for London and selected Home Counties.
 
 ## Contractor workspace (under review)
 
@@ -14,20 +18,22 @@ checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 
 ### BD manager via an agent (workspace candidate)
 
-For Claude or ChatGPT, start with the user's authorised CRM task list.
-For GSD this is Attio. Keep the original assignee, status, order, due
-date and link. Never turn SiteFinder signals into assigned tasks.
-If CRM access fails, say the task list is unavailable, not empty.
+For Claude or ChatGPT, use steps 1 and 4 for standalone discovery. Steps
+2–3 are optional for authorised CRM tasks. Follow the workspace's chosen
+priorities; preserve the source task list's assignee, status, order, due
+date and link. Never turn SiteFinder signals into assigned tasks. If CRM
+access fails, say the task list is unavailable, not empty. For a local MCP
+workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
 
 1. Call `get_workspace_context` with `{}` before sharing task IDs. Check the
-   contractor name and role, and confirm the returned SiteFinder workspace ID
+   contractor name, role and workspace ID. For CRM tasks also confirm the ID
    against the intended CRM organisation's verified mapping. These systems
    have different IDs. If unsure, stop; a name alone is not a link. Carry
    that ID as `expected_workspace_id` throughout this briefing. It can
    reject a changed connection, never select or authorise a workspace.
 2. From each linked Project in the same organisation, read the exact
    `ccs_site_id` as text. Keep unlinked tasks in place for manual review.
-   Never guess a match from a name, address or an Attio record ID.
+   Never guess a match from a name, address or a CRM record ID.
 3. Call `get_task_project_context` with those IDs, e.g.
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
@@ -73,7 +79,7 @@ and queued work from logged activity. Contact holds take priority. A task
 or a quote review is not permission to call. The brief never marks a review,
 changes a record, contacts a provider or sends an email. It is not available
 with the legacy single-company token described below. Neither tool reads
-Attio itself. These are workspace candidates; actual Claude and ChatGPT
+a CRM itself. These are workspace candidates; actual Claude and ChatGPT
 connections, delegated sign-in and live CRM pairing require separate tests.
 
 ## Local development (legacy)

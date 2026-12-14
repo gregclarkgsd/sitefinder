@@ -1,0 +1,83 @@
+# SiteFinder | Construction workflows
+
+Design proposal for winning work, not a claim that these features are live.
+The product should answer: **What changed, who owns the next step, and when
+does it need attention?** A firm can start with just project discovery, a
+direct enquiry or an existing price. No mandatory CRM, tender or daily order.
+
+## Model the work, not the organisation chart
+
+- **Project**: one site or scheme, with sourced milestones. Keep published,
+  first seen, last changed, main award, start and finish dates distinct.
+- **Scope of work**: whole contract, trade package, materials or service.
+  Record expected buying window separately from delivery or on-site dates.
+  Preserve precision (quarter versus date), source, confidence and last check.
+- **Opportunity**: one scope and buying organisation, with its own team,
+  owner, outcome, quote versions and next action. Multiple bidders can be
+  pursuing the same contract; one organisation can buy several packages.
+- **Relationship**: link people to organisations and projects with a role,
+  source and date. A referrer, designer, buyer and approver can be different
+  people. Keep company history distinct from contact about this job.
+- **Action**: owner, due date or trigger, status, reason, authoritative system
+  and stable link. Separate suggestions from assigned work and sent messages.
+
+## Workflows a contractor can combine
+
+| When | Shared behaviour | Company choices |
+| --- | --- | --- |
+| A job, referral, enquiry or invitation arrives | Match source IDs, flag possible duplicates, record first seen and show changes since last review. | Sources, area, sectors, scopes, review window. |
+| Someone reviews fit | Explain why pursue, watch or decline. Unknown value is not zero. Keep package value separate from total project value. | Capacity, relationships, strategic accounts, thresholds and priority order. |
+| The right person is unknown | Show verified roles, prior work, referrals and gaps across related jobs. Suggest a research step, not a blind call. | Roles by stage and scope, permitted sources and escalation route. |
+| A conversation starts | Show the current owner and latest shareable outcome. If ownership conflicts, request an internal handover before chasing. | Solo owner, territory allocation, account team or shared queue. |
+| A price is requested | Route scope, documents, deadline and questions to an estimator. Track acceptance, revisions and submission evidence. | Bid review, approvals, estimating tool and handover rules. |
+| A quote is returned or timing changes | Record recipient, revision, review date and next decision. A promised date takes precedence over a generic reminder. | Follow-up interval, working calendar, channels and approval limits. |
+| Main award changes | Flag affected bids, verify the winner and scope, then link a new opportunity if appropriate. Preserve the original quote privately. | Which packages merit further research and who takes them. |
+| Work is won, lost, deferred or cancelled | Record evidence and reason. Hand over wins, set a watch trigger for deferrals and stop obsolete reminders. | Destination, handover checklist, review cadence and permitted reactivation. |
+
+## First build: a shared next-action view
+
+Start with **My day** in the table and the same read-only result via MCP.
+Each item answers: project and scope, company, why now, last verified
+activity, conversation owner, next step, due date, evidence and any hold.
+Group related work by company for preparation without merging separate tasks.
+Offer filters for new since review, due, waiting on team, unowned, buying
+soon and award changed. Show missing information explicitly. A user advances
+their own review marker deliberately, never by opening the page.
+
+1. On setup choose work types, coverage, target roles, preferred workflows,
+   owners and integrations. Offer editable examples, not one mandatory funnel.
+   With no settings show unranked opportunities newest first, no automatic
+   routing, contact or invented deadlines.
+2. Let a manager choose the order of action groups and timing rules. Preserve
+   source order within imported tasks. Only link verified external records;
+   distinguish no integration, inaccessible data and an empty list.
+3. Record who changed an owner, date or outcome and why. A handover stays
+   pending until accepted; concurrent edits require a fresh check. Do not
+   expose private correspondence just to show that another user owns a chase.
+4. Use one workspace-scoped decision service for UI, agent and workers.
+   Check access, suppression, ownership and freshness again before any write.
+   Make retries idempotent. No template can waive isolation or contact holds.
+   External writes and sends require separately enabled, authorised actions.
+
+## Acceptance walkthroughs
+
+Run these independently, then switch workspaces as the same user. No priorities,
+names, records, personal review markers or provider connections should carry over.
+
+- **Groundworks firm without a CRM:** a tender arrives. The owner prioritises
+  early works and prices two bidders. One loses. Both quotes remain intact;
+  an award check appears, not a package loss or a forwarded price.
+- **Main contractor:** a direct client invitation goes straight to bid review.
+  The estimator sees the submission deadline first and can decline with a
+  reason. No subcontract buyer search or prospecting email is required.
+- **Supplier:** a specification enquiry precedes appointment of the installer.
+  Track the designer as a referrer, then verify the purchaser and delivery
+  window. Do not convert the project completion date into an order date.
+- **Finishing specialist with a CRM:** a submitted quote is due for review,
+  but an account manager owns the conversation. Show an internal check, not a
+  second chase. If the CRM is offline, still show sourced job updates and
+  mark ownership unavailable.
+
+Measure time to an owned next step, overdue submissions, unresolved handovers,
+duplicate chases and conversion by scope. Compare within a workspace, not
+across unrelated trades. Do not count multiple bidders as separate project wins.

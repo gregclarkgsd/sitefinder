@@ -621,6 +621,28 @@ test('distinct workspace sessions do not share results and revocation is immedia
   assert.deepEqual(unexpected,[]);
 });
 
+test('workspace briefing works without a CRM and never defaults to the legacy tenant',async t=>{
+  const workspace='20000000-0000-4000-8000-000000000001';
+  assert.throws(()=>createSiteFinderClient('  ','session',workspace),/SITEFINDER_URL/);
+  const server=createSiteFinderMcpServer({client:{
+    workspace:true,workspaceId:workspace,
+    listProjects:async()=>({workspace,projects:[],lastImport:{capturedAt:new Date().toISOString()}}),
+  }});
+  const agent=new Client({name:'standalone',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  t.after(async()=>{await agent.close();await server.close()});
+  await server.connect(right);
+  await agent.connect(left);
+  assert.equal(agent.getServerVersion().name,'sitefinder');
+  const {tools}=await agent.listTools();
+  const brief=tools.find(tool=>tool.name==='get_bd_brief');
+  assert.match(brief.description,/No CRM required/);
+  assert.doesNotMatch(JSON.stringify(tools),/\b(GSD|Attio)\b/i);
+  const result=await agent.callTool({name:'get_bd_brief',arguments:{expected_workspace_id:workspace}});
+  assert.ok(!result.isError,result.content[0].text);
+  assert.equal(JSON.parse(result.content[0].text).new_projects.total,0);
+});
+
 test('MCP passes workspace and user credentials on each lookup, refuses redirects',async t=>{
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,options)=>{

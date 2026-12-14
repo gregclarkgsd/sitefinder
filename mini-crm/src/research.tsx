@@ -457,7 +457,7 @@ function Results({
             </dl>
             <p className="muted">
               Check the employer and buying role. This decision does not link a
-              project, update Attio or send an email.
+              project, update a CRM or send an email.
             </p>
             {["pending", "investigate"].includes(selected.decision) &&
               (review ? (
@@ -496,7 +496,7 @@ function ReviewActions({
   useEffect(() => () => controller.abort(), [controller]);
   const reasons = [
     !["missing_from_both", "pipedrive_only"].includes(person.comparison) &&
-      "CRM comparison unresolved or already in Attio",
+      "CRM comparison unresolved or already in the destination CRM",
     person.emailStatus !== "public_email_found" &&
       "No public work email confirmed",
     !(person.confidence >= 0.65) && "Confidence below 65% or unavailable",
