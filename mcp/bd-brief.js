@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
   callPreparation, dailyReviewRows, rankOpportunities,
@@ -54,10 +55,21 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
 
 // Rank only after applying contact and discovery checks, before taking examples.
 // One result per job even if multiple rules match. No cross-request preferences.
-function shortlist(matches, limit) {
-  if (!matches) return null;
+function shortlist(matches, limit, cursor, scope) {
+  const changed = () => { throw Error('Shortlist changed. Restart the briefing with the verified workspace and original priorities.'); };
+  if (!matches) return cursor ? changed() : null;
+  // A cursor checks continuity, never grants access. Recompute from the
+  // currently authorised feed so a new hold cannot leave a cached job visible.
+  const offset = cursor?.offset ?? 0;
+  const end = Math.min(matches.length,offset + limit);
+  const hash = createHash('sha256').update(JSON.stringify(scope));
+  for (const {project,rule,matched_on} of matches)
+    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,rule,matched_on]));
+  const digestAt = position => hash.copy().update(':'+position).digest('hex');
+  if (cursor && (digestAt(offset) !== cursor.digest || offset >= matches.length)) changed();
   return {
-    total:matches.length, examples:matches.slice(0,limit).map(({project:p, rule, matched_on}) => ({
+    total:matches.length, offset, next_cursor:end < matches.length ? {offset:end,digest:digestAt(end)} : null,
+    examples:matches.slice(offset,end).map(({project:p, rule, matched_on}) => ({
       site_id: p.Id.replace(/^site/i,''), project:p.Name, location:p.LaId,
       contractor:p.MainContractor, client:p.Client, first_seen_at:p.FirstSeenAt,
       rule, matched_on,
@@ -66,7 +78,7 @@ function shortlist(matches, limit) {
   };
 }
 
-export function bdBrief(feed, {new_since, limit, priorities}) {
+export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) {
   const {projects, lastImport} = feed;
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
@@ -82,7 +94,10 @@ export function bdBrief(feed, {new_since, limit, priorities}) {
   });
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
   const candidates = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
-  const ranked = priorities && shortlist(rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit);
+  if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
+  const ranked = priorities && shortlist(
+    rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
+    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities]);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);

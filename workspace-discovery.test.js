@@ -126,6 +126,18 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
   assert.equal(limited.new_business_shortlist.total,3);
   assert.deepEqual(limited.new_business_shortlist.examples.map(p=>p.site_id),['3']);
   assert.deepEqual(limited.new_business_shortlist.examples[0].matched_on,{...priorities[0],trade:'Steelwork'});
+  const shortlist_cursor=limited.new_business_shortlist.next_cursor;
+  const more=await read({priorities,shortlist_cursor,limit:2});
+  assert.deepEqual(more.new_business_shortlist.examples.map(p=>p.site_id),['2','1']);
+  assert.equal(more.new_business_shortlist.next_cursor,null);
+  assert.equal(more.new_without_contact.examples[0].site_id,'1');
+  for(const options of [{},{priorities:[...priorities].reverse()},{priorities,new_since:'30'},
+    {priorities,shortlist_cursor:{...shortlist_cursor,offset:2}}])
+    assert.ok((await call({shortlist_cursor,...options})).isError);
+  const original=rows[1].Contact;
+  rows[1].Contact={group:'review',label:'Do not contact'};
+  assert.ok((await call({priorities,shortlist_cursor})).isError);
+  rows[1].Contact=original;
   const ranked=async priorities=>(await read({priorities})).new_business_shortlist.examples.map(p=>p.site_id);
   assert.deepEqual(await ranked(priorities),['3','2','1']);
   assert.deepEqual(await ranked([...priorities].reverse()),['1','2','3']);
@@ -136,6 +148,32 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
     assert.ok((await call({priorities:[rule]})).isError);
   delete rows[0].Package;
   assert.equal((await read({priorities})).new_business_shortlist,null);
+});
+
+test('page a large shortlist without losing jobs or mixing contractors on a matching register',t=>{
+  const now=Date.parse('2026-07-03T12:00:00Z');
+  t.mock.timers.enable({apis:['Date'],now});
+  const projects=Array.from({length:1001},(_,i)=>({
+    Id:'site'+(i+1),FirstSeenAt:new Date(now-i*1000).toISOString(),DiscoveredAfterBaseline:true,
+    SiteClosed:false,SiteDetailsCheckedAt:new Date(now).toISOString(),LaId:i%2?'West':'East',
+    Contact:{group:'none',label:'No contact logged'},
+  }));
+  const feed={workspace:'Alder',projects,lastImport:{capturedAt:new Date(now).toISOString()}};
+  const options={priorities:[{location:'West'},{location:'East'}],limit:10};
+  const page=(shortlist_cursor,source=feed)=>bdBrief(source,{...options,shortlist_cursor}).new_business_shortlist;
+  const first=page();
+  assert.throws(()=>page(first.next_cursor,{...feed,workspace:'Birch'}),/restart/i);
+  assert.throws(()=>page(first.next_cursor,{...feed,lastImport:null}),/restart/i);
+  const ids=[];
+  let current=first;
+  while(current){
+    assert.equal(current.offset,ids.length);
+    assert.equal(current.total,projects.length);
+    ids.push(...current.examples.map(p=>Number(p.site_id)));
+    assert.ok(ids.length<=projects.length);
+    current=current.next_cursor && page(current.next_cursor);
+  }
+  assert.deepEqual(ids,projects.map((_,i)=>i+1).sort((a,b)=>a%2-b%2 || a-b));
 });
 
 test('opening a job requires fresh client, site, programme and activity evidence before drafting',()=>{

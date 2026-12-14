@@ -86,7 +86,7 @@ internal review only. The list pauses on incomplete history. It neither
 imports nor replaces assigned CRM tasks. Node suite 208/208 and the local
 workspace browser walkthrough passed for both admins and both viewer selections.
 
-**Full agent worklist (local follow-up, not in bceca46):** Pass the
+**Full agent worklist (staging 4ae71dc):** Pass the
 brief's `daily_review.search_projects` arguments to the read-only search tool
 with `offset` and `limit`. It checks the selected workspace and London date
 and returns one row with all due reasons per site. The register API accepts
@@ -94,11 +94,17 @@ the same `daily_review=YYYY-MM-DD` date and returns the full filtered list.
 Refresh after a day change or register update. Do not page through missing
 history or convert a held quote into permission to call.
 
-**Internal questions (local follow-up):** The drawer and MCP call cards
+**Internal questions (staging 4ae71dc):** The drawer and MCP call cards
 use the same prompts about tender stage, scope, submission and buying
 window. A hold, pending approach or incomplete site check replaces those
 prompts with an internal check. No bidder names, amounts or addresses are
 interpolated. Node 22: 209 tests passed; standard workspace build passed.
-These prompts and paging still need the next staging deployment.
+
+**Ranked new business (local follow-up):** The agent can page beyond the
+first ten matches in priority order. Each page rechecks eligibility,
+workspace, London day, import and review dates, ranking rules and ordered
+matches. Stop and restart if they change. Sites on hold stay excluded.
+The 1,001-site fixture returned every expected ID once across 101 pages;
+the same cursor on a second contractor's identical register was rejected.
 
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

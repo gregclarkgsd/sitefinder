@@ -202,6 +202,10 @@ export function createSiteFinderMcpServer(options = {}) {
         trade: z.string().trim().min(1).max(120).optional(),
       }).refine(rule=>Object.keys(rule).length>0,'Choose at least one priority criterion.'))
         .min(1).max(50).optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
+      shortlist_cursor: z.strictObject({
+        offset:z.number().int().positive(),
+        digest:z.string().regex(/^[a-f0-9]{64}$/),
+      }).optional().describe('To continue only the ranked shortlist, pass its next_cursor unchanged with the same workspace, period and priorities. Stop at null. Other lists repeat; never add their counts. Restart on change.'),
       limit: z.number().int().min(1).max(10).default(5).describe('Maximum examples per list; totals cover all matches.'),
     },
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},

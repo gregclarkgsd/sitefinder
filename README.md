@@ -102,6 +102,12 @@ Null means required package data unavailable. No rules means no shortlist,
 not a claim that the latest jobs are the best. Preferences are per request.
 Cross-check external commitments and ownership before proposing contact.
 
+When `new_business_shortlist.next_cursor` is present, repeat `get_bd_brief`
+with the same verified workspace, discovery window and priorities, passing
+that value as `shortlist_cursor`. Only the shortlist advances. Stop on null;
+do not append the other lists again. A changed shortlist requires a fresh
+brief. Do not save the cursor as a review marker.
+
 `quote_award_checks` covers open returned quotes where the main award
 names someone other than the recipient, even on older or held jobs.
 It is null when package evidence is unavailable. Check `quote_status`
