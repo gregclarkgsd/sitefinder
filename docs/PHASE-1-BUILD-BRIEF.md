@@ -124,6 +124,26 @@ search for the full listing. Missing IDs do not trigger name or client
 matches. Keep same-person activity and confirmed recipients in the CRM.
 Node 22: 211/211 passed, including both contractors, holds and namesakes.
 
+**Updated since my review (local a2621da):** Compare first seen and
+last changed against the user's reviewed import, preserving microseconds.
+Only existing active sites changed or reactivated after review qualify.
+An arrival updated again remains in the new list. The last seen timestamp,
+CRM activity and a change of quote stage do not qualify. The register,
+API and agent use the same rule. This is a list of affected jobs, not a
+field-by-field change log. No import or review is triggered by reading it.
+
+- Node 22: `npm test` 226 passed, including API/MCP parity for both
+  memberships, the exact review boundary and missing, invalid, reversed
+  or future change dates. `SF_STANDARD_UI=1 npm run build:workspace`
+  passed (chunk size warning). `bash scripts/security/hosted/rehearse.sh`
+  passed with a disposable PostgreSQL instance, not hosted Auth.
+- `npm --prefix mini-crm run demo` then
+  `node scripts/security/hosted/finish-preview.mjs` with local Chromium:
+  both desktop admins and mobile viewers passed. Three Alder updates,
+  one Birch update, no duplicate arrivals; marking reviewed clears
+  both lists. Fictional data, local-only. Existing hosted test schemas
+  without last_changed_at keep history but cannot report updates.
+
 **Call list continuity (local b14177a):** Repeat the first
 `task_context_digest` for every following batch of 25 sites. The SDK
 also checks the returned digest and import timestamp to catch an older

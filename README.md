@@ -120,8 +120,13 @@ For step 4 use the signed-in workspace MCP tool `get_bd_brief` with the
 same `expected_workspace_id`. It reads one
 register snapshot. Report the capture time, warnings and discovery period;
 without a personal review the default is seven UK calendar days. An explicit
-`{"new_since":"review"}` never falls back. Only arrivals and new-without-contact
-use this window. Other lists include older active jobs. Each list has a
+`{"new_since":"review"}` never falls back. In review mode, report
+`updated_since_review` separately: already-known active sites whose source
+changed or returned, latest change first. Continue with its supplied
+`search_projects` arguments (`updated_since:"review"`, not `new_since`).
+Missing or null is unavailable, not zero. A change is not proof of a
+contract award or a reason to contact someone. Marking the register
+reviewed advances both personal lists. Other lists include older active jobs. Each list has a
 total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue on the individual worklists. Lists overlap;
 never add the totals. Use **Daily review** in the register or `daily_review`
