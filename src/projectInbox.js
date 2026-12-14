@@ -174,6 +174,42 @@ export function packageHold(project) {
     return 'Check the existing quote with estimating before drafting.';
 }
 
+// Prepare the internal conversation without importing CRM records. No branch
+// grants permission to contact or replaces an existing task or commitment.
+export function callPreparation(project) {
+  const record = project.Contact;
+  const item = project.Package;
+  const checks = [];
+  const held = matchesContact(project, 'review') || missingContactHistory(project);
+  if (matchesContact(project, 'do_not_contact'))
+    checks.push('Keep the contact block in place. Do not try another channel.');
+  else if (matchesContact(project, 'other_job'))
+    checks.push('Check the other job with its owner before any further approach.');
+  else if (held)
+    checks.push('Resolve the project or contact history hold with your team.');
+  if (matchesContact(project, 'queued'))
+    checks.push('Check the existing queue entry. Do not start a second approach.');
+  if (project.SiteClosed !== false || siteCheckNeeded(project))
+    checks.push('Verify the site is still active and the details are current.');
+  if (item?.check_contractor || quoteAward(item) === 'different')
+    checks.push('Verify the appointed contractor and buyer. Keep each bidder’s price private.');
+  if (item?.quote_status === 'Returned')
+    checks.push('Check the submission date, recipient and any acknowledgement with estimating.');
+  else if (item?.quote_status === 'Pricing' || record?.quoteReview)
+    checks.push('Confirm whether a price was submitted before treating this as a chase.');
+  if (!checks.length)
+    checks.push('Confirm who buys this scope. A site contact is not necessarily the buyer.');
+
+  return {
+    checks,
+    external_history: 'not_checked',
+    handover: 'Check the conversation owner, latest call and agreed callback in your team records. Keep promised dates or windows ahead of suggested reviews.',
+    ...(item?.stage || record?.quoteReview ? {
+      award_check: 'If the latest conversation disputes the recorded award, flag both sources and dates. A main contract award does not decide your package.',
+    } : {}),
+  };
+}
+
 function researchEligible(project) {
   const record = project.Contact;
   return project.SiteClosed === false && !siteCheckNeeded(project) &&

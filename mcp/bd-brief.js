@@ -1,6 +1,6 @@
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  rankOpportunities,
+  callPreparation, rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -37,15 +37,18 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
     if (byId.has(id)) throw Error('Conflicting site identifiers. Check project links.');
     byId.set(id,project);
   }
+  const results = siteIds.map(raw => {
+    const site_id = raw.replace(/^site/, '');
+    const p = byId.get(site_id);
+    return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
+  });
+  const linked = new Set(results.filter(row => row.matched).map(row => row.site_id));
   return {
     source, captured_at: lastImport?.capturedAt ?? null,
     capture_today: londonDay(lastImport?.capturedAt) === today,
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
-    results: siteIds.map(raw => {
-      const site_id = raw.replace(/^site/, '');
-      const p = byId.get(site_id);
-      return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
-    }),
+    results,
+    call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
   };
 }
 

@@ -56,6 +56,16 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    not a reason to create a record or remove a task. Don't send task text,
    credentials or contact details. A different awarded contractor is a
    reason to verify the buyer, not proof that our quote was lost.
+   For each matched `results` row, look up its normalised `site_id` in
+   `call_preparation_by_site`. Repeated tasks share the site checks only;
+   their bidders, contacts, prices and callbacks may all differ.
+   `get_project` returns the same checks in `call_preparation` for the
+   current detail. If the evidence changed, stop and reload the list.
+   `external_history: "not_checked"` always means SiteFinder has not
+   verified the team's conversations. Use authorised current calls in
+   the connected system, not a legacy activity import. Keep a promised
+   window as given. If the deal and call disagree, report both dates and
+   sources for review; do not correct a stage, reschedule or send.
 4. Separately ask: “Which jobs are new, which have no recorded contact,
    and which quotes need a date?” Label these as SiteFinder suggestions.
 

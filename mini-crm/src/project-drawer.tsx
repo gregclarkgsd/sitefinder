@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
-import { buyerResearch, contractorId, conversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
+import { buyerResearch, callPreparation, contractorId, conversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -242,6 +242,7 @@ export function ProjectDrawer({
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
   const reference = detail && !refresh && conversationReference(detail.Id);
+  const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const request = new AbortController();
@@ -418,6 +419,16 @@ export function ProjectDrawer({
               A team action or trade start is not a quote deadline.
             </p>
           </div>
+        )}
+        {prep && (
+          <section aria-label="Call preparation" className="my-3 rounded-lg border p-3 text-sm space-y-2">
+            <strong>Before a call · Team history not checked</strong>
+            <ul className="list-disc pl-4 space-y-1">
+              {prep.checks.map(check => <li key={check}>{check}</li>)}
+              <li>{prep.handover}</li>
+              {prep.award_check && <li>{prep.award_check}</li>}
+            </ul>
+          </section>
         )}
         <h3>Outreach</h3>
         {reference && <ConversationLookup reference={reference} />}

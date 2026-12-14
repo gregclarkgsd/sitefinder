@@ -198,6 +198,10 @@ async function agentConversation(base, token, team, t, role) {
     assert.equal(tasks.results[0].project,names[t]);
     assert.equal(tasks.results[0].quote_status,t?"Returned":null);
     assert.equal(tasks.results[0].quote_award,t?"different":null);
+    const project=await call("get_project",{...args,site_id:"42"});
+    assert.deepEqual(tasks.call_preparation_by_site["42"],project.call_preparation);
+    assert.equal(project.call_preparation.external_history,"not_checked");
+    assert.equal(project.call_preparation.checks.some(check=>check.includes("bidder")),t===1);
     const brief=await call("get_bd_brief",args);
     const checks=brief.quote_award_checks;
     assert.equal(checks.total,t);

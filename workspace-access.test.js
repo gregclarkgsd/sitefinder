@@ -105,7 +105,12 @@ test('compare returned quotes to the award, not the CCS listing, for both worksp
     assert.deepEqual(alerts.search_projects,{expected_workspace_id:workspace,quote_award:'different'});
     const follow=await brief('search_projects',alerts.search_projects);
     assert.deepEqual(follow.projects.map(row=>row.site_id),['47','42']);
-    const {results}=await brief('get_task_project_context',{site_ids:projects.map(p=>p.Id)});
+    const {results,call_preparation_by_site:cards}=await brief('get_task_project_context',{site_ids:projects.map(p=>p.Id)});
+    assert.ok(Object.values(cards).every(card=>card.checks[0].includes('contact block')));
+    assert.match(cards[42].checks.join(' '),/bidder’s price private/);
+    assert.match(cards[42].checks.join(' '),/acknowledgement/);
+    assert.match(cards[42].award_check,/both sources and dates/);
+    assert.match(cards[45].checks.join(' '),/whether a price was submitted/);
     assert.deepEqual(results.map(row=>row.quote_award),['different','same','pending','pricing','unknown','different',null]);
     assert.equal(results[3].quote_status,'Pricing');
     assert.equal(results[0].quote_status,'Returned');

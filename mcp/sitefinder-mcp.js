@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { bdBrief, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -371,6 +371,7 @@ export function createSiteFinderMcpServer(options = {}) {
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
+          call_preparation:callPreparation(detail),
           conversation_lookup: {
             reference:conversationReference(detail.Id),
             thread_verified:false,

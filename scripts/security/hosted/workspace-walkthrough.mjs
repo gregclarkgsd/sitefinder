@@ -125,7 +125,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await button(fresh).count(),0);
           await button(held).click();
           const drawer=p.getByRole('dialog');
+          const prep=drawer.getByRole('region',{name:'Call preparation'});
           await drawer.getByText(/The same email address has recent activity/).waitFor();
+          if(origin===app) await prep.getByText(/other job with its owner/).waitFor();
           await drawer.getByText(/Site details checked/).waitFor();
           const lookup=drawer.getByRole('region',{name:'Find correspondence'});
           await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
@@ -139,6 +141,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             mark('new opt-out on open '+i+':'+t);
             await button(fresh).click();
             await button('Preview package enquiry').waitFor();
+            assert.doesNotMatch(await prep.innerText(),/other job with its owner/);
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
             for(const change of ['opt-out','award','quote','contractor','client','programme']){
@@ -148,6 +151,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               const warning=change==='opt-out'?/Contact history changed/:
                 ['client','programme'].includes(change)?/Client, site or programme changed/:/Contractor or package details changed/;
               await drawer.getByText(warning).waitFor();
+              assert.equal(await prep.count(),0);
               assert.equal(await drawer.getByRole('button',{name:'Copy project reference'}).count(),0);
               if(change==='client'||change==='programme'){
                 await drawer.getByText(/Site contact hidden/).waitFor();

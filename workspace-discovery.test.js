@@ -310,7 +310,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(forwarded.splice(0),[id]);
       assert.ok(!result.isError);
       assert.doesNotMatch(result.content[0].text,/example\.test|gmail_message_id/);
-      const {results,capture_today}=JSON.parse(result.content[0].text);
+      const {results,capture_today,call_preparation_by_site:cards}=JSON.parse(result.content[0].text);
+      assert.deepEqual(Object.keys(cards),['43','44']);
+      for (const card of Object.values(cards)) {
+        assert.equal(card.external_history,'not_checked');
+        assert.match(card.handover,/agreed callback/);
+        assert.equal(card.checks.some(check=>check.includes('other job')),heldTeam===id);
+      }
       assert.equal(capture_today,true);
       assert.deepEqual(results.map(p=>p.project),[team+'2',undefined,team+'1',team+'2']);
       assert.deepEqual(results[1],{matched:false,site_id:taskIds[1]});
@@ -370,6 +376,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(!reply.isError);
       const project=JSON.parse(reply.content[0].text);
       assert.equal(project.project_contact_history,label);
+      assert.equal(project.call_preparation.external_history,'not_checked');
+      assert.equal(project.call_preparation.checks.some(check=>check.includes('other job')),label==='Check other job');
+      if (label==='History unavailable') assert.match(project.call_preparation.checks[0],/hold/);
       assert.equal(project.conversation_lookup.reference,'CCS '+site_id.replace(/^site/,''));
       assert.equal(project.conversation_lookup.thread_verified,false);
       assert.equal(project.needs_review,review);
@@ -449,6 +458,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(queued.map(p=>p.site_id),expected);
       const [contacted]=JSON.parse((await search({contact:'contacted'})).content[0].text).projects;
       const details=await agent.callTool({name:'get_project',arguments:{site_id:called}});
+      const {call_preparation:card}=JSON.parse(details.content[0].text);
+      assert.equal(card.checks.some(check=>check.includes('queue entry')),queuedCallTeam===id);
       for(const item of [contacted,JSON.parse(details.content[0].text),...queued]){
         assert.equal(item.outreach_pending,queuedCallTeam===id);
         assert.equal(item.contact_logged,true);
