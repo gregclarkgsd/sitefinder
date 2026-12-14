@@ -230,6 +230,7 @@ function temporaryPairing(accounts, busy, send, provider) {
           mail ? grant.refresh_token : grant.access_token,
         );
         ensure(!used(credential));
+        let providerExpiry = Infinity;
         if (mail) {
           await matchMailbox(exchange, account, grant);
           await identifyGoogle(
@@ -238,17 +239,20 @@ function temporaryPairing(accounts, busy, send, provider) {
             client,
           );
         } else {
-          await identifyAttio(exchange, { ...account, token: credential });
+          const identity = await identifyAttio(exchange, { ...account, token: credential });
+          providerExpiry = identity.expires;
         }
         if (!(await authorised()) || !active(id, item) || used(credential))
           return false;
+        const now = Date.now();
+        const expires = Math.min(now + 30 * 60_000, providerExpiry);
+        if (expires <= now) return false;
         account[field] = credential;
-        const duration = 30 * 60_000;
         const actor = item.actor;
         paired.set(id, {
           actor,
-          expires: Date.now() + duration,
-          timer: setTimeout(() => disconnect(id, actor), duration).unref(),
+          expires,
+          timer: setTimeout(() => disconnect(id, actor), expires - now).unref(),
         });
         return true;
       } catch {
@@ -305,15 +309,18 @@ export function sandboxConnections(url, config, send = fetch) {
         return null;
       busy.add(key);
       try {
-        const verifyRequest = guardedProvider(send, authorised, () =>
-          access[provider].permits(id, actor),
-        );
+        // A fresh identity response can shorten the lifetime even for a
+        // preconfigured account. Check again after each asynchronous read.
+        let expires = Infinity;
+        const current = () => access[provider].permits(id, actor) && Date.now() < expires;
+        const verifyRequest = guardedProvider(send, authorised, current);
         if (provider === "attio") {
           const original = account.token;
-          const scopes = await identifyAttio(verifyRequest, account);
-          ensure(account.token === original);
+          const identity = await identifyAttio(verifyRequest, account);
+          expires = identity.expires;
+          ensure(account.token === original && current());
           if (compare) {
-            ensure(scopes.includes("object_configuration:read"));
+            ensure(identity.scopes.includes("object_configuration:read"));
             const query = async (object, filter) => {
               ensure(account.token === original);
               const response = await request(
@@ -328,9 +335,7 @@ export function sandboxConnections(url, config, send = fetch) {
                   body: JSON.stringify({ filter, limit: 2, offset: 0 }),
                 },
               );
-              ensure(
-                account.token === original && access.attio.permits(id, actor),
-              );
+              ensure(account.token === original && current());
               return response.data;
             };
             const companies = await query("companies", {
@@ -352,7 +357,7 @@ export function sandboxConnections(url, config, send = fetch) {
           await identifyGoogle(verifyRequest, account, accounts.google);
           ensure(account.refreshToken === original);
         }
-        ensure(access[provider].permits(id, actor));
+        ensure(current());
         return { provider, verified: true, at: new Date().toISOString() };
       } catch {
         // Never propagate upstream errors, bodies, identifiers or credentials.
@@ -490,7 +495,7 @@ async function identifyAttio(send, account) {
         ["record_permission:read", "object_configuration:read"].includes(scope),
       ),
   );
-  return scopes;
+  return { scopes, expires: self.exp === null ? Infinity : self.exp * 1000 };
 }
 
 async function identifyGoogle(send, account, client) {

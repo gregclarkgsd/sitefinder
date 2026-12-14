@@ -9,6 +9,18 @@ accounts, purchase seats or connect GSD for staging.
 Both providers remain disconnected. Consent to run synthetic staging tests
 does not authorise creating these accounts or connecting existing GSD ones.
 
+## Offline grant checks · 14 December 2026
+
+Run `node --test workspace-connections.test.js` on Node 22. Both synthetic
+contractors initially showed 30 minutes for a 10-second Attio grant and
+accepted a comparison at expiry. Temporary pairing now ends at the earlier
+of the provider deadline and the 30-minute local limit. Expiry during
+the final admin check prevents pairing; expiry during the people lookup
+discards the comparison. With no provider deadline, the owner can still
+compare and disconnect. Gmail identity checks accepted each designated
+mailbox and rejected a swapped profile. All ten cases passed with injected
+responses only. No task API, live identity, browser or hosted proof.
+
 ## Operator HTTPS option · 13 December 2026
 
 The [dedicated Render entry point](../deploy/staging.mjs) deliberately
