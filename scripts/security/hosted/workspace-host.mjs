@@ -61,8 +61,15 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
       ))return route.continue();
       return route.abort();
     });
-    await visit(context,accounts,{origin:base,files:!rendered||files,renderRevision,catchup,buyers,history:rendered||history===true,
-      interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    try {
+      await visit(context,accounts,{origin:base,files:!rendered||files,renderRevision,catchup,buyers,history:rendered||history===true,
+        interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    } catch (error) {
+      // Only print test milestones and line numbers, never page contents or credentials.
+      const line=error.stack?.match(/workspace-walkthrough\.mjs:(\d+):/)?.[1];
+      if(line)console.error('Workspace walkthrough line',line);
+      throw error;
+    }
     if(rendered){
       phase='Render final revision';
       if(await verifyTarget({url,key,revision:renderRevision,files})!==catchup)throw Error();

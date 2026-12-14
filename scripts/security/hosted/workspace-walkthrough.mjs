@@ -281,17 +281,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             else await p.getByText(/No matching projects/).waitFor();
             assert.equal(await button(names[1-t]).count(),0);
             await button('Reset').click();
-            mark('company buyer checks '+i+':'+t);
-            await button('Companies').click();
-            const company=['Alder Finishes','Birch Roofing'][t];
-            await p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true}).click();
-            await button('Check project buyers · 1').click();
-            await filters.getByRole('button',{name:/^All checks/}).waitFor();
-            assert.equal(await filters.getByRole('button',{name:/^Buyer recorded/}).count(),0);
-            await button(names[t]).waitFor();
-            assert.equal(await button(names[1-t]).count(),0);
-            await button('Reset').click();
           }
+        }
+        if(origin===app || (renderRevision && catchup)){
+          mark('company directory '+i+':'+t);
+          await button('Companies').click();
+          const company=['Alder Finishes','Birch Roofing'][t];
+          mark('company name match '+i+':'+t);
+          await p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true}).click();
+          mark('company drawer buyer action '+i+':'+t);
+          await button('Check project buyers · 1').click();
+          mark('company buyer filters '+i+':'+t);
+          const filters=p.getByRole('group',{name:'Buyer research filters'});
+          await filters.getByRole('button',{name:/^All checks/}).waitFor();
+          assert.equal(await filters.getByRole('button',{name:/^Buyer recorded/}).count(),0);
+          mark('company buyer project '+i+':'+t);
+          await button(names[t]).waitFor();
+          assert.equal(await button(names[1-t]).count(),0);
+          await button('Reset').click();
         }
         mark('open project drawer '+i+':'+t);
         await button(names[t]).click();
