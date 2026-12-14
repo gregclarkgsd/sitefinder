@@ -104,7 +104,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   node "$stage/history-contract.js"
   # Separate owner-run aggregate preflight, not a privilege of the export login.
   key_counts=("${history_db[@]}" -c 'set role sf_mask_owner' -f scripts/security/ccs-reference-counts.sql)
-  [[ "$("${key_counts[@]}")" == '2000|1997|2|2|0|2000' ]] || {
+  [[ "$("${key_counts[@]}")" == '2000|1996|3|2|0|2000' ]] || {
     echo 'Incorrect source key review counts' >&2; exit 1;
   }
   # Replace an address with a padded alias without changing the row count.
@@ -125,7 +125,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   # A second spelling exists only on a note. No history is joined by alias.
   "${history_db[@]}" -c "update public.ccs_projects set project_id='49' where project_id='fiction-1997';
     update public.project_notes set project_id='site0049' where project_id='fiction-9'"
-  [[ "$("${key_counts[@]}")" == '2000|1996|2|3|1|2000' ]] || {
+  [[ "$("${key_counts[@]}")" == '2000|1995|3|3|1|2000' ]] || {
     echo 'Child-only source alias not counted' >&2; exit 1;
   }
   echo 'PASS: aggregate reference review including note-only alias'

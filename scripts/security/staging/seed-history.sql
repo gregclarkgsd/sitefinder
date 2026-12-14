@@ -15,7 +15,8 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
   select 'fiction-'||n,'private site','fixture',false,'{"canary":true}',
     case n when 2 then U&'\202fLEFT@example.test\feff' else 'site-'||n||'@example.test' end
   from generate_series(1,2000) n;
--- Even alone, a padded numeric source key needs a review.
+-- Both exceed the register's key contract even without another spelling.
+update public.ccs_projects set project_id='site'||repeat('7',65) where project_id='fiction-1996';
 update public.ccs_projects set project_id='site0048' where project_id='fiction-1998';
 update public.ccs_projects set project_id='42' where project_id='fiction-1999';
 -- Keep links exact; the reader must dispute both aliases, not merge teams.

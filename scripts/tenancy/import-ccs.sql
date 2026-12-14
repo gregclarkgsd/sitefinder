@@ -162,11 +162,16 @@ begin
         not licence.site_details or jsonb_typeof(d) is distinct from 'object'
         or jsonb_typeof(d->'Id') is distinct from 'string'
         or regexp_replace(d->>'Id','^site','') is distinct from regexp_replace(m->>'Id','^site','')
-        or (d->>'LaId') is distinct from (m->>'LaId')
+        or (d->'LaId') is distinct from (m->'LaId')
         or d ?| array['tenant_id','workspace','project_id']
         or jsonb_typeof(d->'SiteClosed') is distinct from 'boolean'
         or exists(select from jsonb_each(d) entry where
-          (entry.key in ('SiteStartDate','SiteEndDate','LastVisitDate')
+          (entry.key in ('SiteId','SiteID') and (
+            jsonb_typeof(entry.value) not in ('string','number')
+            or regexp_replace(d->>entry.key,'^site','','i') is distinct from regexp_replace(m->>'Id','^site','')
+            or (jsonb_typeof(entry.value)='number' and entry.value>'9007199254740991'::jsonb)))
+          or (entry.key in ('error','Error') and entry.value not in ('null'::jsonb,'false'::jsonb,'""'::jsonb,'0'::jsonb))
+          or (entry.key in ('SiteStartDate','SiteEndDate','LastVisitDate')
             and entry.value<>'null'::jsonb and d->>entry.key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           or (entry.key in ('Address','Summary','ContractorText','SiteManagerFirstName',
             'SiteManagerLastName','SiteManagerJobTitle','SiteManagerPhone')

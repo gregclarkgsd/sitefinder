@@ -2,10 +2,17 @@ export function isExplicitlyEnabled(value) {
   return String(value || '').trim().toLowerCase() === 'true';
 }
 
+// Match the workspace's decimal key without rounding large string IDs.
+// Provider prefixes may differ in case; never strip padding or whitespace.
+function siteNumber(value) {
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) return;
+  return /^(?:site)?([1-9]\d{0,63})$/i.exec(String(value))?.[1];
+}
+
 export function canonicalCcsSiteId(value) {
-  const siteId = String(value || '').trim().replace(/^site/i, '');
-  if (!/^\d+$/.test(siteId)) throw new Error('Invalid CCS project identifier');
-  return siteId;
+  const number = siteNumber(value);
+  if (!number) throw new Error('Invalid CCS project identifier');
+  return number;
 }
 
 // Call once per catalogue, including inactive rows. Keep the original key
@@ -14,8 +21,8 @@ export function canonicalCcsSiteId(value) {
 export function ccsIdentityIndex(storedIds) {
   const keys = new Map();
   for (const id of storedIds) {
-    if (typeof id !== 'string' || !/^(?:site)?\d+$/.test(id)) throw new Error('Invalid stored CCS identifier');
-    const number = canonicalCcsSiteId(id);
+    const number = siteNumber(id);
+    if (!number || (id !== number && id !== 'site' + number)) throw new Error('Invalid stored CCS identifier');
     if (keys.has(number)) throw new Error('Ambiguous CCS history');
     keys.set(number, id);
   }
@@ -39,14 +46,9 @@ export function alignCcsMarkers(markers, keys) {
 export function validSiteDetail(detail, projectId) {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail) ||
       typeof detail.SiteClosed !== 'boolean' || detail.error || detail.Error) return false;
+  const expected = siteNumber(projectId);
   const ids = ['Id','SiteId','SiteID'].filter(key => Object.hasOwn(detail,key));
-  return ids.length > 0 && ids.every(key => {
-    const value = detail[key];
-    if (typeof value !== 'string' && !Number.isSafeInteger(value)) return false;
-    if (!value) return false;
-    return /^(?:site)?\d+$/i.test(String(value)) &&
-      canonicalCcsSiteId(value) === canonicalCcsSiteId(projectId);
-  });
+  return Boolean(expected) && ids.length > 0 && ids.every(key => siteNumber(detail[key]) === expected);
 }
 
 // Legacy imports stamp last_seen_at and detail_last_checked_at together

@@ -29,7 +29,7 @@ begin
   if (select jsonb_object_agg(ownership,n) from (
         select ownership,count(*) as n from pg_temp.held where kind='project' group by ownership
       ) totals) is distinct from
-      '{"consistent":4,"conflict":5,"missing":92,"inactive":1,"disputed":4,"restricted":1,"unreviewed":1893}'::jsonb
+      '{"consistent":4,"conflict":5,"missing":92,"inactive":1,"disputed":5,"restricted":1,"unreviewed":1892}'::jsonb
     then raise exception 'Unexpected attribution categories'; end if;
   if (select count(*) from pg_temp.held where entity in ('company','person') and project is null)<>3502
     or (select count(*) from pg_temp.held where entity='project' and project is not null)<>1600

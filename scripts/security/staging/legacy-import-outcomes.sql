@@ -19,6 +19,8 @@ declare
   notes jsonb;
   history jsonb;
   result jsonb;
+  prior_key text;
+  invalid_detail jsonb;
 begin
   select * into strict old_site from public.ccs_projects where project_id='site42';
   select jsonb_agg(n order by project_id) into notes from public.project_notes n;
@@ -50,6 +52,31 @@ begin
   reset role;
   alter table public.ccs_project_schedule drop constraint simulate_failure;
   set local role service_role;
+  -- A legacy note can survive without its parent, under the exact ID or
+  -- another spelling. Neither should create a new project or queue entry.
+  foreach prior_key in array array['site44','44',U&'\00a0SiTe0044\0009'] loop
+    begin
+      insert into public.project_notes(project_id,project_name,note,updated_by)
+        select prior_key,'Old site','Retained history',updated_by
+        from public.project_notes where project_id='site42';
+      if not found then raise exception 'Missing historical author'; end if;
+      perform public.publish_legacy_catalogue(run_id,batch,expected);
+      raise exception 'Orphaned note was rediscovered as a new project';
+    exception when raise_exception then
+      if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
+    end;
+  end loop;
+  for invalid_detail in select value from jsonb_array_elements(
+    '[{"Id":45},{"Id":44,"SiteId":"site45"},{"Id":44,"SiteID":null},{},
+      {"Id":44,"error":"unavailable"},{"Id":44,"Error":true}]') loop
+    begin
+      perform public.publish_legacy_catalogue(run_id,
+        jsonb_set(batch,'{1,detail_data}',invalid_detail||'{"SiteClosed":false}'::jsonb),expected);
+      raise exception 'Conflicting legacy detail accepted';
+    exception when raise_exception then
+      if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
+    end;
+  end loop;
   begin
     insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
       values(U&'\00a0SiTe0044\0009','Old job','fixture',false);
@@ -62,6 +89,16 @@ begin
     perform public.publish_legacy_catalogue(run_id,
       jsonb_set(jsonb_set(batch,'{1,project_id}','"site0044"'),'{1,source_data,Id}','"site0044"'),expected);
     raise exception 'Incoming alias was accepted';
+  exception when raise_exception then
+    if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
+  end;
+  begin
+    prior_key:='site'||repeat('7',65);
+    perform public.publish_legacy_catalogue(run_id,
+      jsonb_set(jsonb_set(jsonb_set(batch,'{1,detail_data,Id}',to_jsonb(prior_key)),
+        '{1,project_id}',to_jsonb(prior_key)),
+        '{1,source_data,Id}',to_jsonb(prior_key)),expected);
+    raise exception 'Project outside workspace identifier range was accepted';
   exception when raise_exception then
     if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
   end;

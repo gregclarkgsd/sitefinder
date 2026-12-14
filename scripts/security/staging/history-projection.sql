@@ -62,7 +62,7 @@ trim_chars as (
   select project_id, regexp_replace(lower(btrim(project_id,ws)), '^(site)?0*(?=[0-9]+$)', '') as site_key
   from references_seen cross join trim_chars where btrim(project_id,ws) ~* '^(site)?[0-9]+$'
 ), disputed_ids as (
-  select project_id from site_keys where project_id !~ '^(site)?[1-9][0-9]*$' or site_key in (
+  select project_id from site_keys where project_id !~ '^(site)?[1-9][0-9]{0,63}$' or site_key in (
     select site_key from site_keys group by site_key having count(*)>1
   )
 ), decisions as (

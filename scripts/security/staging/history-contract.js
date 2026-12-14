@@ -15,7 +15,7 @@ const expected = {
 };
 const size = Object.values(expected).reduce((a,b) => a+b);
 const ownershipCounts = {
-  consistent:4, conflict:5, missing:92, inactive:1, disputed:4, restricted:1, unreviewed:1893,
+  consistent:4, conflict:5, missing:92, inactive:1, disputed:5, restricted:1, unreviewed:1892,
 };
 const uuid = value => typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);

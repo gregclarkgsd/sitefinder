@@ -43,19 +43,43 @@ begin
           and old.detail_hash<>b.detail_hash)))
     into total,failures,added,changed
   from batch b left join public.ccs_projects old using(project_id)
-  where b.project_id ~ '^(site)?[1-9][0-9]*$' and b.source_data->>'Id'=b.project_id
+  where b.project_id ~ '^(site)?[1-9][0-9]{0,63}$' and b.source_data->>'Id'=b.project_id
     and (b.detail_error is not null or (b.site_closed is not null and b.detail_hash is not null
-      and b.detail_data->'SiteClosed'=to_jsonb(b.site_closed)));
+      and b.detail_data->'SiteClosed'=to_jsonb(b.site_closed)
+      and b.detail_data ?| array['Id','SiteId','SiteID']
+      and not exists(select from jsonb_each(b.detail_data) entry where
+        (entry.key in ('Id','SiteId','SiteID') and (
+          jsonb_typeof(entry.value) not in ('string','number')
+          or regexp_replace(b.detail_data->>entry.key,'^site','','i') is distinct from regexp_replace(b.project_id,'^site','')
+          or (jsonb_typeof(entry.value)='number' and entry.value>'9007199254740991'::jsonb)))
+        or (entry.key in ('error','Error') and entry.value not in ('null'::jsonb,'false'::jsonb,'""'::jsonb,'0'::jsonb)))));
   if total<>jsonb_array_length(p_rows) or failures=total or (active>=20 and 2*total<active)
     or p_expected is distinct from jsonb_build_object('total',total,'errors',failures,
       'baseline',initial,'added',added,'changed',changed)
     or (select count(distinct regexp_replace(x->>'project_id','^site',''))
         from jsonb_array_elements(p_rows) x)<>total
-    -- Block a second spelling before publication; never update by alias.
-    or exists(select from jsonb_array_elements(p_rows) x join public.ccs_projects c
-      on regexp_replace(lower(btrim(c.project_id,ws)),'^(site)?0*(?=[0-9]+$)','')
-        =regexp_replace(x->>'project_id','^site','')
-      where c.project_id<>x->>'project_id')
+    -- An orphan reference can be the last evidence of a previous approach.
+    -- Resolve only exact IDs backed by an existing project. Numeric aliases
+    -- veto publication; they never establish a link or transfer history.
+    or exists(
+      with prior as (
+        select project_id from public.ccs_projects
+        union select project_id from public.ccs_project_schedule
+        union select project_id from public.outreach_leads
+        union select project_id from public.outreach_communications
+        union select project_id from public.outreach_reply_outcomes
+        union select project_id from public.saved_projects
+        union select project_id from public.project_notes
+        union select project_id from public.project_tasks
+        union select project_id from public.lead_tracking
+        union select project_id from public.attio_sync_links
+        union select project_id from public.ccs_project_enrichment
+      )
+      select from jsonb_array_elements(p_rows) x join prior r
+        on regexp_replace(lower(btrim(r.project_id,ws)),'^(site)?0*(?=[0-9]+$)','')
+          =regexp_replace(x->>'project_id','^site','')
+      left join public.ccs_projects c on c.project_id=r.project_id
+      where c.project_id is null or r.project_id<>x->>'project_id')
     then raise exception 'Incomplete or ambiguous import'; end if;
 
   -- Whitelist imported columns. Never replace the team's disposition,
