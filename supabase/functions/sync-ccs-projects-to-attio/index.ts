@@ -3,7 +3,7 @@ import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { scopedOperator } from '../_shared/legacy-scopes.ts';
 import { jobKey } from '../_shared/legacy-jobs.ts';
 import { ccsIdentityIndex, isExplicitlyEnabled, latestImportCovers } from '../_shared/sync-safety.js';
-import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
   AttioAttribute,

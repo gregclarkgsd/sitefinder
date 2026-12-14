@@ -1,7 +1,7 @@
 {
   "version": "5",
   "specifiers": {
-    "jsr:@supabase/functions-js@*": "2.120.0",
+    "jsr:@supabase/functions-js@2.120.0": "2.120.0",
     "npm:@supabase/supabase-js@2.110.7": "2.110.7",
     "npm:openai@^4.52.5": "4.104.0"
   },

@@ -58,8 +58,8 @@ jobs:
         with:
           deno-version: v2.8.1
 
-      - name: Run Edge helper tests
-        run: deno test supabase/functions/_shared/*.test.ts
+      - name: Run Edge handler and helper tests with the reviewed lockfile
+        run: deno test --frozen supabase/functions/_shared/*.test.ts
 
   database-tests:
     name: Database migrations and RLS
