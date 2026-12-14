@@ -58,7 +58,11 @@ export async function walk(agent,team,switchBack){
   await assert.rejects(paging.read('get_bd_brief',{...args,shortlist_cursor:cursor}),/discard/i);
   const daily=await open(candidate);
   await assert.rejects(daily.read('search_projects',start.daily_review.search_projects),/discard/i);
+  const combined=await open(candidate);
+  const review=await combined.morningReview(['43'],args);
+  assert.equal(review.review.new_without_contact.next_offset,1);
   switchBack(true);
+  await assert.rejects(combined.nextResearchPage(['43']),/discard/i);
   // The old server pins discovery pages, but has no shared task/brief snapshot.
   // Its response must not be used to continue a new worklist.
   const staleDiscovery=await open(previous);
@@ -82,6 +86,7 @@ export async function walk(agent,team,switchBack){
     ...args,shortlist_cursor:brief.new_business_shortlist.next_cursor,
   }),/discard/i);
   switchBack(false);
+  await assert.rejects(combined.nextResearchPage(['43']),/discard/i);
   await assert.rejects(fresh.read('get_bd_brief',args),/discard/i);
   console.log('PASS interrupted briefing and rollback',before.identity.workspace_name,previous,candidate);
 }

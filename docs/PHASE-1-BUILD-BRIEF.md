@@ -166,4 +166,13 @@ shows the block. Do not rely on a shared import time alone. A standalone
 discovery briefing needs no CRM or task IDs. This checks SiteFinder data
 only; check the external task and conversation before acting.
 
+For each contractor, keep exact task matches with the supplied tasks
+through the last research page, even when all first-page jobs match.
+The [SDK workflow](../README.md) advances ordinary discovery separately
+from ranked results. It compares task positions locally without sending
+the task list to search. No CRM means task coverage is unknown. Reject
+repeated sites, inconsistent counts and changed contact holds; discard
+the briefing on rollback. This requires an updated client, not a ninth
+MCP tool. Raw clients must compare their own task references.
+
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

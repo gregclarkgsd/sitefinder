@@ -829,15 +829,58 @@ test('morning review separates tasks from research per workspace, even across ra
       assert.deepEqual(list.research.map(p=>p.project),refs?[]:[team+'42']);
     }
     const next={...prefs,shortlist_cursor:review.new_business_shortlist.next_cursor};
+    assert.equal(review.new_without_contact.next_offset,1);
+    // The ordinary worklist is independent of the ranked shortlist and
+    // advances over all rows, even when the entire page is assigned.
+    review.new_without_contact.search_projects.contact='contacted';
+    if (tasks) tasks.cards[3].matched=false;
+    const page=await session.nextResearchPage(refs,1);
+    assert.equal(page.register_total,3);
+    assert.equal(page.task_coverage,task_coverage);
+    assert.equal(page.next_offset,2);
+    assert.deepEqual(page.already_assigned,refs?[{site_id:'43',task_indices:[3]}]:[]);
+    assert.deepEqual(page.research.map(p=>p.project_name),refs?[]:[team+'43']);
+    assert.equal(Object.hasOwn(page,'projects'),false);
+    const changedTasks=await openWorkspaceSession(agent,team);
+    await changedTasks.morningReview(refs,prefs);
+    await assert.rejects(changedTasks.nextResearchPage(refs?[...refs].reverse():[]),/discard/i);
+    const pending=await openWorkspaceSession(agent,team);
+    await pending.morningReview(refs,prefs);
     const reordered=await openWorkspaceSession(agent,team);
     await reordered.morningReview(refs,prefs);
     await assert.rejects(reordered.morningReview(refs ? [...refs].reverse() : [],next),/discard/i);
     const wrong=await openWorkspaceSession(agent,team);
     await assert.rejects(wrong.morningReview(refs,{expected_workspace_id:a}),/discard/i);
-    const second=(await session.morningReview(refs,next)).review.new_business_shortlist;
+    const ranked=(await session.morningReview(refs,next)).review;
+    assert.equal(ranked.new_without_contact.next_offset,2);
+    const second=ranked.new_business_shortlist;
     assert.deepEqual(second.already_assigned,refs?[{site_id:'43',task_indices:[3]}]:[]);
     assert.deepEqual(second.research.map(p=>p.site_id),refs?[]:['43']);
+    const end=await session.nextResearchPage(refs);
+    assert.equal(end.next_offset,null);
+    assert.deepEqual(end.research.map(p=>p.site_id),['44']);
+    assert.equal(await session.nextResearchPage(refs),null);
+    for (const corrupt of [
+      p=>{ p.projects[0].site_id='42' },
+      p=>{ p.total_matches++ },
+      p=>{ p.projects[0].needs_review=true },
+    ]) {
+      const faulty=await openWorkspaceSession({async callTool(request) {
+        const reply=await agent.callTool(request);
+        if(request.name==='search_projects'){
+          const data=JSON.parse(reply.content[0].text);
+          corrupt(data);
+          reply.content[0].text=JSON.stringify(data);
+        }
+        return reply;
+      }},team);
+      await faulty.morningReview(refs,prefs);
+      await assert.rejects(faulty.nextResearchPage(refs),/discard/i);
+      await assert.rejects(faulty.read('get_bd_brief'),/discard/i);
+    }
     projects[2].Contact={group:'review',label:'Do not contact'};
+    await assert.rejects(pending.nextResearchPage(refs),/discard/i);
+    await assert.rejects(pending.read('get_bd_brief'),/discard/i);
     await assert.rejects(session.morningReview(refs,prefs),/discard/i);
     const fresh=await openWorkspaceSession(agent,team);
     const restarted=await fresh.morningReview([],prefs);

@@ -45,7 +45,25 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   const identity = await receive('get_workspace_context', {});
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
-  let taskOrder;
+  let taskOrder, worklist;
+  function taskReferences(references) {
+    if (references === undefined) return null;
+    if (!Array.isArray(references)) stop();
+    return Array.from(references, value =>
+      typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] ?? null : null);
+  }
+  function separate(rows, slots, seen = new Set()) {
+    const research = [], already_assigned = [];
+    for (const row of rows) {
+      const id = row?.site_id;
+      if (typeof id !== 'string' || workspaceSitePattern.exec(id)?.[1] !== id || seen.has(id)) stop();
+      seen.add(id);
+      const indices = slots.get(id);
+      if (indices) already_assigned.push({site_id:id,task_indices:[...indices]});
+      else research.push(row);
+    }
+    return {research,already_assigned};
+  }
   const session = {
     identity,
     // Do not send CRM task data to discovery. Compare exact references locally
@@ -55,15 +73,14 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (options.expected_workspace_id !== undefined && options.expected_workspace_id !== workspaceId) ||
           (options.expected_revision !== undefined && options.expected_revision !== expectedRevision)) stop();
       const linked = references !== undefined;
-      if (linked && !Array.isArray(references)) stop();
-      const ids = linked ? Array.from(references, value =>
-        typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] ?? null : null) : null;
+      const ids = taskReferences(references);
       const order = JSON.stringify(ids);
-      if ((options.shortlist_cursor && taskOrder === undefined) ||
-          (taskOrder !== undefined && taskOrder !== order)) stop();
+      // One starting page per session. Ranked pages must not reset the
+      // ordinary list, including while the first read is still pending.
+      if (stopped || (options.shortlist_cursor ? !worklist || taskOrder !== order : taskOrder !== undefined)) stop();
       taskOrder = order;
-      const tasks = linked ? await session.taskCards(ids) : null;
       const {new_since, priorities, limit, shortlist_cursor, task_context_digest} = options;
+      const tasks = linked ? await session.taskCards(ids) : null;
       const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest});
       const slots = new Map();
       let unresolved = 0;
@@ -72,28 +89,58 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         if (!slots.has(card.site_id)) slots.set(card.site_id,[]);
         slots.get(card.site_id).push(index);
       });
-      const compare = list => {
-        if (!list) return list;
-        if (!Array.isArray(list.examples)) stop();
-        const research = [], already_assigned = [];
-        for (const row of list.examples) {
-          if (typeof row?.site_id !== 'string' ||
-              workspaceSitePattern.exec(row.site_id)?.[1] !== row.site_id) stop();
-          const indices = slots.get(row.site_id);
-          if (indices) already_assigned.push({site_id:row.site_id,task_indices:[...indices]});
-          else research.push(row);
-        }
-        // Totals and continuation arguments belong to the unfiltered register.
-        const {examples,total,...rest} = list;
-        return {...rest,register_total:total,research,already_assigned};
-      };
-      return {
-        tasks,
+      const coverage = {
         task_coverage: !linked ? 'not_checked' : unresolved ? 'unresolved_links' : 'supplied_tasks_only',
         unresolved_tasks: linked ? unresolved : null,
-        review: {...brief,new_without_contact:compare(brief.new_without_contact),
+      };
+      const compare = (list, seen) => {
+        if (!list) return list;
+        if (!Array.isArray(list.examples)) stop();
+        // Totals and continuation arguments belong to the unfiltered register.
+        const {examples,total,...rest} = list;
+        return {...rest,register_total:total,...separate(examples,slots,seen)};
+      };
+      const seen = new Set();
+      const ordinary = compare(brief.new_without_contact,seen);
+      const total = ordinary?.register_total;
+      if (!Number.isSafeInteger(total) || seen.size !== Math.min(total, limit ?? 5)) stop();
+      // Never copy arbitrary server arguments into the next request.
+      const {discovery_digest,contact,new_since:period} = ordinary.search_projects ?? {};
+      if (contact !== 'new_uncontacted' || typeof period !== 'string' || period !== brief.new_since ||
+          (new_since !== undefined && new_since !== period) ||
+          typeof discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(discovery_digest)) stop();
+      if (shortlist_cursor) {
+        if (worklist.total !== total || worklist.filters.discovery_digest !== discovery_digest) stop();
+      } else {
+        worklist = {filters:{new_since:period,contact,discovery_digest},slots,coverage,seen,total};
+      }
+      ordinary.next_offset = worklist.seen.size < total ? worklist.seen.size : null;
+      return {
+        tasks,...coverage,
+        review: {...brief,new_without_contact:ordinary,
           new_business_shortlist:compare(brief.new_business_shortlist)},
       };
+    },
+    // Advance by register rows, not by unassigned rows. The task index
+    // stays in this session; no task text or IDs are sent to search.
+    async nextResearchPage(references, limit = 25) {
+      const list = worklist;
+      if (stopped || !list || list.reading || JSON.stringify(taskReferences(references)) !== taskOrder ||
+          !Number.isInteger(limit) || limit < 1 || limit > 100) stop();
+      const {seen,total,slots,filters,coverage} = list;
+      const offset = seen.size;
+      if (offset === total) return null;
+      list.reading = true;
+      const page = await session.read('search_projects',{...filters,offset,limit});
+      if (stopped || worklist !== list || page.offset !== offset || page.total_matches !== total ||
+          page.returned !== Math.min(limit,total-offset) || !Array.isArray(page.projects) ||
+          page.projects.length !== page.returned ||
+          page.projects.some(row => row?.contact_logged !== false || row.needs_review !== false ||
+            row.outreach_pending !== false || row.package_hold !== null ||
+            row.last_contact !== null || row.next_action !== null)) stop();
+      const result = separate(page.projects,slots,seen);
+      list.reading = false;
+      return {...coverage,...result,register_total:total,offset,next_offset:seen.size < total ? seen.size : null};
     },
     // Keep private CRM tasks in the caller. Only exact, distinct site IDs
     // cross the wire. Never publish a partially prepared call list.

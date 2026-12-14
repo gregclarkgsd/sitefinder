@@ -67,6 +67,17 @@ source, assignment or order changes. Only site references are compared,
 not owners, bidders, other CRM records or commitments. Check these separately.
 Raw MCP clients must perform this comparison locally on every page.
 
+For ordinary discovery, start with `review.new_without_contact`. While
+`next_offset !== null`, call `await session.nextResearchPage(references, 25)`
+with the same ordered references (including undefined for no task source).
+Read one page at a time. An empty `research` array can mean every row
+was assigned, not that the list has ended. Later pages use search rows
+(`project_name` instead of the summary's `project`); join by `site_id`.
+Check `task_coverage` before describing results: only supplied links were
+checked, and missing links or unavailable tasks are not proof of no owner.
+Ranked pages repeat the ordinary preview; don't append it again. Start
+a new session to restart the briefing.
+
 For task cards alone, after confirming identity and the CRM mapping, call
 `session.taskCards(tasks.map(task => task.ccs_site_id ?? null))` with
 the exact linked site references in task order. Keep task text, contacts
