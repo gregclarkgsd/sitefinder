@@ -94,4 +94,11 @@ the same `daily_review=YYYY-MM-DD` date and returns the full filtered list.
 Refresh after a day change or register update. Do not page through missing
 history or convert a held quote into permission to call.
 
+**Internal questions (local follow-up):** The drawer and MCP call cards
+use the same prompts about tender stage, scope, submission and buying
+window. A hold, pending approach or incomplete site check replaces those
+prompts with an internal check. No bidder names, amounts or addresses are
+interpolated. Node 22: 209 tests passed; standard workspace build passed.
+These prompts and paging still need the next staging deployment.
+
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

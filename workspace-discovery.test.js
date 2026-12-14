@@ -5,9 +5,36 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
+import { callPreparation, conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
 import { bdBrief } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+
+test('internal questions separate appointment, buying and delivery without carrying private values',()=>{
+  const project={SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01T12:00:00Z',
+    Contact:{group:'none'},Package:{stage:'Tender',quote_status:'Pricing',priced_for:'Private bidder'}};
+  const questions=extra=>callPreparation({...project,...extra}).team_questions;
+  const tender=questions();
+  assert.match(tender[0],/another tender round/);
+  assert.match(tender[1],/evidence it was submitted/);
+  assert.match(tender[2],/buying window/);
+  project.Package={...project.Package,stage:'Live',awarded_to:'Private winner',
+    quote_status:'Returned',trade_start_quarter:'2027-Q2'};
+  const live=questions();
+  assert.match(live[0],/different bidder/);
+  assert.match(live[1],/acknowledge/);
+  assert.match(live[2],/buying decision/);
+  assert.doesNotMatch(live.join(' '),/Private|2027/);
+  for(const [Contact,expected] of [
+    [undefined,/missing/], [{group:'review',label:'Do not contact',queued:true},/contact block/],
+    [{group:'review',label:'Check other job'},/other conversation/],
+    [{group:'contacted',queued:true},/pending approach/],
+  ]) {
+    const held=questions({Contact});
+    assert.equal(held.length,1);
+    assert.match(held[0],expected);
+  }
+  assert.match(questions({SiteClosed:true})[0],/still open/);
+});
 
 test('daily review counts sites before paging, preserves both reasons and never turns a hold into a task',t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-07-01T23:30:00Z')});

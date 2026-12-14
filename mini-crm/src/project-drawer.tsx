@@ -428,6 +428,12 @@ export function ProjectDrawer({
               <li>{prep.handover}</li>
               {prep.award_check && <li>{prep.award_check}</li>}
             </ul>
+            <details>
+              <summary className="cursor-pointer font-medium">Questions for your team</summary>
+              <ul className="list-disc pl-4 mt-2 space-y-1">
+                {prep.team_questions.map(question => <li key={question}>{question}</li>)}
+              </ul>
+            </details>
           </section>
         )}
         <h3>Outreach</h3>

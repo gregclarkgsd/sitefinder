@@ -66,6 +66,9 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    the connected system, not a legacy activity import. Keep a promised
    window as given. If the deal and call disagree, report both dates and
    sources for review; do not correct a stage, reschedule or send.
+   Where present, `team_questions` are internal checks for the contractor,
+   not a script to send to a prospect. Do not substitute them for the
+   CRM's call record or treat a buying window as a promised callback.
 4. Separately ask: “Which jobs are new, which have no recorded contact,
    and which quotes need a date?” Label these as SiteFinder suggestions.
 

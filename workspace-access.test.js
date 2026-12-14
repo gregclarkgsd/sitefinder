@@ -121,6 +121,8 @@ test('compare returned quotes to the award, not the CCS listing, for both worksp
     assert.deepEqual(follow.projects.map(row=>row.site_id),['47','42']);
     const {results,call_preparation_by_site:cards}=await brief('get_task_project_context',{site_ids:projects.map(p=>p.Id)});
     assert.ok(Object.values(cards).every(card=>card.checks[0].includes('contact block')));
+    assert.ok(Object.values(cards).every(card=>card.team_questions.length===1 &&
+      card.team_questions[0].includes('contact block')));
     assert.match(cards[42].checks.join(' '),/bidder’s price private/);
     assert.match(cards[42].checks.join(' '),/acknowledgement/);
     assert.match(cards[42].award_check,/both sources and dates/);

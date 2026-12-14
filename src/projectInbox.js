@@ -196,6 +196,39 @@ export function packageHold(project) {
     return 'Check the existing quote with estimating before drafting.';
 }
 
+// Internal prompts only. Never carry a bidder, price or contact into the text.
+function teamQuestions(project) {
+  const item = project.Package;
+  if (matchesContact(project, 'do_not_contact'))
+    return ['Which records need the contact block reflected in them?'];
+  if (matchesContact(project, 'other_job'))
+    return ['Who owns the other conversation, and what did they agree?'];
+  if (missingContactHistory(project) || !['none','contacted','queued'].includes(project.Contact.group))
+    return ['Who can resolve the missing or disputed contact history?'];
+  if (matchesContact(project, 'queued'))
+    return ['Who owns the pending approach, and has there been a reply or stop request?'];
+  if (project.SiteClosed !== false || siteCheckNeeded(project))
+    return ['What is the latest evidence that work on this site is still open?'];
+
+  const questions = [];
+  if (item?.check_contractor || quoteAward(item) === 'different')
+    questions.push('Who was appointed, and does our quote belong to a different bidder?');
+  else if (item?.stage === 'Tender')
+    questions.push('Is the main appointment confirmed or is there another tender round?');
+  if (item?.quote_status === 'Returned')
+    questions.push('Which scope and revision did the recipient acknowledge, if any?');
+  else if (item?.quote_status === 'Pricing' || project.Contact.quoteReview)
+    questions.push('Is this still being priced, or do we have evidence it was submitted?');
+  else
+    questions.push(item?.buyer && item?.buyer_source
+      ? 'What confirms the recorded buyer still controls this scope?'
+      : 'Who selects suppliers for this scope, and who signs off the order?');
+  questions.push(item?.trade_start_quarter
+    ? 'When is the buying decision due relative to the expected start on site?'
+    : 'Do we know the buying window separately from the site programme?');
+  return questions;
+}
+
 // Prepare the internal conversation without importing CRM records. No branch
 // grants permission to contact or replaces an existing task or commitment.
 export function callPreparation(project) {
@@ -224,6 +257,7 @@ export function callPreparation(project) {
 
   return {
     checks,
+    team_questions: teamQuestions(project),
     external_history: 'not_checked',
     handover: 'Check the conversation owner, latest call and agreed callback in your team records. Keep promised dates or windows ahead of suggested reviews.',
     ...(item?.stage || record?.quoteReview ? {
