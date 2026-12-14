@@ -194,6 +194,10 @@ async function exercise({
     jsonrpc: "2.0", id: 4, method: "tools/call",
     params: { name: "list_contractors", arguments: {} },
   });
+  const briefRpc = JSON.stringify({
+    jsonrpc: "2.0", id: 5, method: "tools/call",
+    params: { name: "get_bd_brief", arguments: {} },
+  });
   const client = (accessToken) =>
     createClient(url, key, {
       accessToken,
@@ -281,6 +285,7 @@ async function exercise({
           await request(t, worklistPath, [401, 403]);
           await request(t, "/mcp", [401, 403], worklistRpc);
           await request(t, "/mcp", [401, 403], directoryRpc);
+          await request(t, "/mcp", [401, 403], briefRpc);
           await request(t, "/mcp", [401, 403], detailRpc);
           for (const path of [
             "/api/projects/42",
@@ -302,6 +307,7 @@ async function exercise({
       await request(denied, worklistPath, 403);
       await request(denied, "/mcp", 403, worklistRpc);
       await request(denied, "/mcp", 403, directoryRpc);
+      await request(denied, "/mcp", 403, briefRpc);
     }
     await request(denied, "/mcp", 403);
     await request(denied, "/mcp", 403, detailRpc);
@@ -333,6 +339,21 @@ async function exercise({
         const access = await request(t, "/api/workspace/access");
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
+        const briefing = await request(t, "/mcp", 200, briefRpc);
+        assert.ok(!briefing.result.isError);
+        const text = briefing.result.content[0].text;
+        assert.ok(!text.includes(names[1-t]));
+        assert.doesNotMatch(text, /@|gmail_message_id|Alder review|Birch review/i);
+        const brief = JSON.parse(text);
+        assert.equal(brief.new_since, i === 2 ? "7" : "review");
+        assert.equal(brief.captured_at, receipt.capturedAt);
+        if (i !== 2) assert.equal(brief.new_without_contact.total, 1-t);
+        assert.equal(brief.contacted.total, t);
+        assert.equal(brief.actions_due.total, t);
+        assert.equal(brief.quotes_due.total, 0);
+        assert.equal(brief.quotes_undated.total, t);
+        assert.deepEqual(brief.buyer_checks.examples.map(p=>p.project), [names[t]]);
+        if (t) assert.equal(brief.buyer_checks.examples[0].buyer_check, "recheck");
         const query = JSON.parse(rpc);
         const item = feed.projects[0].Package;
         assert.deepEqual(feed.projects[0].Contact.quoteReview,

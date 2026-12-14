@@ -12,6 +12,26 @@ applies before production deployment, migration or changes to scheduled jobs.
 Development continues with synthetic workspaces. The [commercial launch
 checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 
+### BD manager via an agent (workspace candidate)
+
+Ask: “Brief me on new jobs since my last review. Which have no recorded
+contact? What needs attention today, and which quotes need a date?”
+
+Use the signed-in workspace MCP tool `get_bd_brief` with `{}`. It reads one
+register snapshot. Report the capture time, warnings and discovery period;
+without a personal review the default is seven UK calendar days. An explicit
+`{"new_since":"review"}` never falls back. Only arrivals and new-without-contact
+use this window. Other lists include older active jobs. Each list has a
+total, up to five examples by default (`limit`: 1–10) and arguments for
+`search_projects` to continue. Lists overlap; never add the totals.
+
+Use `get_project` to verify each site ID before recommending a next step.
+Distinguish site contacts from package buyers, trade dates from completion,
+and queued work from logged activity. Contact holds take priority. A task
+or a quote review is not permission to call. The brief never marks a review,
+changes a record, contacts a provider or sends an email. It is not available
+with the legacy single-company token described below.
+
 ## Local development (legacy)
 
 ```bash

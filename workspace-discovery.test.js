@@ -77,10 +77,21 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam;
-  t.mock.method(globalThis,'fetch',async url=>{
+  let workspaceOrigin;
+  const forwarded=[];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
     const {origin,pathname,searchParams:q}=new URL(url);
+    if(origin==='http://127.0.0.1:8787' && workspaceOrigin) {
+      assert.equal(pathname,'/api/projects');
+      const headers=new Headers(init.headers);
+      assert.equal(headers.get('authorization'),'Bearer synthetic');
+      forwarded.push(headers.get('X-SiteFinder-Workspace'));
+      return request(workspaceOrigin+pathname,init);
+    }
     assert.equal(origin,'http://127.0.0.1:57981');
     if(pathname==='/auth/v1/user')return Response.json({id:user,is_anonymous:false});
+    if(pathname==='/rest/v1/tenant_members' && !q.has('tenant_id'))
+      return Response.json(teams.map(tenant_id=>({tenant_id,role})));
     const tenant_id=teams.find(id=>q.get('tenant_id')==='eq.'+id);
     assert.ok(tenant_id);
     const team=tenant_id===teams[0]?'Alder':'Birch';
@@ -139,8 +150,28 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const withPackages=createServer(app);
   await new Promise(resolve=>withPackages.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>withPackages.close(resolve)));
+  workspaceOrigin='http://127.0.0.1:'+withPackages.address().port;
+  const httpBrief=async (workspace,status=200)=>{
+    const result=await request(workspaceOrigin+'/mcp',{
+      method:'POST',headers:{Authorization:'Bearer synthetic',Accept:'application/json, text/event-stream',
+        'Content-Type':'application/json',...(workspace?{'X-SiteFinder-Workspace':workspace}:{})},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'get_bd_brief',arguments:{}}}),
+    });
+    assert.equal(result.status,status);
+    if(status===200)return (await result.json()).result;
+  };
+  await httpBrief(null,403);
+  assert.deepEqual(forwarded,[]);
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
+    const replyBrief=await httpBrief(id);
+    assert.ok(!replyBrief.isError,replyBrief.content[0].text);
+    assert.deepEqual(forwarded.splice(0),[id]);
+    const viaHttp=JSON.parse(replyBrief.content[0].text);
+    assert.equal(viaHttp.new_without_contact.examples[0].project,team+(i?1:2));
+    assert.deepEqual(viaHttp.buyer_checks.examples.map(p=>p.project),[team+'2',team+'0',team+'3']);
+    assert.doesNotMatch(replyBrief.content[0].text,/example\.test|gmail_message_id/);
     const api=async (args,status=200,instance=server)=>{
       const res=await request('http://127.0.0.1:'+instance.address().port+'/api/projects?'+new URLSearchParams(args),
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
@@ -160,6 +191,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await agent.connect(left);
     t.after(async()=>{await agent.close();await mcp.close()});
     const search=args=>agent.callTool({name:'search_projects',arguments:args});
+    const briefing=(args={})=>agent.callTool({name:'get_bd_brief',arguments:args});
+    const brief=async(args)=>{
+      const result=await briefing(args);
+      assert.ok(!result.isError,result.content[0].text);
+      assert.doesNotMatch(result.content[0].text,/buyer@example.test|gmail_message_id|inactive/i);
+      assert.ok(!result.content[0].text.includes(i?'Alder':'Birch'));
+      return JSON.parse(result.content[0].text);
+    };
     const companies=async(query=team)=>{
       const result=await agent.callTool({name:'list_contractors',arguments:{query}});
       assert.ok(!result.isError);
@@ -204,6 +243,17 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
     }
     withTasks=true;
+    const morning=await brief({limit:1});
+    assert.equal(morning.new_since,'review');
+    assert.equal(morning.reviewed_through,cutoff);
+    assert.equal(morning.new_projects.total,2);
+    assert.equal(morning.new_projects.examples.length,1);
+    assert.equal(morning.contacted.examples[0].site_id,i?'44':'43');
+    assert.equal(morning.actions_due.total,2);
+    assert.equal(morning.actions_due.examples[0].site_id,'45');
+    assert.equal(morning.actions_due.examples[0].next_action.label,'Team action');
+    assert.equal(morning.buyer_checks,null);
+    assert.ok((await briefing({limit:11})).isError);
     for(const [args,expected] of [
       [{action_due_by:'2026-07-03'},[3,2]],
       [{action_due_by:'2026-07-02'},[3]],
@@ -220,6 +270,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
     assert.equal(first.projects[0].site_id,'45');
     withTasks=false;
+    assert.deepEqual((await brief()).new_without_contact.examples.map(p=>p.site_id),[i?'43':'44']);
     for(const args of [{buyer_research:'needs_check'},{main_contractor_id:'01'},{client_id:'0'},
         {client_id:' 2'},{main_contractor_id:'unknown'}]){
       await api(args,400);
@@ -243,6 +294,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         assert.equal(item.contact_logged,true);
         assert.equal(item.project_contact_history,'Call logged');
       }
+      const pending=await brief();
+      assert.deepEqual(pending.queued.examples.map(p=>p.site_id),expected);
+      assert.equal(pending.contacted.examples[0].queued,queuedCallTeam===id);
     }
     queuedCallTeam=undefined;
     for(const bad of ['action_due_by=2026-02-29','action_due_by=2026-07-03&action_due_by=2026-07-04',
@@ -260,6 +314,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(held.every(row=>row.needs_review && !row.next_action));
       assert.doesNotMatch(review.content[0].text,/buyer@example.test|inactive/i);
       const heldHere=heldTeam===id;
+      const summary=await brief();
+      assert.equal(summary.review.total,heldHere?4:0);
+      assert.equal(summary.new_without_contact.total,heldHere?0:1);
+      assert.ok(summary.review.examples.every(p=>p.contact==='Check other job' && !p.next_action));
       await open(i?'43':'44',heldHere?'Check other job':'No contact logged',heldHere,heldHere?null:false);
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
@@ -274,11 +332,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     pendingTeam=undefined;
     role='viewer';
+    assert.equal((await brief()).new_since,'7');
+    assert.ok((await briefing({new_since:'review'})).isError);
     assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
     await api({new_since:'review'},503);
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;
+    assert.ok((await briefing()).isError);
+    assert.equal((await httpBrief(id)).isError,true);
+    assert.deepEqual(forwarded.splice(0),[id]);
     assert.ok((await companies()).every(g=>g.jobs_with_contact===null && g.buyer_checks===null));
     assert.ok(JSON.parse((await search({})).content[0].text).projects.every(p=>p.outreach_pending===null));
     await api(checks,503,withPackages);
