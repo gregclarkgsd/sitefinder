@@ -450,8 +450,10 @@ if (useWorkspaces) {
       const authorised=providerAccess(req,res);
       const result=await connections.verify(req.workspace.id,req.params.provider,req.pairingActor,
         authorised,compare);
-      if(!await authorised())return res.sendStatus(403);
-      if(!result)return res.sendStatus(409);
+      // verify checks membership under the grant lock. Only a request
+      // rejected before acquiring it (null) needs a separate check.
+      if(result===false || (result===null && !await authorised()))return res.sendStatus(403);
+      if(result===null)return res.sendStatus(409);
       res.json(result);
     } catch {
       res.sendStatus(503);

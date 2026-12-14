@@ -133,6 +133,33 @@ for (const n of [1, 2]) {
     assert.equal(f.calls.at(-1), "/v2/objects/people/records/query");
   });
 
+  for (const event of ["expiry", "disconnect", "revocation", "outage"]) {
+    test("Attio " + n + ": " + event + " during final comparison check", async t => {
+      t.mock.timers.enable({ apis: ["Date"], now: start });
+      const f = fixture(n);
+      assert.equal(await f.finish(), true);
+      let rePair;
+      const result = f.compare(async () => {
+        if (!f.calls.at(-1)?.includes("/people/")) return true;
+        if (event === "outage") throw Error("membership unavailable");
+        if (event === "expiry") t.mock.timers.setTime(expiry);
+        if (event === "disconnect") {
+          f.pairing.disconnect(f.id, f.actor);
+          rePair = f.pairing.start(f.id, f.actor, "https://localhost");
+        }
+        return event !== "revocation";
+      });
+      if (event === "outage") await assert.rejects(result, /membership unavailable/);
+      else if (event === "revocation") assert.equal(await result, false);
+      else {
+        assert.deepEqual(await result, { provider: "attio", verified: false });
+        assert.equal(rePair, undefined);
+        assert.ok(f.pairing.start(f.id, f.actor, "https://localhost"));
+      }
+      f.connections.releaseSession(f.actor);
+    });
+  }
+
   test("Attio " + n + ": expired during final membership check never pairs", async t => {
     t.mock.timers.enable({ apis: ["Date"], now: start });
     const f = fixture(n);
@@ -189,5 +216,9 @@ for (const n of [1, 2]) {
     assert.deepEqual(await verify(), { provider: "gmail", verified: false });
     const expected = ["/token", "/v1/userinfo", "/gmail/v1/users/me/profile"];
     assert.deepEqual(calls, [...expected, ...expected]);
+    profile = n;
+    const afterProfile = async () => calls.length < 3 * expected.length;
+    assert.equal(await connections.verify(team(n), "gmail", "owner-" + n, afterProfile), false);
+    assert.equal((await verify()).verified, true);
   });
 }

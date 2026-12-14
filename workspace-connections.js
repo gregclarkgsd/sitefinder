@@ -308,11 +308,10 @@ export function sandboxConnections(url, config, send = fetch) {
       )
         return null;
       busy.add(key);
-      try {
-        // A fresh identity response can shorten the lifetime even for a
-        // preconfigured account. Check again after each asynchronous read.
-        let expires = Infinity;
-        const current = () => access[provider].permits(id, actor) && Date.now() < expires;
+      // A fresh identity response can shorten even a preconfigured grant.
+      let expires = Infinity;
+      const current = () => access[provider].permits(id, actor) && Date.now() < expires;
+      const read = async () => {
         const verifyRequest = guardedProvider(send, authorised, current);
         if (provider === "attio") {
           const original = account.token;
@@ -345,12 +344,7 @@ export function sandboxConnections(url, config, send = fetch) {
             const people = await query("people", {
               email_addresses: { email_address: { $eq: testEmail } },
             });
-            return {
-              provider,
-              verified: true,
-              at: new Date().toISOString(),
-              comparison: compareFixture(account.workspace, companies, people),
-            };
+            return { comparison: compareFixture(account.workspace, companies, people) };
           }
         } else {
           const original = account.refreshToken;
@@ -358,10 +352,15 @@ export function sandboxConnections(url, config, send = fetch) {
           ensure(account.refreshToken === original);
         }
         ensure(current());
-        return { provider, verified: true, at: new Date().toISOString() };
-      } catch {
-        // Never propagate upstream errors, bodies, identifiers or credentials.
-        return { provider, verified: false };
+        return {};
+      };
+      try {
+        // Hide upstream failures. Keep the lock until the last membership
+        // read finishes: a disconnected grant must not be replaced mid-check.
+        const details = await read().catch(() => null);
+        if (!(await authorised())) return false;
+        if (!details || !current()) return { provider, verified: false };
+        return { provider, verified: true, at: new Date().toISOString(), ...details };
       } finally {
         busy.delete(key);
       }
