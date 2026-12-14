@@ -36,7 +36,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { discoveryFilter, discoveryIssue, discoveryQuery, newestFirst } from './workspace-discovery.js';
 import { buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
-  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern } from './src/projectInbox.js';
+  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
@@ -503,7 +503,7 @@ if (useWorkspaces) {
   app.get('/api/workspace/notes/:id',requireSiteFinderAuth,async(req,res)=>{
     const {id,db}=req.workspace;
     const project=req.params.id;
-    if(!/^(?:site)?\d+$/.test(project))return res.sendStatus(400);
+    if(!workspaceSitePattern.test(project))return res.sendStatus(400);
     try {
       const {data,error}=await db.from('project_notes')
         .select('tenant_id,project_id,note,ccs_projects!inner(is_active)')
@@ -521,7 +521,7 @@ if (useWorkspaces) {
         !['admin','member'].includes(role)) return res.sendStatus(403);
     const {previous,note}=req.body ?? {};
     const valid=text=>typeof text==='string' && text.length<=5000 && !text.includes('\0');
-    if (!/^(?:site)?\d+$/.test(req.params.id) || !valid(note) || !note.trim() ||
+    if (!workspaceSitePattern.test(req.params.id) || !valid(note) || !note.trim() ||
         (previous!==null && !valid(previous))) return res.sendStatus(400);
     try {
       const {data,error}=await db.rpc('save_workspace_note',{
@@ -686,7 +686,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
 app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
   try {
     const id = String(req.params.id).replace(/^site/, '');
-    if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Invalid CCS site ID' });
+    if (req.workspace ? !workspaceSitePattern.test(req.params.id) : !/^\d+$/.test(id))
+      return res.status(400).json({ error: 'Invalid CCS site ID' });
     const sourceUrl = `${DETAILS}/${id}/null`;
     if (req.workspace) {
       const receipt = receiptsEnabled ? await lastImport(req.workspace) : undefined;

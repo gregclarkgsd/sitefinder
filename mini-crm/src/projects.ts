@@ -83,6 +83,7 @@ export type Project = {
     group: "review" | "none" | "queued" | "contacted";
     label: string;
     contacted?: boolean;
+    referenceConflict?: boolean;
     queued?: boolean;
     quoteReview?: { at: string | null; source?: "package" };
     last?: { at: string; label: string };

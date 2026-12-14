@@ -241,7 +241,7 @@ export function ProjectDrawer({
   const identityChanged = changes.contractor || changes.client || changes.site;
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
-  const reference = detail && !refresh && conversationReference(detail.Id);
+  const reference = detail && !refresh && !p.Contact?.referenceConflict && conversationReference(detail.Id);
   const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -437,6 +437,12 @@ export function ProjectDrawer({
           </section>
         )}
         <h3>Outreach</h3>
+        {p.Contact?.referenceConflict && (
+          <p role="alert">
+            Two project references may point to this site. Check the original
+            records with your team before linking a task or contacting anyone.
+          </p>
+        )}
         {reference && <ConversationLookup reference={reference} />}
         {p.Contact?.label !== "Do not contact" && (
           <p>{p.Contact?.label || "Contact history unavailable"}</p>

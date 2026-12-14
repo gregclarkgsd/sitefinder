@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { contractorNameKey } from './src/projectInbox.js';
+import { contractorNameKey, workspaceSitePattern } from './src/projectInbox.js';
 import { ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -175,7 +175,8 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt,
         || (!data.length && rows.length<total)) throw new Error('Incomplete workspace result');
     for (const row of data) {
       if (row.tenant_id !== workspace.id) throw new Error('Workspace mismatch');
-      if (!row.project_id || seen.has(row.project_id)) throw new Error('Invalid project cursor');
+      if (typeof row.project_id !== 'string' || !workspaceSitePattern.test(row.project_id) ||
+          seen.has(row.project_id)) throw new Error('Invalid project cursor');
       seen.add(row.project_id);
       const evidence=siteEvidence(row,includeChecks,row.closed,receipt);
       const name=evidence.SiteDetailsCheckedAt && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
@@ -194,13 +195,14 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt,
 }
 
 export async function workspaceDetail(workspace, number, includeChecks=false, receipt, packages=false) {
-  if (!/^\d+$/.test(number)) return null;
+  if (typeof number !== 'string' || workspaceSitePattern.exec(number)?.[1] !== number) return null;
   const {data,error} = await projects(workspace,'tenant_id,project_id,source_data,detail_data,site_closed,site_start_date,site_end_date'+
     (includeChecks ? ',detail_last_checked_at' : '') + (packages ? packageFields : ''))
     .in('project_id',[number,'site'+number]).limit(2);
   if (error) throw new Error('Workspace detail unavailable');
   if (data?.length !== 1 || data[0].tenant_id !== workspace.id) return null;
   const row=data[0];
+  if (row.project_id !== number && row.project_id !== 'site'+number) return null;
   if (!row.source_data && !row.detail_data) return null;
   const evidence=row.detail_data ? siteEvidence(row,includeChecks,row.detail_data.SiteClosed,receipt) : {};
   const checked=evidence.SiteDetailsCheckedAt;

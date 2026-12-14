@@ -559,6 +559,12 @@ test('distinct workspace sessions do not share results and revocation is immedia
   await call('/mcp',userId,403);
   await call('/api/projects/42',userId,403);
   await call('/api/research/worker/claim',a,404);
+  for(const team of [a,b]) for(const ref of ['0','site0042','42'.repeat(33)]) {
+    await call('/api/projects/'+ref,team,400);
+    const response=await request(base+'/api/workspace/notes/'+ref,
+      {headers:{Authorization:'Bearer synthetic-session','X-SiteFinder-Workspace':team}});
+    assert.equal(response.status,400);
+  }
   assert.deepEqual(queryLog,[]);
   const pages = await Promise.all([a,b].map(id=>call('/api/projects?region=all',id,200)));
   assert.deepEqual(pages.map(p=>p.projects[0].Name),[a,b]);

@@ -57,6 +57,8 @@ export function taskProjectContext(feed, siteIds) {
   const results = siteIds.map(raw => {
     const site_id = raw.replace(/^site/, '');
     const p = byId.get(site_id);
+    if (p?.Contact.referenceConflict)
+      return {matched:false,site_id,reason:'Check project reference'};
     return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
   });
   const linked = new Set(results.filter(row => row.matched).map(row => row.site_id));
@@ -67,7 +69,7 @@ export function taskProjectContext(feed, siteIds) {
     const firm = contractorId(byId.get(id));
     if (firm) firms.set(firm, []);
   }
-  for (const p of projects) firms.get(contractorId(p))?.push(p);
+  for (const p of projects) if (!p.Contact.referenceConflict) firms.get(contractorId(p))?.push(p);
   for (const rows of firms.values()) rows.sort(newestFirst);
   const otherJobs = id => {
     const current = byId.get(id);
@@ -90,7 +92,7 @@ export function taskProjectContext(feed, siteIds) {
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results,
     other_jobs_by_site: Object.fromEntries([...linked].map(id => [id,otherJobs(id)])),
-    other_jobs_guidance: 'Same CCS main contractor ID in this register only, excluding the current project. Null means unavailable. Up to three examples. Activity is on those jobs, not proof of the same buyer, quote recipient or permission to contact. Check CRM history separately.',
+    other_jobs_guidance: 'Same CCS main contractor ID in this register only, excluding the current project and disputed references. Null means unavailable. Up to three examples. Activity is on those jobs, not proof of the same buyer, quote recipient or permission to contact. Check CRM history separately.',
     call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
     conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(id)])),
   };

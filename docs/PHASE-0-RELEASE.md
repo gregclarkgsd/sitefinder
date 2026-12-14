@@ -11,6 +11,24 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:04 UTC · Disputed references (local)
+
+Before the fix an inactive spelling of a current job left one false
+new-business result in the synthetic register. The workspace now checks
+the complete tenant project history, tracking, leads and communications
+for competing numeric spellings. This check can block a link, never merge
+two histories. Keep exact calls, queues and opt-outs. No live records read.
+The import and recovery checks for other record types remain necessary.
+
+Node 22: `npm test` (215 passed). The API and MCP tests switch the disputed
+reference between two synthetic contractors. No mistaken new lead, linked
+task card or correspondence hint. Exact-key calls and contact blocks retained.
+`SF_STANDARD_UI=1 npm run build:workspace` passed (bundle size warning).
+`node scripts/security/hosted/release-session.mjs` passed for both teams.
+`bash scripts/security/hosted/offline.sh` passed including recovery, feed
+replay, queue and cleanup. Disposable PostgreSQL only; no new hosted tests.
+PR #25 and Render still at b8466eb. **Production HOLD.**
+
 ## 14 December 2026 · 19:57 UTC · Agent continuity across releases (local)
 
 The old agent accepted both a changed API release and an earlier build's

@@ -238,6 +238,8 @@ export function callPreparation(project) {
   const held = matchesContact(project, 'review') || missingContactHistory(project);
   if (matchesContact(project, 'do_not_contact'))
     checks.push('Keep the contact block in place. Do not try another channel.');
+  else if (record?.referenceConflict)
+    checks.push('Check the conflicting project references before linking a task or contacting anyone.');
   else if (matchesContact(project, 'other_job'))
     checks.push('Check the other job with its owner before any further approach.');
   else if (held)
@@ -315,10 +317,12 @@ export function contractorId(project) {
   return companySourceId(project.MainContractorId);
 }
 
+export const workspaceSitePattern = /^(?:site)?([1-9]\d{0,63})$/;
+
 // Never construct a thread URL or use the source's contact fields as
 // mailbox identity. This reference is for manual search, not a match.
 export function conversationReference(id) {
-  const number = typeof id === 'string' && /^(?:site)?([1-9]\d{0,63})$/i.exec(id);
+  const number = typeof id === 'string' && workspaceSitePattern.exec(id);
   return number ? 'CCS ' + number[1] : null;
 }
 

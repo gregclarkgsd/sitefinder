@@ -288,7 +288,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam;
-  let workspaceOrigin, changeRole=false, wrongIdentity=false;
+  let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     const {origin,pathname,searchParams:q}=new URL(url);
@@ -325,6 +325,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         return rows([{user_id:user,workspace_imports:{imported_at:cutoff}}]);
       case '/rest/v1/ccs_projects': {
         const selection=q.get('project_id');
+        // Inactive keys appear only in the complete history read. Reverse
+        // the disputed site between tenants sharing the same active IDs.
+        const old=disputedTeam===tenant_id && !q.has('is_active')
+          ? [{project_id:team==='Alder'?'\u00a0SiTe0044\t':'43',site_closed:true}] : [];
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
             marker_email:'buyer@example.test',
@@ -334,7 +338,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
             source_data:{MainContractor:team+' Build',MainContractorId:i===0?2:1,
               Client:team+' Build',ClientId:i===2?'2':'1',LaId:'Camden',Name:team+i},
             detail_data:{SiteClosed:false},site_closed:false,detail_last_checked_at:now}))
-          .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')'));
+          .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')').concat(old));
       }
       case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
         channel:'phone',status:'logged',occurred_at:now}]);
@@ -501,6 +505,27 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       return JSON.parse(result.content[0].text).contractors;
     };
     const groups=await companies();
+    disputedTeam=id;
+    const disputed=i?'43':'44', other=i?'44':'43';
+    assert.equal((await api({contact:'new_uncontacted',new_since:'review'})).total,0);
+    assert.equal((await brief()).new_without_contact.total,0);
+    const held=await getProject(disputed);
+    assert.equal(held.Contact.label,'Check project reference');
+    assert.equal(held.Contact.group,'review');
+    assert.equal((await getProject(other)).Contact.label,'Call logged');
+    const card=await agent.callTool({name:'get_project',arguments:{site_id:disputed}});
+    assert.ok(!card.isError);
+    assert.equal(JSON.parse(card.content[0].text).conversation_lookup,null);
+    const linked=await httpBrief(id,200,[disputed,other]);
+    assert.deepEqual(forwarded.splice(0),[id]);
+    const context=JSON.parse(linked.content[0].text);
+    assert.deepEqual(context.results[0],{matched:false,site_id:disputed,reason:'Check project reference'});
+    assert.equal(context.results[1].matched,true);
+    assert.ok(!context.conversation_lookup_by_site[disputed]);
+    assert.ok(!context.call_preparation_by_site[disputed]);
+    disputedTeam=teams[1-i];
+    assert.equal((await getProject(disputed)).Contact.group,'none');
+    disputedTeam=undefined;
     assert.ok(groups.every(g=>g.jobs_with_returned_price===null && g.jobs_still_pricing===null));
     assert.deepEqual(groups.map(g=>[g.main_contractor_id,g.active_projects,g.jobs_with_contact,g.buyer_checks]),
       [['1',3,1,null],['2',1,0,null]]);

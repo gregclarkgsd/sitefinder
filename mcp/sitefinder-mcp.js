@@ -4,7 +4,7 @@ import { bdBrief, conversationLookup, dailyReviewDigest, taskProjectContext } fr
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
-  buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
+  buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -217,7 +217,7 @@ export function createSiteFinderMcpServer(options = {}) {
     description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context, other jobs by main contractor ID (not buyer identity), and manual correspondence references, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
     inputSchema: {
       ...briefingScope,
-      site_ids: z.array(z.string().regex(/^(?:site)?[1-9][0-9]{0,63}$/)).min(1).max(25)
+      site_ids: z.array(z.string().regex(workspaceSitePattern)).min(1).max(25)
         .describe('Up to 25 exact CCS IDs from linked projects in the same authorised workspace. Repeats preserved.'),
     },
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
@@ -404,7 +404,8 @@ export function createSiteFinderMcpServer(options = {}) {
     title: 'Get verified CCS project',
     description: 'Retrieve published site details, contact name, phone, address and dates for one project. Workspace results omit email addresses.',
     inputSchema: {
-      site_id: z.string().trim().regex(/^(?:site)?\d+$/i).describe('CCS site ID, with or without the "site" prefix'),
+      site_id: (client.workspace ? z.string().regex(workspaceSitePattern) : z.string().trim().regex(/^(?:site)?\d+$/i))
+        .describe('CCS site ID, with or without the "site" prefix'),
       ...optionalWorkspace,
     },
     annotations: {
@@ -436,7 +437,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
           call_preparation:callPreparation(detail),
-          conversation_lookup: conversationLookup(detail.Id),
+          conversation_lookup: detail.Contact?.referenceConflict ? null : conversationLookup(detail.Id),
           ...contactSummary(detail),
           ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,

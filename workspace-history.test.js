@@ -40,6 +40,21 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': reference disputes never join a call, erase a block or suggest a chase',async()=>{
+    const alias={...phone,project_id:'site0042'};
+    const [held,clean]=await register(team,{calls:[alias],tracking:[{stage:'new',next_action_at:past}]});
+    assert.equal(held.Contact.label,'Check project reference');
+    assert.equal(held.Contact.next,undefined);
+    assert.equal(held.Contact.last,undefined);
+    assert.equal(matchesContact(held,'contacted'),false);
+    assert.equal(matchesContact(clean,'new_uncontacted'),true);
+    const [blocked]=await register(team,{calls:[phone,alias],leads:[{status:'suppressed'}]});
+    assert.equal(blocked.Contact.referenceConflict,true);
+    assert.equal(blocked.Contact.label,'Do not contact');
+    assert.equal(blocked.Contact.last.label,'Call logged');
+    assert.equal(matchesContact(blocked,'contacted'),true);
+    assert.equal(buyerResearch(blocked),null);
+  });
   test(team+': unresolved email-only history holds other jobs even after a day',async()=>{
     const event={project_id:'inactive',channel:'email',direction:'outbound',recipient_email:address,occurred_at:past};
     for(const c of [

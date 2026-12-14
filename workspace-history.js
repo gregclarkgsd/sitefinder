@@ -1,6 +1,24 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
 import { contactIndex, followUpForReview, pairedSend, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
 
+// This comparison can only veto a match. Keep exact IDs for every lookup.
+// A previous site can be inactive, or the only evidence may be a child row.
+function disputedReferences(...tables) {
+  const first = new Map(), disputed = new Set();
+  for (const rows of tables) for (const {project_id: raw} of rows) {
+    if (typeof raw !== 'string') continue;
+    const digits = /^(?:site)?([0-9]+)$/i.exec(raw.trim())?.[1];
+    if (!digits) continue;
+    const key = digits.replace(/^0+(?=\d)/, '');
+    if (!first.has(key)) first.set(key,raw);
+    else if (first.get(key) !== raw) {
+      disputed.add(first.get(key));
+      disputed.add(raw);
+    }
+  }
+  return disputed;
+}
+
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
 export async function attachProjectHistory({ db, id }, projects) {
@@ -19,13 +37,12 @@ export async function attachProjectHistory({ db, id }, projects) {
   }
   const index = (records) =>
     Object.fromEntries(records.map((r) => [r.project_id, r]));
-  const history = index(
-    await rows(
-      "ccs_projects",
-      "project_id,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition,site_closed",
-      "project_id",
-    ),
+  const sites = await rows(
+    "ccs_projects",
+    "project_id,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition,site_closed",
+    "project_id",
   );
+  const history = index(sites);
   for (const project of projects) {
     const meta = history[project.Id];
     if (!meta) throw Error("Project history incomplete");
@@ -57,8 +74,17 @@ export async function attachProjectHistory({ db, id }, projects) {
     ready: true,
   }, now);
   const activity = projectActivity({ tracking, leads, communications }, now);
+  const disputed = disputedReferences(sites, tracking, leads, communications);
   for (const project of projects) {
     let status = contacts.get(project.Id);
+    if (disputed.has(project.Id)) {
+      status = {
+        group: 'review', referenceConflict: true,
+        label: status.label === 'Do not contact' ? status.label : 'Check project reference',
+        contacted: status.group === 'contacted' || Boolean(status.contacted),
+        ...(status.group === 'queued' || status.queued ? {queued:true} : {}),
+      };
+    }
     if (
       status.group !== "review" &&
       (history[project.Id].site_closed !== false || siteCheckNeeded(project))

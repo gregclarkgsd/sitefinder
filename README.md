@@ -61,6 +61,10 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    not a reason to create a record or remove a task. Don't send task text,
    credentials or contact details. A different awarded contractor is a
    reason to verify the buyer, not proof that our quote was lost.
+   If the reason is `Check project reference`, keep the original task,
+   stop the lookup and ask the team to check both source records. Do not
+   remove leading zeroes or try another spelling. A disputed detail has
+   `conversation_lookup: null`; never manufacture a replacement reference.
    For each matched `results` row, look up its normalised `site_id` in
    `call_preparation_by_site`. Repeated tasks share the site checks only;
    their bidders, contacts, prices and callbacks may all differ.
@@ -69,7 +73,8 @@ workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
    The reference identifies a site, not a thread. Check each task's mailbox,
    bidder and scope separately. Never build a message URL or infer a send.
    Use `other_jobs_by_site[site_id]` for a separate company section. It
-   excludes the current job and offers up to three examples, newest first.
+   excludes the current job and disputed references and offers up to three
+   examples, newest first.
    Pass `search_all_including_current` to `search_projects` for the full
    listing. A null section means no reliable contractor ID. Never attribute
    another project's contact or quote to this person or bidder. A zero
