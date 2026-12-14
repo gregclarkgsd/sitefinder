@@ -81,6 +81,34 @@ start a fresh brief. The old server does not provide the new continuity
 checks. Never combine pages across versions. This is not a Render
 rollback, an Edge rollback or authorisation for either one.
 
+## Changed sites · two fictional contractors
+
+Offline first: `bash scripts/security/hosted/rehearse.sh` uses a disposable
+PostgreSQL instance. Never run register-updates-test.sql on a hosted project.
+This exercise models the original synthetic schema without last_changed_at;
+it is not a production migration or a way to infer changes from check dates.
+
+Hosted: only after approval and verification of a staging revision supporting
+updated_since and discovery_digest. Use only Site Finder Staging, not a
+customer project. Require the original idle two sites, four import receipts,
+two personal reviews and no change column, shared-buyer overlay or active
+sessions. Stop on drift. First rehearse register-updates.sql with install
+true then false in one transaction ending in ROLLBACK. Then:
+
+1. Apply the install statement once. Confirm the fifth receipt is Birch's
+   fictional change and the temporary column carries the fixture tag.
+2. With the same browser setup as below, use
+   `node scripts/security/hosted/operator.mjs candidate <full-clean-HEAD> --updates`
+   for the local server against hosted fixtures, then
+   `node scripts/security/hosted/operator.mjs render-ui <same-SHA> --catchup --files --updates`
+   for deployed proof. Do not combine with expiry or shared buyers.
+   Alder: one new, zero changed. Birch: zero new, one changed. Neither
+   shared viewer selection has an admin's review point.
+3. Even on failure, verify sign-out, then run register-updates.sql with
+   install set to false. Confirm four receipts, no temporary column,
+   original reviews and zero sessions. If guards fail, retain the evidence
+   for inspection; never force removal or cascade.
+
 ## Shared buyer history · two fictional contractors
 
 For the isolated agent path only (Node 22 and the offline Docker images

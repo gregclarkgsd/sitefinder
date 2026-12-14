@@ -124,7 +124,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
   function authOrigin(){return switchMode?'https://ezkqrrufvstfvbtrdjao.supabase.co':project}
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false,buyers=false}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false,buyers=false,updates=false}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -320,7 +320,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           mark('review history '+i+':'+t);
           assert.equal(await button('Mark reviewed').count(),0);
           const since=p.getByRole('button',{name:/^Since my review/});
+          const changed=p.getByRole('button',{name:/^Updated since my review/});
           if(i===2){
+            assert.equal(await changed.count(),0);
             assert.equal(await since.count(),0);
             assert.equal(await p.getByText(/My review through/).count(),0);
           }else{
@@ -328,6 +330,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await since.click();
             if(t===0)await button(names[t]).waitFor();
             else await p.getByText(/No new projects since your review/).waitFor();
+            if(updates){
+              await changed.click();
+              await button('Last updated').waitFor();
+              if(t===1)await button(names[t]).waitFor();
+              else await p.getByText(/No matching projects/).waitFor();
+              assert.equal(await button(names[0]).count(),0);
+              assert.equal(await button('Mark reviewed').count(),0);
+            }
             await button('Reset').click();
           }
           if(renderRevision){

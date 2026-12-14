@@ -6,7 +6,7 @@ import {visit} from './workspace-walkthrough.mjs';
 import {base as renderOrigin,verifyTarget} from './render.mjs';
 
 let phase='initialisation';
-async function run({ref,key,accounts,history,renderRevision,catchup=false,files=false,buyers=false,candidate}){
+async function run({ref,key,accounts,history,renderRevision,catchup=false,files=false,buyers=false,updates=false,candidate}){
   const url=stageURL(ref);
   if(!process.connected || accounts.length!==3 || !/^sb_publishable_[\w-]+$/.test(key))throw Error();
   const {chromium}=createRequire(import.meta.url)('playwright');
@@ -15,7 +15,7 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
     phase='Render identity';
     if(await verifyTarget({url,key,revision:renderRevision,files})!==catchup)throw Error();
   }
-  if(candidate && (rendered || !buyers || !/^http:\/\/127\.0\.0\.1:\d+$/.test(candidate.base)))throw Error();
+  if(candidate && (rendered || !(buyers || updates) || !/^http:\/\/127\.0\.0\.1:\d+$/.test(candidate.base)))throw Error();
   const {server,base}=candidate ?? (rendered?{base:renderOrigin}:await startApi(ref,key,undefined,true,history===true));
   let browser,outage=false;
   try{
@@ -62,7 +62,7 @@ async function run({ref,key,accounts,history,renderRevision,catchup=false,files=
       return route.abort();
     });
     try {
-      await visit(context,accounts,{origin:base,files:!rendered||files,renderRevision:candidate?.revision ?? renderRevision,catchup,buyers,history:rendered||history===true,
+      await visit(context,accounts,{origin:base,files:!rendered||files,renderRevision:candidate?.revision ?? renderRevision,catchup,buyers,updates,history:rendered||!!candidate||history===true,
         interrupt:v=>{outage=v},mark:v=>{phase=v}});
     } catch (error) {
       // Only print test milestones and line numbers, never page contents or credentials.

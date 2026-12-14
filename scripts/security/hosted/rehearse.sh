@@ -55,6 +55,26 @@ SQL
 # Check the buyer overlay and exact cleanup SQL on the private cluster.
 # A failed removal must leave all six projects and four leads in place.
 "${pg[@]}" -f "$stage/register-history.sql" -f "$stage/package-evidence.sql"
+# Reproduce the earlier hosted overlay in a disposable DB only. Keep
+# the fresh schema for the rest of the contract.
+"${pg[@]}" -f "$stage/register-catchup.sql"
+updates=$(sed 's/install constant boolean := true;/install constant boolean := false;/' "$stage/register-updates.sql")
+prior="savepoint old_schema; alter table public.ccs_projects drop column last_changed_at"
+refuse_update_cleanup() {
+  local result
+  if result=$("${pg[@]}" -c "$prior" -f "$stage/register-updates.sql" -c "$1" -c "$updates" 2>&1) || [[ "$result" != *"$2"* ]]; then
+    echo "Failed register change guard: $2" >&2
+    exit 1
+  fi
+}
+refuse_update_cleanup "update public.ccs_projects set last_changed_at=null" 'Unexpected synthetic change history'
+refuse_update_cleanup "update public.workspace_imports set changed_projects=0 where changed_projects=1" 'Unexpected synthetic receipt'
+refuse_update_cleanup "create index held on public.ccs_projects(last_changed_at)" 'Unexpected synthetic change history'
+"${pg[@]}" -c "$prior" -f "$stage/register-updates.sql" -f "$stage/register-updates-test.sql" -c "$updates" \
+  -c "select 1/((select count(*)=4 from public.workspace_imports) and not exists(
+    select from pg_attribute where attrelid='public.ccs_projects'::regclass and attname='last_changed_at'))::int" \
+  -c "rollback to old_schema"
+echo 'Change history: guarded cleanup, both admin review points and viewer isolation passed'
 "${pg[@]}" -f "$stage/shared-buyers.sql"
 cleanup=$(sed 's/install constant boolean := true;/install constant boolean := false;/' "$stage/shared-buyers.sql")
 refuse_cleanup() {

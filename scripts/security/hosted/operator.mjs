@@ -26,10 +26,11 @@ async function launch(mode){
   const pairing=mode==='pairing-fixture';
   const cleanup=mode==='recover-browser' && process.argv.length===4 && roles.slice(0,3).includes(direction);
   const candidateBuyers=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--shared-buyers';
+  const candidateUpdates=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--updates';
   const candidate=mode==='candidate';
   if(candidate){
     const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-    insist((process.argv.length===4 || candidateBuyers) && /^[a-f0-9]{40}$/.test(direction));
+    insist((process.argv.length===4 || candidateBuyers || candidateUpdates) && /^[a-f0-9]{40}$/.test(direction));
     insist(git('rev-parse','HEAD')===direction && !git('status','--porcelain','-uall'));
   }
   const rendered=mode==='render' || viewer || browserOnRender;
@@ -39,14 +40,16 @@ async function launch(mode){
   const files=flags.includes('--files');
   const expiry=flags.includes('--expiry');
   const buyers=flags.includes('--shared-buyers');
+  const updates=flags.includes('--updates');
+  if(updates)insist(candidateUpdates || (browserOnRender && requireCatchup && files && !expiry && !buyers));
   if(buyers)insist(candidateBuyers || (browserOnRender && requireCatchup && files && !expiry));
   const validFlags = !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
-    flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers))
+    flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers)+Number(updates))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || cleanup || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
   insist(cleanup || ['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
-  const useBrowser=mode==='workspace' || browserOnRender || reconnect || candidateBuyers;
+  const useBrowser=mode==='workspace' || browserOnRender || reconnect || candidateBuyers || candidateUpdates;
   if(useBrowser || pairing){
     const {accessSync}=await import('node:fs');
     if(!browserOnRender && !deployedCheck) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
@@ -149,7 +152,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers});
+    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers,updates});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
@@ -186,8 +189,8 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  const input=candidate ? {ref,key,accounts,teams,revision:direction,buyers:candidateBuyers} :
-    {ref,key,accounts,history,catchup,files,buyers,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
+  const input=candidate ? {ref,key,accounts,teams,revision:direction,buyers:candidateBuyers,updates:candidateUpdates} :
+    {ref,key,accounts,history,catchup,files,buyers,updates,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
   child.stdin.end(JSON.stringify(input)+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }

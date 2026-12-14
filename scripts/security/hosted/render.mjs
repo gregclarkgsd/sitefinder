@@ -137,15 +137,15 @@ export function visit(options) {
   return exercise(options, get, "Render");
 }
 
-export async function visitCandidate({ ref, key, accounts, teams, revision, buyers=false }) {
+export async function visitCandidate({ ref, key, accounts, teams, revision, buyers=false, updates=false }) {
   const { startCandidate } = await import("./local-api.mjs");
-  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true, buyers};
+  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true, buyers,updates};
   const local = await startCandidate(ref, key, revision);
   try {
     assert.match(local.base, /^http:\/\/127\.0\.0\.1:\d+$/);
     const read = readerFor(local.base);
     assert.equal(await verifyService(options, read), true);
-    if (buyers) {
+    if (buyers || updates) {
       const {visitBrowser} = await import("./workspace-browser.mjs");
       await visitBrowser({...options,ref,candidate:{base:local.base,revision}});
       assert.equal(await verifyService(options, read), true);
@@ -165,6 +165,7 @@ async function exercise({
   files = false,
   expiry = false,
   buyers = false,
+  updates = false,
   revision,
 }, get, target, candidateBase) {
   assert.equal(url, staging);
@@ -262,6 +263,14 @@ async function exercise({
       if (buyers) {
         await checkBuyerHistory(reader, active, selected, teams);
       }
+      if (updates) {
+        const reviews=await reader.from('workspace_register_reviews').select('tenant_id');
+        if (!active && reviews.status===401) assert.equal(reviews.data,null);
+        else {
+          assert.equal(reviews.status,200);
+          assert.deepEqual(reviews.data.map(row=>row.tenant_id),active && i!==2 ? [teams[i]] : []);
+        }
+      }
       const rows = await reader.from("project_package_evidence").select("tenant_id,stage");
       if (!active && rows.status === 401) assert.equal(rows.data, null);
       else {
@@ -291,6 +300,7 @@ async function exercise({
     if (!active) {
       for (const t of selected) {
         await request(t, "/api/projects", [401, 403]);
+        if (updates) await request(t, "/api/projects?updated_since=review", [401,403]);
         if (catchup) await request(t, "/api/projects?quote_review=all", [401, 403]);
         if (catchup) await request(t, "/api/projects?quote_award=different", [401, 403]);
         if (files) await request(t, "/api/workspace/file", [401, 403]);
@@ -352,8 +362,10 @@ async function exercise({
       assert.equal(feed.projects[0].Contact.label, labels[t]);
       if (catchup) {
         const receipt = feed.lastImport;
-        assert.equal(receipt.added, 1);
-        assert.equal(receipt.importedAt, feed.projects[0].FirstSeenAt);
+        const changed = updates && t===1;
+        assert.equal(receipt.added, changed ? 0 : 1);
+        assert.equal(receipt.changed, changed ? 1 : 0);
+        assert.equal(receipt.importedAt, changed ? feed.projects[0].LastChangedAt : feed.projects[0].FirstSeenAt);
         const access = await request(t, "/api/workspace/access");
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
@@ -384,6 +396,29 @@ async function exercise({
         assert.equal(brief.workspace_id,teams[t]);
         assert.equal(brief.new_since, i === 2 ? "7" : "review");
         assert.equal(brief.captured_at, receipt.capturedAt);
+        if(updates){
+          const args={expected_workspace_id:teams[t],expected_revision:revision,updated_since:'review'};
+          if (i!==2) {
+            args.discovery_digest=brief.updated_since_review.search_projects.discovery_digest;
+            assert.match(args.discovery_digest,/^[a-f0-9]{64}$/);
+          }
+          const api=await request(t,'/api/projects?updated_since=review',i===2 ? 503 : 200);
+          const check=JSON.parse(worklistRpc);
+          check.params.arguments=args;
+          const rpc=(await request(t,'/mcp',200,JSON.stringify(check))).result;
+          if(i===2){
+            assert.equal(brief.updated_since_review,undefined);
+            assert.equal(rpc.isError,true);
+          } else {
+            const expected=changed ? [[names[t],receipt.importedAt]] : [];
+            assert.equal(brief.new_projects.total,1-t);
+            assert.equal(brief.updated_since_review.total,t);
+            assert.deepEqual(brief.updated_since_review.search_projects,args);
+            assert.deepEqual(brief.updated_since_review.examples.map(p=>[p.project,p.last_changed_at]),expected);
+            assert.deepEqual(api.projects.map(p=>[p.Name,p.LastChangedAt]),expected);
+            assert.deepEqual(JSON.parse(rpc.content[0].text).projects.map(p=>[p.project_name,p.last_changed_at]),expected);
+          }
+        }
         if (i !== 2) assert.equal(brief.new_without_contact.total, 1-t);
         assert.equal(brief.contacted.total, t);
         assert.equal(brief.sitefinder_reviews_due.total, t);
@@ -552,7 +587,7 @@ async function exercise({
           assert.equal(reply.result.isError, true);
         } else {
           assert.ok(Number.isFinite(Date.parse(receipt.reviewedThrough)));
-          assert.equal(receipt.reviewedThrough === receipt.importedAt, t === 1);
+          assert.equal(receipt.reviewedThrough === feed.projects[0].FirstSeenAt, t === 1);
           const report = JSON.parse(reply.result.content[0].text);
           assert.equal(report.total_matches, t === 0 ? 1 : 0);
           assert.deepEqual(
