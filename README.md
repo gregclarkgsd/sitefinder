@@ -78,6 +78,16 @@ checked, and missing links or unavailable tasks are not proof of no owner.
 Ranked pages repeat the ordinary preview; don't append it again. Start
 a new session to restart the briefing.
 
+For today's internal checks start with `review.daily_review.examples`,
+then call `await session.nextDailyPage(references, 25)` until
+`next_offset === null`. Each site keeps its due reasons and contact holds.
+`task_indices` points to zero-based positions in the supplied task list:
+`[0,2]` means two existing tasks reference this site, not that they are
+the same tender. An empty array means no verified match in that list;
+null means no list was checked. Show these signals alongside the tasks
+without adding calls or replacing promised dates. Never add the totals
+together. This list advances independently from research and ranking.
+
 For task cards alone, after confirming identity and the CRM mapping, call
 `session.taskCards(tasks.map(task => task.ccs_site_id ?? null))` with
 the exact linked site references in task order. Keep task text, contacts

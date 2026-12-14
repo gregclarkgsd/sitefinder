@@ -175,4 +175,11 @@ repeated sites, inconsistent counts and changed contact holds; discard
 the briefing on rollback. This requires an updated client, not a ninth
 MCP tool. Raw clients must compare their own task references.
 
+**Task overlap on daily reviews (local SDK):** Each due site shows all
+matched task positions, including repeated tasks. Keep each quote check
+and contact hold visible. A site match is not a bidder or scope match.
+An unavailable task source stays unknown. Discard the review if a due
+date or contact hold changes while paging. The SDK performs the comparison
+locally. Raw MCP clients must join by verified site ID themselves.
+
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

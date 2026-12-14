@@ -800,6 +800,50 @@ test('briefing lists and other jobs reject a new hold even when the requested pa
   }
 });
 
+test('daily checks stay visible alongside existing task positions, without implying a second chase',async t=>{
+  const capture=new Date(Date.now()-1000).toISOString();
+  for(const n of [1,2]){
+    const team='20000000-0000-4000-8000-00000000000'+n;
+    const refs=n===1?['site42','43','42',null]:undefined;
+    const projects=['42','43','44'].map((Id,i)=>({Id,Name:team+Id,FirstSeenAt:capture,
+      DiscoveredAfterBaseline:true,SiteClosed:false,SiteDetailsCheckedAt:capture,
+      Contact:{group:'review',label:i?'Check other job':'Do not contact',
+        quoteReview:{at:'2025-01-0'+(i+1)+'T10:00:00Z'}}}));
+    const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:team,
+      identity:async()=>({workspace_id:team,role:'viewer'}),
+      listProjects:async()=>({workspace:team,projects,lastImport:{capturedAt:capture}})}});
+    const agent=new Client({name:'daily',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const session=await openWorkspaceSession(agent,team);
+    const {review,task_coverage}=await session.morningReview(refs,{limit:1});
+    const start=review.daily_review;
+    assert.equal(start.total,3);
+    assert.equal(start.next_offset,1);
+    assert.deepEqual(start.examples[0].task_indices,refs?[0,2]:null);
+    assert.equal(start.examples[0].contact,'Do not contact');
+    start.search_projects.daily_review_digest='0'.repeat(64);
+    const rest=await session.nextDailyPage(refs);
+    assert.equal(rest.task_coverage,task_coverage);
+    assert.deepEqual(rest.examples.map(p=>p.site_id),['43','44']);
+    assert.deepEqual(rest.examples.map(p=>p.task_indices),refs?[[1],[]]:[null,null]);
+    assert.ok(rest.examples.every(p=>p.needs_review && p.contact==='Check other job' &&
+      p.reasons[0].label==='Quote review' && p.project===team+p.site_id));
+    assert.equal(rest.next_offset,null);
+    assert.equal(await session.nextDailyPage(refs),null);
+    const changed=await openWorkspaceSession(agent,team);
+    await changed.morningReview(refs,{limit:1});
+    await assert.rejects(changed.nextDailyPage([]),/discard/i);
+    const stale=await openWorkspaceSession(agent,team);
+    await stale.morningReview(refs,{limit:1});
+    projects[0].Contact.quoteReview.at='2025-01-04T10:00:00Z';
+    await assert.rejects(stale.nextDailyPage(refs),/discard/i);
+    await assert.rejects(stale.read('get_bd_brief'),/discard/i);
+  }
+});
+
 test('morning review separates tasks from research per workspace, even across ranked pages',async t=>{
   const capture=new Date(Date.now()-1000).toISOString();
   for (const n of [1,2]) {

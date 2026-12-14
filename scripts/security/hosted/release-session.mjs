@@ -22,7 +22,7 @@ await once(server,'listening');
 const port=String(server.address().port);
 const base='http://127.0.0.1:'+port;
 let mode='normal',reads=0,legacy=false;
-let holdOnRead=0;
+let holdOnRead=0, dueQuotes=false;
 globalThis.fetch=async(input,init)=>{
   const {origin,pathname,searchParams}=new URL(input.url??input);
   const headers=new Headers(init?.headers??input.headers);
@@ -59,7 +59,9 @@ globalThis.fetch=async(input,init)=>{
     case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:now,
       discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
-    case '/rest/v1/lead_tracking':return rows([]);
+    case '/rest/v1/lead_tracking':return rows(dueQuotes ? ['42','43'].map((id,i)=>({
+      project_id:'site'+id,stage:'quoting',next_action_at:'2025-01-0'+(i+1)+'T12:00:00Z',
+    })) : []);
     case '/rest/v1/outreach_leads':
       if (searchParams.has('or')) return rows([]);
       return rows(holdOnRead && --holdOnRead===0 ? [{
@@ -114,6 +116,19 @@ try {
       assert.equal(holdOnRead,0);
       await assert.rejects(partial.read('sitefinder_status'),/discard/i);
       console.log('PASS task-aware discovery continuation and new contact block:',combined.identity.workspace_name);
+      dueQuotes=true;
+      const checks=await openWorkspaceSession(client,team,revision);
+      const first=await checks.morningReview(refs,{limit:1});
+      assert.equal(first.review.daily_review.next_offset,1);
+      assert.deepEqual(first.review.daily_review.examples[0].task_indices,refs?[]:null);
+      const last=await checks.nextDailyPage(refs);
+      assert.equal(last.next_offset,null);
+      assert.deepEqual(last.examples[0].task_indices,refs?[0,2]:null);
+      assert.equal(last.examples[0].project,checks.identity.workspace_name+' Works Annex');
+      assert.equal(last.examples[0].reasons[0].label,'Quote review');
+      assert.ok(last.examples[0].needs_review);
+      dueQuotes=false;
+      console.log('PASS quote reviews alongside supplied tasks:',checks.identity.workspace_name);
       const heldList=await openWorkspaceSession(client,team,revision);
       const prior=await heldList.read('get_bd_brief');
       assert.equal(prior.do_not_contact.total,0);

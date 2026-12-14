@@ -1,4 +1,4 @@
-import {workspaceSitePattern} from '../src/projectInbox.js';
+import {siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
 // can silently ignore expected_revision; check the reply before returning it.
@@ -46,6 +46,24 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
   let taskOrder, worklist;
+  // Internal reviews remain visible even for assigned or suppressed sites.
+  // Matching a site does not establish the same bidder, scope or commitment.
+  function dailyRows(rows, list) {
+    return rows.map(row => {
+      const id = row?.site_id;
+      if (typeof id !== 'string' || workspaceSitePattern.exec(id)?.[1] !== id ||
+          list.seen.has(id) || !siteDate(row.day) || row.day > list.filters.daily_review ||
+          row.day < list.lastDay || !Array.isArray(row.reasons) || !row.reasons.length ||
+          row.reasons[0]?.day !== row.day || typeof row.needs_review !== 'boolean' ||
+          typeof row.contact !== 'string' || !row.contact ||
+          row.reasons.some(reason => !siteDate(reason?.day) || reason.day < row.day ||
+            reason.day > list.filters.daily_review || typeof reason.label !== 'string' || !reason.label)) stop();
+      list.seen.add(id);
+      list.lastDay = row.day;
+      return {...row, task_indices:list.coverage.task_coverage === 'not_checked'
+        ? null : [...(list.slots.get(id) ?? [])]};
+    });
+  }
   function taskReferences(references) {
     if (references === undefined) return null;
     if (!Array.isArray(references)) stop();
@@ -63,6 +81,19 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       else research.push(row);
     }
     return {research,already_assigned};
+  }
+  async function nextPage(list, references, limit) {
+    if (stopped || !list || list.reading || JSON.stringify(taskReferences(references)) !== taskOrder ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100) stop();
+    const {seen,total,filters} = list;
+    const offset = seen.size;
+    if (offset === total) return null;
+    list.reading = true;
+    const page = await session.read('search_projects',{...filters,offset,limit});
+    if (stopped || page.offset !== offset || page.total_matches !== total ||
+        page.returned !== Math.min(limit,total-offset) || !Array.isArray(page.projects) ||
+        page.projects.length !== page.returned) stop();
+    return page;
   }
   const session = {
     identity,
@@ -115,32 +146,54 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         worklist = {filters:{new_since:period,contact,discovery_digest},slots,coverage,seen,total};
       }
       ordinary.next_offset = worklist.seen.size < total ? worklist.seen.size : null;
+      const daily = brief.daily_review;
+      const {daily_review, daily_review_digest} = daily?.search_projects ?? {};
+      if (!siteDate(daily_review) || daily_review !== brief.london_day ||
+          typeof daily_review_digest !== 'string' || !/^[a-f0-9]{64}$/.test(daily_review_digest) ||
+          !Number.isSafeInteger(daily.total) || !Array.isArray(daily.examples) ||
+          daily.examples.length !== Math.min(daily.total, limit ?? 5)) stop();
+      const checks = {filters:{daily_review,daily_review_digest},seen:new Set(),lastDay:'',
+        total:daily.total,slots,coverage};
+      daily.examples = dailyRows(daily.examples,checks);
+      if (!shortlist_cursor) worklist.daily = checks;
+      const current = worklist.daily;
+      if (current.total !== checks.total || current.filters.daily_review_digest !== daily_review_digest) stop();
+      daily.next_offset = current.seen.size < current.total ? current.seen.size : null;
       return {
         tasks,...coverage,
         review: {...brief,new_without_contact:ordinary,
           new_business_shortlist:compare(brief.new_business_shortlist)},
       };
     },
+    async nextDailyPage(references, limit = 25) {
+      const list = worklist?.daily;
+      const page = await nextPage(list,references,limit);
+      if (stopped) stop();
+      if (!page) return null;
+      const rows = page.projects.map(p => ({
+        site_id:p?.site_id, project:p?.project_name, contact:p?.project_contact_history,
+        needs_review:p?.needs_review, queued:p?.outreach_pending, package_hold:p?.package_hold,
+        day:p?.daily_review?.day, reasons:p?.daily_review?.reasons,
+      }));
+      const examples = dailyRows(rows,list);
+      list.reading = false;
+      return {...list.coverage,examples,total:list.total,offset:page.offset,
+        next_offset:list.seen.size < list.total ? list.seen.size : null};
+    },
     // Advance by register rows, not by unassigned rows. The task index
     // stays in this session; no task text or IDs are sent to search.
     async nextResearchPage(references, limit = 25) {
       const list = worklist;
-      if (stopped || !list || list.reading || JSON.stringify(taskReferences(references)) !== taskOrder ||
-          !Number.isInteger(limit) || limit < 1 || limit > 100) stop();
-      const {seen,total,slots,filters,coverage} = list;
-      const offset = seen.size;
-      if (offset === total) return null;
-      list.reading = true;
-      const page = await session.read('search_projects',{...filters,offset,limit});
-      if (stopped || worklist !== list || page.offset !== offset || page.total_matches !== total ||
-          page.returned !== Math.min(limit,total-offset) || !Array.isArray(page.projects) ||
-          page.projects.length !== page.returned ||
-          page.projects.some(row => row?.contact_logged !== false || row.needs_review !== false ||
+      const page = await nextPage(list,references,limit);
+      if (stopped) stop();
+      if (!page) return null;
+      const {seen,total,slots,coverage} = list;
+      if (page.projects.some(row => row?.contact_logged !== false || row.needs_review !== false ||
             row.outreach_pending !== false || row.package_hold !== null ||
             row.last_contact !== null || row.next_action !== null)) stop();
       const result = separate(page.projects,slots,seen);
       list.reading = false;
-      return {...coverage,...result,register_total:total,offset,next_offset:seen.size < total ? seen.size : null};
+      return {...coverage,...result,register_total:total,offset:page.offset,next_offset:seen.size < total ? seen.size : null};
     },
     // Keep private CRM tasks in the caller. Only exact, distinct site IDs
     // cross the wire. Never publish a partially prepared call list.
@@ -186,6 +239,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (args.expected_revision !== undefined && args.expected_revision !== expectedRevision)) stop();
       const request = {...args,...scope};
       const data = await receive(name, request);
+      if (name === 'search_projects' && request.daily_review &&
+          (typeof data.daily_review_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.daily_review_digest) ||
+           (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||
+           (request.offset && !request.daily_review_digest))) stop();
       if (name === 'search_projects' &&
           (request.new_since || request.updated_since || request.seen_from || request.seen_to ||
             request.discovery_digest !== undefined)) {
