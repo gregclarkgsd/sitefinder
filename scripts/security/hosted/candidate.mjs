@@ -1,4 +1,4 @@
-// Child only. No operator secret, user-supplied origin, browser or provider.
+// Child only. No operator secret, user-supplied origin or provider.
 import { visitCandidate } from "./render.mjs";
 
 try {

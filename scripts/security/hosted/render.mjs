@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
-import { checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
+import { agentConversation, checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
 import { londonDay } from "../../../src/projectInbox.js";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
@@ -137,15 +137,20 @@ export function visit(options) {
   return exercise(options, get, "Render");
 }
 
-export async function visitCandidate({ ref, key, accounts, teams, revision }) {
+export async function visitCandidate({ ref, key, accounts, teams, revision, buyers=false }) {
   const { startCandidate } = await import("./local-api.mjs");
-  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true};
+  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true, buyers};
   const local = await startCandidate(ref, key, revision);
   try {
     assert.match(local.base, /^http:\/\/127\.0\.0\.1:\d+$/);
     const read = readerFor(local.base);
     assert.equal(await verifyService(options, read), true);
-    await exercise(options, read, "Loopback + hosted staging");
+    await exercise(options, read, "Loopback + hosted staging", local.base);
+    if (buyers) {
+      const {visitBrowser} = await import("./workspace-browser.mjs");
+      await visitBrowser({...options,ref,candidate:{base:local.base,revision}});
+      assert.equal(await verifyService(options, read), true);
+    }
   } finally {
     await new Promise(resolve => local.server.close(resolve));
   }
@@ -161,7 +166,7 @@ async function exercise({
   expiry = false,
   buyers = false,
   revision,
-}, get, target) {
+}, get, target, candidateBase) {
   assert.equal(url, staging);
   assert.equal(accounts.length, 3);
   const verify = async () =>
@@ -338,6 +343,7 @@ async function exercise({
       assert.equal(feed.workspace, teams[t]);
       assert.equal(feed.role, i === 2 ? "viewer" : "admin");
       if (buyers) {
+        if (candidateBase) await agentConversation(candidateBase,session.access_token,teams[t],t,feed.role);
         await checkBuyerSearch(t, feed, request);
         continue;
       }

@@ -158,10 +158,11 @@ export async function checkBuyerSearch(t, feed, request) {
 
 // Unlike direct JSON-RPC assertions, run initialization, discovery and a
 // complete read-only conversation using the SDK's HTTP transport.
-async function agentConversation(base, token, team, t, role) {
+export async function agentConversation(base, token, team, t, role) {
+  assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const agent=new Client({name:"synthetic-bd",version:"1"});
   const transport=new StreamableHTTPClientTransport(new URL("/mcp",base),{
-    requestInit:{headers:{Authorization:"Bearer "+token,"X-SiteFinder-Workspace":team}},
+    requestInit:{redirect:"error",headers:{Authorization:"Bearer "+token,"X-SiteFinder-Workspace":team}},
   });
   try {
     await agent.connect(transport);

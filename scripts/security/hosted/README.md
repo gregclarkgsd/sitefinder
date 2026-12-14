@@ -510,6 +510,18 @@ again. Use only with the normal two-project baseline. This does not exercise
 the browser, Render deploy, Edge file bridge, timed expiry or extra buyer
 fixtures. Repeat render-ui on the deployed revision separately.
 
+**Optional candidate with shared buyers:** only on the approved synthetic
+database, use the [same idle checks, rolled-back rehearsal, guarded install
+and mandatory cleanup](#shared-buyer-history--two-fictional-contractors).
+Use the standard build from that clean HEAD, Playwright and Chromium.
+Between install and removal run
+`node scripts/security/hosted/operator.mjs candidate <full-clean-HEAD-sha> --shared-buyers`.
+This checks hosted Auth, PostgREST and private objects via the loopback
+file reader, the local API and MCP (including SDK discovery and calls),
+and the read-only browser on that same loopback server. No Render or
+hosted Edge proof. Remove the fixture and verify idle counts even if it
+fails. Never leave these rows installed for a later Render run.
+
 **New compiled UI, separate approval required:** build with `npm run build:workspace`
 and use trusted Playwright and Chromium paths as above. After the preflight
 and explicit permission to rotate just the three human test passwords, run

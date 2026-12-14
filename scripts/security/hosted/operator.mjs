@@ -24,10 +24,11 @@ async function launch(mode){
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const pairing=mode==='pairing-fixture';
+  const candidateBuyers=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--shared-buyers';
   const candidate=mode==='candidate';
   if(candidate){
     const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-    insist(process.argv.length===4 && /^[a-f0-9]{40}$/.test(direction));
+    insist((process.argv.length===4 || candidateBuyers) && /^[a-f0-9]{40}$/.test(direction));
     insist(git('rev-parse','HEAD')===direction && !git('status','--porcelain','-uall'));
   }
   const rendered=mode==='render' || viewer || browserOnRender;
@@ -37,14 +38,15 @@ async function launch(mode){
   const files=flags.includes('--files');
   const expiry=flags.includes('--expiry');
   const buyers=flags.includes('--shared-buyers');
-  if(buyers)insist(browserOnRender && requireCatchup && files && !expiry);
+  if(buyers)insist(candidateBuyers || (browserOnRender && requireCatchup && files && !expiry));
   const validFlags = !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
   insist(['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
-  if(mode==='workspace' || browserOnRender || reconnect || pairing){
+  const useBrowser=mode==='workspace' || browserOnRender || reconnect || candidateBuyers;
+  if(useBrowser || pairing){
     const {accessSync}=await import('node:fs');
     if(!browserOnRender && !deployedCheck) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
     accessSync(process.env.SF_TEST_CHROMIUM);
@@ -150,7 +152,7 @@ async function launch(mode){
   }
   const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs',candidate:'candidate.mjs'}[mode];
   const env={PATH:process.env.PATH};
-  if(mode==='workspace'||browserOnRender||reconnect) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
+  if(useBrowser) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
   const barrier=mode==='check'?fileBarrier(child,teams[removedIndex],roles[removedIndex]):null;
   // Bounded server-only reader. Child receives neither object URLs nor operator key.
@@ -167,7 +169,7 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  const input=candidate ? {ref,key,accounts,teams,revision:direction} :
+  const input=candidate ? {ref,key,accounts,teams,revision:direction,buyers:candidateBuyers} :
     {ref,key,accounts,history,catchup,files,buyers,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
   child.stdin.end(JSON.stringify(input)+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
