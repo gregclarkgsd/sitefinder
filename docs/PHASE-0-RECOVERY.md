@@ -10,6 +10,28 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Repeat-discovery guard · 14 December 2026 19:46 UTC
+
+Synthetic only. A leading zero let an old site appear new. The history
+report missed the dispute, the transfer failed scope reconciliation, and
+the legacy candidate accepted a batch with an existing padded alias.
+Now compare numeric spellings across projects, dependants and reviews
+for **holds only**. Never join ownership, calls or quotes by this key.
+Even a lone noncanonical numeric ID goes to review.
+
+- Run `bash scripts/security/hosted/offline.sh` with Node 22 and PostgreSQL 17.
+  All 11,182 history rows held; independent restore matched. Notes and
+  decisions using padded numbers kept the affected sites out of discovery.
+  Both logins retained their prior calls and saw one genuinely new site
+  each. The empty workspace overlay rejected alternate and invalid keys
+  on both teams; four project rows and six import receipts remained.
+- Run `node scripts/security/rehearse-ledger.mjs` with the pinned CLI.
+  Existing and incoming aliases stopped before publication. A valid
+  1,445-site batch and its repeat retained discovery history and one queue
+  entry for the test site. Both commands exited 0. No provider was called.
+
+These are offline candidates, not production migrations or live feed tests.
+
 ### Project aliases · 14 December 2026 18:32 UTC
 
 Offline only: `bash scripts/security/hosted/offline.sh` (Node 22.23.2,
@@ -255,8 +277,8 @@ For 2,000 fictional projects the receiving database found:
 
 | Decision signal | Projects |
 | --- | ---: |
-| Missing or unreviewed decision | 1,894 |
-| Disputed decision or ambiguous project ID | 3 |
+| Missing or unreviewed decision | 1,893 |
+| Disputed decision or ambiguous project ID | 4 |
 | Source use not confirmed | 1 |
 | Missing author | 92 |
 | Inactive account | 1 |

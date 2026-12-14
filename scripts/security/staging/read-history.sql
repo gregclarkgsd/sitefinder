@@ -55,12 +55,26 @@ with trim_chars as (
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
   union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
+), references_seen as (
+  -- Count spellings, not rows. An unlinked child or a review can be the
+  -- only surviving evidence that a site has a second spelling.
+  select project_id from public.ccs_projects
+  union select project_id from history_input.decisions
+  union select project_id from leads
+  union select project_id from public.outreach_communications
+  union select project_id from public.outreach_reply_outcomes
+  union select project_id from public.saved_projects
+  union select project_id from public.project_notes
+  union select project_id from public.project_tasks
+  union select project_id from public.lead_tracking
+  union select project_id from public.attio_sync_links
+  union select project_id from public.ccs_project_enrichment
 ), site_keys as (
   -- Only compare aliases for holds. Keep exact IDs for all ownership joins.
-  select project_id, regexp_replace(lower(btrim(project_id,ws)), '^site', '') as site_key
-  from public.ccs_projects cross join trim_chars where btrim(project_id,ws) ~* '^(site)?[0-9]+$'
+  select project_id, regexp_replace(lower(btrim(project_id,ws)), '^(site)?0*(?=[0-9]+$)', '') as site_key
+  from references_seen cross join trim_chars where btrim(project_id,ws) ~* '^(site)?[0-9]+$'
 ), disputed_ids as (
-  select project_id from site_keys where site_key in (
+  select project_id from site_keys where project_id !~ '^(site)?[1-9][0-9]*$' or site_key in (
     select site_key from site_keys group by site_key having count(*)>1
   )
 ), decisions as (

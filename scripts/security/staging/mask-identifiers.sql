@@ -15,7 +15,7 @@ create temp table recovery_ids (
   namespace text not null, original text not null check (pg_temp.normalized_text(original)<>''),
   -- Collision and exclusion checks only. Never join an actor or decision on this key.
   site_key text generated always as (
-    case when namespace='project' then regexp_replace(pg_temp.normalized_text(original),'^site(?=[0-9]+$)','') end
+    case when namespace='project' then regexp_replace(pg_temp.normalized_text(original),'^(site)?0*(?=[0-9]+$)','') end
   ) stored,
   token uuid unique not null default gen_random_uuid(),
   ambiguous boolean not null default false, primary key(namespace,original)
@@ -32,7 +32,8 @@ with aliases as (
   from pg_temp.recovery_ids where site_key ~ '^[0-9]+$'
 )
 update pg_temp.recovery_ids r set ambiguous=true from aliases a
-where r.namespace='project' and r.original=a.original and a.spellings>1;
+where r.namespace='project' and r.original=a.original
+  and (a.spellings>1 or r.original !~ '^(site)?[1-9][0-9]*$');
 
 -- Preserve the register's decimal text contract without reusing any source
 -- key or casting the identifier through a JS Number. Encode all UUID bytes.

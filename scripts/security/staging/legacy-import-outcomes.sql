@@ -50,6 +50,21 @@ begin
   reset role;
   alter table public.ccs_project_schedule drop constraint simulate_failure;
   set local role service_role;
+  begin
+    insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_after_baseline)
+      values(U&'\00a0SiTe0044\0009','Old job','fixture',false);
+    perform public.publish_legacy_catalogue(run_id,batch,expected);
+    raise exception 'Existing alias was rediscovered';
+  exception when raise_exception then
+    if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
+  end;
+  begin
+    perform public.publish_legacy_catalogue(run_id,
+      jsonb_set(jsonb_set(batch,'{1,project_id}','"site0044"'),'{1,source_data,Id}','"site0044"'),expected);
+    raise exception 'Incoming alias was accepted';
+  exception when raise_exception then
+    if sqlerrm<>'Incomplete or ambiguous import' then raise; end if;
+  end;
   result:=public.publish_legacy_catalogue(run_id,batch,expected);
   if result is distinct from expected||jsonb_build_object('run',run_id)
     or not exists(select from public.ccs_sync_runs where id=run_id and status='completed'

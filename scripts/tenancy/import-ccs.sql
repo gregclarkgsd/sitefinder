@@ -81,6 +81,10 @@ create policy import_licensed on public.ccs_projects to sf_catalogue_writer
 
 -- Only one history per numeric site in each workspace, including rows
 -- imported by older versions. Existing collisions require operator review.
+-- Match the register key contract even for restores outside import_ccs.
+-- Masked IDs can be longer than the raw feed's 24 digits.
+alter table public.ccs_projects add constraint workspace_ccs_key
+  check (project_id ~ '^(site)?[1-9][0-9]{0,63}$');
 create unique index workspace_ccs_number on public.ccs_projects
   (tenant_id,(regexp_replace(project_id,'^site','')))
   where project_id ~ '^(site)?[0-9]+$';

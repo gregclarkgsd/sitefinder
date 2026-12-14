@@ -169,8 +169,8 @@ insert into source_members values
 \endif
 -- A child and a separate review can carry non-ASCII or tab-padded aliases.
 -- Neither should let a site escape its original hold on the next feed.
-update public.project_notes set project_id=U&'\0009site43\00a0' where project_id='site43';
-update source_decisions set project_id=U&'\feff44\000a' where project_id='44';
+update public.project_notes set project_id=U&'\0009site0043\00a0' where project_id='site43';
+update source_decisions set project_id=U&'\feff044\000a' where project_id='44';
 \ir mask-source.sql
 \ir mask-identifiers.sql
 \if :{?feed_replay}

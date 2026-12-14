@@ -14,6 +14,7 @@ create function public.publish_legacy_catalogue(p_run bigint,p_rows jsonb,p_expe
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare
   started timestamptz;
+  ws constant text := U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff';
   observed timestamptz;
   active int;
   total int;
@@ -42,7 +43,7 @@ begin
           and old.detail_hash<>b.detail_hash)))
     into total,failures,added,changed
   from batch b left join public.ccs_projects old using(project_id)
-  where b.project_id ~ '^(site)?[0-9]+$' and b.source_data->>'Id'=b.project_id
+  where b.project_id ~ '^(site)?[1-9][0-9]*$' and b.source_data->>'Id'=b.project_id
     and (b.detail_error is not null or (b.site_closed is not null and b.detail_hash is not null
       and b.detail_data->'SiteClosed'=to_jsonb(b.site_closed)));
   if total<>jsonb_array_length(p_rows) or failures=total or (active>=20 and 2*total<active)
@@ -50,9 +51,11 @@ begin
       'baseline',initial,'added',added,'changed',changed)
     or (select count(distinct regexp_replace(x->>'project_id','^site',''))
         from jsonb_array_elements(p_rows) x)<>total
+    -- Block a second spelling before publication; never update by alias.
     or exists(select from jsonb_array_elements(p_rows) x join public.ccs_projects c
-      on c.project_id=case when x->>'project_id' like 'site%' then substr(x->>'project_id',5)
-        else 'site'||(x->>'project_id') end)
+      on regexp_replace(lower(btrim(c.project_id,ws)),'^(site)?0*(?=[0-9]+$)','')
+        =regexp_replace(x->>'project_id','^site','')
+      where c.project_id<>x->>'project_id')
     then raise exception 'Incomplete or ambiguous import'; end if;
 
   -- Whitelist imported columns. Never replace the team's disposition,

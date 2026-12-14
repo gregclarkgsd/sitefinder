@@ -36,6 +36,25 @@ set session authorization sf_birch_import;
 \ir import-login.sql
 reset session authorization;
 
+-- A later restore must not give a baseline site another history.
+do $$
+declare team uuid; spelling text; violated text;
+begin
+  for team in select id from public.tenants loop
+    foreach spelling in array array['1','site0001',U&'\00a0SiTe01\0009','0'] loop
+      begin
+        insert into public.ccs_projects(tenant_id,project_id,project_name,payload_hash,discovered_after_baseline)
+          values(team,spelling,'Duplicate','fixture',false);
+        raise exception 'Workspace accepted a second or noncanonical site key';
+      exception when unique_violation or check_violation then
+        get stacked diagnostics violated = constraint_name;
+        if violated is distinct from (case when spelling='1' then 'workspace_ccs_number'
+            else 'workspace_ccs_key' end) then raise; end if;
+      end;
+    end loop;
+  end loop;
+end $$;
+
 -- Same number of exclusions, but the wrong project. No partial writes.
 update sitefinder_authz.ccs_history_holds set site_number='99' where site_number='42';
 set session authorization sf_alder_import;
