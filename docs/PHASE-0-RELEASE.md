@@ -11,6 +11,35 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 17:52 UTC · Daily review and call preparation
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [CI 4/4](https://github.com/gregclarkgsd/sitefinder/actions/runs/49350512467) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg2lcnf3r2c7392fgt0).
+Revision `bceca46bf1fa5b703aa43bafa7e038e8975c24e7` replaced 9f70357. Ready before
+and after verifying eight standard UI files (SHA-256, size, no-store and
+nosniff) and after cleanup. No production change or merge.
+
+- Run `node scripts/security/hosted/operator.mjs render-ui bceca46bf1fa5b703aa43bafa7e038e8975c24e7 --catchup --files`
+  with the updated local verifier. First browser run timed out waiting for
+  Package review after the note appeared. Signed out cleanly. Cause unknown.
+  Verifier now recognises a pending refresh, checks stale call information
+  is absent and requires a fresh panel after one reopen. Full rerun exited 0
+  without needing that retry: both admins and both viewer selections passed
+  API/MCP, daily review, call preparation, private files, notes, recovery
+  and research checks (23 rows per team).
+- Rehearsed shared-buyers.sql install/removal under rollback; installed on
+  idle staging. Same command plus `--shared-buyers` exited 0. API, MCP,
+  drawer and shortlist: Alder held 43, 44 new; Birch held 44, 43 new for
+  both roles. Removed six synthetic sites and four synthetic lead records
+  using the guarded fixture with install=false after sessions drained.
+- Independent readback: 2 tenants, 5 identities, 4 intended memberships,
+  2 projects, 2 files. Zero temporary rows, leads, sessions, active workers,
+  open runs, public buckets or public tables missing RLS.
+
+**Synthetic staging PASS; production HOLD.** No repeat of worker or expiry
+exercises here. Historical attribution, approved masked recovery, migration
+and runtime reconciliation, service access and rollback sign-off outstanding.
+No external providers connected or outreach. Daily review paging is local only.
+
 ## 14 December 2026 · 17:33 UTC · Render staging verified
 
 [PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) 4/4 green on

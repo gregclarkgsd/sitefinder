@@ -380,6 +380,9 @@ async function exercise({
         if (i !== 2) assert.equal(brief.new_without_contact.total, 1-t);
         assert.equal(brief.contacted.total, t);
         assert.equal(brief.sitefinder_reviews_due.total, t);
+        assert.equal(brief.daily_review.total, t);
+        assert.deepEqual(brief.daily_review.examples.map(row=>[row.project,row.reasons.map(r=>r.label)]),
+          t ? [[names[t],['Team action']]] : []);
         assert.equal(brief.quotes_due.total, 0);
         assert.equal(brief.quotes_undated.total, t);
         assert.deepEqual(brief.buyer_checks.examples.map(p=>p.project), [names[t]]);
@@ -387,6 +390,10 @@ async function exercise({
         const linked = await request(t,"/mcp",200,taskRpc(t));
         const context = JSON.parse(linked.result.content[0].text);
         assert.equal(context.workspace_id,teams[t]);
+        assert.deepEqual(Object.keys(context.call_preparation_by_site),['42']);
+        const preparation = context.call_preparation_by_site['42'];
+        assert.equal(preparation.external_history, 'not_checked');
+        assert.equal(preparation.checks.some(reason=>reason.includes('bidder')),t===1);
         assert.deepEqual(context.results, [brief.buyer_checks.examples[0],
           {matched:false,site_id:"999999"},brief.buyer_checks.examples[0]]
           .map(row => ({matched:true,...row})));

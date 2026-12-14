@@ -144,7 +144,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           mark('held project evidence '+i+':'+t);
           assert.ok(await checked.isVisible());
           await drawer.getByText(/The same email address has recent activity/).waitFor();
-          if(origin===app) await prep.getByText(/other job with its owner/).waitFor();
+          await prep.getByText(/other job with its owner/).waitFor();
           const lookup=drawer.getByRole('region',{name:'Find correspondence'});
           await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
           assert.equal(await lookup.getByRole('link').count(),0);
@@ -221,6 +221,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const table=await p.locator('tbody').innerText();
           assert.ok(table.includes(people[t]) && table.includes('Surveyor'));
           assert.ok(!table.includes(people[1-t]));
+        }
+        if(origin===app || (renderRevision && catchup)){
           mark('daily review '+i+':'+t);
           await p.getByRole('button',{name:/^Daily review/}).click();
           await p.getByText(/One row per project/).waitFor();
@@ -231,8 +233,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await button(names[1-t]).count(),0);
           await p.getByRole('button',{name:/^All projects/}).click();
           await button(names[t]).waitFor();
-        }
-        if(origin===app || (renderRevision && catchup)){
+          console.log('PASS daily review',i,t);
           mark('main contract and package '+i+':'+t);
           const stage=p.getByRole('combobox',{name:'Main contract',exact:true});
           const start=p.getByLabel('Trade start quarter');
@@ -365,6 +366,27 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         await button(names[t]).click();
         await p.getByText(notes[t]).waitFor();
         if(origin===app || (renderRevision && catchup)){
+          const drawer=p.getByRole('dialog');
+          const stale=drawer.getByText(/Workspace updates available/);
+          const panelRegion=drawer.getByRole('region',{name:'Package review'});
+          const failedDetail=drawer.getByText(/Additional site details unavailable|changed\. Refresh the register/);
+          await panelRegion.or(stale).or(failedDetail).first().waitFor();
+          if(await stale.isVisible()){
+            mark('deferred register refresh '+i+':'+t);
+            assert.equal(await drawer.getByRole('region',{name:'Call preparation'}).count(),0);
+            assert.equal(await drawer.getByRole('region',{name:'Find correspondence'}).count(),0);
+            console.log('CHECK refresh notification while opening project',i,t);
+            await p.keyboard.press('Escape');
+            await drawer.waitFor({state:'hidden'});
+            await button(names[t]).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            await button(names[t]).click();
+            await drawer.getByText(notes[t]).waitFor();
+            await panelRegion.or(stale).or(failedDetail).first().waitFor();
+          }
+          mark('fresh project package '+i+':'+t);
+          assert.ok(await panelRegion.isVisible());
+          assert.equal(await stale.isVisible(),false);
           const panel=await p.getByRole('region',{name:'Package review'}).innerText();
           assert.match(panel,t===0?/Decorating.*Tender bulletin.*Trade start.*Unknown/s:
             /Roofing.*Fenbrook Build.*Sent to Hillmere Projects.*Q2 2027.*Robin Vale/s);
@@ -372,6 +394,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(panel,t===0?/Fenbrook|Hillmere|Robin Vale|Roofing/:/Tender bulletin|Decorating/);
           assert.equal(await p.getByText('Package quote · internal review').count(),t);
           if(t)await p.getByText('No review date recorded.').waitFor();
+          const prep=p.getByRole('region',{name:'Call preparation'});
+          await prep.getByText(/Team history not checked/).waitFor();
+          assert.equal((await prep.innerText()).includes('bidder'),t===1);
         }
         if(origin===app){
           const drawer=await p.getByRole('dialog').innerText();
