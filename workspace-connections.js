@@ -89,6 +89,13 @@ function temporaryPairing(accounts, busy, send, provider) {
     return grant;
   }
   return {
+    shorten(id, actor, expires) {
+      const grant = current(id);
+      if (!grant || grant.actor !== actor || expires >= grant.expires) return;
+      clearTimeout(grant.timer);
+      grant.expires = expires;
+      grant.timer = setTimeout(() => disconnect(id, actor), Math.max(0, expires - Date.now())).unref();
+    },
     permits(id, actor) {
       return (
         !eligible.has(id) || Boolean(actor && current(id)?.actor === actor)
@@ -317,6 +324,7 @@ export function sandboxConnections(url, config, send = fetch) {
           const original = account.token;
           const identity = await identifyAttio(verifyRequest, account);
           expires = identity.expires;
+          attioPairing.shorten(id, actor, expires);
           ensure(account.token === original && current());
           if (compare) {
             ensure(identity.scopes.includes("object_configuration:read"));
@@ -359,8 +367,10 @@ export function sandboxConnections(url, config, send = fetch) {
         // read finishes: a disconnected grant must not be replaced mid-check.
         const details = await read().catch(() => null);
         if (!(await authorised())) return false;
-        if (!details || !current()) return { provider, verified: false };
-        return { provider, verified: true, at: new Date().toISOString(), ...details };
+        const remainingMs = access[provider].remainingMs(id, actor);
+        if (!details || !current() || remainingMs === 0) return { provider, verified: false };
+        return { provider, verified: true, at: new Date().toISOString(), ...details,
+          ...(remainingMs === undefined ? {} : { remainingMs }) };
       } finally {
         busy.delete(key);
       }

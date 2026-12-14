@@ -218,12 +218,25 @@ function Connection({
   const { label, target, detail, Icon } = providers[provider];
   const [pending, check] = useState(false);
   const [message, show] = useState("");
+  const [until, setUntil] = useState<number>();
+  useEffect(() => {
+    if (until === undefined) return;
+    const timer = window.setTimeout(refresh, Math.max(0, until - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [until, refresh]);
+  function checkDeadline(start: number, remaining: number) {
+    if (pairing !== "paired") return;
+    const end = deadline(start, remaining, 30);
+    setUntil((prior) => Math.min(prior ?? end, end));
+    if (end <= performance.now()) throw Error();
+  }
   const [request] = useState(() => new AbortController());
   useEffect(() => () => request.abort(), [request]);
   async function verify() {
     check(true);
     show("");
     try {
+      const start = performance.now();
       const result = await read(
         team.id,
         "connections/" + provider + "/verify",
@@ -237,6 +250,7 @@ function Connection({
         !Number.isFinite(Date.parse(data.at))
       )
         throw Error();
+      checkDeadline(start, data.remainingMs);
       show(
         "Identity matched at " +
           new Date(data.at).toLocaleTimeString("en-GB") +
@@ -293,7 +307,7 @@ function Connection({
         </p>
       )}
       {provider === "attio" && (preview || (enabled && compare)) && (
-        <AttioCheck preview={preview} team={team.id} read={read} />
+        <AttioCheck preview={preview} team={team.id} read={read} checkDeadline={checkDeadline} />
       )}
     </article>
   );

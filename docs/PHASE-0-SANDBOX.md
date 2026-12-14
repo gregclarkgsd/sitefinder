@@ -11,6 +11,14 @@ does not authorise creating these accounts or connecting existing GSD ones.
 
 ## Offline grant checks · 14 December 2026
 
+Follow-up: a shorter deadline returned on a later Attio identity check
+must also shorten the paired session, not just the current request. The
+server now returns remaining time for successful temporary checks. The UI
+keeps the earliest deadline and refreshes the connection when it arrives.
+An absent or later expiry does not extend the pairing. A repeated read at
+the new deadline must not call the provider. This is local grant handling;
+it does not revoke credentials at the provider.
+
 Run `node --test workspace-connections.test.js` on Node 22. Both synthetic
 contractors initially showed 30 minutes for a 10-second Attio grant and
 accepted a comparison at expiry. Temporary pairing now ends at the earlier

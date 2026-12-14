@@ -42,7 +42,7 @@ function comparison(target,opts,n) {
   return Response.json({data:[{id,values}]});
 }
 
-function transport(stage,reads){
+function transport(stage,reads,deadline){
   const send=globalThis.fetch;
   return async (url,opts)=>{
     const target=new URL(url);
@@ -57,7 +57,7 @@ function transport(stage,reads){
         return Response.json({access_token:'synthetic-crm-token-'+n});
       case 'https://api.attio.com/v2/self':
         return Response.json({active:true,scope:'record_permission:read object_configuration:read',client_id:uuid(3),
-          token_type:'Bearer',exp:null,aud:uuid(3),iss:'attio.com',token_level:'workspace',workspace_id:uuid(n)});
+          token_type:'Bearer',exp:deadline(),aud:uuid(3),iss:'attio.com',token_level:'workspace',workspace_id:uuid(n)});
       case 'https://api.attio.com/v2/objects/companies/records/query':
       case 'https://api.attio.com/v2/objects/people/records/query':
         assert.equal(auth,'Bearer synthetic-crm-token-'+n);
@@ -86,7 +86,8 @@ async function run({ref,key,accounts,provider}){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const {cert,key:localKey,pin}=localCertificate();
   const reads=[];
-  globalThis.fetch=transport(stage,reads);
+  let shorten=false;
+  globalThis.fetch=transport(stage,reads,()=>shorten ? Math.floor(Date.now()/1000)+9 : null);
   const server=await launch({cert,key:localKey,provider,publishableKey:key,
     client:{clientId:mail?fixtureClient:uuid(3),clientSecret:'synthetic-client-secret'},
     ...(!mail?{compareFixture:true}:{}),alder:identity(1),birch:identity(2)});
@@ -152,9 +153,10 @@ async function run({ref,key,accounts,provider}){
             phase='test inbox '+t;
             await exerciseInbox(inbox,t);
           }
-          for(const attempt of ['denied',2-t,1+t]){
+          for(const attempt of ['denied',2-t,1+t,...(mail?[]:['expiry'])]){
             phase='consent '+t+':'+attempt;
-            code=attempt;
+            const expiry=attempt==='expiry';
+            code=expiry?1+t:attempt;
             await button('Connect '+target).click();
             const opened=context.waitForEvent('page');
             await p.getByText('Continue to '+brand+' in a new tab').click();
@@ -173,16 +175,18 @@ async function run({ref,key,accounts,provider}){
               continue;
             }
             await button('Finish connection').click();
-            if(attempt!==1+t){
+            if(!expiry && attempt!==1+t){
               await p.getByText(/Could not confirm this account/).waitFor();
               await button('Reload status').click();
               continue;
             }
             phase='verify '+t;
+            shorten=expiry && t===0;
             await button('Verify '+target).click();
             await p.getByText(/Identity matched at/).waitFor();
             if(!mail){
               phase='employer comparison '+t;
+              shorten=expiry && t===1;
               await compare.click();
               const result=p.getByText(t?'Conflicting company link':'Linked to this company',{exact:true});
               await result.or(p.getByText(/Comparison unavailable/)).waitFor();
@@ -190,11 +194,14 @@ async function run({ref,key,accounts,provider}){
               assert.equal(await p.getByText('One exact match',{exact:true}).count(),2);
               console.log('PASS Attio fixed contact:',t?'conflict':'linked');
             }else assert.equal(await compare.count(),0);
-            await button('Disconnect from SiteFinder').click();
+            shorten=false;
+            if(!expiry)await button('Disconnect from SiteFinder').click();
+            else phase='shorter pairing deadline '+t;
             await button('Connect '+target).waitFor();
             assert.equal(await button('Verify '+target).count(),0);
             assert.equal(await compare.count(),0);
-            console.log('PASS',brand,'denied, swapped, paired, verified, disconnected',t);
+            assert.equal(await p.getByText('One exact match',{exact:true}).count(),0);
+            console.log('PASS',brand,expiry?'shorter deadline cleared comparison':'denied, swapped, paired, verified, disconnected',t);
           }
         }
       }finally{
@@ -205,9 +212,9 @@ async function run({ref,key,accounts,provider}){
         }
       }
     }
-    assert.equal(redirects,6);
-    assert.deepEqual(reads,mail?[]:['1:companies','1:people','2:companies','2:people']);
-    console.log('PASS',brand,'six HTTPS callback redirects; three logouts');
+    assert.equal(redirects,mail?6:8);
+    assert.deepEqual(reads,mail?[]:['1','1','2','2'].flatMap(n=>[n+':companies',n+':people']));
+    console.log('PASS',brand,redirects,'HTTPS callback redirects; three logouts');
   }finally{
     await browser?.close();
     server.closeAllConnections();

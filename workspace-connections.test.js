@@ -27,7 +27,7 @@ function fixture(n, onRead = () => {}, exp = expiry / 1000) {
         return Response.json({ access_token: "synthetic-access-" + n });
       case "/v2/self":
         return Response.json({
-          workspace_id: uuid(n), client_id: clientId, aud: clientId, exp,
+          workspace_id: uuid(n), client_id: clientId, aud: clientId, exp: typeof exp === "function" ? exp() : exp,
           token_type: "Bearer", iss: "attio.com", token_level: "workspace",
           active: true, scope: "record_permission:read object_configuration:read",
         });
@@ -121,6 +121,26 @@ for (const n of [1, 2]) {
     t.mock.timers.setTime(expiry);
     assert.deepEqual(f.connections.available(f.id, f.actor), []);
     assert.equal(f.pairing.status(f.id, f.actor), "ready");
+  });
+
+  test("Attio " + n + ": a shorter identity deadline survives subsequent reads", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    let until = null;
+    const f = fixture(n, undefined, () => until);
+    assert.equal(await f.finish(), true);
+    until = expiry / 1000;
+    const check = await f.connections.verify(f.id, "attio", f.actor, allowed);
+    assert.equal(check.verified, true);
+    assert.equal(f.pairing.remainingMs(f.id, f.actor), 10000);
+    assert.equal(check.remainingMs, 10000);
+    until = null;
+    t.mock.timers.setTime(start + 2000);
+    assert.equal((await f.compare()).remainingMs, 8000);
+    const count = f.calls.length;
+    t.mock.timers.setTime(expiry);
+    assert.equal(await f.compare(), null);
+    assert.equal(f.calls.length, count);
+    assert.deepEqual(f.connections.available(f.id, f.actor), []);
   });
 
   test("Attio " + n + ": expiry during people lookup discards the result", async t => {

@@ -24,10 +24,12 @@ export function AttioCheck({
   preview,
   read,
   team,
+  checkDeadline,
 }: {
   preview?: boolean;
   read: Read;
   team: string;
+  checkDeadline: (start: number, remaining: number) => void;
 }) {
   const [status, set] = useState<"ready" | "checking" | "failed" | Result>(
     "ready",
@@ -37,13 +39,14 @@ export function AttioCheck({
   async function check() {
     set("checking");
     try {
+      const start = performance.now();
       const response = await read(
         team,
         "connections/attio/compare",
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(40000)]),
       );
       if (!response.ok) throw Error();
-      const { verified, provider, comparison: c } = await response.json();
+      const { verified, provider, comparison: c, remainingMs } = await response.json();
       if (
         verified !== true ||
         provider !== "attio" ||
@@ -52,6 +55,7 @@ export function AttioCheck({
         !Object.hasOwn(links, c.employer)
       )
         throw Error();
+      checkDeadline(start, remainingMs);
       set(c);
     } catch {
       set("failed");

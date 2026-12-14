@@ -195,8 +195,11 @@ in Alder and a conflict in Birch despite the same fictional email, with
 comparison hidden before pairing and after disconnect. A saved draft must
 not count as contact, a reply counts only on the first job and flags
 the other for review ("Check other job"), and an opt-out
-blocks both jobs with or without an earlier reply. Require six 303 returns per provider and
-three sign-outs per provider. Verify zero sessions, active worker bindings
+blocks both jobs with or without an earlier reply. The Attio fixture also
+pairs each admin again and shortens the grant during verification (Alder)
+or comparison (Birch). Expect automatic return to Connect and removal of the
+comparison, without a manual disconnect. Require six 303 returns for Gmail,
+eight for Attio and three sign-outs per provider. Verify zero sessions, active worker bindings
 and pending runs on exit. If interrupted, reconcile before repeating.
 
 ## Deployed Render service
