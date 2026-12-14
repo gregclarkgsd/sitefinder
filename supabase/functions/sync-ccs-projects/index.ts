@@ -154,10 +154,11 @@ Deno.serve(async request => {
       const isNew = !before;
       const markerChanged = Boolean(before && before.payload_hash !== payloadHash);
       const detailChanged = Boolean(before?.detail_hash && detailHash && before.detail_hash !== detailHash);
-      const changed = markerChanged || detailChanged;
+      const contentChanged = markerChanged || detailChanged;
       if (isNew && !baseline) newProjects++;
-      if (changed) changedProjects++;
-      if (!baseline && !detailError && (isNew || changed))
+      // A return belongs in catch-up, but isn't a new CRM instruction.
+      if (contentChanged || before?.is_active === false) changedProjects++;
+      if (!baseline && !detailError && (isNew || contentChanged))
         projectsEligibleForAttio.push(projectId);
 
       // Retain the last raw snapshot for reconciliation. Never attach a

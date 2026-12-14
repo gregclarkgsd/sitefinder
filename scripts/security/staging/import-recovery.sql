@@ -36,6 +36,31 @@ set session authorization sf_birch_import;
 \ir import-login.sql
 reset session authorization;
 
+-- Both teams recover the same inactive site with identical source fields.
+-- A return changes the existing row once, without queuing new outreach.
+savepoint inactive_pair;
+create temporary table prior_sites as select * from public.ccs_projects where project_id='site1';
+update public.ccs_projects set is_active=false where project_id='site1';
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '1 hour','[{"Id":"site1","Name":"Updated","LaId":"sample"}]');
+reset session authorization;
+set session authorization sf_birch_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_random_uuid(),
+  now()-interval '1 hour','[{"Id":"1","Name":"Updated","LaId":"sample"}]');
+reset session authorization;
+do $$ begin
+  if (select count(distinct p.tenant_id) from public.ccs_projects p
+      join prior_sites old using(tenant_id,project_id)
+      join public.workspace_imports i on i.tenant_id=p.tenant_id and i.captured_at=now()-interval '1 hour'
+      where p.is_active and p.first_seen_at=old.first_seen_at and not p.discovered_after_baseline
+        and p.last_changed_at>old.last_changed_at and p.payload_hash=old.payload_hash
+        and i.changed_projects=1 and i.new_projects=0 and i.accepted=1)<>2
+    or exists(select from public.outreach_leads) or exists(select from public.attio_sync_links)
+    then raise exception 'Returning site not counted once for each contractor'; end if;
+end $$;
+rollback to inactive_pair;
+
 -- A later restore must not give a baseline site another history.
 do $$
 declare team uuid; spelling text; violated text;

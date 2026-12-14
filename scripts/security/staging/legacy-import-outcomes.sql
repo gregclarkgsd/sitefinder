@@ -137,4 +137,16 @@ begin
       and first_seen_at=old_site.first_seen_at and last_changed_at=old_site.last_changed_at
       and discovered_after_baseline)
     then raise exception 'Repeated import changed discovery or queue'; end if;
+
+  -- Same marker and details after absence: one update, not another arrival.
+  update public.ccs_projects set is_active=false where project_id='site44';
+  insert into public.ccs_sync_runs(status) values('running') returning id into run_id;
+  expected:=expected||'{"changed":1}'::jsonb;
+  result:=public.publish_legacy_catalogue(run_id,batch,expected);
+  if result is distinct from expected||jsonb_build_object('run',run_id)
+    or (select count(*) from public.outreach_leads where project_id='site44')<>1
+    or not exists(select from public.ccs_projects where project_id='site44'
+      and is_active and first_seen_at=old_site.first_seen_at and last_changed_at>old_site.last_changed_at
+      and discovered_after_baseline)
+    then raise exception 'Returning site changed discovery or queue'; end if;
 end $$;

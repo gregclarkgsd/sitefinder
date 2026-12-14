@@ -27,11 +27,13 @@ Deno.test('legacy importer requires a matching atomic receipt before any CRM han
       ['interrupted',()=>{throw Error('private outage')}],
     ]);
     const largeCases=['two batches','mixed batch','overlap'];
-    for(const scenario of ['busy','lost','invalid','refused',...mirrorResults.keys(),...largeCases]) {
+    let previousSite:Record<string,unknown>|undefined;
+    for(const scenario of ['busy','lost','invalid','refused',...mirrorResults.keys(),...largeCases,'returned']) {
       const seen:string[]=[];
       const many=largeCases.includes(scenario);
       const ids=Array.from({length:many?11:1},(_,i)=>'site'+(43+i));
       const expected={total:ids.length+1,added:ids.length,changed:1,errors:1,baseline:false};
+      if(scenario==='returned') Object.assign(expected,{added:0,changed:2});
       let publication:any;
       let failedStatus:string|null=null;
       let mirror:any;
@@ -49,8 +51,13 @@ Deno.test('legacy importer requires a matching atomic receipt before any CRM han
         }
         if(path==='/rest/v1/ccs_projects' && req.method==='GET'){
           seen.push('read');
-          return Response.json([{project_id:'site42',payload_hash:'old',is_active:true,
-            detail_data:{Id:42,MarkerEmail:'prior@example.test'}}],{headers:{'content-range':'0-0/1'}});
+          const rows:unknown[]=[{project_id:'site42',payload_hash:'old',is_active:true,
+            detail_data:{Id:42,MarkerEmail:'prior@example.test'}}];
+          if(scenario==='returned'){
+            assert.ok(previousSite);
+            rows.push({...previousSite,is_active:false});
+          }
+          return Response.json(rows,{headers:{'content-range':'0-'+(rows.length-1)+'/'+rows.length}});
         }
         if(path.endsWith('/42/null')) return new Response(null,{status:503});
         const detail=path.match(/\/(\d+)\/null$/);
@@ -97,6 +104,13 @@ Deno.test('legacy importer requires a matching atomic receipt before any CRM han
       assert.equal(publication.p_rows[0].marker_email,null);
       assert.equal(publication.p_rows[0].detail_data,null);
       assert.equal(publication.p_rows[1].project_id,'site43');
+      if(scenario==='confirmed') previousSite=publication.p_rows[1];
+      if(scenario==='returned'){
+        assert.equal(response.status,200);
+        assert.equal(result.attioEligibleProjects,0);
+        assert.deepEqual(seen,['start','markers','read','publish']);
+        continue;
+      }
       if(many){
         const complete=scenario==='two batches';
         assert.deepEqual(seen,['start','markers','read','publish','mirror',...(complete?['mirror']:[])]);

@@ -38,7 +38,7 @@ begin
   )
   select count(*),count(*) filter(where b.detail_error is not null),
     count(*) filter(where old.project_id is null and not initial),
-    count(*) filter(where old.project_id is not null and (old.payload_hash<>b.payload_hash
+    count(*) filter(where old.project_id is not null and (not old.is_active or old.payload_hash<>b.payload_hash
       or (b.detail_error is null and old.detail_hash is not null and b.detail_hash is not null
           and old.detail_hash<>b.detail_hash)))
     into total,failures,added,changed
@@ -105,7 +105,7 @@ begin
     project_name=excluded.project_name,main_contractor=excluded.main_contractor,
     client=excluded.client,local_authority=excluded.local_authority,
     latitude=excluded.latitude,longitude=excluded.longitude,last_seen_at=observed,is_active=true,
-    last_changed_at=case when c.payload_hash<>excluded.payload_hash or
+    last_changed_at=case when not c.is_active or c.payload_hash<>excluded.payload_hash or
       (c.detail_hash is not null and excluded.detail_hash is not null and c.detail_hash<>excluded.detail_hash)
       then observed else c.last_changed_at end,
     payload_hash=excluded.payload_hash,source_data=excluded.source_data,

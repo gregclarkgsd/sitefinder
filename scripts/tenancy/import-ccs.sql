@@ -210,7 +210,7 @@ begin
         when licence.site_details and p.is_active and p.source_data=f.data then p.detail_data end as detail,
       case when f.detail is not null then captured_at
         when licence.site_details and p.is_active and p.source_data=f.data then p.detail_last_checked_at end as checked,
-      p.project_id is null as fresh,p.payload_hash as previous
+      p.project_id is null as fresh,p.payload_hash as previous,p.is_active as was_active
     from eligible f left join public.ccs_projects p on p.tenant_id=workspace
       and p.project_id ~ '^(site)?[0-9]+$' and regexp_replace(p.project_id,'^site','')=f.number
   ), aligned as materialized (
@@ -234,7 +234,7 @@ begin
     returning project_id
   )
   select count(*),count(*) filter(where fresh and licence.last_batch is not null),
-    count(*) filter(where not fresh and previous<>fingerprint),
+    count(*) filter(where not fresh and (not was_active or previous<>fingerprint)),
     (select count(*) from projected)-(select count(*) from eligible),
     (select sha256(convert_to(workspace::text||':'||coalesce(
       string_agg(site_number,',' order by site_number collate "C"),''),'UTF8')) from holds)
