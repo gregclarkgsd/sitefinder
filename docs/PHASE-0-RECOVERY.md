@@ -279,6 +279,25 @@ mapping, independent review of scope and a tested recovery/rollback plan.
 Run the same offline command above. This is a separate, all-held exercise
 before the existing restore test. Neither script is a real-data importer.
 
+**14 December · source permissions and buyer review.** Run
+`bash scripts/security/hosted/offline.sh` (PostgreSQL 17, Node 22).
+Granting the fixture masking role access to reply excerpts previously
+passed the four-column spot check. The reader now compares all effective
+SELECT columns in the public, auth and history_input schemas with a separate
+allowlist. An extra excerpt, a missing assignee or an entire users table
+grant each stops the reader before the batch. This is a preflight for
+the controlled client, not a replacement for reviewing source roles,
+policies, the view definition, and the actual schema before any real use.
+
+The single-operator projection checks the marker against lead recipients
+and email counterparties before removing addresses. Only a boolean
+buyerHistory travels to the sealed review. Of 66 matching markers, 62
+also have opt-out evidence; one has its own send and three have no local
+activity. The three match a prior send, queued lead or inbound sender
+elsewhere. Do not mark them contacted or suppressed from that match.
+Swapping two history flags fails the source digest despite equal totals.
+No cross-contractor lookup or automated release is authorised.
+
 1. [Fictional source](../scripts/security/staging/seed-history.sql): a separate
    database on a private socket. The fixture owner sets up 11 tables' test
    policies. A dedicated column-limited NOLOGIN role without RLS bypass

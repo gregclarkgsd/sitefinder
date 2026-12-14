@@ -54,14 +54,15 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'markerHold,ownership,raw', lead:'incomplete,missingCreator,paired,recipientHold',
+    const fields = {project:'buyerHistory,markerHold,ownership,raw', lead:'incomplete,missingCreator,paired,recipientHold',
       communication:'activity,missingCreator,partyHold', suppression:'missingCreator', link:'entity'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
     if (row.kind === 'project') {
-      const {ownership,markerHold,raw} = row.flags;
+      const {ownership,markerHold,buyerHistory,raw} = row.flags;
       check(typeof ownership === 'string' && Object.hasOwn(ownershipCounts,ownership) &&
-        typeof markerHold === 'boolean' && typeof raw === 'boolean', 'invalid ownership signal');
+        typeof markerHold === 'boolean' && typeof buyerHistory === 'boolean' &&
+        typeof raw === 'boolean', 'invalid ownership signal');
     } else if (row.kind === 'link') {
       check(['company','person','project','deal'].includes(row.flags.entity),'unknown link type');
     } else if (row.kind === 'communication') {
@@ -106,6 +107,12 @@ function verifyFixture(rows) {
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
   const held = new Set(leads.filter(l => l.flags.recipientHold).map(l => l.project));
   const markers = of('project').filter(p => p.flags.markerHold);
+  const history = of('project').filter(p => p.flags.buyerHistory);
+  const activity = new Set([...leads, ...of('communication')].map(row => row.project));
+  const reviewOnly = history.filter(p => !p.flags.markerHold && !activity.has(p.token));
+  check(history.length === 66 && markers.every(p => p.flags.buyerHistory) &&
+    reviewOnly.length === 3 && reviewOnly.every(p => !sent.has(p.token) && !held.has(p.token)),
+    'buyer warning must not invent contact or suppression');
   check(markers.length === 62 && markers.filter(p=>!held.has(p.token)).length === 2, 'marker-only contact holds');
   check(held.size === 85 && [...sent].filter(key => held.has(key)).length === 82, 'alternate recipient or unsubscribe');
   check(sent.size === 1403 && leads.filter(l => l.flags.paired).length === 1413, 'paired sends');
@@ -150,6 +157,7 @@ function verifyFixture(rows) {
 }
 
 const swaps = {
+  buyer:['project','buyerHistory',true,false],
   decisions:['project','ownership','consistent','conflict'],
   suppression:['communication','partyHold',true,false],
   author:['lead','missingCreator',true,false],
@@ -173,7 +181,7 @@ function review({rows,digest}, mode) {
     input[i] = {...rows[i],project:rows.find(r => r.flags.activity === 'unknown').project};
   }
   const lines = input.map(({kind,token,project,lead,flags:f}) =>
-    [kind,token,project,lead,f.raw,f.markerHold,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,
+    [kind,token,project,lead,f.raw,f.markerHold,f.buyerHistory,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,
       f.ownership,f.missingCreator,f.entity].join(','));
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',

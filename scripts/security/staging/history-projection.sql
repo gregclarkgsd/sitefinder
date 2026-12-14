@@ -43,6 +43,14 @@ trim_chars as (
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
   union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
+), buyers as (
+  -- Only within the single fictional legacy source, before masking. Never
+  -- forward an address, a join key or the other project's activity.
+  select recipient from leads where recipient is not null
+  union
+  select nullif(lower(btrim(case when direction='inbound' then sender_email
+    else recipient_email end,ws)),'')
+  from public.outreach_communications cross join trim_chars where channel='email'
 ), references_seen as (
   -- Count spellings, not rows. An unlinked child or a review can be the
   -- only surviving evidence that a site has a second spelling.
@@ -125,15 +133,16 @@ trim_chars as (
     case when project_id in (select project_id from disputed_ids)
       then 'disputed' else coalesce(attribution.result,'unreviewed') end as ownership,
     (source_data is distinct from '{}'::jsonb or detail_data is not null or detail_error is not null) as raw,
-    b.recipient is not null as marker_hold
+    b.recipient is not null as marker_hold, h.recipient is not null as buyer_history
   from public.ccs_projects cross join trim_chars
   left join blocked b on b.recipient=nullif(lower(btrim(marker_email,ws)),'')
+  left join buyers h on h.recipient=nullif(lower(btrim(marker_email,ws)),'')
   left join attribution using(project_id)
 ),
 -- Only controlled flags and fresh opaque references cross the source boundary.
 evidence(kind,project_id,token,lead_id,flags) as (
   select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold,
-    'ownership',ownership) from projects
+    'ownership',ownership,'buyerHistory',buyer_history) from projects
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
     'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)

@@ -100,6 +100,28 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     [[ "$failure" == *'permission denied for schema history_export'* ]] || exit 1
   done
   echo 'PASS: private export denied to anon, authenticated and service_role'
+  export_rows=("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql")
+  # Fictional source only. Refuse even a single extra readable column,
+  # a missing reviewed field, or a table grant covering future columns.
+  for drift in extra missing table; do
+    case "$drift" in
+      extra) change='grant select(reply_excerpt) on public.outreach_reply_outcomes to sf_mask_owner'
+             undo='revoke select(reply_excerpt) on public.outreach_reply_outcomes from sf_mask_owner' ;;
+      missing) change='revoke select(assigned_to) on public.lead_tracking from sf_mask_owner'
+               undo='grant select(assigned_to) on public.lead_tracking to sf_mask_owner' ;;
+      table) change='grant select on auth.users to sf_mask_owner'
+             undo='revoke select on auth.users from sf_mask_owner;
+               grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to sf_mask_owner' ;;
+    esac
+    "${history_db[@]}" -c "$change"
+    if failure=$("${export_rows[@]}" 2>&1); then
+      echo "History read allowed $drift permission drift" >&2; exit 1
+    fi
+    [[ "$failure" == *'Unreviewed history column permissions'* && "$failure" != *'"token"'* ]] ||
+      { echo "Unexpected response to $drift permission drift" >&2; exit 1; }
+    "${history_db[@]}" -c "$undo"
+    echo "PASS: $drift permission drift stopped before history export"
+  done
   createdb sf_archive
   node "$stage/history-contract.js"
   # Separate owner-run aggregate preflight, not a privilege of the export login.
@@ -109,7 +131,6 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   }
   # Replace an address with a padded alias without changing the row count.
   "${history_db[@]}" -c "update public.outreach_suppressions set email=U&'\00a0blocked@example.test' where email='other@example.test'"
-  export_rows=("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql")
   [[ "$("${export_rows[@]}")" == '{"error": "History suppression needs review"}' ]] || {
     echo 'Malformed suppression did not stop output' >&2; exit 1;
   }

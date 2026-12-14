@@ -58,6 +58,15 @@ update public.outreach_leads set status='suppressed' where project_id='fiction-1
 -- Suppressed on an unrelated lead, no separate opt-out row or timestamp.
 update public.ccs_projects set marker_email=U&'\202fBUYER-15@EXAMPLE.TEST\feff'
   where project_id='fiction-25';
+-- No leads or messages attached to these projects. The marker alone can
+-- match an earlier send, an open lead or the sender of a separate reply.
+-- Never treat a receiving team mailbox or blank marker as a buyer.
+update public.ccs_projects p set marker_email=m.email
+  from (values ('fiction-1911',U&'\202fBUYER-100@EXAMPLE.TEST\feff'),
+    ('fiction-1912',E'\tBUYER-11@example.test\n'),
+    ('fiction-1913','unrelated@example.test'),
+    ('fiction-1914','team@example.test'), ('fiction-1915','  ')) m(site,email)
+  where p.project_id=m.site;
 insert into public.attio_sync_links(project_id,entity_type,source_key,attio_object_slug)
   values (null,'company','fiction-1','companies'),(null,'person','fiction-1','people'),
     ('fiction-1','project','fiction-1','projects');

@@ -11,7 +11,7 @@ create table history_hold.shape (
   kind text not null check(kind in ('project','lead','reply','communication','link','enrichment',
     'suppression','tracking','note','task','save')),
   token uuid primary key, project uuid, lead uuid,
-  raw boolean, marker_hold boolean, paired boolean, incomplete boolean, recipient_hold boolean,
+  raw boolean, marker_hold boolean, buyer_history boolean, paired boolean, incomplete boolean, recipient_hold boolean,
   activity text check(activity in ('call','reply','outbound','unknown')),
   party_hold boolean,
   ownership text check(ownership in ('consistent','conflict','missing','inactive','disputed','restricted','unreviewed')),
@@ -20,6 +20,7 @@ create table history_hold.shape (
   check ((kind='link')=(entity is not null)),
   check ((kind in ('lead','communication','suppression'))=(missing_creator is not null)),
   check ((kind='project')=(ownership is not null)),
+  check ((kind='project')=(buyer_history is not null)),
   check ((kind='project')=(raw is not null) and (kind='project')=(marker_hold is not null)),
   check ((kind='lead')=(paired is not null) and (kind='lead')=(incomplete is not null)
     and (kind='lead')=(recipient_hold is not null)),

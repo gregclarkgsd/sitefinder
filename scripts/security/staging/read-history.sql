@@ -25,10 +25,6 @@ do $$ begin
       and c.relkind in ('r','p','v','m','f')
       and (has_table_privilege('sf_mask_owner',c.oid,'delete,truncate,trigger,maintain')
         or has_any_column_privilege('sf_mask_owner',c.oid,'insert,update,references')))
-    or has_column_privilege('sf_mask_owner','public.outreach_leads','email_body','select')
-    or has_column_privilege('sf_mask_owner','public.outreach_communications','body','select')
-    or has_column_privilege('sf_mask_owner','public.project_notes','note','select')
-    or has_column_privilege('sf_mask_owner','public.ccs_projects','project_name','select')
     or not exists(select from pg_class where oid='history_export.masked'::regclass
       and relkind='v' and relowner='sf_mask_owner'::regrole
       and 'security_barrier=true'=any(reloptions))
@@ -38,6 +34,38 @@ do $$ begin
       and (has_table_privilege(c.oid,'delete,truncate,trigger,maintain')
         or has_any_column_privilege(c.oid,'select,insert,update,references')))
     then raise exception 'Not an isolated history reader'; end if;
+  -- Independent of the grants used to construct the fictional source.
+  -- Compare effective access in both directions, not a sample of denied
+  -- fields. A whole-table grant would include future unreviewed columns.
+  if exists (
+    with approved(relation,fields) as (values
+      ('auth.users','id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous'),
+      ('history_input.staff','actor,team,reviewed'),
+      ('history_input.decisions','project_id,team,reviewed,source_allowed'),
+      ('public.ccs_projects','project_id,marker_email,source_data,detail_data,detail_error'),
+      ('public.outreach_leads','id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,created_by,updated_by,approved_by'),
+      ('public.outreach_communications','project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email,created_by'),
+      ('public.outreach_reply_outcomes','project_id,outreach_lead_id'),
+      ('public.outreach_suppressions','email,created_by'),
+      ('public.saved_projects','project_id,saved_by'),
+      ('public.project_notes','project_id,updated_by'),
+      ('public.project_tasks','project_id,created_by,updated_by,assigned_email'),
+      ('public.lead_tracking','project_id,updated_by,assigned_to,assigned_email'),
+      ('public.attio_sync_links','project_id,entity_type'),
+      ('public.ccs_project_enrichment','project_id')
+    ), expected as (
+      select relation,unnest(string_to_array(fields,',')) as field from approved
+    ), actual as (
+      select n.nspname||'.'||c.relname as relation,a.attname::text as field,
+        has_table_privilege('sf_mask_owner',c.oid,'select') as unrestricted
+      from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+      where n.nspname in ('public','auth','history_input') and c.relkind in ('r','p','v','m','f')
+        and has_column_privilege('sf_mask_owner',c.oid,a.attnum,'select')
+    )
+    select from actual full join expected using(relation,field)
+    where actual.unrestricted or actual.field is null or expected.field is null
+  ) then raise exception 'Unreviewed history column permissions'; end if;
 end $$;
 -- The only output on invalid source input is one error item, never a batch.
 select item from history_export.masked;
