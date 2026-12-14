@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
 import { checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
+import { londonDay } from "../../../src/projectInbox.js";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
 
@@ -183,7 +184,7 @@ async function exercise({
     jsonrpc: "2.0", id: 2, method: "tools/call",
     params: { name: "get_project", arguments: {site_id: "42"} },
   });
-  const worklist = { action_due_by: "2027-07-01", related_activity: true };
+  const worklist = { action_due_by: londonDay(Date.now()), related_activity: true };
   const worklistPath = "/api/projects?" + new URLSearchParams(worklist);
   const worklistRpc = JSON.stringify({
     jsonrpc: "2.0", id: 3, method: "tools/call",
@@ -359,12 +360,17 @@ async function exercise({
         await request(t,"/api/projects?buyer_research=invalid",400);
         await request(t,"/api/projects?quote_award=lost",400);
         await request(t,"/api/projects?action_due_by=2027-02-29",400);
-        // One project per workspace, no dated task. Neither a call nor
-        // an undated quote is due or evidence of activity on another job.
-        assert.equal(feed.projects[0].Contact.next?.at, undefined);
+        // register-history.sql: Birch alone has a dated team action,
+        // distinct from its undated package quote. No other job exists.
+        const next = feed.projects[0].Contact.next;
+        if (t === 1) {
+          assert.equal(next.label,"Team action");
+          assert.ok(Date.parse(next.at) < Date.now());
+        } else assert.equal(next,undefined);
         await request(t,"/api/projects?quote_award=different&quote_award=same",400);
         for (const [args,match] of [
-          [{action_due_by:worklist.action_due_by},false],
+          [{action_due_by:worklist.action_due_by},t===1],
+          [{action_due_by:"2000-01-01"},false],
           [{related_activity:true},false],
           [worklist,false],
           [{quote_award:"different",quote_review:"undated"},t===1],
