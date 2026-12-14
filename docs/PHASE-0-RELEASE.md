@@ -11,6 +11,25 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 21:16 UTC · Multi-device catch-up
+
+- 986bbd4: reproduced a successful read while a second device moved the
+  review point, and a later page mixing two reviews. Both now reject the
+  stale list. Node 22 `npm test`: 226 passed. Run
+  `node scripts/security/hosted/release-session.mjs --rollback` to switch
+  between b8466eb and the local candidate in a disposable process. Both
+  synthetic contractors passed, including a hold between pages and an
+  older server ignoring the changed-project filter. This is not a Render
+  rollback or a test of a third-party agent client.
+- 905846a: `bash scripts/security/hosted/rehearse.sh` passed on private
+  PostgreSQL. Verified separate new/changed results, private review
+  isolation, viewer revocation, drift refusal and cleanup. Hosted staging
+  read-only inspection found no change timestamp and two synthetic sites.
+  [Hosted changed-site exercise](../scripts/security/hosted/README.md#changed-sites--two-fictional-contractors)
+  prepared but not installed or run. No real provider actions.
+- PR #25: four checks green at cd8268d only. Render health still b8466eb.
+  Subsequent commits local; no hosted clearance or production release.
+
 ## 14 December 2026 · 21:01 UTC · Local recovery and import fixes
 
 - GitHub PR #25 at cd8268d: all four checks successful. Render staging
