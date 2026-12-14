@@ -38,7 +38,7 @@ create temp table feed_aliases (
 ) on commit drop;
 revoke all on feed_aliases from public,anon,authenticated,service_role;
 insert into feed_aliases(original)
-  select distinct regexp_replace(lower(btrim(original)),'^site(?=[0-9]+$)','')
+  select distinct site_key
     from pg_temp.recovery_ids where namespace='project';
 do $$ begin
   if exists(select from pg_temp.feed_aliases a full join pg_temp.source_scope s using(original)
@@ -58,6 +58,6 @@ select jsonb_agg(jsonb_build_object('project',pg_temp.mask_id('project',r.origin
     string_agg(distinct a.site_number collate "C",',' order by a.site_number collate "C")
       filter(where s.birch),'UTF8')),'hex') as birch_digest
 from pg_temp.recovery_ids r join pg_temp.feed_aliases a
-  on regexp_replace(lower(btrim(r.original)),'^site(?=[0-9]+$)','')=a.original
+  on r.site_key=a.original
 join pg_temp.source_scope s on s.original=a.original where r.namespace='project'
 \gset feed_

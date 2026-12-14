@@ -16,7 +16,8 @@ insert into public.ccs_projects(project_id,project_name,payload_hash,discovered_
     case n when 2 then U&'\202fLEFT@example.test\feff' else 'site-'||n||'@example.test' end
   from generate_series(1,2000) n;
 update public.ccs_projects set project_id='42' where project_id='fiction-1999';
-update public.ccs_projects set project_id='site42' where project_id='fiction-2000';
+-- Keep links exact; the reader must dispute both aliases, not merge teams.
+update public.ccs_projects set project_id=U&'\00a0SiTe42\0009' where project_id='fiction-2000';
 insert into public.outreach_suppressions(email,reason)
   values ('blocked@example.test','private'),('other@example.test','private');
 insert into public.outreach_leads(project_id,project_name,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
@@ -109,7 +110,7 @@ insert into history_input.decisions
   select 'fiction-'||n,case when n in (10,13) then 'beta' else 'alpha' end,
     n<>20,n<>21 from generate_series(9,24) n where n<>19;
 insert into history_input.decisions values ('fiction-22','unmapped',true,true),
-  ('42','alpha',true,true),('site42','beta',true,true);
+  ('42','alpha',true,true),(U&'\00a0SiTe42\0009','beta',true,true);
 -- A reviewed team and a known primary author cannot fill in a missing
 -- secondary author on the same site.
 insert into history_input.decisions
@@ -148,9 +149,9 @@ insert into public.lead_tracking(project_id,stage,updated_by,assigned_to,assigne
   select project_id,'reviewing',actor,assignee,email from (values
     ('fiction-23','10000000-0000-4000-8000-000000000001'::uuid,'other-staff@example.test'),
     ('fiction-24',null,'alias@example.test'),
-    ('42',null,null),('site42',null,null)
+    ('42',null,null),(U&'\00a0SiTe42\0009',null,null)
   ) v(project_id,assignee,email)
-  cross join lateral (select case when project_id='site42' then '10000000-0000-4000-8000-000000000002'
+  cross join lateral (select case when project_id=U&'\00a0SiTe42\0009' then '10000000-0000-4000-8000-000000000002'
     else '10000000-0000-4000-8000-000000000001' end::uuid as actor) staff;
 
 -- Connect directly as an unprivileged fixture login, not SET ROLE from an owner.

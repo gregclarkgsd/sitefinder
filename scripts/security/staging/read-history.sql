@@ -55,10 +55,14 @@ with trim_chars as (
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
   union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
-), ambiguous_keys as (
-  select regexp_replace(lower(btrim(project_id)), '^site', '') as key
-  from public.ccs_projects where btrim(project_id) ~* '^(site)?[0-9]+$'
-  group by 1 having count(*)>1
+), site_keys as (
+  -- Only compare aliases for holds. Keep exact IDs for all ownership joins.
+  select project_id, regexp_replace(lower(btrim(project_id,ws)), '^site', '') as site_key
+  from public.ccs_projects cross join trim_chars where btrim(project_id,ws) ~* '^(site)?[0-9]+$'
+), disputed_ids as (
+  select project_id from site_keys where site_key in (
+    select site_key from site_keys group by site_key having count(*)>1
+  )
 ), decisions as (
   select project_id,min(team) as team,case
     when count(*)<>1 or min(team) not in ('alpha','beta') then 'disputed'
@@ -116,7 +120,7 @@ with trim_chars as (
   group by d.project_id,d.decision
 ), projects as materialized (
   select project_id,gen_random_uuid() as token,
-    case when regexp_replace(lower(btrim(project_id)), '^site', '') in (select key from ambiguous_keys)
+    case when project_id in (select project_id from disputed_ids)
       then 'disputed' else coalesce(attribution.result,'unreviewed') end as ownership,
     (source_data is distinct from '{}'::jsonb or detail_data is not null or detail_error is not null) as raw,
     b.recipient is not null as marker_hold

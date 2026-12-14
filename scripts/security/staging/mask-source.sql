@@ -67,9 +67,14 @@ select pg_temp.check_projection();
 
 -- Match the register's String.trim() set explicitly. A C-locale cluster
 -- doesn't recognise all of these as whitespace. Keep internal characters.
+create function pg_temp.normalized_text(value text) returns text
+language sql immutable strict set search_path='' as $$
+  select lower(btrim(value, U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff'))
+$$;
+
 create function pg_temp.address_key(addr text) returns text
 language sql immutable strict set search_path='' as $$
-  select lower(btrim(addr, U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff'))
+  select pg_temp.normalized_text(addr)
 $$;
 
 -- One random token per canonical address for this transaction. Invalid

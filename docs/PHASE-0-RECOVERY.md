@@ -10,6 +10,22 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Project aliases · 14 December 2026 18:32 UTC
+
+Offline only: `bash scripts/security/hosted/offline.sh` (Node 22.23.2,
+PostgreSQL 17.10, C locale). A mixed-case site prefix padded with a
+non-breaking space and tab escaped the disputed pair in the read-only
+history fixture. A padded child key and review then failed feed scope
+reconciliation. Use the register's boundary whitespace for collision
+checks and feed exclusions, never to join or assign a record.
+
+Full rerun exited 0. 11,182 fictional history rows held; independent
+restore matched. In the separate replay, four disputed project keys held,
+previous calls retained, exactly one fresh job per contractor through
+the register and MCP. All five replay fault cases stopped and rolled back;
+worker claim cases passed. Disposable cluster, archive and logs removed.
+No live ownership inference or transfer authorisation.
+
 ### Post-submission recovery · 13 December 23:30 UTC
 
 Run `node scripts/security/rehearse-handlers.mjs` with the dependencies in

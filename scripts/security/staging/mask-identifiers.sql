@@ -12,7 +12,11 @@ end $$;
 
 -- Classify aliases across projects, dependants and decisions before replacing keys.
 create temp table recovery_ids (
-  namespace text not null, original text not null check (btrim(original)<>''),
+  namespace text not null, original text not null check (pg_temp.normalized_text(original)<>''),
+  -- Collision and exclusion checks only. Never join an actor or decision on this key.
+  site_key text generated always as (
+    case when namespace='project' then regexp_replace(pg_temp.normalized_text(original),'^site(?=[0-9]+$)','') end
+  ) stored,
   token uuid unique not null default gen_random_uuid(),
   ambiguous boolean not null default false, primary key(namespace,original)
 ) on commit drop;
@@ -24,8 +28,8 @@ insert into recovery_ids(namespace,original)
   union select kind,payload->>'id' from pg_temp.masked_rows where payload->>'id' is not null;
 
 with aliases as (
-  select original,count(*) over(partition by regexp_replace(lower(btrim(original)), '^site', '')) as spellings
-  from pg_temp.recovery_ids where namespace='project' and btrim(original) ~* '^(site)?[0-9]+$'
+  select original,count(*) over(partition by site_key) as spellings
+  from pg_temp.recovery_ids where site_key ~ '^[0-9]+$'
 )
 update pg_temp.recovery_ids r set ambiguous=true from aliases a
 where r.namespace='project' and r.original=a.original and a.spellings>1;
@@ -46,7 +50,7 @@ end $$;
 
 do $$ begin
   if exists(with originals as (
-      select regexp_replace(lower(btrim(original)), '^site', '') as key
+      select site_key as key
       from pg_temp.recovery_ids where namespace='project'
     ), replacements as materialized (
       select pg_temp.mask_id('project',original) as key
