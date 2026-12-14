@@ -77,19 +77,27 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam;
-  let workspaceOrigin;
+  let workspaceOrigin, changeRole=false, wrongIdentity=false;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     if(origin==='http://127.0.0.1:8787' && workspaceOrigin) {
-      assert.equal(pathname,'/api/projects');
+      assert.ok(['/api/projects','/api/workspace/identity'].includes(pathname));
       const headers=new Headers(init.headers);
       assert.equal(headers.get('authorization'),'Bearer synthetic');
-      forwarded.push(headers.get('X-SiteFinder-Workspace'));
+      if (pathname==='/api/projects') forwarded.push(headers.get('X-SiteFinder-Workspace'));
+      else assert.ok(teams.includes(headers.get('X-SiteFinder-Workspace')));
       return request(workspaceOrigin+pathname,init);
     }
     assert.equal(origin,'http://127.0.0.1:57981');
     if(pathname==='/auth/v1/user')return Response.json({id:user,is_anonymous:false});
+    if(pathname==='/rest/v1/tenants'){
+      const id=teams.find(value=>q.get('id')==='eq.'+value);
+      assert.ok(id);
+      assert.equal(q.get('select'),'id,name');
+      if (changeRole) role='viewer';
+      return Response.json([{id:wrongIdentity ? teams[1-teams.indexOf(id)] : id,name:'Same name'}]);
+    }
     if(pathname==='/rest/v1/tenant_members' && !q.has('tenant_id'))
       return Response.json(teams.map(tenant_id=>({tenant_id,role})));
     const tenant_id=teams.find(id=>q.get('tenant_id')==='eq.'+id);
@@ -151,27 +159,60 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   await new Promise(resolve=>withPackages.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>withPackages.close(resolve)));
   workspaceOrigin='http://127.0.0.1:'+withPackages.address().port;
-  const httpBrief=async (workspace,status=200,ids)=>{
+  const httpTool=async (workspace,status,params)=>{
     const result=await request(workspaceOrigin+'/mcp',{
       method:'POST',headers:{Authorization:'Bearer synthetic',Accept:'application/json, text/event-stream',
         'Content-Type':'application/json',...(workspace?{'X-SiteFinder-Workspace':workspace}:{})},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
-        params:ids ? {name:'get_task_project_context',arguments:{site_ids:ids}}
-          : {name:'get_bd_brief',arguments:{}}}),
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params}),
     });
     assert.equal(result.status,status);
     if(status===200)return (await result.json()).result;
   };
+  const httpBrief=(workspace,status=200,ids,expected_workspace_id=workspace)=>httpTool(workspace,status,
+    ids ? {name:'get_task_project_context',arguments:{site_ids:ids,expected_workspace_id}}
+      : {name:'get_bd_brief',arguments:{expected_workspace_id}});
+  const identity=(id,status=200)=>httpTool(id,status,{name:'get_workspace_context',arguments:{}});
+  await identity(null,403);
   await httpBrief(null,403);
   const taskIds=['site44','9007199254740993','43','44'];
   await httpBrief(null,403,taskIds);
   assert.deepEqual(forwarded,[]);
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
+    assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
+      {workspace_id:id,workspace_name:'Same name',role:'admin'});
+    changeRole=true;
+    assert.ok((await identity(id)).isError);
+    changeRole=false;
+    assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
+      {workspace_id:id,workspace_name:'Same name',role:'viewer'});
+    role='admin';
+    wrongIdentity=true;
+    assert.ok((await identity(id)).isError);
+    wrongIdentity=false;
+    for(const [name,args] of [['get_bd_brief',{}],['get_task_project_context',{site_ids:taskIds}]]){
+      assert.ok((await httpTool(id,200,{name,arguments:args})).isError);
+    }
+    for (const name of ['get_project','search_projects']) {
+      const args={expected_workspace_id:teams[1-i],...(name==='get_project'?{site_id:'44'}:{})};
+      const rejected=await httpTool(id,200,{name,arguments:args});
+      assert.ok(rejected.isError);
+      assert.match(rejected.content[0].text,/Workspace changed/);
+    }
+    for (const wrong of [teams[1-i],null]) {
+      for (const ids of [taskIds,undefined]) {
+        const rejected=await httpBrief(id,200,ids,wrong);
+        assert.ok(rejected.isError,'A changed workspace must stop the task briefing');
+        assert.doesNotMatch(rejected.content[0].text,/Alder|Birch/);
+      }
+    }
+    assert.deepEqual(forwarded,[]);
     const replyBrief=await httpBrief(id);
     assert.ok(!replyBrief.isError,replyBrief.content[0].text);
     assert.deepEqual(forwarded.splice(0),[id]);
     const viaHttp=JSON.parse(replyBrief.content[0].text);
+    assert.equal(viaHttp.workspace_id,id);
+    assert.equal(viaHttp.buyer_checks.search_projects.expected_workspace_id,id);
     assert.equal(viaHttp.new_without_contact.examples[0].project,team+(i?1:2));
     assert.deepEqual(viaHttp.buyer_checks.examples.map(p=>p.project),[team+'2',team+'0',team+'3']);
     assert.doesNotMatch(replyBrief.content[0].text,/example\.test|gmail_message_id/);
@@ -205,14 +246,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(res.status,200);
       return res.json();
     };
-    const mcp=createSiteFinderMcpServer({client:{workspace:true,listProjects:()=>api({}),getProject}});
+    const mcp=createSiteFinderMcpServer({client:{workspace:true,workspaceId:id,listProjects:()=>api({}),getProject}});
     const agent=new Client({name:'discovery',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
     await mcp.connect(right);
     await agent.connect(left);
     t.after(async()=>{await agent.close();await mcp.close()});
     const search=args=>agent.callTool({name:'search_projects',arguments:args});
-    const briefing=(args={})=>agent.callTool({name:'get_bd_brief',arguments:args});
+    const briefing=(args={})=>agent.callTool({name:'get_bd_brief',arguments:{expected_workspace_id:id,...args}});
     const brief=async(args)=>{
       const result=await briefing(args);
       assert.ok(!result.isError,result.content[0].text);

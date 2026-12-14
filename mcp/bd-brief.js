@@ -56,7 +56,7 @@ export function bdBrief(feed, {new_since, limit}) {
   if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Refresh before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
   const list = (filters, rows, order = newestFirst) => ({
-    search_projects: filters,
+    search_projects: {expected_workspace_id:feed.workspace,...filters},
     total: rows.length,
     examples: rows.sort(order).slice(0,limit).map(p => summary(p,today)),
   });

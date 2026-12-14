@@ -451,6 +451,19 @@ if (useWorkspaces) {
       res.sendStatus(503);
     }
   });
+  // Identity check for agents before sending any project IDs. Never enumerate
+  // memberships, use a display name to select a tenant or read the register.
+  app.get('/api/workspace/identity', requireSiteFinderAuth, async (req,res) => {
+    const {id,role,db}=req.workspace;
+    try {
+      const {data,error}=await db.from('tenants').select('id,name').eq('id',id).limit(1);
+      const team=data?.[0];
+      if (error || team?.id!==id || typeof team.name!=='string' || !team.name.trim())
+        return res.status(503).json({error:'Workspace identity unavailable'});
+      if (!await stillSelected(req.workspace)) return res.sendStatus(403);
+      res.json({workspace_id:id,workspace_name:team.name.trim(),role});
+    } catch { res.status(503).json({error:'Workspace identity unavailable'}); }
+  });
   app.get('/api/workspace/access', requireSiteFinderAuth, async (req,res) => {
     const {id,role}=req.workspace;
     res.set('Cache-Control','private, no-store');

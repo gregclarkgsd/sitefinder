@@ -19,19 +19,27 @@ For GSD this is Attio. Keep the original assignee, status, order, due
 date and link. Never turn SiteFinder signals into assigned tasks.
 If CRM access fails, say the task list is unavailable, not empty.
 
-1. From each linked Project in the same organisation, read the exact
+1. Call `get_workspace_context` with `{}` before sharing task IDs. Check the
+   contractor name and role, and confirm the returned SiteFinder workspace ID
+   against the intended CRM organisation's verified mapping. These systems
+   have different IDs. If unsure, stop; a name alone is not a link. Carry
+   that ID as `expected_workspace_id` throughout this briefing. It can
+   reject a changed connection, never select or authorise a workspace.
+2. From each linked Project in the same organisation, read the exact
    `ccs_site_id` as text. Keep unlinked tasks in place for manual review.
    Never guess a match from a name, address or an Attio record ID.
-2. Call `get_task_project_context` with only those IDs, e.g.
-   `{"site_ids":["site42","999999","42"]}` (fictional; 25 max per call).
+3. Call `get_task_project_context` with those IDs, e.g.
+   `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
+   (fictional; 25 max per call). Never retry using a different workspace ID.
    Results preserve order and repeats. A missing match is unresolved,
    not a reason to create a record or remove a task. Don't send task text,
    credentials or contact details. A different awarded contractor is a
    reason to verify the buyer, not proof that our quote was lost.
-3. Separately ask: “Which jobs are new, which have no recorded contact,
+4. Separately ask: “Which jobs are new, which have no recorded contact,
    and which quotes need a date?” Label these as SiteFinder suggestions.
 
-For step 3 use the signed-in workspace MCP tool `get_bd_brief` with `{}`. It reads one
+For step 4 use the signed-in workspace MCP tool `get_bd_brief` with the
+same `expected_workspace_id`. It reads one
 register snapshot. Report the capture time, warnings and discovery period;
 without a personal review the default is seven UK calendar days. An explicit
 `{"new_since":"review"}` never falls back. Only arrivals and new-without-contact
@@ -40,6 +48,8 @@ total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue. Lists overlap; never add the totals.
 
 Use `get_project` to verify each site ID before recommending a next step.
+Include `expected_workspace_id` when following up with `get_project` or
+`search_projects` (optional for standalone lookups).
 Distinguish site contacts from package buyers, trade dates from completion,
 and queued work from logged activity. Contact holds take priority. A task
 or a quote review is not permission to call. The brief never marks a review,
