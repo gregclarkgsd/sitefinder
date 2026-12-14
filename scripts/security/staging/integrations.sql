@@ -102,7 +102,12 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
       -- Undated or uncertain delivery requires reconciliation, not a retry.
       and not exists(select from public.outreach_leads old where old.tenant_id=t and old.id<>l.id
         and sitefinder_authz.contact_key(old.recipient_email)=lower(l.recipient_email)
-        and (old.status in ('suppressed','sending','reconciliation_required','bounced')
+        and (old.status in ('suppressed','sending','reconciliation_required','bounced','queued','reviewing')
+          -- Two recorded approvals can compete under the existing recipient
+          -- lock. An approval label alone is not a reviewed contender.
+          or (old.status='approved' and (old.approved_by is null or old.approved_at is null
+            or not isfinite(old.approved_at) or old.approved_at>now()
+            or lower(old.recipient_email)<>sitefinder_authz.contact_key(old.recipient_email)))
           or old.last_unsubscribe_at is not null or old.last_bounce_at is not null
           or old.send_claimed_at is not null or old.send_error is not null
           or old.status='followup_due' or old.next_follow_up_at is not null
@@ -117,6 +122,11 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
             or old.last_reply_at<old.sent_at or old.last_reply_at>=now()-interval '24 hours'))
           or (old.status<>'replied' and (old.last_reply_at is not null
             or old.reply_message_id is not null or old.reply_outcome is not null))))
+      -- Do not age an outstanding enquiry on a different job out like a send.
+      and not exists(select from public.outreach_communications c where c.tenant_id=t
+        and c.project_id is distinct from l.project_id and c.channel='email' and c.direction='outbound'
+        and c.status in ('draft','approved','queued')
+        and sitefinder_authz.contact_key(c.recipient_email)=lower(l.recipient_email))
       and not exists(select from public.outreach_communications c where c.tenant_id=t
         and ((c.direction='outbound' and c.status in ('sent','delivered','replied','bounced')
             and sitefinder_authz.contact_key(c.recipient_email)=lower(l.recipient_email))

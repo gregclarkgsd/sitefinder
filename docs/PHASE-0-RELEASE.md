@@ -27,6 +27,32 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · competing enquiries across jobs
+
+08:48 UTC · **Isolated only. Production held.** Reproduced “No contact
+logged” for a second job with a matching buyer already in the queue, and
+a simulated Attio preview that did not stop on that queue. Unfinished
+enquiries in the same workspace now trigger **Check other job**. The
+register, API and MCP keep the original job's own evidence separate.
+A queue entry is not proof of a send. Other workspaces are unaffected.
+
+In the disposable provider simulation, queued or reviewing leads,
+incomplete approval evidence and other jobs' outstanding outbound email
+drafts, approvals or queue entries block handoff. Two separately approved
+leads can still compete at the Gmail recipient lock. An initial blanket
+approval hold wrongly allowed neither to claim. The corrected four-session
+test allowed exactly one claim and one additional distinct buyer at the
+mailbox limit. This is a local simulation, not a deployed sending rule.
+
+Node 22: `npm test` (178), `npm run build`,
+`SF_STANDARD_UI=1 npm run build:workspace` (size warning) and PostgreSQL 17
+`bash scripts/security/hosted/offline.sh` passed. The latter exercises
+[116 preview cases](../scripts/security/staging/contact-guards.sql) across
+both fictional contractors and providers on a clean and restored database,
+including unaffected peer decisions. Late queues and drafts also blocked
+at claim; four simulated positive controls finished once. No actual sends.
+The disposable database, archive and logs were removed.
+
 ## 14 December 2026 · verify the winning contractor before drafting
 
 08:41 UTC · **Isolated only. Hosted verification pending.** A QS on an

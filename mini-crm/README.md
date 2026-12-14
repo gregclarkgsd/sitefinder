@@ -54,8 +54,10 @@ it isn't proof of contact. A known opt-out also protects the same address
 on other projects in that workspace.
 
 **Check other job** means a matching address has recent email activity
-(within 24 hours), a pending follow-up or unresolved history elsewhere in
-this workspace. This job moves to Needs review, not Contacted, unless it
+(within 24 hours), an outstanding draft, queue entry, approval, pending
+follow-up or unresolved history elsewhere in this workspace. A pending
+enquiry does not expire like a completed send. Resolve competing entries
+before drafting. This job moves to Needs review, not Contacted, unless it
 also has its own evidence of contact. Refresh the register to re-evaluate
 the time window. Opt-outs take priority and do not expire after 24 hours.
 This is a review signal, not an identity match or permission to send.

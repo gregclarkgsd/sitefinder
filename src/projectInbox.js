@@ -300,6 +300,8 @@ export function blockedRecipients(leads, suppressions) {
 }
 
 const email = v=>String(v||'').trim().toLowerCase();
+const pendingLead = status => ['approved','queued','reviewing'].includes(status);
+const pendingEmail = c => c.channel === 'email' && ['draft','approved','queued'].includes(c.status);
 
 // Tenant-scoped input includes inactive jobs. Keep just one source job per
 // address, or null for multiple jobs. Never copy another job's activity.
@@ -311,7 +313,7 @@ function otherJobReview(leads, communications, now) {
   };
   const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
   for (const lead of leads) {
-    if (['sending','reconciliation_required','bounced','followup_due'].includes(lead.status)
+    if (pendingLead(lead.status) || ['sending','reconciliation_required','bounced','followup_due'].includes(lead.status)
         || lead.last_bounce_at != null || lead.next_follow_up_at != null
         || needsHistoryReview(lead, now) || (lead.sent_at != null && recent(lead.sent_at))
         || (lead.last_reply_at != null && recent(lead.last_reply_at))) {
@@ -319,6 +321,8 @@ function otherJobReview(leads, communications, now) {
     }
   }
   for (const c of communications) {
+    // A pending enquiry isn't a completed send and cannot age out as one.
+    if (c.direction === 'outbound' && pendingEmail(c)) hold(c.recipient_email, c.project_id);
     if (!recent(c.occurred_at)) continue;
     if (c.direction === 'outbound' && ['sent','delivered','replied','bounced'].includes(c.status))
       hold(c.recipient_email, c.project_id);
@@ -353,7 +357,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
     const sent = pairedSend(lead, now);
     const reply = recordedAt(lead.last_reply_at, now);
-    const queued = ['approved','queued','reviewing'].includes(lead.status);
+    const queued = pendingLead(lead.status);
     r.reply ||= reply;
     r.sent ||= sent;
     r.queued ||= queued;
@@ -363,7 +367,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     const r=records.get(c.project_id);
     if (!r || c.channel==='note') continue;
     r.blocked ||= blocked.has(email(c.direction==='inbound'?c.sender_email:c.recipient_email));
-    if (c.channel==='email' && ['draft','approved','queued'].includes(c.status)) r.queued=true;
+    if (pendingEmail(c)) r.queued=true;
     else if (!recordedAt(c.occurred_at, now)) r.review=true;
     else if (c.channel==='phone'&&c.status==='logged') r.call=true;
     else if (c.channel==='email'&&c.direction==='outbound'&&['delivered','sent'].includes(c.status)) r.sent=true;

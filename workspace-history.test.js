@@ -40,6 +40,31 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': outstanding emails are not fresh prospects or proof of contact on another job', async () => {
+    const recipient_email=' BUYER@example.test ';
+    for (const pending of ['queued','approved','reviewing','draft']) {
+      const lead={recipient_email,status:pending};
+      const event={...lead,channel:'email',direction:'outbound',occurred_at:past};
+      const cases=[];
+      if (pending!=='draft') cases.push({leads:[lead]});
+      if (pending!=='reviewing') cases.push({calls:[event]});
+      for (const input of cases) {
+        const [own,other]=await register(team,input);
+        assert.equal(own.Contact.group,'queued');
+        assert.equal(other.Contact.label,'Check other job');
+        assert.equal(matchesContact(other,'new_uncontacted'),false);
+        assert.equal(matchesContact(other,'contacted'),false);
+        assert.equal(other.Contact.last,undefined);
+        assert.equal(buyerResearch(other),null);
+      }
+    }
+    for (const input of [
+      {leads:[{recipient_email,status:'skipped'}]},
+      {leads:[{recipient_email:'other@example.test',status:'queued'}]},
+      {calls:[{channel:'note',direction:'internal',recipient_email,status:'draft'}]},
+    ]) assert.ok(matchesContact((await register(team,input))[1],'new_uncontacted'));
+  });
+
   test(team+': matching buyer on another job needs review, not borrowed contact history', async () => {
     const recipient_email='\u202fBUYER@example.test\ufeff';
     const old={project_id:'inactive',recipient_email,status:'sent',sent_at:past,gmail_message_id:'older'};

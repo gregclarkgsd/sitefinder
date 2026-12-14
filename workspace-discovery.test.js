@@ -19,7 +19,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam;
+  let outage=false, role='admin', heldTeam, pendingTeam;
   t.mock.method(globalThis,'fetch',async url=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     assert.equal(origin,'https://fixture.invalid');
@@ -51,7 +51,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         if(outage)return Response.json({message:'offline'},{status:400});
         return rows([]);
       case '/rest/v1/lead_tracking':return rows([]);
-      case '/rest/v1/outreach_leads':return rows(heldTeam===tenant_id?[{
+      case '/rest/v1/outreach_leads':
+        if(pendingTeam===tenant_id)return rows([{
+          id:'queue',project_id:'inactive',recipient_email:' Buyer@example.test ',status:'queued'}]);
+        return rows(heldTeam===tenant_id?[{
         id:'older',project_id:'inactive',recipient_email:'Buyer@example.test',status:'sent',
         sent_at:'2026-06-01T12:00:00Z',gmail_message_id:null,
       }]:[]);
@@ -131,6 +134,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
     heldTeam=undefined;
+    for (pendingTeam of [id,teams[1-i]]) {
+      const args={contact:'new_uncontacted'};
+      const expected=pendingTeam===id?[]:[team+(i?1:2),team+'0'];
+      assert.deepEqual((await api(args)).projects.map(p=>p.Name),expected);
+      assert.deepEqual(JSON.parse((await search(args)).content[0].text).projects.map(p=>p.project_name),expected);
+      if (pendingTeam===id) await open(i?'43':'44','Check other job',true,null);
+      else await open(i?'43':'44','No contact logged',false,false);
+    }
+    pendingTeam=undefined;
     role='viewer';
     await api({new_since:'review'},503);
     assert.equal((await search({new_since:'review'})).isError,true);
