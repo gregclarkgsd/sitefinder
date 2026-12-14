@@ -37,9 +37,10 @@ export function conversationLookup(project) {
   };
 }
 
-function searchScope(feed) {
+function searchScope(feed,digest) {
   return {
     expected_workspace_id:feed.workspace,
+    task_context_digest:digest,
     ...(feed.stagingRevision ? {expected_revision:feed.stagingRevision} : {}),
   };
 }
@@ -87,7 +88,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
         needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
         package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
       })),
-      search_all_including_current:{...searchScope(feed),main_contractor_id:firm},
+      search_all_including_current:{...searchScope(feed,digest),main_contractor_id:firm},
     };
   };
   return {
@@ -152,7 +153,7 @@ export function discoverySnapshot(feed,today) {
 
 // A hold on a different job may change a call card without a new import.
 // Bind cards and discovery to the same listing, never to private CRM text.
-function checkTaskSnapshot(version,expected) {
+export function checkTaskSnapshot(version,expected) {
   const digest=version({purpose:'task-context-v2'});
   if (expected !== undefined && expected !== digest)
     throw Error('Task context changed. Discard the call cards and restart the briefing.');
@@ -171,7 +172,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const version=discoverySnapshot(feed,today);
   const digest=checkTaskSnapshot(version,task_context_digest);
   const list = (filters, rows, order = newestFirst) => ({
-    search_projects: {...searchScope(feed),...filters,...(filters.new_since || filters.updated_since
+    search_projects: {...searchScope(feed,digest),...filters,...(filters.new_since || filters.updated_since
       ? {discovery_digest:version(filters)} : {})},
     total: rows.length,
     examples: rows.sort(order).slice(0,limit).map(p => summary(p,today)),
@@ -211,7 +212,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
     daily_review: {
-      search_projects:{...searchScope(feed), daily_review:today,
+      search_projects:{...searchScope(feed,digest), daily_review:today,
         daily_review_digest:dailyReviewDigest(feed,today,daily)},
       total:daily.length,
       examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review})),

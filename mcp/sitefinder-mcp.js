@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { bdBrief, conversationLookup, dailyReviewDigest, discoverySnapshot, taskProjectContext } from './bd-brief.js';
+import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
@@ -214,7 +214,7 @@ export function createSiteFinderMcpServer(options = {}) {
   });
 
   const taskSnapshot = z.string().regex(/^[a-f0-9]{64}$/).optional()
-    .describe('Repeat the first task_context_digest across all later task batches and get_bd_brief calls. Discard the briefing if missing or changed.');
+    .describe('Repeat the first task_context_digest across all task batches, get_bd_brief and search_projects in this briefing. Discard the briefing if missing or changed.');
   if (client.workspace) server.registerTool('get_task_project_context', {
     title: 'Check projects for existing CRM tasks',
     description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context, other jobs by main contractor ID (not buyer identity), and manual correspondence references, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
@@ -275,6 +275,7 @@ export function createSiteFinderMcpServer(options = {}) {
       location: z.string().trim().max(200).optional().describe('Exact or partial local-authority/location name'),
       ...(client.workspace ? {
         ...optionalWorkspace,
+        task_context_digest: taskSnapshot,
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
@@ -342,7 +343,8 @@ export function createSiteFinderMcpServer(options = {}) {
       if (daily_review_digest && !daily_review) throw Error('A daily review digest requires the original review date.');
       if (daily_review && offset && !daily_review_digest)
         throw Error('Restart daily review at offset zero and repeat daily_review_digest on later pages.');
-      const feed = await readRegister(expected_workspace_id,expected_revision);
+      if (args.task_context_digest && !expected_workspace_id) throw Error('Briefing lists require a verified workspace.');
+      const feed = await readRegister(expected_workspace_id,expected_revision,Boolean(args.task_context_digest));
       const related = client.workspace ? contractorHistory(feed.projects) : null;
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       if ((quote_review || quote_award) && coverage?.missingHistory)
@@ -356,12 +358,14 @@ export function createSiteFinderMcpServer(options = {}) {
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);
+      const snapshot=client.workspace && discoverySnapshot(feed,today);
+      const taskDigest=snapshot && checkTaskSnapshot(snapshot,args.task_context_digest);
       let version;
       if (dated) {
         const filters={...args};
-        for(const key of ['limit','offset','expected_workspace_id','expected_revision','discovery_digest','daily_review_digest'])
+        for(const key of ['limit','offset','expected_workspace_id','expected_revision','task_context_digest','discovery_digest','daily_review_digest'])
           delete filters[key];
-        version=discoverySnapshot(feed,today)(filters);
+        version=snapshot(filters);
         if (args.discovery_digest && args.discovery_digest!==version)
           throw Error('Discovery changed. Discard earlier pages and restart the briefing.');
       }
@@ -400,7 +404,7 @@ export function createSiteFinderMcpServer(options = {}) {
       return result({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
-        ...(client.workspace ? {workspace_id:feed.workspace,last_import:feed.lastImport ?? null,
+        ...(client.workspace ? {workspace_id:feed.workspace,task_context_digest:taskDigest,last_import:feed.lastImport ?? null,
           workspace_coverage:{
             projects:coverage.projects,
             unknown_discovery:coverage.missingDiscovery,

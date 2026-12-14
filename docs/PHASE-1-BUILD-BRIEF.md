@@ -155,9 +155,12 @@ now return the same manual search hint as project detail, once per site
 even across repeated CRM tasks. The agent still has to check the mailbox,
 bidder and scope for each task. No thread, sender or contact is inferred.
 
-**One morning briefing (local follow-up):** The two read tools for linked
-tasks and new business now share a register snapshot. Carry the first
-`task_context_digest` across both tools, including subsequent batches.
+**One morning briefing (local follow-up):** Linked tasks, new business
+and the full worklists opened from either now share a register snapshot.
+Carry the first `task_context_digest` across `get_task_project_context`,
+`get_bd_brief` and `search_projects`, including subsequent batches.
+The same check applies if a search came first. Keep the daily or discovery
+digest where supplied; these check list-specific continuity separately.
 If a new contact block appears between reads, start again. A fresh brief
 shows the block. Do not rely on a shared import time alone. A standalone
 discovery briefing needs no CRM or task IDs. This checks SiteFinder data

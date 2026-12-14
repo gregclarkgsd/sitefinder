@@ -82,8 +82,11 @@ to contact anyone.
 3. Call `get_task_project_context` with those IDs, e.g. for an unversioned workspace:
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
-   Repeat the first `task_context_digest` on subsequent calls to both
-   `get_task_project_context` and `get_bd_brief`, in either order. The SDK
+   Repeat the first `task_context_digest` on subsequent calls to
+   `get_task_project_context`, `get_bd_brief` and `search_projects` in
+   any order. This includes every page of a contractor portfolio, contact
+   holds, quotes and buyer checks. Use the supplied search arguments; retain
+   any daily or discovery digest as well. The SDK
    helper does this automatically within one session. If the server does
    not return the digest, do not combine its answer with a second read.
    A new hold can invalidate a call list even if the import date is unchanged.

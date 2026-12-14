@@ -133,10 +133,12 @@ test('compare returned quotes to the award, not the CCS listing, for both worksp
       assert.ok(!result.isError,result.content[0].text);
       return JSON.parse(result.content[0].text);
     };
-    const alerts=(await brief('get_bd_brief',{limit:1})).quote_award_checks;
+    const morning=await brief('get_bd_brief',{limit:1});
+    const alerts=morning.quote_award_checks;
     assert.equal(alerts.total,2);
     assert.deepEqual(alerts.examples.map(row=>row.site_id),['47']);
-    assert.deepEqual(alerts.search_projects,{expected_workspace_id:workspace,quote_award:'different'});
+    assert.deepEqual(alerts.search_projects,{expected_workspace_id:workspace,quote_award:'different',
+      task_context_digest:morning.task_context_digest});
     const follow=await brief('search_projects',alerts.search_projects);
     assert.deepEqual(follow.projects.map(row=>row.site_id),['47','42']);
     const {results,call_preparation_by_site:cards}=await brief('get_task_project_context',{site_ids:projects.map(p=>p.Id)});
@@ -754,6 +756,47 @@ test('agent verifies the release before every follow-up tool for each contractor
         assert.doesNotMatch(stale.content[0].text,/Private/);
       }
     }
+  }
+});
+
+test('briefing lists and other jobs reject a new hold even when the requested page is unchanged',async t=>{
+  for (const n of [1,2]) {
+    const team='20000000-0000-4000-8000-00000000000'+n;
+    const projects=['42','43'].map(Id=>({Id,Name:'Private '+Id,MainContractorId:Id,
+      FirstSeenAt:'2026-01-01T00:00:00Z',DiscoveredAfterBaseline:true,
+      Package:{stage:'Tender'},Contact:{group:'none',label:'No contact logged'}}));
+    const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:team,
+      identity:async()=>({workspace_id:team,role:'admin'}),listProjects:async()=>({workspace:team,projects})}});
+    const agent=new Client({name:'brief-lists',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const session=await openWorkspaceSession(agent,team);
+    const brief=await session.read('get_bd_brief');
+    const {cards}=await session.taskCards(['42']);
+    const portfolio=cards[0].other_jobs.search_all_including_current;
+    const lists=[portfolio,...Object.values(brief).filter(item=>item?.search_projects).map(item=>item.search_projects)];
+    const search=args=>agent.callTool({name:'search_projects',arguments:args});
+    for(const args of lists) {
+      assert.equal(args.task_context_digest,brief.task_context_digest);
+      const page=await search(args);
+      assert.ok(!page.isError,page.content[0].text);
+      assert.equal(JSON.parse(page.content[0].text).task_context_digest,brief.task_context_digest);
+    }
+    assert.ok((await search({...portfolio,expected_workspace_id:undefined})).isError);
+    const reverse=await openWorkspaceSession(agent,team);
+    await reverse.read('search_projects',{main_contractor_id:'42'});
+    projects[1].Contact={group:'review',label:'Do not contact'};
+    await assert.rejects(reverse.taskCards(['42']),/discard/i);
+    for(const args of lists){
+      const changed=await search(args);
+      assert.equal(changed.isError,true,JSON.stringify(args));
+      assert.doesNotMatch(changed.content[0].text,/Private/);
+    }
+    await assert.rejects(session.read('search_projects',{main_contractor_id:'42'}),/discard/i);
+    const fresh=await openWorkspaceSession(agent,team);
+    assert.equal((await fresh.read('get_bd_brief')).do_not_contact.total,1);
   }
 });
 

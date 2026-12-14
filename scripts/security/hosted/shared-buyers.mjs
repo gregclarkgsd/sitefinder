@@ -212,6 +212,18 @@ export async function agentConversation(base, token, team, t, role, version, rev
       read=fresh.read;
     }
     const brief=await call("get_bd_brief",args);
+    const legacy=version && version!=="candidate";
+    async function standaloneSearch(params) {
+      if(legacy){
+        // An unpinned server can serve one search, not a combined worklist.
+        const fresh=await openWorkspaceSession(agent,team,revision);
+        assert.deepEqual(fresh.identity,identity);
+        read=fresh.read;
+      }
+      const page=await call("search_projects",params);
+      if(!legacy)assert.equal(page.task_context_digest,brief.task_context_digest);
+      return page;
+    }
     if(!version || version==="candidate"){
       assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
       assert.equal(brief.task_context_digest,tasks.task_context_digest);
@@ -229,9 +241,10 @@ export async function agentConversation(base, token, team, t, role, version, rev
       }else{
         assert.equal(Object.hasOwn(tasks,"task_context_digest"),false);
         assert.equal(Object.hasOwn(arrivals,"discovery_digest"),false);
+        await assert.rejects(read("search_projects",daily),/discard/i);
       }
       for(const offset of [0,1]){
-        const page=await call("search_projects",{...daily,limit:1,offset});
+        const page=await standaloneSearch({...daily,limit:1,offset});
         assert.equal(page.daily_review_digest,daily.daily_review_digest);
         assert.deepEqual(page.projects.map(p=>p.site_id),t&&!offset?["42"]:[]);
       }
@@ -239,9 +252,9 @@ export async function agentConversation(base, token, team, t, role, version, rev
     const checks=brief.quote_award_checks;
     assert.equal(checks.total,t);
     assert.deepEqual(checks.examples.map(row=>row.site_id),t?["42"]:[]);
-    const quotes=await call("search_projects",checks.search_projects);
+    const quotes=await standaloneSearch(checks.search_projects);
     assert.deepEqual(quotes.projects.map(row=>row.site_id),t?["42"]:[]);
-    const list=await call("search_projects",brief.review.search_projects);
+    const list=await standaloneSearch(brief.review.search_projects);
     const site_id=String(43+t);
     assert.deepEqual(list.projects.map(row=>row.site_id),[site_id]);
     assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");

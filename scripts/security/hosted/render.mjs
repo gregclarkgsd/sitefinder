@@ -396,10 +396,12 @@ async function exercise({
         assert.equal(brief.workspace_id,teams[t]);
         assert.equal(brief.new_since, i === 2 ? "7" : "review");
         assert.equal(brief.captured_at, receipt.capturedAt);
+        assert.match(brief.task_context_digest,/^[a-f0-9]{64}$/);
         if(updates){
           const args={expected_workspace_id:teams[t],expected_revision:revision,updated_since:'review'};
           if (i!==2) {
             args.discovery_digest=brief.updated_since_review.search_projects.discovery_digest;
+            args.task_context_digest=brief.task_context_digest;
             assert.match(args.discovery_digest,/^[a-f0-9]{64}$/);
           }
           const api=await request(t,'/api/projects?updated_since=review',i===2 ? 503 : 200);
@@ -426,7 +428,7 @@ async function exercise({
         const daily = brief.daily_review.search_projects;
         assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
         assert.deepEqual(daily,{expected_workspace_id:teams[t],expected_revision:revision,daily_review:worklist.action_due_by,
-          daily_review_digest:daily.daily_review_digest});
+          daily_review_digest:daily.daily_review_digest,task_context_digest:brief.task_context_digest});
         const fromApi = await request(t,'/api/projects?daily_review='+daily.daily_review);
         assert.deepEqual(fromApi.projects.map(p=>p.Name),t ? [names[t]] : []);
         for (const offset of [0,1]) {
@@ -437,6 +439,7 @@ async function exercise({
           const data = JSON.parse(response.result.content[0].text);
           assert.equal(data.total_matches,t);
           assert.equal(data.daily_review_digest,daily.daily_review_digest);
+          assert.equal(data.task_context_digest,brief.task_context_digest);
           assert.deepEqual(data.projects.map(p=>[p.project_name,p.daily_review]),
             fromApi.projects.slice(offset,offset+1).map(p=>[p.Name,p.DailyReview]));
         }
@@ -460,6 +463,7 @@ async function exercise({
         else {
           assert.equal(others.total,0);
           assert.deepEqual(others.search_all_including_current,{
+            task_context_digest:context.task_context_digest,
             expected_workspace_id:teams[t],expected_revision:revision,main_contractor_id:context.results[0].main_contractor_id,
           });
         }

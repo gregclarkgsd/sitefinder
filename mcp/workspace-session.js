@@ -16,7 +16,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   }
   async function receive(name, args) {
     if (stopped) stop();
-    const briefing=name==='get_task_project_context' || name==='get_bd_brief';
+    const briefing=name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
     if (briefing && snapshot !== undefined) {
       if (!snapshot || (args.task_context_digest !== undefined && args.task_context_digest !== snapshot)) stop();
       args={...args,task_context_digest:snapshot};

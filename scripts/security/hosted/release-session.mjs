@@ -95,6 +95,12 @@ try {
       const page=await session.read('search_projects',{...discovery,offset:1,limit:1});
       assert.equal(page.discovery_digest,discovery.discovery_digest);
       assert.equal(page.returned,1);
+      const heldList=await openWorkspaceSession(client,team,revision);
+      const prior=await heldList.read('get_bd_brief');
+      assert.equal(prior.do_not_contact.total,0);
+      holdOnRead=1;
+      await assert.rejects(heldList.read('search_projects',prior.do_not_contact.search_projects),/discard/i);
+      assert.equal(holdOnRead,0);
       const interruptedList=await openWorkspaceSession(client,team,revision);
       holdOnRead=1;
       await assert.rejects(interruptedList.read('search_projects',{...discovery,offset:1,limit:1}),/discard/i);

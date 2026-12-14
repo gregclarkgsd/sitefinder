@@ -462,12 +462,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(forwarded.splice(0),[id]);
       assert.ok(!result.isError);
       assert.doesNotMatch(result.content[0].text,/example\.test|gmail_message_id/);
-      const {results,capture_today,call_preparation_by_site:cards,
+      const {results,capture_today,task_context_digest,call_preparation_by_site:cards,
         conversation_lookup_by_site:lookup,other_jobs_by_site:others}=JSON.parse(result.content[0].text);
       assert.deepEqual(Object.keys(others),['43','44']);
       for (const [site,other] of Object.entries(others)) {
         assert.equal(other.total,2);
-        assert.deepEqual(other.search_all_including_current,{expected_workspace_id:id,main_contractor_id:'1'});
+        assert.deepEqual(other.search_all_including_current,{expected_workspace_id:id,main_contractor_id:'1',task_context_digest});
         assert.deepEqual(other.examples.map(p=>p.project),[team+(site==='43'?2:1),team+'3']);
         assert.ok(other.examples.every(p=>p.needs_review===(heldTeam===id)));
       }
@@ -681,7 +681,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.deepEqual(morning.daily_review.examples.map(p=>p.site_id),['45']);
     const daily=morning.daily_review.search_projects;
     assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
-    assert.deepEqual(daily,{expected_workspace_id:id,daily_review:'2026-07-03',daily_review_digest:daily.daily_review_digest});
+    assert.deepEqual(daily,{expected_workspace_id:id,daily_review:'2026-07-03',daily_review_digest:daily.daily_review_digest,
+      task_context_digest:morning.task_context_digest});
     const page=JSON.parse((await search({...daily,offset:1,limit:1})).content[0].text);
     assert.equal(page.daily_review_digest,daily.daily_review_digest);
     assert.ok((await search({expected_workspace_id:id,daily_review_digest:daily.daily_review_digest})).isError);
@@ -719,7 +720,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     withTasks=false;
     const stale=await search({...daily,offset:1,limit:1});
     assert.ok(stale.isError);
-    assert.match(stale.content[0].text,/Daily review changed/);
+    assert.match(stale.content[0].text,/Task context changed/);
+    const oldDay=await search({...daily,task_context_digest:undefined,offset:1,limit:1});
+    assert.ok(oldDay.isError);
+    assert.match(oldDay.content[0].text,/Daily review changed/);
     const priorities=[{main_contractor_id:'1',location:'Camden'}];
     const ranked=await brief({priorities});
     assert.deepEqual(ranked.new_business_shortlist.examples.map(p=>p.project),[team+(i?1:2)]);
@@ -777,7 +781,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(summary.review.total,heldHere?4:0);
       assert.equal(summary.other_job.total,heldHere?4:0);
       assert.equal(summary.do_not_contact.total,0);
-      assert.deepEqual(summary.other_job.search_projects,{expected_workspace_id:id,contact:'other_job'});
+      assert.deepEqual(summary.other_job.search_projects,{expected_workspace_id:id,contact:'other_job',task_context_digest:summary.task_context_digest});
       assert.equal(summary.new_without_contact.total,heldHere?0:1);
       assert.ok(summary.review.examples.every(p=>p.contact==='Check other job' && p.sitefinder_review===null));
       await open(i?'43':'44',heldHere?'Check other job':'No contact logged',heldHere,heldHere?null:false);
