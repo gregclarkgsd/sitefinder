@@ -27,6 +27,31 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · contractor identity before CRM task lookup
+
+Node 22, 184 tests. Initially the agent could continue with a stale
+expected ID (still reading the authorised selection). The regression
+covers identically named contractors and a role change during lookup.
+Now both briefing tools require the confirmed workspace ID;
+they stop before a register read on mismatch. The identity tool reads
+only the selected contractor and rechecks role and membership. Task
+ownership, order and deadlines stay in the CRM. See the [agent flow](../README.md#bd-manager-via-an-agent-workspace-candidate).
+
+Clean app 0467e30 passed `operator.mjs candidate` on loopback against
+synthetic hosted Auth and database. Both admins and both viewer selections
+verified ID, name and role, refused changed IDs and returned only the
+selected project history for repeated IDs. Logout denial passed. Independent
+readback: two projects, two packages, one communication, two files, zero
+leads, sessions, active workers or open jobs. No hosted fixture installed.
+
+Separately, [offline agent walkthrough](../scripts/security/hosted/README.md#shared-buyer-history--two-fictional-contractors)
+passed across all four selections. Alder 43 and Birch 44 held, the opposite
+jobs remained new. Inactive 45 did not match. Restored the two originals,
+zero leads, sessions or enabled workers. This is not Render, hosted
+shared-buyer, browser or external-client verification. Staging OAuth
+discovery reported a disabled issuer. Keep production and real providers
+on hold.
+
 ## 14 December 2026 · recovery to repeat import
 
 Offline only: corrected a held job's missing contractor exclusion and

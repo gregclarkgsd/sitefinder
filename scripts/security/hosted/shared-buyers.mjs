@@ -41,17 +41,52 @@ export async function checkBuyerSearch(t, feed, request) {
   }));
   assert.doesNotMatch(JSON.stringify(summary), forbidden);
   const listedRows = JSON.parse(summary.result.content[0].text).projects;
+  const call = async (name,args) => {
+    const reply=await request(t,"/mcp",200,JSON.stringify({
+      jsonrpc:"2.0", id:4, method:"tools/call", params:{name,arguments:args},
+    }));
+    assert.doesNotMatch(JSON.stringify(reply),forbidden);
+    assert.ok(!reply.result.isError);
+    return JSON.parse(reply.result.content[0].text);
+  };
+  const identity = await call("get_workspace_context",{});
+  assert.equal(identity.workspace_id,feed.workspace);
+  assert.equal(identity.role,feed.role);
+  const expected_workspace_id=identity.workspace_id;
+  const context=await call("get_task_project_context",{
+    expected_workspace_id, site_ids:[held,"45",fresh,held],
+  });
+  assert.equal(context.workspace_id,feed.workspace);
+  const [check,inactive,available,again]=context.results;
+  assert.deepEqual(check,again);
+  assert.deepEqual(inactive,{site_id:"45",matched:false});
+  assert.equal(check.project,yard(held));
+  assert.equal(check.contact,"Check other job");
+  assert.equal(check.needs_review,true);
+  assert.equal(check.last_contact,null);
+  assert.equal(check.sitefinder_review,null);
+  assert.equal(available.project,yard(fresh));
+  assert.equal(available.contact,"No contact logged");
+  assert.equal(available.needs_review,false);
+  const brief=await call("get_bd_brief",{expected_workspace_id,new_since:"7"});
+  assert.equal(brief.workspace_id,feed.workspace);
+  assert.deepEqual(brief.review.examples.map(p=>p.site_id),[held]);
+  assert.ok(brief.new_without_contact.examples.some(p=>p.site_id===fresh));
+  assert.ok(!brief.new_without_contact.examples.some(p=>p.site_id===held));
+  const followUp=await call("search_projects",brief.review.search_projects);
+  assert.deepEqual(followUp.projects.map(p=>p.site_id),[held]);
   for (const id of [held, fresh, "42"]) {
     const query = {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "get_project", arguments: { site_id: id } },
+      params: { name: "get_project", arguments: { site_id: id, expected_workspace_id } },
     };
     const detail = await request(t, "/api/projects/" + id);
     const reply = await request(t, "/mcp", 200, JSON.stringify(query));
     assert.doesNotMatch(JSON.stringify([detail, reply]), forbidden);
     const item = JSON.parse(reply.result.content[0].text);
+    assert.equal(item.workspace_id,expected_workspace_id);
     const listed = feed.projects.find((p) => p.Id === id);
     assert.deepEqual(detail.Contact, listed.Contact);
     const match = listedRows.find(row => row.site_id === id);

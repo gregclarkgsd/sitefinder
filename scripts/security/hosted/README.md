@@ -22,6 +22,16 @@ an account rule that permits an unbounded confirmation date.
 
 ## Shared buyer history · two fictional contractors
 
+For the isolated agent path only (Node 22 and the offline Docker images
+listed below), run `node scripts/security/hosted/local-expiry.mjs --shared-buyers-agent`.
+The same Auth, PostgREST, project history, API and MCP checks also run in
+the full `--shared-buyers` walkthrough. Confirm the workspace before
+reading linked tasks. The inactive ID must stay unresolved, the repeat
+must stay in place, and only the held job may appear in the briefing's
+review filter and follow-up search. Verify opposite outcomes across
+contractors and restore the baseline. The agent-only command does not
+open a browser or prove hosted behaviour, OAuth consent or a CRM link.
+
 With Node 22, the standard workspace build and the Playwright/Chromium
 setup below, run `node scripts/security/hosted/local-expiry.mjs --shared-buyers`.
 This is a network-disabled, disposable stack with real Auth, PostgREST and

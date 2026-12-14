@@ -15,9 +15,10 @@ const containers=[];
 const concurrent=process.argv[2]==='--concurrent';
 const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
-const buyers=process.argv[2]==='--shared-buyers';
+const agentOnly=process.argv[2]==='--shared-buyers-agent';
+const buyers=agentOnly||process.argv[2]==='--shared-buyers';
 const workspaceApp=buyers||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --shared-buyers-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -218,9 +219,11 @@ try {
       phase='shared buyer API and MCP';
       console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
     }
-    phase='signed-in workspace';
-    const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
-    await walkWorkspace(node,accounts.slice(0,3),buyers);
+    if(!agentOnly){
+      phase='signed-in workspace';
+      const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
+      await walkWorkspace(node,accounts.slice(0,3),buyers);
+    }
   }else if(browser){
     phase='browser expiry';
     const {verifyBrowser}=await import('./verify-browser.mjs');
