@@ -18,8 +18,17 @@ of the provider deadline and the 30-minute local limit. Expiry during
 the final admin check prevents pairing; expiry during the people lookup
 discards the comparison. With no provider deadline, the owner can still
 compare and disconnect. Gmail identity checks accepted each designated
-mailbox and rejected a swapped profile. All ten cases passed with injected
-responses only. No task API, live identity, browser or hosted proof.
+mailbox and rejected a swapped profile.
+
+The same command also exercises the fixed contact in both workspaces.
+Before correction a one-element array passed as a person ID and an
+upper-case reference to the same company showed a conflict. Require
+string UUIDs and compare record IDs without case. Reject duplicate
+identities, malformed references and foreign company records; invalid
+company evidence must stop the lookup before requesting people. Alder
+now reports a link, Birch a conflict for the same email. All 14 tests
+passed with injected responses only. No task API, live identity, browser
+or hosted proof.
 
 ## Operator HTTPS option · 13 December 2026
 

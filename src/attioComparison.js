@@ -7,6 +7,11 @@ function requireValid(ok) {
   if (!ok) throw Error("Unable to verify Attio evidence");
 }
 
+function recordId(value) {
+  requireValid(typeof value === "string" && uuid.test(value));
+  return value.toLowerCase();
+}
+
 function current(values) {
   requireValid(Array.isArray(values));
   return values.filter((value) => {
@@ -23,12 +28,10 @@ function match(records, workspace, field, property, target) {
   requireValid(Array.isArray(records) && records.length <= 2);
   const ids = new Set();
   for (const row of records) {
-    requireValid(
-      row?.id?.workspace_id === workspace &&
-        uuid.test(row.id.record_id) &&
-        !ids.has(row.id.record_id),
-    );
-    ids.add(row.id.record_id);
+    requireValid(row?.id?.workspace_id === workspace);
+    const id = recordId(row.id.record_id);
+    requireValid(!ids.has(id));
+    ids.add(id);
     requireValid(
       current(row.values[field]).some(
         (v) =>
@@ -45,7 +48,7 @@ function match(records, workspace, field, property, target) {
 }
 
 export function matchCompanies(workspace, companies) {
-  requireValid(uuid.test(workspace));
+  requireValid(typeof workspace === "string" && uuid.test(workspace));
   return match(companies, workspace, "domains", "domain", testDomain);
 }
 
@@ -62,16 +65,15 @@ export function compareFixture(workspace, companies, people) {
   );
   let employer = "unknown";
   if (person === "exact") {
-    const refs = current(people[0].values.company ?? []);
+    const refs = current(people[0].values.company ?? []).map((ref) => {
+      requireValid(ref.target_object === "companies");
+      return recordId(ref.target_record_id);
+    });
     if (!refs.length) employer = "unconfirmed";
     else if (company !== "multiple") {
-      for (const ref of refs)
-        requireValid(
-          ref.target_object === "companies" && uuid.test(ref.target_record_id),
-        );
       employer =
-        refs.length === 1 &&
-        refs[0].target_record_id === companies[0]?.id.record_id
+        company === "exact" && refs.length === 1 &&
+        refs[0] === recordId(companies[0].id.record_id)
           ? "linked"
           : "conflict";
     }

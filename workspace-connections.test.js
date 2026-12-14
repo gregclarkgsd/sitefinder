@@ -21,7 +21,7 @@ function fixture(n, onRead = () => {}, exp = expiry / 1000) {
   const connections = sandboxConnections(stage, config, async (url) => {
     const path = new URL(url).pathname;
     calls.push(path);
-    onRead(path);
+    const data = onRead(path);
     switch (path) {
       case "/oauth/token":
         return Response.json({ access_token: "synthetic-access-" + n });
@@ -33,7 +33,7 @@ function fixture(n, onRead = () => {}, exp = expiry / 1000) {
         });
       case "/v2/objects/companies/records/query":
       case "/v2/objects/people/records/query":
-        return Response.json({ data: [] });
+        return Response.json({ data: data ?? [] });
       default:
         throw Error("Unexpected provider request");
     }
@@ -51,7 +51,67 @@ function fixture(n, onRead = () => {}, exp = expiry / 1000) {
   };
 }
 
+function records(n) {
+  const companyId = "abc00000-0000-4000-8000-000000000004";
+  return {
+    companies: [{
+      id: { workspace_id: uuid(n), record_id: companyId },
+      values: { domains: [{ domain: "example.test", active_until: null }] },
+    }],
+    people: [{
+      id: { workspace_id: uuid(n), record_id: uuid(5) },
+      values: {
+        email_addresses: [{ email_address: "same@example.test", active_until: null }],
+        company: [{
+          target_object: "companies", active_until: null,
+          target_record_id: n === 1 ? companyId.toUpperCase() : uuid(6),
+        }],
+      },
+    }],
+  };
+}
+
 for (const n of [1, 2]) {
+  test("Attio " + n + ": same email, independent employer evidence", async () => {
+    const rows = records(n);
+    const f = fixture(n, path => rows[path.split("/")[3]], null);
+    assert.equal(await f.finish(), true);
+    const result = await f.compare();
+    assert.equal(result.verified, true);
+    assert.deepEqual(result.comparison, {
+      company: "exact", person: "exact", employer: n === 1 ? "linked" : "conflict",
+    });
+    const failed = { provider: "attio", verified: false };
+    const person = rows.people[0];
+    const ref = person.values.company[0];
+    ref.target_record_id = [ref.target_record_id];
+    assert.deepEqual(await f.compare(), failed);
+    ref.target_record_id = ref.target_record_id[0];
+    person.id.record_id = [person.id.record_id];
+    assert.deepEqual(await f.compare(), failed);
+    f.connections.releaseSession(f.actor);
+  });
+
+  test("Attio " + n + ": stop before people on invalid company identity", async () => {
+    const rows = records(n);
+    const f = fixture(n, path => rows[path.split("/")[3]], null);
+    assert.equal(await f.finish(), true);
+    const company = rows.companies[0];
+    const id = company.id.record_id;
+    const duplicate = structuredClone(company);
+    duplicate.id.record_id = id.toUpperCase();
+    for (const companies of [
+      [company, duplicate],
+      [{ ...company, id: { workspace_id: uuid(n), record_id: [id] } }],
+      [{ ...company, id: { workspace_id: uuid(3 - n), record_id: id } }],
+    ]) {
+      rows.companies = companies;
+      assert.deepEqual(await f.compare(), { provider: "attio", verified: false });
+      assert.equal(f.calls.at(-1), "/v2/objects/companies/records/query");
+    }
+    f.connections.releaseSession(f.actor);
+  });
+
   test("Attio " + n + ": consent cannot outlive the provider grant", async t => {
     t.mock.timers.enable({ apis: ["Date"], now: start });
     const f = fixture(n);
