@@ -2,7 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const previous='4ae71dcebc3dfea1eeb1946ae0cfcdc8f204e3b1';
+export const previous='b8466ebf087b2bf1f63ee11f5f654fcce98da906';
 
 export function installRevisions(root,node,files){
   assert.match(node,/^sfexpiry[0-9a-f]{16}-node$/);
@@ -20,7 +20,10 @@ export function installRevisions(root,node,files){
   for(const [slot,commit] of Object.entries({previous,candidate})){
     // Stream just the application and its loopback adapter. No user-specified
     // revision, checkout, secrets, host extraction or persisted archive.
-    const input=git('archive','--format=tar','--prefix='+slot+'/',commit,'--',...paths);
+    // The current test client is mounted separately. Its session helper
+    // did not yet exist in the pinned server revision.
+    const sources=slot==='previous' ? paths.filter(p=>p!=='mcp/workspace-session.js') : paths;
+    const input=git('archive','--format=tar','--prefix='+slot+'/',commit,'--',...sources);
     execFileSync('docker',['cp','-',node+':/fixture/'],{input,stdio:'pipe'});
     console.log('Installed server source',slot,commit);
   }

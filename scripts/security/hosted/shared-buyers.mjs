@@ -208,8 +208,17 @@ export async function agentConversation(base, token, team, t, role, version, rev
       // Verify the server changed, not just the script or the revision label.
       const daily=brief.daily_review.search_projects;
       assert.equal(brief.daily_review.total,t);
-      if(version==="candidate")assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
-      else assert.equal(Object.hasOwn(daily,"daily_review_digest"),false);
+      assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
+      const arrivals=brief.new_projects.search_projects;
+      if(version==="candidate"){
+        assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
+        assert.match(arrivals.discovery_digest,/^[a-f0-9]{64}$/);
+        const first=await call("search_projects",{...arrivals,limit:1});
+        assert.equal(first.discovery_digest,arrivals.discovery_digest);
+      }else{
+        assert.equal(Object.hasOwn(tasks,"task_context_digest"),false);
+        assert.equal(Object.hasOwn(arrivals,"discovery_digest"),false);
+      }
       for(const offset of [0,1]){
         const page=await call("search_projects",{...daily,limit:1,offset});
         assert.equal(page.daily_review_digest,daily.daily_review_digest);
@@ -231,6 +240,10 @@ export async function agentConversation(base, token, team, t, role, version, rev
     assert.equal(firms.contractors[0].jobs_still_pricing,0);
     const places=await call("list_locations",args);
     assert.ok(places.locations.some(row=>row.location===(t?"Leeds":"London")));
+    if(version && version!=="candidate"){
+      await assert.rejects(read("search_projects",brief.new_projects.search_projects),/discard/i);
+      await assert.rejects(read("sitefinder_status"),/discard/i);
+    }
     console.log("PASS SDK initialize, discover and call all eight tools",role,names[t]);
   } finally {
     await agent.close();
