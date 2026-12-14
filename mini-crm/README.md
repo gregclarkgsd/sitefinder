@@ -32,6 +32,24 @@ The other shows **Check other job**. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
+**Companies → Check project buyers** opens checked, open jobs that need
+buyer verification for that company in its selected role. In the demo,
+choose Alder Finishes → Companies → Greenbank Build → Check project buyers.
+Tick **New jobs with no contact logged** to keep Alder Mill. A call on
+Foundry Court does not count as contact on Alder Mill. Reset to leave
+the company list. The demo uses site contacts; its separate illustrative
+quote cards do not populate package evidence.
+
+On refresh, both company shortcuts re-evaluate current roles and source IDs.
+Name-only groups exclude jobs with reliable IDs. Name matches alone do
+not confirm identity. Missing contact or package history pauses buyer checks.
+For the equivalent signed-in search use `buyer_research=needs_check` with
+`main_contractor_id=100` or `client_id=100` (example IDs), or workspace
+MCP `search_projects` with `{"buyer_research":"needs_check","main_contractor_id":"100"}`.
+Use positive decimal ID strings, not a name. Both ID filters together mean
+both roles must match. Add `contact=new_uncontacted` for the narrower list.
+These are read-only searches, not messages or enrichment requests.
+
 **Buyer research** uses sourced package evidence before site job titles.
 On synthetic staging, choose Birch → Buyer research → Recheck buyer.
 The recorded QS needs checking with the winning contractor. Alder must

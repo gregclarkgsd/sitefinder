@@ -47,6 +47,8 @@ import {
   inboxRange,
   contractorId,
   contractorHistory,
+  companyGroupKey,
+  matchesBuyer,
   missingSiteContact,
   quoteAward,
   quoteAwardLabels,
@@ -309,7 +311,9 @@ type QuoteFilter = (typeof quoteFilters)[number][0];
 
 function useFilters() {
   const [section, navigate] = useState<Section>("Projects");
-  const [subset, scope] = useState<{ label: string; ids: Set<string> } | null>(
+  const [subset, scope] = useState<{
+    label: string;
+  } & ({ gaps: true } | { role: string; companyKey: string }) | null>(
     null,
   );
   const [query, search] = useState("");
@@ -679,6 +683,7 @@ function Board({
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const cutoff = receipt?.reviewedThrough;
   const buyers = view === "Buyer research";
+  const companyChecks = buyers && subset && "companyKey" in subset ? subset : null;
   const catchUp =
     view === "Since my review" ||
     view === "New yesterday" ||
@@ -697,19 +702,16 @@ function Board({
     (p: Project) => {
       clear();
       open(null);
-      const id = contractorId(p);
-      if (!id) setFirm(p.MainContractor ?? "");
+      const companyKey = companyGroupKey(p, "Main contractor");
+      if (!contractorId(p) || !companyKey) setFirm(p.MainContractor ?? "");
       else
         scope({
           label: p.MainContractor || "Contractor projects",
-          ids: new Set(
-            projects
-              .filter((other) => contractorId(other) === id)
-              .map((other) => other.Id),
-          ),
+          role: "Main contractor",
+          companyKey,
         });
     },
-    [clear, open, projects, scope],
+    [clear, open, scope],
   );
   const groups = useMemo(
     () => ({
@@ -780,7 +782,9 @@ function Board({
     () =>
       groups[view].filter(
         (p) =>
-          (!subset || subset.ids.has(p.Id)) &&
+          (!subset || ("gaps" in subset ? missingSiteContact(p) :
+            companyGroupKey(p, subset.role) === subset.companyKey &&
+            (view !== "Buyer research" || matchesBuyer(p, "needs_check")))) &&
           (!(since || untilSeen) || discoveryTime(p) !== undefined) &&
           (!since || (day(p.FirstSeenAt) ?? "") >= since) &&
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
@@ -801,6 +805,8 @@ function Board({
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
   const hasContacts = coverage.missingHistory === 0;
+  const hasPackages = preview || projects.every(p => p.Package !== undefined);
+  const checksPaused = Boolean(companyChecks && !hasPackages);
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
   const reviewUnavailable = !canCompare &&
     (view === "Since my review" || (buyers && sinceReview));
@@ -1050,9 +1056,18 @@ function Board({
               projects={projects}
               query={query}
               open={open}
-              showProjects={(label, rows) => {
+              checkBuyers={hasContacts && hasPackages ? (name, role, companyKey) => {
                 clear();
-                scope({ label, ids: new Set(rows.map((p) => p.Id)) });
+                select("Buyer research");
+                scope({ label: name + " · Buyer checks", role, companyKey });
+              } : undefined}
+              showCompany={(label, role, companyKey) => {
+                clear();
+                scope({ label: label + " · " + role, role, companyKey });
+              }}
+              showGaps={() => {
+                clear();
+                scope({ label: "Missing site contact", gaps: true });
               }}
             />
           ) : (
@@ -1061,7 +1076,7 @@ function Board({
                 <h1>
                   <Table2 size={15} />
                   {subset?.label || view}
-                  <span>· {reviewUnavailable || historyUnavailable ? "—" : filtered.length}</span>
+                  <span>· {reviewUnavailable || historyUnavailable || checksPaused ? "—" : filtered.length}</span>
                 </h1>
                 <div className="actions">
                   <select
@@ -1298,12 +1313,17 @@ function Board({
                   )}
                 </div>
               )}
-              {reviewUnavailable && !buyers ? null : historyUnavailable ? (
+              {checksPaused ? (
+                <p role="alert">Buyer checks paused. Package evidence unavailable. Select Refresh to try again.</p>
+              ) : reviewUnavailable && !buyers ? null : historyUnavailable ? (
                 <p role="alert" className="my-4 text-sm">
                   {view} paused. Contact history is incomplete. Select Refresh to try again.
                 </p>
               ) : buyers ? (
                 <div className="my-4 space-y-3">
+                  {companyChecks && <p className="muted">
+                    {companyChecks.role} projects with a buyer to verify. A listed contact may not buy the package.
+                  </p>}
                   <div className="flex items-center flex-wrap gap-x-5 gap-y-2">
                     {(canCompare || sinceReview) && (
                       <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -1331,9 +1351,10 @@ function Board({
                         : "Checked, open sites only. Excludes review holds."}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" role="group" aria-label="Buyer research filters">
+                  <div className={`grid grid-cols-2 md:grid-cols-3 gap-3 ${companyChecks ? "xl:grid-cols-5" : "xl:grid-cols-6"}`} role="group" aria-label="Buyer research filters">
                     {(["all", "recheck", "recorded", "possible", "other", "missing"] as const).map((key) => {
-                      const item = key === "all" ? { label: "All research", tone: "neutral" } : buyerActions[key];
+                      if (companyChecks && key === "recorded") return null;
+                      const item = key === "all" ? { label: companyChecks ? "All checks" : "All research", tone: "neutral" } : buyerActions[key];
                       return (
                         <Button
                           key={key}
@@ -1513,7 +1534,7 @@ function Board({
                   buyer before contacting anyone.
                 </p>
               )}
-              {!reviewUnavailable && !historyUnavailable && <ProjectGrid
+              {!reviewUnavailable && !historyUnavailable && !checksPaused && <ProjectGrid
                 key={view + ":" + prospects}
                 caughtUp={Boolean(
                   (view === "Since my review" || (buyers && sinceReview)) &&

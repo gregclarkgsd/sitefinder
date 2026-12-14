@@ -375,6 +375,7 @@ async function exercise({
           [worklist,false],
           [{quote_award:"different",quote_review:"undated"},t===1],
           [{quote_award:"same"},false],
+          [{buyer_research:"needs_check"},true],
           [{buyer_research:"recheck"},t === 1],
           [{buyer_research:"recorded"},false],
           [{main_contract_stage:stage,trade_start_quarter:start},true],

@@ -27,6 +27,21 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · company buyer checks
+
+Local candidate. Companies → Check project buyers follows the selected
+company role and source ID (otherwise a labelled name group) across refreshes.
+The register and agent distinguish checking a buyer from permission to call.
+See [the walkthrough](../mini-crm/README.md). No external research or sends.
+
+Node 22: 180 tests passed, including workspace-discovery.test.js and
+workspace-access.test.js for the two contractors. Both builds passed
+(workspace bundle warning); offline demo rebuilt. Local static React
+rendering covered 112 states, including role/ID collisions, reassignment,
+missing package evidence and missing history. Not browser acceptance.
+Repeat the signed-in candidate and Render walkthrough with company checks
+before accepting this build. Additional hosted shared-buyer proof is separate.
+
 ## 14 December 2026 · daily sales worklists
 
 Local candidate only. The API ignored the action cut-off and returned four

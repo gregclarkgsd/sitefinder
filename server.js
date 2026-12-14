@@ -584,7 +584,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     if (!discovery.success || (!historyEnabled &&
         (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to ||
           discovery.data.action_due_by || discovery.data.related_activity)) ||
-        (!req.workspace && (discovery.data.contractor || discovery.data.location || discovery.data.exact_match))) {
+        (!req.workspace && (discovery.data.contractor || discovery.data.location || discovery.data.exact_match ||
+          discovery.data.main_contractor_id || discovery.data.client_id))) {
       return res.status(400).json({error:'Invalid or unavailable project discovery filter.'});
     }
     if (award !== undefined && (!req.workspace || !historyEnabled || !packageEnabled || !quoteAwards.includes(award))) {
@@ -594,7 +595,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       return res.status(400).json({error:'Invalid or unavailable quote review filter.'});
     }
     if (buyer !== undefined && (!req.workspace || !historyEnabled || !buyerFilters.includes(buyer) ||
-        (!packageEnabled && ['recorded','recheck'].includes(buyer)))) {
+        (!packageEnabled && ['recorded','recheck','needs_check'].includes(buyer)))) {
       return res.status(400).json({error:'Invalid or unavailable buyer filter.'});
     }
     if ((stage !== undefined || start !== undefined) && (!req.workspace || !packageEnabled ||

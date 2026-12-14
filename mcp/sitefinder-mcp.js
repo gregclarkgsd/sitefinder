@@ -1,8 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
+import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -62,9 +62,9 @@ function publicProject(project,workspace,related,reviewDay) {
   return {
     site_id: siteNumber(project.Id),
     project_name: clean(project.Name),
-    main_contractor_id: clean(project.MainContractorId),
+    main_contractor_id: workspace ? companySourceId(project.MainContractorId) ?? '' : clean(project.MainContractorId),
     main_contractor: clean(project.MainContractor),
-    client_id: clean(project.ClientId),
+    client_id: workspace ? companySourceId(project.ClientId) ?? '' : clean(project.ClientId),
     client: clean(project.Client),
     local_authority: clean(project.LaId),
     start_date: project.SiteStartDate || null,
@@ -145,6 +145,8 @@ export function createSiteFinderMcpServer(options = {}) {
       ...(client.workspace ? {
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
+        main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
+        client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, existing quotes, queued outreach and already scheduled actions.'),
@@ -154,7 +156,7 @@ export function createSiteFinderMcpServer(options = {}) {
           .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
-        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. Recheck = award differs from listing or quote, even if no buyer is named; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
+        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
@@ -180,6 +182,7 @@ export function createSiteFinderMcpServer(options = {}) {
     query,
     contractor,
     client: clientFilter,
+    main_contractor_id, client_id,
     location,
     site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
     new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
@@ -199,10 +202,10 @@ export function createSiteFinderMcpServer(options = {}) {
         throw Error('Quote history unavailable. Refresh before reviewing quotes.');
       if (buyer_research && coverage?.missingHistory)
         throw Error('Contact history unavailable. Refresh before researching buyers.');
-      if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck'].includes(buyer_research)) &&
+      if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,exact_match,action_due_by,related_activity};
+      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const issue = coverage && discoveryIssue(discovery,feed.lastImport,coverage);
       if (issue) throw Error(issue);
       const today = londonDay(Date.now());

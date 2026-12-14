@@ -271,6 +271,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             else await p.getByText(/No matching projects/).waitFor();
             assert.equal(await button(names[1-t]).count(),0);
             await button('Reset').click();
+            mark('company buyer checks '+i+':'+t);
+            await button('Companies').click();
+            const company=['Alder Finishes','Birch Roofing'][t];
+            await p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true}).click();
+            await button('Check project buyers · 1').click();
+            await filters.getByRole('button',{name:/^All checks/}).waitFor();
+            assert.equal(await filters.getByRole('button',{name:/^Buyer recorded/}).count(),0);
+            await button(names[t]).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            await button('Reset').click();
           }
         }
         mark('open project drawer '+i+':'+t);

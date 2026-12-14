@@ -189,12 +189,13 @@ export function buyerRole(title) {
   return 'other';
 }
 
-export const buyerFilters = ['all','recorded','recheck','possible','other','missing'];
+export const buyerFilters = ['all','needs_check','recorded','recheck','possible','other','missing'];
 
 export function matchesBuyer(project, filter) {
   if (filter === undefined) return true;
   const result = buyerResearch(project);
-  return result !== null && (filter === 'all' || filter === result);
+  return result !== null && (filter === 'all' || filter === result ||
+    (filter === 'needs_check' && result !== 'recorded'));
 }
 
 export function buyerResearch(project) {
@@ -210,10 +211,27 @@ export function buyerResearch(project) {
 
 // Project activity is not a conversation with the contractor. Correlate
 // sites only within one authorised feed, never by a shared trading name.
-export function contractorId(project) {
-  const id = project.MainContractorId;
+export function companySourceId(id) {
   if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return String(id);
   return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : undefined;
+}
+
+export function contractorId(project) {
+  return companySourceId(project.MainContractorId);
+}
+
+export function companyGroupKey(project, role) {
+  if (role !== 'Client' && role !== 'Main contractor') return;
+  const client = role === 'Client';
+  const id = companySourceId(client ? project.ClientId : project.MainContractorId);
+  const name = client ? project.Client : project.MainContractor;
+  if (typeof name !== 'string' || !name.trim()) return;
+  return JSON.stringify([role, id ? 'id' : 'name', id ?? name.trim().toLowerCase()]);
+}
+
+export function companyContactCount(projects) {
+  if (projects.some(missingContactHistory)) return;
+  return projects.filter(p => matchesContact(p, 'contacted')).length;
 }
 
 export function contractorHistory(projects) {

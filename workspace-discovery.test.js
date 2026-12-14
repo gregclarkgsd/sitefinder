@@ -5,7 +5,27 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { actionDueBy, contractorHistory, earliestAction } from './src/projectInbox.js';
+import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction } from './src/projectInbox.js';
+
+test('company lists distinguish roles, namesakes and uncertain IDs; unavailable history is not zero',()=>{
+  const key=(row,role='Main contractor')=>companyGroupKey(row,role);
+  const row={MainContractor:'Example',Client:'Example',MainContractorId:7,ClientId:'7'};
+  assert.notEqual(key(row),key(row,'Client'));
+  assert.equal(key(row,'Other'),undefined);
+  assert.equal(key(row),key({...row,MainContractor:'Renamed',MainContractorId:'7'}));
+  assert.notEqual(key(row),key({...row,MainContractorId:8}));
+  for(const id of [0,'0','07',' 7','not available',null,Number.MAX_SAFE_INTEGER+1]){
+    assert.equal(companySourceId(id),undefined);
+    const fallback=key({...row,MainContractorId:id});
+    assert.notEqual(fallback,key(row));
+    assert.equal(fallback,key({MainContractor:' EXAMPLE '}));
+    assert.notEqual(fallback,key({MainContractor:'Other',MainContractorId:id}));
+  }
+  const held={Contact:{group:'review',label:'Do not contact',contacted:true}};
+  assert.equal(companyContactCount([held,{Contact:{group:'queued'}}]),1);
+  for(const Contact of [undefined,{group:'review',label:'History unavailable'}])
+    assert.equal(companyContactCount([held,{Contact}]),undefined);
+});
 
 test('Due lists omit held or invalid dates, preserve precision and withhold partial company totals',()=>{
   const project=(Id,at,group='contacted')=>({Id,MainContractorId:7,Contact:{group,next:{at}}});
@@ -25,7 +45,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const env=process.env;
   process.env={NODE_ENV:'production',SITEFINDER_ACCESS_MODE:'workspace',
     SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_WORKSPACE_IMPORTS:'enabled',
-    SITEFINDER_WORKSPACE_REVIEWS:'enabled',VITE_SUPABASE_URL:'https://fixture.invalid',
+    SITEFINDER_WORKSPACE_REVIEWS:'enabled',VITE_SUPABASE_URL:'http://127.0.0.1:57981',
     VITE_SUPABASE_PUBLISHABLE_KEY:'fixture'};
   t.after(()=>{process.env=env});
   const now='2026-07-03T09:00:00Z';
@@ -37,7 +57,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false;
   t.mock.method(globalThis,'fetch',async url=>{
     const {origin,pathname,searchParams:q}=new URL(url);
-    assert.equal(origin,'https://fixture.invalid');
+    assert.equal(origin,'http://127.0.0.1:57981');
     if(pathname==='/auth/v1/user')return Response.json({id:user,is_anonymous:false});
     const tenant_id=teams.find(id=>q.get('tenant_id')==='eq.'+id);
     assert.ok(tenant_id);
@@ -56,7 +76,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
             marker_email:'buyer@example.test',
-            source_data:{MainContractor:team+' Build',MainContractorId:i===0?2:1,LaId:'Camden',Name:team+i},
+            package:i!==1 ? null : {tenant_id,project_id:'site43',trade:'Decorating',stage:'Tender',
+              stage_source:'Fixture',awarded_to:null,quote_status:null,priced_for:null,quote_source:null,
+              buyer:'Recorded',buyer_source:'Team'},
+            source_data:{MainContractor:team+' Build',MainContractorId:i===0?2:1,
+              Client:team+' Build',ClientId:i===2?'2':'1',LaId:'Camden',Name:team+i},
             detail_data:{SiteClosed:false},site_closed:false,detail_last_checked_at:now}))
           .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')'));
       }
@@ -86,10 +110,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const server=createServer(app);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
+  process.env.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
+  await import('./server.js?discovery-packages');
+  const withPackages=createServer(app);
+  await new Promise(resolve=>withPackages.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>withPackages.close(resolve)));
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
-    const api=async (args,status=200)=>{
-      const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects?'+new URLSearchParams(args),
+    const api=async (args,status=200,instance=server)=>{
+      const res=await request('http://127.0.0.1:'+instance.address().port+'/api/projects?'+new URLSearchParams(args),
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
       assert.equal(res.status,status,JSON.stringify(args));
       return res.json();
@@ -126,6 +155,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       [{contact:'contacted'},i?[2]:[1]],
       [{new_since:'yesterday',location:'cam',contractor:team},[2]],
       [{contractor:team,exact_match:true},[]],
+      [{main_contractor_id:'2'},[0]],
+      [{client_id:'2'},[2]],
+      [{main_contractor_id:'1',client_id:'1'},[1,3]],
+      [{main_contractor_id:'2',client_id:'2'},[]],
+      [{main_contractor_id:'1',new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
       [{location:'Camden',exact_match:true,seen_from:'2026-07-02',seen_to:'2026-07-02'},[2]],
       [{new_since:'7'},[2,1,0]],
     ]){
@@ -152,6 +186,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
     assert.equal(first.projects[0].site_id,'45');
     withTasks=false;
+    for(const args of [{buyer_research:'needs_check'},{main_contractor_id:'01'},{client_id:'0'},
+        {client_id:' 2'},{main_contractor_id:'unknown'}]){
+      await api(args,400);
+      assert.ok((await search(args)).isError);
+    }
+    await api('client_id=1&client_id=2',400);
+    const checks={buyer_research:'needs_check',main_contractor_id:'1'};
+    assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
+    assert.deepEqual((await api({...checks,client_id:'2'},200,withPackages)).projects.map(p=>p.Name),[team+'2']);
     for(const bad of ['action_due_by=2026-02-29','action_due_by=2026-07-03&action_due_by=2026-07-04',
         'related_activity=false','contact=bad','contact=queued&contact=contacted','new_since=5','seen_from=2026-02-29',
         'seen_from=2026-07-02&seen_to=2026-06-01','exact_match=0'])await api(bad,400);
@@ -181,10 +224,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     pendingTeam=undefined;
     role='viewer';
+    assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
     await api({new_since:'review'},503);
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;
+    await api(checks,503,withPackages);
     await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);
     assert.equal((await search({contact:'new_uncontacted'})).isError,true);

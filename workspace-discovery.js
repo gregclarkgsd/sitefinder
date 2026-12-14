@@ -1,13 +1,15 @@
 import { z } from 'zod/v4';
-import { actionDueBy, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery } from './src/projectInbox.js';
+import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','7','30','90'];
 export const contactGroups = ['new_uncontacted','contacted','queued','review'];
 const name = z.string().trim().min(1).max(200).optional();
+export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 export const discoveryQuery = z.object({
   new_since:z.enum(discoveryPeriods).optional(),
   seen_from:z.iso.date().optional(), seen_to:z.iso.date().optional(),
   contractor:name, location:name,
+  main_contractor_id:companyIdFilter, client_id:companyIdFilter,
   exact_match:z.enum(['true','false']).optional().transform(v=>v==='true'),
   contact:z.enum(contactGroups).optional(),
   action_due_by:z.iso.date().optional(),
@@ -24,12 +26,14 @@ export function discoveryIssue({new_since,contact,action_due_by,related_activity
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({new_since,seen_from,seen_to,contractor,location,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({new_since,seen_from,seen_to,contractor,location,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
     : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
   return project => {
+    if (main_contractor_id && companySourceId(project.MainContractorId) !== main_contractor_id) return false;
+    if (client_id && companySourceId(project.ClientId) !== client_id) return false;
     if (!match(project.MainContractor,contractor) || !match(project.LaId,location)) return false;
     if (contact && !matchesContact(project,contact)) return false;
     if (action_due_by && !actionDueBy(project,action_due_by)) return false;

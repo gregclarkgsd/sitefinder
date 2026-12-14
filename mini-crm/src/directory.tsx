@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { missingSiteContact } from "../../src/projectInbox.js";
+import { companyContactCount, companyGroupKey, companySourceId, matchesBuyer, missingSiteContact } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -31,8 +31,10 @@ type Entry = {
   name: string;
   role: string;
   projects: Project[];
-  confirmedId: boolean;
+  sourceId?: string;
 };
+const companyRef = (entry: Entry) =>
+  entry.sourceId ? "CCS ID " + entry.sourceId : "Name match only";
 type Section = "Companies" | "People";
 function directory(projects: Project[], section: Section) {
   const rows = new Map<string, Entry>();
@@ -45,7 +47,6 @@ function directory(projects: Project[], section: Section) {
           name: p.SiteContact.name,
           role: p.SiteContact.role,
           projects: [p],
-          confirmedId: false,
         });
       continue;
     }
@@ -54,16 +55,11 @@ function directory(projects: Project[], section: Section) {
       ["Client", p.Client, p.ClientId],
     ] as const) {
       if (!name?.trim()) continue;
-      const confirmedId =
-        id != null && String(id).trim() !== "" && String(id) !== "0";
-      const key = JSON.stringify([
-        role,
-        confirmedId ? "id" : "name",
-        confirmedId ? String(id) : name.trim().toLowerCase(),
-      ]);
+      const key = companyGroupKey(p, role);
+      if (!key) continue;
       let entry = rows.get(key);
       if (!entry) {
-        entry = { key, name, role, confirmedId, projects: [] };
+        entry = { key, name, role, sourceId: companySourceId(id), projects: [] };
         rows.set(key, entry);
       }
       entry.projects.push(p);
@@ -78,12 +74,8 @@ const newest = (entry: Entry) =>
     const d = day(p.FirstSeenAt);
     return d && (!value || d > value) ? d : value;
   }, undefined);
-const tracked = (entry: Entry) =>
-  entry.projects.filter(
-    (p) => p.Contact?.group === "contacted" || p.Contact?.contacted,
-  ).length;
-function contactCount(entry: Entry) {
-  return entry.projects.every((p) => p.Contact) ? tracked(entry) : undefined;
+function buyerChecks(entry: Entry) {
+  return entry.projects.filter(p => matchesBuyer(p,"needs_check")).length;
 }
 export function Directory({
   team,
@@ -92,7 +84,9 @@ export function Directory({
   projects,
   query,
   open,
-  showProjects,
+  showCompany,
+  showGaps,
+  checkBuyers,
 }: {
   section: Section;
   team: Team;
@@ -100,12 +94,15 @@ export function Directory({
   projects: Project[];
   query: string;
   open: (p: Project) => void;
-  showProjects: (label: string, projects: Project[]) => void;
+  showCompany: (label: string, role: string, key: string) => void;
+  showGaps: () => void;
+  checkBuyers?: (label: string, role: string, key: string) => void;
 }) {
   const people = section === "People";
-  const [selection, select] = useState<Entry | null>(null);
+  const [selectedKey, select] = useState<string | null>(null);
   const [role, choose] = useState("");
   const all = useMemo(() => directory(projects, section), [projects, section]);
+  const selection = all.find(entry => entry.key === selectedKey);
   const roles = useMemo(() => distinct(all.map((r) => r.role)), [all]);
   const data = useMemo(
     () =>
@@ -132,7 +129,7 @@ export function Directory({
   );
   function inspect(entry: Entry) {
     if (people) open(entry.projects[0]);
-    else select(entry);
+    else select(entry.key);
   }
   const columns: ColumnDef<Entry>[] = [
     {
@@ -162,7 +159,10 @@ export function Directory({
           title={row.original.name}
           onClick={() => inspect(row.original)}
         >
-          <span>{row.original.name}</span>
+          <span>
+            {row.original.name}
+            {!people && <small className="block muted">{companyRef(row.original)}</small>}
+          </span>
         </button>
       ),
     },
@@ -212,7 +212,7 @@ export function Directory({
         PhoneCall,
       ),
       accessorFn: (r) =>
-        people ? r.projects[0].Contact?.label || "Unknown" : contactCount(r),
+        people ? r.projects[0].Contact?.label || "Unknown" : companyContactCount(r.projects),
       cell: ({ getValue }) => String(getValue() ?? "Unknown"),
       sortUndefined: "last",
     },
@@ -230,6 +230,13 @@ export function Directory({
       cell: () => <ChevronRight className="mx-auto muted" size={15} />,
     },
   ];
+  if (!people) columns.splice(-2, 0, {
+    id: "buyers",
+    header: heading<Entry>("Buyer checks", Search),
+    accessorFn: (r) => checkBuyers ? buyerChecks(r) : undefined,
+    cell: ({getValue}) => String(getValue() ?? "—"),
+    sortUndefined: "last",
+  });
   const table = useReactTable({
     data,
     columns,
@@ -268,7 +275,7 @@ export function Directory({
           </select>
           <Button
             disabled={!gaps.length}
-            onClick={() => showProjects("Missing site contact", gaps)}
+            onClick={showGaps}
           >
             <Search />
             Find contact gaps · {gaps.length}
@@ -303,8 +310,11 @@ export function Directory({
       <p className="muted mb-3">
         {people
           ? "One row per project contact. Outreach refers to the project, not necessarily this person."
-          : "Companies are grouped by project role and source ID, or by exact name when an ID is missing."}
+          : "Grouped by project role and source ID, or by name when no reliable ID exists. Contact counts refer to jobs, not confirmed conversations with this company."}
       </p>
+      {!people && !checkBuyers && <p role="status" className="mb-3 muted">
+        Buyer checks paused. Refresh the project register to confirm contact and package history.
+      </p>}
       <div className="register">
         <DataTable
           table={table}
@@ -351,10 +361,19 @@ export function Directory({
             " · " +
             selection.role +
             " · " +
-            (selection.confirmedId ? "Grouped by source ID" : "Name match only")
+            companyRef(selection)
           }
         >
           <div>
+            {checkBuyers && (
+              <Button
+                className="w-full mt-4"
+                disabled={!buyerChecks(selection)}
+                onClick={() => checkBuyers(selection.name + " · " + companyRef(selection), selection.role, selection.key)}
+              >
+                Check project buyers · {buyerChecks(selection)}
+              </Button>
+            )}
             <CompanyResearch
               key={selection.key}
               team={team.id}
@@ -386,7 +405,7 @@ export function Directory({
             ))}
             <Button
               className="w-full mt-5"
-              onClick={() => showProjects(selection.name, selection.projects)}
+              onClick={() => showCompany(selection.name + " · " + companyRef(selection), selection.role, selection.key)}
             >
               Show in project table
             </Button>
