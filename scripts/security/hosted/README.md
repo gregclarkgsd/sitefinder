@@ -36,6 +36,15 @@ late opt-out, new award, quote or change of contractor on the fresh job.
 Each change must remove the draft preview on reopening. The contractor
 change also hides the old company and site contact pending refresh.
 
+Before scheduling a hosted run, use `bash scripts/security/hosted/ci.sh`
+on Node 22 with Docker and the local postgres:17 image. This runs the
+actual insert and cleanup on a private, network-disabled database. Six
+separate transactions alter a follow-up, send time, project disposition,
+site date, membership or dependent delete action. Each must fail and leave
+all eight projects and four leads in place. Only the original, unchanged
+fixture may be removed. Recheck the two project / zero lead baseline.
+This does not exercise hosted Auth, network access, or browser state.
+
 Hosted is separate. Only on idle, approved synthetic staging, with install
 and cleanup access confirmed together, run [shared-buyers.sql](shared-buyers.sql)
 as one statement, never as a migration. First rehearse install and removal
@@ -44,7 +53,11 @@ active workers or open runs; after install expect 8 projects and 4 leads.
 Use `node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha> --catchup --files --shared-buyers`.
 This is an additional targeted run, not a replacement for the normal walk.
 Even if it fails, confirm sign-out and run the same SQL with only
-`install constant boolean := false;` changed. Verify the original counts.
+`install constant boolean := false;` changed. Use the same reviewed file
+for setup and removal; its timestamps assume UTC for both operations.
+Verify the original counts in a separate request. An expired confirmation
+is not proof of execution. Check state and arrange both operations again
+before any committed install; never loosen checks to force a cleanup.
 If a guard fails stop and inspect; do not remove unfamiliar data or bypass
 the guard. No production, CRM, Gmail, emails or background jobs.
 
