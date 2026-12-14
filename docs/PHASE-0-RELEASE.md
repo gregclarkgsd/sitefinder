@@ -27,6 +27,30 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · verify the winning contractor before drafting
+
+08:41 UTC · **Isolated only. Hosted verification pending.** A QS on an
+old site listing incorrectly showed as a possible buyer after a different
+main contractor won. With no sourced buyer, the award conflict now still
+requires a recheck. A conflict or existing pricing review excludes the job
+from new uncontacted prospects and blocks the package preview. Pricing
+is not contact. MCP search and detail expose the same buyer classification,
+package hold and quote review, separately from contact history.
+
+Opening a project rechecks the record ID, contractor, package and history.
+Changed records prompt a refresh. This is not a continuous check while
+the drawer is open, a delivery control or a real provider test.
+
+Node 22: `npm test` (176), `npm run build`,
+`SF_STANDARD_UI=1 npm run build:workspace` (chunk size warning) and
+`npm --prefix mini-crm run demo` passed. Under `scripts/security/hosted/`,
+run `local-expiry.mjs --workspace`, then `local-expiry.mjs --shared-buyers`
+as documented in the [walkthrough](../scripts/security/hosted/README.md).
+Both admins and both viewer selections passed, two projects restored,
+no leads, sessions or active workers remaining. The separate fictional
+`package-preview.mjs` and `finish-preview.mjs` checks passed on desktop
+and mobile. No hosted changes or production clearance.
+
 ## 14 December 2026 · bind the legacy CRM handoff to delivery
 
 **Offline candidate only. Do not enable or deploy the legacy handlers.**

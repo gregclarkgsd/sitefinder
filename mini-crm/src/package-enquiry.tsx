@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { siteCheckNeeded } from "../../src/projectInbox.js";
+import { packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
 import {
   day,
   programme,
@@ -32,6 +32,8 @@ function hold({ project: p, detail, today, pendingUpdate }: Context) {
     p.Contact.next
   )
     return "First contact on hold.";
+  const reason = packageHold(p);
+  if (reason) return reason;
   if (
     !p.DiscoveredAfterBaseline ||
     !day(p.FirstSeenAt) ||

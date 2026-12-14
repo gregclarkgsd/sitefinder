@@ -142,9 +142,17 @@ export function matchesContact(p, filter) {
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
   if (filter === 'queued') return record?.group === 'queued';
   if (filter === 'review') return !record || record.group === 'review';
-  if (filter === 'new_uncontacted') return newDiscovery(p) && !p.Package?.quote_status && record?.group === 'none' &&
+  if (filter === 'new_uncontacted') return newDiscovery(p) && !packageHold(p) && record?.group === 'none' &&
     !record.contacted && !record.last && !record.next && researchEligible(p);
   return false;
+}
+
+// New discovery and no communication are not sufficient to approach
+// the listed contractor. Pricing is internal, not evidence of contact.
+export function packageHold(project) {
+  if (project.Package?.check_contractor) return 'Check the winning contractor and buyer before drafting.';
+  if (project.Package?.quote_status || project.Contact?.quoteReview)
+    return 'Check the existing quote with estimating before drafting.';
 }
 
 function researchEligible(project) {
@@ -174,10 +182,11 @@ export function matchesBuyer(project, filter) {
 
 export function buyerResearch(project) {
   if (!researchEligible(project)) return null;
-  // A sourced package contact outranks a title on the site listing, but a
-  // different awardee may have a different buying team.
+  // Even without a named package buyer, a title on the old listing must
+  // not suggest a contact at the new winning contractor.
+  if (project.Package?.check_contractor) return 'recheck';
   if (project.Package?.buyer?.trim() && project.Package.buyer_source?.trim())
-    return project.Package.check_contractor ? 'recheck' : 'recorded';
+    return 'recorded';
   if (!project.SiteContact?.name?.trim()) return 'missing';
   return buyerRole(project.SiteContact.role) === 'other' ? 'other' : 'possible';
 }

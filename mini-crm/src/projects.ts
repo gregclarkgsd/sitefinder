@@ -103,6 +103,10 @@ export type Project = {
   PreviousSiteCheckAt?: string;
 };
 export type Detail = {
+  Id: string;
+  Package?: Project["Package"];
+  MainContractor?: string;
+  MainContractorId?: string | number;
   Contact?: Project["Contact"];
   SiteDetailsAvailable?: boolean;
   SiteDetailsCheckedAt?: string | null;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachProjectHistory } from './workspace-history.js';
-import { matchesContact, registerCoverage, buyerResearch } from './src/projectInbox.js';
+import { matchesContact, registerCoverage, buyerResearch, packageHold } from './src/projectInbox.js';
 
 const past = '2025-01-01T12:00:00Z';
 const future = '2999-01-01T12:00:00Z';
@@ -114,6 +114,8 @@ for (const team of ['Alder','Birch']) {
       assert.equal(other.Contact.quoteReview,undefined);
       assert.equal(buyerResearch(job),'missing');
       const [fresh] = await register(team,{quote});
+      assert.match(packageHold(fresh),/estimating/);
+      assert.equal(packageHold(other),undefined);
       assert.equal(matchesContact(fresh,'new_uncontacted'),false);
       assert.equal(matchesContact(fresh,'contacted'),false);
       const [held] = await register(team,{quote,blocks:[{email:address}],tracking:[{stage:'quoting',next_action_at:future}]});

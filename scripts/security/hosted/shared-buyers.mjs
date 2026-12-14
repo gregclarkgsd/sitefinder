@@ -35,6 +35,12 @@ export async function checkBuyerSearch(t, feed, request) {
     feed.projects.map((p) => p.Name).sort(),
     [names[t], yard(held), yard(fresh)].sort(),
   );
+  const summary = await request(t, "/mcp", 200, JSON.stringify({
+    jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: {name:"search_projects",arguments:{}},
+  }));
+  assert.doesNotMatch(JSON.stringify(summary), forbidden);
+  const listedRows = JSON.parse(summary.result.content[0].text).projects;
   for (const id of [held, fresh, "42"]) {
     const query = {
       jsonrpc: "2.0",
@@ -48,6 +54,15 @@ export async function checkBuyerSearch(t, feed, request) {
     const item = JSON.parse(reply.result.content[0].text);
     const listed = feed.projects.find((p) => p.Id === id);
     assert.deepEqual(detail.Contact, listed.Contact);
+    const match = listedRows.find(row => row.site_id === id);
+    assert.equal(item.buyer_research, match.buyer_research);
+    assert.equal(item.package_hold, match.package_hold);
+    assert.deepEqual(item.quote_review, match.quote_review);
+    if (id === "42" && t === 1) {
+      assert.equal(item.buyer_research, "recheck");
+      assert.match(item.package_hold, /winning contractor/);
+      assert.equal(item.quote_review.award_comparison, "different");
+    }
     assert.equal(item.project_contact_history, listed.Contact.label);
     assert.equal(item.needs_review, id === held);
     assert.equal(

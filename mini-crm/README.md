@@ -37,8 +37,11 @@ The recorded QS needs checking with the winning contractor. Alder must
 not show Birch's QS, even though the project IDs are the same. Buyer
 recorded means there is a source and no recorded contractor mismatch,
 not permission to call. Both the workspace API and the search_projects
-agent accept buyer_research=recorded or recheck. Without sourced buyer
-evidence the register falls back to the listed site contact.
+agent accept buyer_research=recorded or recheck. An award mismatch needs
+a recheck even without a named buyer. Otherwise, without sourced buyer
+evidence the register falls back to the listed site contact. A mismatch
+or existing pricing review holds a new enquiry without counting as contact.
+Check the agent's package_hold as well as the contact history.
 In the fictional preview, choose Alder Finishes → Buyer research. Select
 Possible buyer and open Riverside Exchange. The QS title suggests someone
 to verify; the project is already queued. Switch to All research and tick

@@ -49,9 +49,17 @@ export async function walkWorkspace(node,accounts,buyers=false){
               SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'});
           result.body=JSON.stringify(feed);
         }
-        if(outage==='opt-out' && /^\/api\/projects\/4[34]$/.test(path) && result.status===200){
+        if(buyers && /^\/api\/projects\/4[34]$/.test(path) && result.status===200){
           const detail=JSON.parse(result.body);
-          detail.Contact={group:'review',label:'Do not contact'};
+          detail.MainContractor=outage==='contractor'?'New Contractor':'Example Build';
+          if(outage==='opt-out')detail.Contact={group:'review',label:'Do not contact'};
+          if(outage==='award'||outage==='quote'){
+            const quote=outage==='quote';
+            detail.Package={stage:'Live',trade:'Fit out',stage_source:'Award notice',
+              awarded_to:quote?'Example Build':'New Contractor',check_contractor:!quote,
+              ...(quote?{quote_status:'Pricing',priced_for:'Example Build',quote_source:'Tender board'}:{})};
+            if(quote)detail.Contact.quoteReview={at:null,source:'package'};
+          }
           result.body=JSON.stringify(detail);
         }
         if(outage==='history' && path==='/api/projects' && result.status===200){
@@ -117,14 +125,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button('Preview package enquiry').waitFor();
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
-            interrupt('opt-out');
-            await button(fresh).click();
-            await drawer.getByText('Do not contact',{exact:true}).waitFor();
-            await drawer.getByText(/Contact history changed/).waitFor();
-            assert.equal(await button('Preview package enquiry').count(),0);
-            interrupt(false);
-            await p.keyboard.press('Escape');
-            await drawer.waitFor({state:'hidden'});
+            for(const change of ['opt-out','award','quote','contractor']){
+              mark('changed '+change+' on open '+i+':'+t);
+              interrupt(change);
+              await button(fresh).click();
+              await drawer.getByText(change==='opt-out'?/Contact history changed/:/Contractor or package details changed/).waitFor();
+              if(change==='opt-out') await drawer.getByText('Do not contact',{exact:true}).waitFor();
+              if(change==='award') await drawer.getByText('Buyer research · Recheck buyer').waitFor();
+              if(change==='quote') await drawer.getByText(/Pricing for Example Build/).waitFor();
+              if(change==='contractor'){
+                await drawer.getByText(/Site contact hidden/).waitFor();
+                await drawer.getByText('Changed · refresh to confirm').waitFor();
+                assert.doesNotMatch(await drawer.innerText(),/Example Build|New Contractor/);
+              }
+              assert.equal(await button('Preview package enquiry').count(),0);
+              interrupt(false);
+              await p.keyboard.press('Escape');
+              await drawer.waitFor({state:'hidden'});
+            }
           }
           mark('shared buyer shortlist '+i+':'+t);
           await p.getByRole('button',{name:/^Buyer research/}).click();

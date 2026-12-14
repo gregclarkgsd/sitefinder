@@ -165,6 +165,46 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
   }
 });
 
+test('an award change outranks the site job title even before a buyer is recorded', async t => {
+  for (const team of ['Alder','Birch']) {
+    const stamp='2026-01-01T08:00:00Z';
+    const job={Id:'42', Name:team+' site', MainContractor:team+' Listed', SiteClosed:false,
+      SiteDetailsCheckedAt:stamp, FirstSeenAt:stamp,DiscoveredAfterBaseline:true,
+      SiteContact:{name:team+' Surveyor',role:'Project QS'},Contact:{group:'none',label:'No contact logged'},
+      Package:{stage:'Live',awarded_to:team+' Winner',check_contractor:true}};
+    assert.equal(buyerResearch(job),'recheck');
+    assert.equal(matchesContact(job,'new_uncontacted'),false);
+    assert.equal(buyerResearch({...job,SiteContact:undefined}),'recheck');
+    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects:[job]}),
+      getProject:async()=>({...job,SiteContact:undefined,SiteManagerFirstName:team,
+        SiteManagerLastName:'Surveyor',SiteManagerJobTitle:'Project QS'})}});
+    const agent=new Client({name:'buyer-review',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    for (const [quote,expected] of [[null,'recheck'],['Pricing','recheck'],['Returned','recheck'],['no package','possible']]) {
+      if (quote==='no package') {
+        job.Package=null;
+        delete job.Contact.quoteReview;
+      } else if (quote) {
+        Object.assign(job.Package,{quote_status:quote,priced_for:job.MainContractor});
+        job.Contact.quoteReview={source:'package',at:null};
+      }
+      const read=async(name,args)=>JSON.parse((await agent.callTool({name,arguments:args})).content[0].text);
+      const [listed]=(await read('search_projects',{buyer_research:expected})).projects;
+      const detail=await read('get_project',{site_id:'42'});
+      assert.equal(detail.buyer_research,expected);
+      assert.equal(detail.package_hold,listed.package_hold);
+      if (expected==='recheck') assert.match(detail.package_hold,/winning contractor/);
+      else assert.equal(detail.package_hold,null);
+      assert.deepEqual(detail.quote_review,listed.quote_review);
+      assert.equal(detail.quote_review?.award_comparison,quote==='Pricing'?'pricing':quote==='Returned'?'different':undefined);
+      assert.equal(detail.contact_logged,false);
+    }
+  }
+});
+
 test('site finish is a checked calendar quarter, not a package or review date', () => {
   const site = {SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01', SiteEndDate:'2027-03-31'};
   for (const [date,expected] of [

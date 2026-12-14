@@ -4,7 +4,7 @@ import { contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newes
 import {
   matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
-  buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const DEFAULT_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -43,6 +43,21 @@ function contactSummary(project) {
   };
 }
 
+function buyingSummary(project,reviewDay) {
+  const review = project.Contact?.quoteReview;
+  return {
+    buyer_research: buyerResearch(project),
+    package_hold: packageHold(project) ?? null,
+    quote_review: review ? {
+      award_comparison: project.Package === undefined ? null : quoteAward(project.Package),
+      source: review.source === 'package' ? 'package' : 'quoting',
+      team_date: londonDay(review.at) || null,
+      timing: quoteTiming(project,reviewDay),
+      note: 'Internal review only. Compare the returned quote recipient and main award by name, not company identity. Verify the buyer and submission. Not a package result or permission to contact.',
+    } : null,
+  };
+}
+
 function publicProject(project,workspace,related,reviewDay) {
   return {
     site_id: siteNumber(project.Id),
@@ -67,16 +82,9 @@ function publicProject(project,workspace,related,reviewDay) {
         latest_dated_activity: related.latest?.Contact?.last ?? null,
         note: 'Other project activity only; not proof of contact with the contractor or this project.',
       }} : {}),
-      quote_review: project.Contact?.quoteReview ? {
-        award_comparison: project.Package === undefined ? null : quoteAward(project.Package),
-        source: project.Contact.quoteReview.source === 'package' ? 'package' : 'quoting',
-        team_date: londonDay(project.Contact.quoteReview.at) || null,
-        timing: quoteTiming(project,reviewDay),
-        note: 'Internal review only. Compare the returned quote recipient and main award by name, not company identity. Verify the buyer and submission. Not a package result or permission to contact.',
-      } : null,
+      ...buyingSummary(project,reviewDay),
       site_contact: project.SiteContact?.name || null,
       site_contact_role: project.SiteContact?.role || null,
-      buyer_research: buyerResearch(project),
       site_details_checked_at: project.SiteDetailsCheckedAt ?? null,
       previous_site_check_at: project.PreviousSiteCheckAt ?? null,
       site_check_needed:siteCheckNeeded(project),
@@ -139,14 +147,14 @@ export function createSiteFinderMcpServer(options = {}) {
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, queued outreach and already scheduled actions.'),
+        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, existing quotes, queued outreach and already scheduled actions.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
-        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside review holds. Recorded = sourced package buyer. Recheck = sourced buyer but award differs from listing or quote; confirm with winner. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
+        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. Recheck = award differs from listing or quote, even if no buyer is named; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
@@ -263,6 +271,7 @@ export function createSiteFinderMcpServer(options = {}) {
   }, async ({ site_id }) => {
     try {
       const detail = await client.getProject(site_id);
+      const manager = clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' '));
       return textResult({
         site_id: siteNumber(site_id),
         project_name: clean(detail.Name || detail.SiteName),
@@ -270,11 +279,12 @@ export function createSiteFinderMcpServer(options = {}) {
         local_authority: clean(detail.LocalAuthority || detail.LaId),
         main_contractor: clean(detail.MainContractor),
         client: clean(detail.Client),
-        site_manager: clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' ')),
+        site_manager: manager,
         site_manager_job_title: clean(detail.SiteManagerJobTitle),
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
           ...contactSummary(detail),
+          ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,
           site_finish_quarter:siteFinishQuarter(detail),
           package_evidence:detail.Package,

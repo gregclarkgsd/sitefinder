@@ -31,8 +31,10 @@ workspace endpoints. The same two fictional emails appear on inactive site
 Neither job inherits the other site's activity. Compare the active list,
 contact filters, project details and both MCP tools under each admin and
 both viewer selections. Verify sign-out, then restore two projects and no
-leads. The browser alone overlays a fictional programme and a late opt-out
-on the fresh job to prove the draft preview disappears on reopening.
+leads. The isolated browser alone overlays a fictional programme, then a
+late opt-out, new award, quote or change of contractor on the fresh job.
+Each change must remove the draft preview on reopening. The contractor
+change also hides the old company and site contact pending refresh.
 
 Hosted is separate. Only on idle, approved synthetic staging, with install
 and cleanup access confirmed together, run [shared-buyers.sql](shared-buyers.sql)
