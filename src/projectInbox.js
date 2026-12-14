@@ -278,6 +278,19 @@ export function companyContactCount(projects) {
   return projects.filter(p => matchesContact(p, 'contacted')).length;
 }
 
+// These counts describe projects on the listing, not which company
+// received a quote or who at the company has spoken to the team.
+export function portfolioActivity(projects) {
+  const packages = projects.every(p => p.Package !== undefined);
+  const contacted = companyContactCount(projects);
+  return {
+    jobs_with_contact: contacted ?? null,
+    jobs_with_returned_price: packages ? projects.filter(p => p.Package?.quote_status === 'Returned').length : null,
+    jobs_still_pricing: packages ? projects.filter(p => p.Package?.quote_status === 'Pricing').length : null,
+    jobs_needing_review: contacted === undefined ? null : projects.filter(p => matchesContact(p,'review')).length,
+  };
+}
+
 export function contractorHistory(projects) {
   const byFirm = new Map();
   for (const p of projects) {

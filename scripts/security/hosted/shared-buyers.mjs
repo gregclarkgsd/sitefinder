@@ -208,6 +208,8 @@ async function agentConversation(base, token, team, t, role) {
     assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");
     const firms=await call("list_contractors",args);
     assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");
+    assert.equal(firms.contractors[0].jobs_with_returned_price,t);
+    assert.equal(firms.contractors[0].jobs_still_pricing,0);
     const places=await call("list_locations",args);
     assert.ok(places.locations.some(row=>row.location===(t?"Leeds":"London")));
     console.log("PASS SDK initialize, discover and call all eight tools",role,names[t]);

@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { bdBrief, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  companyBuyerChecks, companyContactCount, companyGroups, companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -383,7 +383,7 @@ export function createSiteFinderMcpServer(options = {}) {
   server.registerTool('list_contractors', {
     title: 'List active contractors',
     description: client.workspace
-      ? 'Group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Counts refer to jobs, not confirmed buyer contact or permission to send. Null means unavailable.'
+      ? 'Group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Activity is on listed jobs, not proof of contact, quote recipient or customer relationship. Check priced_for on each project. Null means unavailable.'
       : 'Rank main contractors by their number of active SiteFinder projects.',
     inputSchema: {
       query: z.string().trim().max(200).optional().describe('Optional contractor-name search'),
@@ -413,7 +413,7 @@ export function createSiteFinderMcpServer(options = {}) {
             main_contractor_id: sourceId ?? null,
             name_match_only: !sourceId,
             active_projects: jobs.length,
-            jobs_with_contact: companyContactCount(jobs) ?? null,
+            ...portfolioActivity(jobs),
             buyer_checks: checksAvailable ? companyBuyerChecks(jobs) : null,
             locations: [...new Set(jobs.map(p => p.LaId).filter(Boolean))].sort(),
           }));

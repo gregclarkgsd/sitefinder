@@ -5,7 +5,7 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, projectChanges } from './src/projectInbox.js';
+import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
 test('opening a job requires fresh client, site, programme and activity evidence before drafting',()=>{
   for (const team of ['Alder','Birch']) {
@@ -47,6 +47,17 @@ test('company lists distinguish roles, namesakes and uncertain IDs; unavailable 
   assert.equal(companyContactCount([held,{Contact:{group:'queued'}}]),1);
   for(const Contact of [undefined,{group:'review',label:'History unavailable'}])
     assert.equal(companyContactCount([held,{Contact}]),undefined);
+});
+
+test('company portfolio separates pricing, returns, activity and reviews on listed jobs',()=>{
+  const rows=[
+    {Package:{quote_status:'Returned',priced_for:'Another contractor'},Contact:{group:'review',contacted:true}},
+    {Package:{quote_status:'Pricing'},Contact:{group:'none'}},
+    {Package:null,Contact:{group:'contacted'}},
+  ];
+  assert.deepEqual(portfolioActivity(rows),{jobs_with_contact:2,jobs_with_returned_price:1,
+    jobs_still_pricing:1,jobs_needing_review:1});
+  assert.ok(Object.values(portfolioActivity([...rows,{}])).every(v=>v===null));
 });
 
 test('Due lists omit held or invalid dates, preserve precision and withhold partial company totals',()=>{
@@ -229,6 +240,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       return results;
     };
     const tasks=await taskContext();
+    assert.equal(tasks[0].main_contractor_id,'1');
+    assert.equal(tasks[2].main_contractor_id,'1');
     assert.equal(tasks[i?0:2].contact,'Call logged');
     assert.equal(tasks[2].buyer_check,'recorded');
     for (const invalid of [['wrong'],['0042'],[42],[],Array(26).fill('42')])
@@ -267,6 +280,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       return JSON.parse(result.content[0].text).contractors;
     };
     const groups=await companies();
+    assert.ok(groups.every(g=>g.jobs_with_returned_price===null && g.jobs_still_pricing===null));
     assert.deepEqual(groups.map(g=>[g.main_contractor_id,g.active_projects,g.jobs_with_contact,g.buyer_checks]),
       [['1',3,1,null],['2',1,0,null]]);
     assert.ok(groups.every(g=>g.contractor===team+' Build'&&!g.name_match_only));
@@ -286,6 +300,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     };
     for (const [args,expected] of [
       [{},[2,1,0,3]],
+      [{main_contractor_id:tasks[0].main_contractor_id},[2,1,3]],
       [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
       [{contact:'contacted'},i?[2]:[1]],
       [{new_since:'yesterday',location:'cam',contractor:team},[2]],

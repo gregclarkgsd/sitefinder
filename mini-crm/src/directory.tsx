@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { companyBuyerChecks, companyContactCount, companyGroups, missingSiteContact } from "../../src/projectInbox.js";
+import { companyBuyerChecks, companyContactCount, companyGroups, missingSiteContact, portfolioActivity, projectSearchText } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -61,6 +61,22 @@ const newest = (entry: Entry) =>
 function buyerChecks(entry: Entry) {
   return companyBuyerChecks(entry.projects);
 }
+
+function Portfolio({ projects }: { projects: Project[] }) {
+  const activity = portfolioActivity(projects);
+  return (
+    <section aria-label="Project activity" className="rounded-md border p-3 text-sm">
+      <strong>On these projects</strong>
+      <dl className="my-2 grid grid-cols-2 gap-2">
+        <div><dt>Contact logged</dt><dd>{activity.jobs_with_contact ?? "Unknown"}</dd></div>
+        <div><dt>Needs review</dt><dd>{activity.jobs_needing_review ?? "Unknown"}</dd></div>
+        <div><dt>Still pricing</dt><dd>{activity.jobs_still_pricing ?? "Unknown"}</dd></div>
+        <div><dt>Price returned</dt><dd>{activity.jobs_with_returned_price ?? "Unknown"}</dd></div>
+      </dl>
+      <p className="muted">Check each recipient and who owns the next conversation. Activity on a job may involve another company.</p>
+    </section>
+  );
+}
 export function Directory({
   team,
   read,
@@ -96,14 +112,7 @@ export function Directory({
           [
             r.name,
             r.role,
-            ...r.projects.flatMap((p) => [
-              p.Name,
-              p.Client,
-              p.MainContractor,
-              p.LaId,
-              p.SiteContact?.name,
-              p.SiteContact?.role,
-            ]),
+            ...r.projects.map(projectSearchText),
           ]
             .join(" ")
             .toLowerCase()
@@ -349,6 +358,7 @@ export function Directory({
           }
         >
           <div>
+            <Portfolio projects={selection.projects} />
             {checkBuyers && (
               <Button
                 className="w-full mt-4"
@@ -383,6 +393,12 @@ export function Directory({
                     {p.SiteClosed ? "Site closed" : p.SiteContact?.name || "Contact needed"}
                   </div>
                   <small>{p.SiteContact?.role}</small>
+                  {p.Package?.quote_status && <small className="block">
+                    {p.Package.quote_status === "Returned" ? "Price returned to" : "Pricing for"} {p.Package.priced_for}
+                  </small>}
+                  {p.Package?.awarded_to && <small className="block">
+                    Main award: {p.Package.awarded_to}{p.Package.check_contractor && " · Check contractor"}
+                  </small>}
                 </div>
                 <ChevronRight size={16} />
               </button>

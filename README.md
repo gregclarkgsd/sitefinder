@@ -54,6 +54,15 @@ and `quote_award` beside linked CRM tasks: pricing is not a return and
 a name discrepancy is not a lost package. Verify the buying team and
 scope with estimating. Preserve all contact holds.
 
+For multi-project calls, use the linked job's non-null `main_contractor_id`
+with `search_projects` in the same verified workspace. Keep separately
+verified person links in the CRM. The company drawer and `list_contractors`
+show contact, review, pricing and returned-price counts on listed jobs.
+They do not identify who received the price: verify `priced_for` and the
+award separately. Missing package evidence gives unknown pricing counts.
+The brief's `other_job` and `do_not_contact` are subsets of `review`, not
+new tasks or a substitute for a shared conversation owner.
+
 Use `get_project` to verify each site ID before recommending a next step.
 Include `expected_workspace_id` on all follow-ups: `get_project`,
 `search_projects`, `list_contractors`, `list_locations` and

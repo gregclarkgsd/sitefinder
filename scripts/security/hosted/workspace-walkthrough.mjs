@@ -298,6 +298,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const company=['Alder Finishes','Birch Roofing'][t];
           mark('company name match '+i+':'+t);
           await p.locator('tbody').getByRole('button',{name:company+' Name match only',exact:true}).click();
+          const portfolio=p.getByRole('region',{name:'Project activity'});
+          assert.match(await portfolio.innerText(),t?/Price returned\s*1/:/Price returned\s*0/);
+          const overview=await p.getByRole('dialog').innerText();
+          if(t)assert.match(overview,/Price returned to Hillmere Projects.*Main award: Fenbrook Build · Check contractor/s);
+          else assert.doesNotMatch(overview,/Hillmere|Fenbrook/);
           mark('company drawer buyer action '+i+':'+t);
           await button('Check project buyers · 1').click();
           mark('company buyer filters '+i+':'+t);

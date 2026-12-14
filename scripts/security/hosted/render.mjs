@@ -424,6 +424,7 @@ async function exercise({
           contractor: t ? "Birch Roofing" : "Alder Finishes",
           main_contractor_id:null, name_match_only:true,
           active_projects:1, jobs_with_contact:t, buyer_checks:1,
+          jobs_with_returned_price:t, jobs_still_pricing:0, jobs_needing_review:0,
           locations:[t ? "Leeds" : "London"],
         }]);
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);

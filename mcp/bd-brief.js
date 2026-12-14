@@ -1,6 +1,6 @@
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  buyerResearch, compareQuotes, earliestAction, londonDay, matchesBuyer, matchesContact,
+  buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -9,6 +9,7 @@ function summary(p, today) {
   return {
     site_id: p.Id.replace(/^site/i, ''),
     project: p.Name, contractor: p.MainContractor, location: p.LaId,
+    main_contractor_id: contractorId(p) ?? null,
     first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
     stage: p.Package?.stage ?? null, awarded_to: p.Package?.awarded_to ?? null,
     priced_for: p.Package?.priced_for ?? null, quote_status: p.Package?.quote_status ?? null,
@@ -38,7 +39,7 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
   return {
     source, captured_at: lastImport?.capturedAt ?? null,
     capture_today: londonDay(lastImport?.capturedAt) === today,
-    guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match in this register. Check the source link; do not guess or disclose another workspace.',
+    guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results: siteIds.map(raw => {
       const site_id = raw.replace(/^site/, '');
       const p = byId.get(site_id);
