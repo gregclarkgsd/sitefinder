@@ -585,6 +585,20 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(!report.isError);
       assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
     }
+    for (const dates of [{seen_from:'2026-07-01'}, {seen_to:'2026-07-02'},
+      {seen_from:'2026-07-01',seen_to:'2026-07-02'}]) {
+      const first={...dates,limit:1,expected_workspace_id:id};
+      const page=JSON.parse((await search(first)).content[0].text);
+      assert.match(page.discovery_digest,/^[a-f0-9]{64}$/);
+      assert.equal(page.projects[0].project_name,team+'2');
+      const next={...first,offset:1,discovery_digest:page.discovery_digest};
+      assert.equal(JSON.parse((await search(next)).content[0].text).projects[0].project_name,team+'1');
+      assert.ok((await search({...next,discovery_digest:undefined})).isError);
+      assert.ok((await search({...next,seen_to:'2026-07-01'})).isError);
+      heldTeam=id;
+      assert.ok((await search(next)).isError);
+      heldTeam=undefined;
+    }
     withTasks=true;
     const morning=await brief({limit:1});
     assert.equal(morning.new_since,'review');

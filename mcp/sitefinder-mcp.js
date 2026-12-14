@@ -280,7 +280,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For new_since or updated_since: repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero. Discard prior pages on change.'),
+        discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For new_since, updated_since, seen_from or seen_to: repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership before chasing) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
@@ -332,7 +332,7 @@ export function createSiteFinderMcpServer(options = {}) {
     } = args;
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
-      const dated=new_since || updated_since;
+      const dated=new_since || updated_since || seen_from || seen_to;
       if (args.discovery_digest && !dated) throw Error('Repeat the original discovery window.');
       if (dated && offset && (!args.discovery_digest || !expected_workspace_id))
         throw Error('Restart discovery at offset zero. Repeat the workspace and discovery_digest on later pages.');

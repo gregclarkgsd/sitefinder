@@ -129,6 +129,11 @@ filters from the supplied arguments. Change only limit and offset; advance
 by the returned count. If the digest is absent, changes, or a read fails,
 discard the partial list and start a fresh briefing. A review on another
 device can move the boundary while you are reading.
+For a custom first-seen range (`seen_from`, `seen_to` or both), start at
+offset zero. Keep the returned `discovery_digest` and the verified
+`expected_workspace_id` for every subsequent page. Use the same dates and
+filters. A date window can include the initial import; it does not mean
+all those projects are new or uncontacted.
 Missing or null is unavailable, not zero. A change is not proof of a
 contract award or a reason to contact someone. Marking the register
 reviewed advances both personal lists. Other lists include older active jobs. Each list has a

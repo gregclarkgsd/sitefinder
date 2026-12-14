@@ -63,6 +63,8 @@ export async function walk(agent,team,switchBack){
   const staleDiscovery=await open();
   await assert.rejects(staleDiscovery.read('search_projects',{updated_since:'review'}),/discard/i);
   await assert.rejects(staleDiscovery.read('get_bd_brief'),/discard/i);
+  const staleDates=await open();
+  await assert.rejects(staleDates.read('search_projects',{seen_from:'2026-01-01'}),/discard/i);
   await assert.rejects(fresh.read('get_task_project_context',{site_ids:['42']}),/discard/i);
   await assert.rejects(open(candidate),/discard/i);
   const restored=await open();

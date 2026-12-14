@@ -84,7 +84,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const request = {...args,...scope};
       const data = await receive(name, request);
       if (name === 'search_projects' &&
-          (request.new_since || request.updated_since || request.discovery_digest !== undefined)) {
+          (request.new_since || request.updated_since || request.seen_from || request.seen_to ||
+            request.discovery_digest !== undefined)) {
         if (typeof data.discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.discovery_digest) ||
             (request.discovery_digest !== undefined && request.discovery_digest !== data.discovery_digest) ||
             (request.offset && !request.discovery_digest)) stop();
