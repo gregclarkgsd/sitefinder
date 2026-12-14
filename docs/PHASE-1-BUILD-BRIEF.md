@@ -124,6 +124,12 @@ search for the full listing. Missing IDs do not trigger name or client
 matches. Keep same-person activity and confirmed recipients in the CRM.
 Node 22: 211/211 passed, including both contractors, holds and namesakes.
 
+**Call list continuity (local b14177a):** Repeat the first
+`task_context_digest` for every following batch of 25 sites. The SDK
+also checks the returned digest and import timestamp to catch an older
+server ignoring the new argument. A conflicting or missing digest stops
+the list. Refresh before acting: this is not a lock or a CRM activity read.
+
 **Linked task correspondence (local follow-up):** Exact matched site IDs
 now return the same manual search hint as project detail, once per site
 even across repeated CRM tasks. The agent still has to check the mailbox,

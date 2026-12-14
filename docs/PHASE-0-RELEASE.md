@@ -11,6 +11,44 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:52 UTC · Local follow-ups, simulated providers
+
+- e0d7546 keeps the provider lock across the final membership read,
+  rechecking grant lifetime before returning a result. With injected
+  transports the new cases failed before the change for both contractors.
+  All 22 connection tests now pass, including expiry, disconnect, admin
+  revocation and failed final membership reads.
+- b14177a checks multi-batch call cards even when the import is unchanged.
+  Node 22: `npm test` 225 passed. Run
+  `node scripts/security/hosted/release-session.mjs --rollback`:
+  real loopback HTTP/MCP and simulated Auth, b8466eb → b14177a → b8466eb.
+  Both teams rejected interrupted reads and discarded the entire 26-slot
+  list when the first site was suppressed during the second batch.
+- `node scripts/security/hosted/operator.mjs pairing-fixture` at b14177a:
+  hosted synthetic Auth, local HTTPS app, simulated providers only. Both
+  admins passed denied/swapped consent, verification and disconnect;
+  viewers excluded in both workspaces. Same email, linked in Alder,
+  employer conflict in Birch. Inbox draft, queue, reply and opt-out cases
+  passed. Six redirects and three logouts per provider. Before and after:
+  baseline below, no sessions, active workers or open runs.
+
+No production or real provider changes. These follow-ups are local, not
+included in cd8268d. **Production HOLD.**
+
+## 14 December 2026 · 20:48 UTC · Agent cards candidate
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) at
+`cd8268d79e7b4078744dbf7e92e5a3af51da925a`: [four checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49388151509).
+Standard Node 22 workspace build passed (chunk warning). With staging idle:
+`node scripts/security/hosted/operator.mjs candidate cd8268d79e7b4078744dbf7e92e5a3af51da925a`
+passed for both admins and both viewer selections: Alder Mill no contact,
+Birch Hall call logged, 23 research rows per team, notes, MCP, sign-out
+and denial. Hosted synthetic Supabase with loopback app, not Render.
+Independent before/after counts: two teams, four memberships, five users,
+two projects and two private objects; zero leads, sessions, active workers,
+open runs or Storage policies. Render /health still b8466eb at 20:49.
+Hosted browser and shared buyer repeat pending. **Production HOLD.**
+
 ## 14 December 2026 · 20:40 UTC · Unavailable history and restored cards (local)
 
 Reproduced a manual correspondence reference on an MCP detail while the
