@@ -7,6 +7,10 @@ do $$ begin
 end $$;
 select 'REGISTER_FIXTURE:'||jsonb_build_object(
   'ccs_projects',(select jsonb_agg(p) from (select tenant_id,project_id,is_active,source_data,
+    -- Mirror both PostgREST projections without exporting the detail blob.
+    detail_data->'SiteClosed' as closed,
+    case when jsonb_typeof(detail_data)='object'
+      then jsonb_build_object('SiteClosed',detail_data->'SiteClosed') end as detail_data,
     site_closed,detail_last_checked_at,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition
     from public.ccs_projects) p),
   'outreach_suppressions',(select jsonb_agg(s) from (select tenant_id,id,email from public.outreach_suppressions) s),

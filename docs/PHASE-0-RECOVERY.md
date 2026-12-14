@@ -99,6 +99,16 @@ publications, cron or provider settings travel with these records.
 
 ### Recovery into discovery · 13 December
 
+14 December follow-up: the offline register contract now opens the same
+jobs via MCP `get_project` after search. The first replay showed “Check site
+status” on the new job only in detail: the test transport omitted the
+synthetic site's SiteClosed evidence. The two projections now include that
+field without copying the full blob. The rerun preserved a dated call and
+review hold on both historical sites, including “Do not contact” on one.
+Only the unrelated fresh job in each delta had no logged contact and no
+hold. Neither contractor could open the other's job. No real history read,
+CRM restore or delivery. Reproduce with the offline command above.
+
 Run `bash scripts/security/hosted/offline.sh` as above. In the 70-row
 rehearsal the [source review](../scripts/security/staging/recovery-scope.sql)
 covers every project reference in the masked snapshot and decisions, even

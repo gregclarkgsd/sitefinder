@@ -47,7 +47,11 @@ for (const [index,view] of views.entries()) {
   assert.equal(projects.length,allowed.length);
   assert.deepEqual(projects.filter(p=>matchesContact(p,'new_uncontacted')).map(p=>p.Id),
     replay ? ['site'+fresh] : []);
-  const getProject=number=>workspaceDetail(scope,number,true);
+  const getProject=async number=>{
+    const detail=await workspaceDetail(scope,number,true);
+    if (detail) await attachProjectHistory(scope,[detail]);
+    return detail;
+  };
   assert.equal(await getProject(ids[1-index]),null);
   if (replay) assert.equal(await getProject(fresh==='8001'?'8002':'8001'),null);
   const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects}),getProject}});
@@ -78,6 +82,19 @@ for (const [index,view] of views.entries()) {
     const detail=await call('get_project',{site_id:row.site_id});
     assert.equal(detail.site_id,row.site_id);
     assert.equal(detail.site_details_available,false);
+    assert.equal(detail.project_contact_history,row.project_contact_history);
+    assert.equal(detail.needs_review,true);
+    assert.equal(detail.contact_logged,true);
+    assert.deepEqual(detail.last_contact,row.last_contact);
+    assert.equal(detail.next_action,null);
+    assert.equal(detail.ccs_record.Contact,undefined);
+    if(replay){
+      const added=await call('get_project',{site_id:fresh});
+      assert.equal(added.project_contact_history,'No contact logged');
+      assert.equal(added.contact_logged,false);
+      assert.equal(added.needs_review,false);
+      assert.equal(added.last_contact,null);
+    }
   } finally { await agent.close(); await server.close(); }
 }
 console.log(replay ? 'PASS: restored register and MCP retained prior calls; only one new job per contractor' :
