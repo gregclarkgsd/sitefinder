@@ -1,8 +1,8 @@
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
-import { scopedOperator } from '../_shared/legacy-scopes.ts';
+import { currentOperator, scopedOperator } from '../_shared/legacy-scopes.ts';
 import { verifyGmailAddress } from '../_shared/legacy-gmail-identity.ts';
 import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
-import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { initialWatchState, latestHistoryCursor } from '../_shared/gmail-reliability.js';
 
 const corsHeaders = {
@@ -27,6 +27,21 @@ function bytesToBase64(bytes: Uint8Array) {
 async function digest(value: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Bind the single-use state to this operator and connection generation.
+// Do not bind the history cursor: a concurrent reply can legitimately move it.
+async function setupSnapshot(db: SupabaseClient, operator: {id:string,email:string}, nonce:string) {
+  const {data: prior, error} = await db.from('outreach_mailbox_state')
+    .select('is_active,connected_at,gmail_history_id,connected_by')
+    .eq('mailbox_email', operator.email)
+    .maybeSingle();
+  if (error || (prior && (prior.connected_by !== operator.id ||
+      typeof prior.is_active !== 'boolean' || typeof prior.connected_at !== 'string' ||
+      !Number.isFinite(Date.parse(prior.connected_at))))) return null;
+  const generation = prior ? [prior.is_active, prior.connected_at] : null;
+  const binding = await digest(JSON.stringify([nonce,operator.id,operator.email,generation]));
+  return {prior, state: nonce + '.' + binding};
 }
 
 async function encryptionKey() {
@@ -95,7 +110,7 @@ Deno.serve(async req => {
     const url = new URL(req.url);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
-    if (!code || !state || !/^[\w-]{43}$/.test(state) || url.searchParams.has('error') ||
+    if (!code || !state || !/^[\w-]{43}\.[a-f0-9]{64}$/.test(state) || url.searchParams.has('error') ||
         url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
         !clientId || !clientSecret || !topicName) {
       return new Response('Invalid Gmail OAuth callback', { status: 400 });
@@ -115,9 +130,13 @@ Deno.serve(async req => {
 
     try {
       if (oauthState.return_to !== destination || !oauthState.requested_by) return setupResult(destination, 'error');
-      const {data, error} = await db.auth.admin.getUserById(oauthState.requested_by);
-      const operator = error ? null : scopedOperator(data.user, 'mailbox');
-      if (!operator || operator.id !== oauthState.requested_by) return setupResult(destination, 'error');
+      const owner = () => currentOperator(db, oauthState.requested_by, 'mailbox');
+      const operator = await owner();
+      if (!operator) return setupResult(destination, 'error');
+      const snapshot = await setupSnapshot(db, operator, state.split('.')[0]);
+      if (snapshot?.state !== state) return setupResult(destination, 'error');
+      const {prior} = snapshot;
+      if (prior?.is_active) latestHistoryCursor(prior.gmail_history_id);
       const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
         redirect: 'error',
         method: 'POST',
@@ -148,16 +167,12 @@ Deno.serve(async req => {
         throw new Error('Operator mailbox required');
       }
       await verifyGmailAddress(tokens.access_token, mailboxEmail);
-      // Reauthorising a connected mailbox must not acknowledge unread replies.
-      // Snapshot its generation before the watch call, not after it.
-      const {data: prior, error: lookupError} = await db.from('outreach_mailbox_state')
-        .select('is_active,connected_at,gmail_history_id,connected_by')
-        .eq('mailbox_email', mailboxEmail)
-        .maybeSingle();
-      if (lookupError) throw new Error('Could not verify the previous mailbox connection');
-      if (prior && prior.connected_by !== operator.id) throw new Error('Mailbox owner mismatch');
-      if (prior?.is_active) latestHistoryCursor(prior.gmail_history_id);
       const encrypted = await encryptRefreshToken(String(tokens.refresh_token));
+      // Neither the original OAuth state nor Google's verified profile
+      // proves the requester still has the operator grant.
+      if ((await owner())?.email !== mailboxEmail ||
+          (await setupSnapshot(db, operator, state.split('.')[0]))?.state !== state)
+        return setupResult(destination, 'error');
       const watchResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
         redirect: 'error',
         method: 'POST',
@@ -167,6 +182,7 @@ Deno.serve(async req => {
       });
       const watch = await watchResponse.json().catch(() => ({}));
       if (!watchResponse.ok) throw new Error('Could not start Gmail reply tracking');
+      if ((await owner())?.email !== mailboxEmail) return setupResult(destination, 'error');
 
       const connectedAt = new Date().toISOString();
       const watchState = initialWatchState(watch, connectedAt);
@@ -190,9 +206,7 @@ Deno.serve(async req => {
           .eq('connected_by', operator.id)
           .eq('mailbox_email', mailboxEmail)
           .eq('is_active', prior.is_active);
-        const guarded = prior.connected_at == null
-          ? update.is('connected_at', null)
-          : update.eq('connected_at', prior.connected_at);
+        const guarded = update.eq('connected_at', prior.connected_at);
         const {data, error} = await guarded.select('mailbox_email').maybeSingle();
         if (error || !data) throw new Error('Mailbox changed during setup. Check its status before reconnecting.');
       } else {
@@ -231,8 +245,11 @@ Deno.serve(async req => {
     if (!destination) return json({ error: 'Mailbox setup unavailable' }, 503);
     if (!clientId || !clientSecret || !topicName) return json({ error: 'Google OAuth is not configured yet' }, 503);
     await encryptionKey();
-    const state = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
+    const nonce = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    const snapshot = await setupSnapshot(db, user, nonce);
+    if (!snapshot) return json({error:'Check mailbox ownership and connection before setup'},409);
+    const {state} = snapshot;
     const { error: cleanupError } = await db
       .from('outreach_oauth_states')
       .delete()

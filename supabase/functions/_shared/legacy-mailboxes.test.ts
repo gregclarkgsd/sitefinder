@@ -20,7 +20,9 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
   let current: object = user;
   let googleEmail = user.email;
   let suspendDuringRefresh = false;
-  let prior: object | null = null;
+  let revokeDuringWatch = false;
+  let disconnectAt = '';
+  let prior: Record<string,unknown> | null = null;
   const writes: Record<string,string>[] = [];
   const calls: string[] = [];
   const unexpected: string[] = [];
@@ -61,6 +63,9 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
             return Response.json(prior ? [prior] : []);
           }
           if (req.method === 'POST' || (req.method === 'PATCH' && q.get('connected_by') === 'eq.'+user.id)) {
+            if (req.method === 'PATCH' && q.has('connected_at') &&
+                (q.get('is_active') !== 'eq.'+prior?.is_active ||
+                 q.get('connected_at') !== 'eq.'+prior?.connected_at)) return Response.json([]);
             writes.push(await req.json());
             return req.method === 'PATCH' ? row({mailbox_email:user.email}) : new Response(null,{status:201});
           }
@@ -69,6 +74,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       if (hostname === 'oauth2.googleapis.com' && pathname === '/token') {
         calls.push('token');
         if (suspendDuringRefresh) current = {...user,banned_until:'2099-01-01'};
+        if (disconnectAt==='token') prior={...prior,is_active:false};
         return Response.json({token_type:'Bearer',access_token:'access',refresh_token:'private-fixture'});
       }
       if (hostname === 'www.googleapis.com' && pathname.endsWith('/userinfo')) {
@@ -82,6 +88,8 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
         }
         if (pathname.endsWith('/watch')) {
           calls.push('watch');
+          if (revokeDuringWatch) delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
+          if (disconnectAt==='watch') prior={...prior,is_active:false};
           return Response.json({expiration:String(Date.now()+3600000),historyId:'123'});
         }
       }
@@ -150,21 +158,63 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     assert.deepEqual(calls.splice(0),['operator','token','identity']);
     googleEmail = user.email;
     prior = {connected_by:null};
-    result(await callback(await begin()));
-    assert.deepEqual(calls.splice(0),['operator','token','identity','profile']);
+    assert.equal((await post('begin')).status,409);
+    assert.deepEqual(calls,[]);
     assert.equal((await post('disconnect',other)).status,403);
     assert.equal((await post('watch',other,handlers[1])).status,403);
     assert.equal(writes.length,0);
     prior = null;
+    // A successful initial lookup must not outlive a suspension during
+    // token exchange or a grant removed while the provider starts tracking.
+    suspendDuringRefresh=true;
+    const suspended=await begin();
+    result(await callback(suspended));
+    assert.deepEqual(calls.splice(0),['operator','token','identity','profile','operator']);
+    suspendDuringRefresh=false;
+    current=user;
+    assert.equal((await callback(suspended)).status,400);
+    revokeDuringWatch=true;
+    const withdrawn=await begin();
+    result(await callback(withdrawn));
+    assert.deepEqual(calls.splice(0),['operator','token','identity','profile','operator','watch','operator']);
+    assert.equal(writes.length,0);
+    revokeDuringWatch=false;
+    env.SITEFINDER_LEGACY_MAILBOX_OPERATORS=user.id;
+    assert.equal((await callback(withdrawn)).status,400);
     const link = await begin();
     result(await callback(link),'connected');
     assert.equal((await callback(link)).status,400);
-    assert.deepEqual(calls.splice(0),['operator','token','identity','profile','watch']);
+    assert.deepEqual(calls.splice(0),['operator','token','identity','profile','operator','watch','operator']);
     assert.equal(writes.length,1);
     assert.equal(writes[0].connected_by,user.id);
     assert.ok(writes[0].refresh_token_ciphertext && !JSON.stringify(writes).includes('private-fixture'));
     prior = {...writes[0],gmail_history_id:'99'};
-    result(await callback(await begin()),'connected');
+    const reconnect=await begin();
+    prior = {...writes[0],is_active:false,gmail_history_id:null};
+    result(await callback(reconnect));
+    assert.deepEqual(calls.splice(0),['operator']);
+    assert.equal(writes.length,1);
+    const inactive=await begin();
+    prior = {...writes[0],connected_at:'2026-01-01T00:00:00Z'};
+    result(await callback(inactive));
+    assert.deepEqual(calls.splice(0),['operator']);
+    const replaced=await begin();
+    prior = {...writes[0],gmail_history_id:'99'};
+    result(await callback(replaced));
+    assert.deepEqual(calls.splice(0),['operator']);
+    assert.equal(writes.length,1);
+    for (disconnectAt of ['token','watch']) {
+      prior={...writes[0]};
+      result(await callback(await begin()));
+      assert.deepEqual(calls.splice(0),['operator','token','identity','profile','operator',
+        ...(disconnectAt==='watch' ? ['watch','operator'] : [])]);
+      assert.equal(writes.length,1);
+    }
+    disconnectAt='';
+    prior={...writes[0]};
+    const same=await begin();
+    prior = {...writes[0],gmail_history_id:'100'};
+    result(await callback(same),'connected');
     assert.equal(writes[1].gmail_history_id,undefined);
     calls.length=0;
     env.GMAIL_WATCH_CRON_SECRET='renew-only';
@@ -185,8 +235,14 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       assert.deepEqual(calls.splice(0),['operator','token','profile','operator']);
       suspendDuringRefresh=false;
       current=user;
+      revokeDuringWatch=true;
+      assert.equal((await renew()).status,502);
+      assert.deepEqual(calls.splice(0),['operator','token','profile','operator','watch','operator']);
+      assert.equal(writes.length,2);
+      revokeDuringWatch=false;
+      env.SITEFINDER_LEGACY_MAILBOX_OPERATORS=user.id;
       assert.equal((await renew()).status,200);
-      assert.deepEqual(calls.splice(0),['operator','token','profile','operator','watch']);
+      assert.deepEqual(calls.splice(0),['operator','token','profile','operator','watch','operator']);
       assert.equal(writes.length,3);
       const update=writes.pop()!;
       assert.equal(update.gmail_history_id,undefined);
@@ -196,6 +252,11 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
     assert.equal((await post('disconnect')).status,200);
     assert.equal(writes[2].refresh_token_ciphertext,null);
+    env.SITEFINDER_LEGACY_MAILBOX_OPERATORS=user.id;
+    env.SITEFINDER_LEGACY_MAILBOX_SETUP='enabled';
+    prior={...writes[0],...writes[2]};
+    result(await callback(await begin()),'connected');
+    assert.equal(writes[3].gmail_history_id,'123');
     assert.deepEqual(unexpected,[]);
   } finally {
     globalThis.fetch = originalFetch;

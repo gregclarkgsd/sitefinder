@@ -11,6 +11,26 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · Legacy Gmail permission changes · local only
+
+Reproduction: Deno 2.8.1, `deno test --cached-only --frozen supabase/functions/_shared/legacy-mailboxes.test.ts`.
+Simulated suspension during token exchange originally returned connected.
+Setup now checks the requester before exchange, before starting a watch
+and before saving credentials. Manual and scheduled renewals recheck the
+owner after the provider responds. Revoked access cannot save success.
+The callback is single-use and bound to the initiating account, address,
+connection timestamp and active state. A disconnect or replacement while
+the link is open requires a new link. An advancing history cursor alone
+does not block reauthorisation and is never overwritten on an active row.
+
+Before any separately approved legacy change, drain old setup links
+(ten-minute lifetime); the new callback rejects the old format. Hold
+missing owners or unverifiable connection timestamps for reconciliation.
+An already submitted watch can still exist at Google after local failure;
+verify it independently. These checks are not atomic with provider or
+Auth changes. No real provider, schema, schedule or hosted function change.
+Do not include a legacy Edge rollout in a Render workspace deployment.
+
 ## 14 December 2026 · 23:10 UTC · Local rollback to d8c02fb
 
 Using application source 9091195 and the updated local verifier, Node 22

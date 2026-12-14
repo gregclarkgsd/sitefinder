@@ -33,6 +33,8 @@ export async function renewMailbox(db: any, mailbox: any, topicName: string) {
       throw new Error(String(body?.error?.message || `Gmail returned ${response.status}`));
     }
 
+    // A successful provider response cannot renew a withdrawn operator grant.
+    if ((await owner())?.email !== mailboxEmail) return denied;
     const update = watchRenewalUpdate(body, new Date().toISOString());
     const { data, error } = await db
       .from('outreach_mailbox_state')
