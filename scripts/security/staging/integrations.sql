@@ -102,7 +102,7 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
       -- Undated or uncertain delivery requires reconciliation, not a retry.
       and not exists(select from public.outreach_leads old where old.tenant_id=t and old.id<>l.id
         and sitefinder_authz.contact_key(old.recipient_email)=lower(l.recipient_email)
-        and (old.status in ('suppressed','sending','reconciliation_required','bounced','queued','reviewing')
+        and (old.status in ('suppressed','sending','reconciliation_required','failed','bounced','queued','reviewing')
           -- Two recorded approvals can compete under the existing recipient
           -- lock. An approval label alone is not a reviewed contender.
           or (old.status='approved' and (old.approved_by is null or old.approved_at is null

@@ -300,7 +300,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault;
+  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam;
   let changeReview=false, reviewed=cutoff;
   const reviewWrites=[];
   let missingDate=false, empty=false;
@@ -377,6 +377,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         {project_id:'site45',stage:'new',next_action_at:'2026-07-01T11:00:00Z'},
       ] : []);
       case '/rest/v1/outreach_leads':
+        if(q.has('or')){
+          assert.equal(q.get('or'),'(send_claimed_at.not.is.null,send_error.not.is.null)');
+          assert.equal(q.get('select'),'tenant_id,id');
+          return rows(unresolvedTeam===tenant_id?[{id:'older'}]:[]);
+        }
+        if(unresolvedTeam)return rows([{
+          id:'older',project_id:'inactive',recipient_email:'Buyer@example.test',status:'sent',
+          sent_at:'2026-06-01T12:00:00Z',gmail_message_id:'private-receipt',
+        }]);
         if(queuedCallTeam===tenant_id)return rows([{
           id:'pending',project_id:team==='Alder'?'site43':'site44',recipient_email:'buyer@example.test',status:'queued'}]);
         if(pendingTeam===tenant_id)return rows([{
@@ -788,6 +797,17 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
     heldTeam=undefined;
+    for (unresolvedTeam of [id,teams[1-i]]) {
+      const args={new_since:'review',contact:'new_uncontacted'};
+      const expected=unresolvedTeam===id?[]:[team+(i?1:2)];
+      assert.deepEqual((await api(args)).projects.map(p=>p.Name),expected);
+      assert.deepEqual(JSON.parse((await search(args)).content[0].text).projects.map(p=>p.project_name),expected);
+      const summary=await brief({priorities});
+      assert.equal(summary.new_business_shortlist.total,expected.length);
+      assert.equal(summary.other_job.total,unresolvedTeam===id?4:0);
+      assert.doesNotMatch(JSON.stringify(summary),/private-receipt|buyer@example.test|inactive/i);
+    }
+    unresolvedTeam=undefined;
     for (pendingTeam of [id,teams[1-i]]) {
       const args={contact:'new_uncontacted'};
       const expected=pendingTeam===id?[]:[team+(i?1:2),team+'0'];

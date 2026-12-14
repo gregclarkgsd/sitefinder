@@ -21,16 +21,12 @@ function disputedReferences(...tables) {
 
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
-export async function attachProjectHistory({ db, id }, projects) {
-  async function rows(table, fields, key = "id") {
-    const data = await readPages(
-      (options) =>
-        db
-          .from(table)
-          .select("tenant_id," + fields, options)
-          .eq("tenant_id", id),
-      key,
-    );
+export async function attachProjectHistory({ db, id }, projects, { syntheticOverlay = false } = {}) {
+  async function rows(table, fields, key = "id", predicate) {
+    const data = await readPages((options) => {
+      const query = db.from(table).select("tenant_id," + fields, options).eq("tenant_id", id);
+      return predicate ? query.or(predicate) : query;
+    }, key);
     if (data.some((row) => row.tenant_id !== id))
       throw Error("Workspace mismatch");
     return data;
@@ -68,6 +64,21 @@ export async function attachProjectHistory({ db, id }, projects) {
     ),
     rows("outreach_suppressions", "id,email"),
   ]);
+  if (leads.length) {
+    // Keep provider errors and claim timestamps out of the register read.
+    // The original synthetic staging overlay has neither column.
+    const byId = new Map(leads.map(lead => [lead.id, lead]));
+    try {
+      const held = await rows("outreach_leads", "id", "id",
+        "send_claimed_at.not.is.null,send_error.not.is.null");
+      for (const { id: leadId } of held) {
+        if (!byId.has(leadId)) throw Error("Dispatch history changed");
+        byId.get(leadId).dispatchReview = true;
+      }
+    } catch (error) {
+      if (!syntheticOverlay || error?.code !== "42703") throw error;
+    }
+  }
   const stages = index(tracking);
   const now = Date.now();
   const contacts = contactIndex({

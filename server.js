@@ -58,6 +58,8 @@ let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
 let scheduleRefresh = null;
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
+const historyOptions = { syntheticOverlay: supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
+  || supabaseUrl === 'http://127.0.0.1:57981' };
 const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
@@ -366,7 +368,7 @@ async function loadWorkspaceRegister(workspace,receipt) {
   if (historyEnabled) {
     try {
       const {attachProjectHistory}=await import('./workspace-history.js');
-      await attachProjectHistory(workspace,projects);
+      await attachProjectHistory(workspace,projects,historyOptions);
     } catch {
       // Missing history cannot imply permission to contact or advance a review.
       for (const project of projects) delete project.Contact;
@@ -719,7 +721,7 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
         // activity on inactive jobs. Keep the final access check below.
         try {
           const {attachProjectHistory}=await import('./workspace-history.js');
-          await attachProjectHistory(req.workspace,[detail]);
+          await attachProjectHistory(req.workspace,[detail],historyOptions);
         } catch {
           detail.Contact={group:'review',label:'History unavailable'};
         }

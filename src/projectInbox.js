@@ -535,9 +535,15 @@ export function pairedSend(lead, now) {
   return present(lead.gmail_message_id) && recordedAt(lead.sent_at, now);
 }
 
+// A confirmed earlier send does not resolve a later delivery attempt.
+function unresolvedDispatch(lead) {
+  return lead.dispatchReview === true || lead.send_claimed_at != null || lead.send_error != null
+    || ['sending','reconciliation_required','failed'].includes(lead.status);
+}
+
 export function followUpForReview(lead, now) {
   const due = contactTime(lead.next_follow_up_at);
-  return ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
+  return !unresolvedDispatch(lead) && ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
     && lead.follow_up_enabled === true && [0,1].includes(lead.follow_up_step)
     && present(lead.gmail_thread_id) && due > Date.parse(lead.sent_at)
     && (lead.status !== 'followup_due' || due <= now)
@@ -545,6 +551,7 @@ export function followUpForReview(lead, now) {
 }
 
 export function needsHistoryReview(lead, now) {
+  if (unresolvedDispatch(lead)) return true;
   if (['sent','followup_due'].includes(lead.status)) {
     return !pairedSend(lead, now) || lead.last_reply_at != null || lead.last_bounce_at != null ||
       lead.last_unsubscribe_at != null ||
@@ -582,7 +589,7 @@ function otherJobReview(leads, communications, now) {
   };
   const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
   for (const lead of leads) {
-    if (pendingLead(lead.status) || ['sending','reconciliation_required','bounced','followup_due'].includes(lead.status)
+    if (pendingLead(lead.status) || ['bounced','followup_due'].includes(lead.status)
         || lead.last_bounce_at != null || lead.next_follow_up_at != null
         || needsHistoryReview(lead, now) || (lead.sent_at != null && recent(lead.sent_at))
         || (lead.last_reply_at != null && recent(lead.last_reply_at))) {

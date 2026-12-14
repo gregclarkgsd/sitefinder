@@ -11,6 +11,24 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · Dispatch conflicts on inactive projects · local only
+
+Of five simulated unresolved attempts, three had a prior confirmed send.
+Keep that receipt on its own project. Hold the next chase and mark another
+job for the same buyer in this workspace **Check other job**, even after
+24 hours. Neither result grants permission to contact. The register reads
+only the IDs of claimed or errored leads, never error messages. Missing
+columns are tolerated only on the pinned synthetic overlays; an access
+error, an unexpected ID or an incomplete page fails the full history read.
+
+Five failures reproduced before the fix. Node 22: `npm test` (241),
+`SF_STANDARD_UI=1 npm run build:workspace` (bundle size warning) and
+`node scripts/security/hosted/release-session.mjs` passed. The HTTP tests
+simulate PostgREST; both workspace selections passed API and MCP.
+`bash scripts/security/hosted/offline.sh` passed on disposable PostgreSQL 17,
+including 120 tenant/provider preview cases and the 11,182-row synthetic
+recovery. No provider, hosted database, Edge or production changes.
+
 ## 14 December 2026 · Legacy Gmail permission changes · local only
 
 Reproduction: Deno 2.8.1, `deno test --cached-only --frozen supabase/functions/_shared/legacy-mailboxes.test.ts`.

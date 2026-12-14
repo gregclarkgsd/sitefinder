@@ -61,6 +61,7 @@ globalThis.fetch=async(input,init)=>{
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
     case '/rest/v1/lead_tracking':return rows([]);
     case '/rest/v1/outreach_leads':
+      if (searchParams.has('or')) return rows([]);
       return rows(holdOnRead && --holdOnRead===0 ? [{
         id:'30000000-0000-4000-8000-000000000042',project_id:'site42',status:'suppressed',
         recipient_email:'held@example.test',

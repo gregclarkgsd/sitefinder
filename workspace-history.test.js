@@ -10,7 +10,7 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baseline=true, quote}={}) {
+async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baseline=true, quote, holdResult, syntheticOverlay}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
   if (quote) projects[0].Package = {quote_status:quote};
   const data = {
@@ -22,11 +22,27 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
     outreach_communications:calls, outreach_suppressions:blocks,
   };
   const db = {from(table) {
+    let held=false;
     return {
-      select(){return this},
+      select(fields){assert.doesNotMatch(fields,/send_error|send_claimed_at/);return this},
       eq(key, value){assert.equal(key,'tenant_id');assert.equal(value,id);return this},
+      or(predicate){
+        assert.equal(table,'outreach_leads');
+        assert.equal(predicate,'send_claimed_at.not.is.null,send_error.not.is.null');
+        held=true;
+        return this;
+      },
       order(){return this},
       range(from){
+        if (held && holdResult) return holdResult;
+        if (table==='outreach_leads') {
+          const rows=leads.flatMap(({send_error,send_claimed_at,...row},i)=>{
+            const leadId=row.id??String(i);
+            if (!held) return [{tenant_id:id,id:leadId,project_id:'42',...row}];
+            return send_error!=null || send_claimed_at!=null ? [{tenant_id:id,id:leadId}] : [];
+          });
+          return {count:rows.length,data:rows.slice(from,from+1)};
+        }
         const rows=data[table];
         return {count:rows.length,data:rows.slice(from,from+1).map(row=>({
           tenant_id:id, id:String(from), project_id:'42', ...row,
@@ -34,12 +50,26 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
       },
     };
   }};
-  await attachProjectHistory({id,db},projects);
+  await attachProjectHistory({id,db},projects,{syntheticOverlay});
   assert.ok(!JSON.stringify(projects).includes(address));
   return projects;
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': dispatch flags paginate, fail closed and tolerate only the thin synthetic schema',async()=>{
+    const sent={status:'sent',sent_at:past,gmail_message_id:'receipt'};
+    const leads=[{...sent,send_error:''},{...sent,project_id:'43',send_claimed_at:past}];
+    const jobs=await register(team,{leads});
+    assert.ok(jobs.every(job=>job.Contact.group==='review' && job.Contact.last.label==='Email sent'));
+    for(const [tenant_id,id] of [[team,'new-id'],['foreign','0']]){
+      await assert.rejects(register(team,{leads,holdResult:{count:1,data:[{tenant_id,id}]}}),
+        /Dispatch history changed|Workspace mismatch/);
+    }
+    const missing={leads:[sent],holdResult:{error:{code:'42703'}}};
+    await assert.rejects(register(team,missing),{code:'42703'});
+    assert.equal((await register(team,{...missing,syntheticOverlay:true}))[0].Contact.group,'contacted');
+    await assert.rejects(register(team,{leads,syntheticOverlay:true,holdResult:{error:{code:'42501'}}}),{code:'42501'});
+  });
   test(team+': reference disputes never join a call, erase a block or suggest a chase',async()=>{
     const alias={...phone,project_id:'site0042'};
     const [held,clean]=await register(team,{calls:[alias],tracking:[{stage:'new',next_action_at:past}]});
@@ -151,6 +181,9 @@ for (const team of ['Alder','Birch']) {
       {leads:[{...old,gmail_message_id:'\t\u202f'}]},
       {leads:[{...old,sent_at:recent}]},
       {leads:[{...old,status:'reconciliation_required'}]},
+      {leads:[{...old,send_claimed_at:past}]},
+      {leads:[{...old,send_error:'private-error'}]},
+      {leads:[{project_id:'inactive',recipient_email,status:'failed'}]},
       {leads:[{...old,next_follow_up_at:future,follow_up_enabled:true,follow_up_step:0,gmail_thread_id:'thread'}]},
       {calls:[reply]},
       {calls:[{...reply,occurred_at:null}]},
@@ -199,11 +232,13 @@ for (const team of ['Alder','Birch']) {
       assert.equal(called.Contact.group,'review');
     }
     for (const change of [{gmail_thread_id:' '},{follow_up_enabled:false},
+      {send_error:'private-error'},{send_claimed_at:past},
       {status:'followup_due'}, {last_unsubscribe_at:past}, {last_bounce_at:past}]) {
       const [held] = await register(team,{leads:[{...sent,...change}]});
       assert.equal(held.Contact.group,'review');
       assert.equal(held.Contact.next,undefined);
       assert.equal(held.Contact.last.label,'Email sent');
+      assert.ok(!JSON.stringify(held).includes('private-error'));
     }
   });
 
