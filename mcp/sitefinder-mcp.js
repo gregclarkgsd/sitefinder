@@ -1,11 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, conversationLookup, dailyReviewDigest, taskProjectContext } from './bd-brief.js';
-import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
+import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
-  buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  buyerResearch, contractorHistory, discoveryTime, changeTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const LEGACY_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -77,6 +77,7 @@ function publicProject(project,workspace,related,reviewDay) {
       site_finish_quarter: siteFinishQuarter(project),
       package_evidence: project.Package,
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
+      last_changed_at: changeTime(project) === undefined ? null : project.LastChangedAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
       ...contactSummary(project),
       ...(related ? {other_jobs_with_same_main_contractor: {
@@ -277,6 +278,7 @@ export function createSiteFinderMcpServer(options = {}) {
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
+        updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership before chasing) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
@@ -318,7 +320,7 @@ export function createSiteFinderMcpServer(options = {}) {
     location,
     site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
     daily_review, daily_review_digest,
-    new_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+    new_since, updated_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
     start_from: startFrom,
     start_to: startTo,
     completion_from: completionFrom,
@@ -342,7 +344,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {new_since,seen_from,seen_to,contact,contractor,location,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
+      const discovery = {new_since,updated_since,seen_from,seen_to,contact,contractor,location,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);
@@ -374,7 +376,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if (daily_review_digest && daily_review_digest !== digest)
         throw Error('Daily review changed. Discard earlier pages and restart with the verified workspace.');
       if (client.workspace && !daily) {
-        matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : newestFirst);
+        matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : updated_since ? latestChangeFirst : newestFirst);
       }
       const total = daily ? daily.length : matches.length;
       const present = project=>publicProject(project,client.workspace,related?.get(project.Id),today);
@@ -455,7 +457,7 @@ export function createSiteFinderMcpServer(options = {}) {
         latitude: Number.isFinite(Number(detail.Latitude)) ? Number(detail.Latitude) : null,
         longitude: Number.isFinite(Number(detail.Longitude)) ? Number(detail.Longitude) : null,
         source_url: detail.SourceUrl,
-        ccs_record: client.workspace ? {...detail,Package:undefined,Contact:undefined,FirstSeenAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
+        ccs_record: client.workspace ? {...detail,Package:undefined,Contact:undefined,FirstSeenAt:undefined,LastChangedAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
       });
     } catch (error) {
       return errorResult(error);

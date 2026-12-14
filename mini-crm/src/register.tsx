@@ -62,6 +62,7 @@ import {
   matchesContact,
   discoveryTime,
   discoveredAfter,
+  updatedAfter,
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
@@ -126,7 +127,7 @@ function ImportSummary({
           team.name +
           " as reviewed through " +
           stamp.format(Date.parse(receipt.importedAt)) +
-          "? Only your own view changes.",
+          "? This advances both your new and updated project lists. Only your own view changes.",
       )
     )
       return;
@@ -587,6 +588,7 @@ const views = [
   ["All projects", HardHat, "Projects"],
   ["Daily review", CalendarCheck, "Opportunities"],
   ["Since my review", CalendarCheck, "Projects"],
+  ["Updated since my review", CalendarClock, "Projects"],
   ["New yesterday", CalendarPlus, "Companies"],
   ["New in last 30 days", CalendarClock, "Tasks"],
   ["Finishing in 90 days", CalendarCheck, "People"],
@@ -692,9 +694,11 @@ function Board({
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const cutoff = receipt?.reviewedThrough;
+  const updates = view === "Updated since my review";
   const buyers = view === "Buyer research";
   const companyChecks = buyers && subset && "companyKey" in subset ? subset : null;
   const catchUp =
+    updates ||
     view === "Since my review" ||
     view === "New yesterday" ||
     view === "New in last 30 days";
@@ -737,6 +741,7 @@ function Board({
       "Buyer research": projects.filter((p) => buyerResearch(p) !== null),
       "All projects": projects,
       "Since my review": projects.filter((p) => discoveredAfter(p, cutoff)),
+      "Updated since my review": projects.filter((p) => updatedAfter(p, cutoff)),
       "New yesterday": projects.filter(
         (p) => newDiscovery(p) && day(p.FirstSeenAt) === yesterday,
       ),
@@ -819,8 +824,9 @@ function Board({
   const hasPackages = preview || projects.every(p => p.Package !== undefined);
   const checksPaused = Boolean(companyChecks && !hasPackages);
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
-  const reviewUnavailable = !canCompare &&
-    (view === "Since my review" || (buyers && sinceReview));
+  const canCheckChanges = canCompare && !coverage.missingChanges;
+  const reviewUnavailable = updates ? !canCheckChanges :
+    !canCompare && (view === "Since my review" || (buyers && sinceReview));
   const historyUnavailable = !hasContacts && (historyViews.has(view) ||
     ((catchUp || view === "Needs review") && contactFilter !== "all" && contactFilter !== "review"));
   const reviewHolds = view === "Needs review";
@@ -908,7 +914,7 @@ function Board({
               </NavigationGroup>
               <NavigationGroup groupLabel="Project views">
                 {views
-                  .filter(([label]) => label !== "Since my review" || !!cutoff)
+                  .filter(([label]) => !["Since my review","Updated since my review"].includes(label) || !!cutoff)
                   .map(([label, Icon, page]) => (
                     <SidebarMenuItem key={label}>
                       <SidebarMenuButton
@@ -929,6 +935,7 @@ function Board({
                         {label}
                         <span className="count">
                           {(label === "Since my review" && !canCompare) ||
+                          (label === "Updated since my review" && !canCheckChanges) ||
                           (!hasDates && label.startsWith("New")) ||
                           (!hasContacts && historyViews.has(label))
                             ? "—"
@@ -1218,7 +1225,14 @@ function Board({
               />
               {reviewUnavailable && (
                 <p role="alert">
-                  Review unavailable. Reset the view and choose a date range.
+                  {updates ? "Update history is incomplete. Refresh before checking what changed."
+                    : "Review unavailable. Reset the view and choose a date range."}
+                </p>
+              )}
+              {updates && !reviewUnavailable && (
+                <p className="my-3 text-sm muted">
+                  Active sites you already knew about that changed or returned since your review.
+                  New arrivals are listed separately. An update does not confirm an award.
                 </p>
               )}
               {(coverage.missingDiscovery > 0 ||
@@ -1245,8 +1259,9 @@ function Board({
               )}
               {(catchUp || reviewHolds) && (
                 <div className="tools filters pb-3 text-xs" role="group"
-                  aria-label={reviewHolds ? "Contact holds" : "New project contact filters"}>
+                  aria-label={reviewHolds ? "Contact holds" : updates ? "Updated project contact filters" : "New project contact filters"}>
                   {(reviewHolds ? holdFilters : contactFilters).map(([key, label]) => {
+                    if (updates && key === "new_uncontacted") return null;
                     const unavailable =
                       !hasContacts && key !== "all" && key !== "review";
                     return (
@@ -1260,7 +1275,7 @@ function Board({
                         disabled={unavailable && contactFilter !== key}
                         onClick={() => setContactFilter(key)}
                       >
-                        {label} ·{" "}
+                        {updates && key === "all" ? "All updated" : label} ·{" "}
                         {unavailable || reviewUnavailable ? "—" : worklists.get(key)?.length}
                       </Button>
                     );
@@ -1491,7 +1506,7 @@ function Board({
                       label:
                         view === "Site checks needed"
                           ? "Unverified sites"
-                          : "New in selection",
+                          : updates ? "Updated in selection" : "New in selection",
                       icon:
                         view === "Site checks needed" ? Search : CalendarPlus,
                       value:
@@ -1574,7 +1589,7 @@ function Board({
                   groups["Since my review"].length === 0,
                 )}
                 mode={
-                  buyers
+                  updates ? "updates" : buyers
                     ? "buyers"
                     : view === "Daily review"
                     ? "daily"

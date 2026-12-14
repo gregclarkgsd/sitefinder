@@ -30,6 +30,8 @@ import {
   contractorId,
   dailyReview,
   discoveryTime,
+  changeTime,
+  latestChangeFirst,
   earliestAction,
   newestFirst,
   quoteAwardLabels,
@@ -74,7 +76,7 @@ export function ProjectGrid({
 }: {
   caughtUp?: boolean;
   priorities?: Map<string, number>;
-  mode: "register" | "due" | "daily" | "prospects" | "quotes" | "buyers";
+  mode: "register" | "updates" | "due" | "daily" | "prospects" | "quotes" | "buyers";
   packages?: Map<string, PackagePreview>;
   data: Project[];
   today: string;
@@ -117,14 +119,14 @@ export function ProjectGrid({
       },
       {
         id: "seen",
-        accessorFn: (p) => discoveryTime(p),
+        accessorFn: (p) => mode === "updates" ? changeTime(p) : discoveryTime(p),
         sortUndefined: "last",
-        sortingFn: (a,b) => newestFirst(b.original,a.original),
-        header: heading("First seen", CalendarClock),
+        sortingFn: (a,b) => (mode === "updates" ? latestChangeFirst : newestFirst)(b.original,a.original),
+        header: heading(mode === "updates" ? "Last updated" : "First seen", CalendarClock),
         cell: ({ row, getValue }) =>
           getValue() === undefined
             ? "—"
-            : displayDate(row.original.FirstSeenAt),
+            : displayDate(mode === "updates" ? row.original.LastChangedAt : row.original.FirstSeenAt),
       },
       {
         accessorKey: "MainContractor",

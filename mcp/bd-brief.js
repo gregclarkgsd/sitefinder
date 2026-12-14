@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, checkedConversationReference, dailyReviewRows, rankOpportunities,
+  callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -13,6 +13,7 @@ function summary(p, today) {
     project: p.Name, contractor: p.MainContractor, location: p.LaId,
     main_contractor_id: contractorId(p) ?? null,
     first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
+    last_changed_at: changeTime(p) === undefined ? null : p.LastChangedAt,
     stage: p.Package?.stage ?? null, awarded_to: p.Package?.awarded_to ?? null,
     priced_for: p.Package?.priced_for ?? null, quote_status: p.Package?.quote_status ?? null,
     quote_award: p.Contact.quoteReview && p.Package !== undefined ? quoteAward(p.Package) : null,
@@ -166,6 +167,8 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   });
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
   const candidates = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
+  const changes = {updated_since:'review'};
+  const unavailable = discoveryIssue(changes,lastImport,coverage);
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
   const ranked = priorities && shortlist(
     rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
@@ -177,6 +180,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
+      ...(period==='review' && unavailable ? [unavailable] : []),
       ...(ranked === null ? ['Shortlist unavailable: requested stage or trade evidence is unavailable.'] : []),
       ...(!new_since && period === '7' ? ['No saved review. Showing the last 7 UK calendar days.'] : []),
       ...(!lastImport ? ['No confirmed import. Saved register only.'] :
@@ -187,6 +191,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
     other_job: list({contact:'other_job'}, projects.filter(p => matchesContact(p,'other_job'))),
     do_not_contact: list({contact:'do_not_contact'}, projects.filter(p => matchesContact(p,'do_not_contact'))),
     new_projects: list({new_since:period}, arrivals),
+    ...(period==='review' ? {updated_since_review:unavailable ? null : {
+      ...list(changes,projects.filter(discoveryFilter(changes,lastImport,today)),latestChangeFirst),
+      guidance:'Existing sites changed or reactivated, not new leads or confirmed awards.',
+    }} : {}),
     new_without_contact: list({new_since:period,contact:'new_uncontacted'}, candidates),
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,

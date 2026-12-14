@@ -251,6 +251,8 @@ function previewReader(role: "admin" | "viewer"): Read {
                 : contacts[i % contacts.length],
         DiscoveredAfterBaseline: i < 10,
         FirstSeenAt: date(i < 2 ? -1 : -i * 3),
+        LastChangedAt: i < (id === "alder" ? 5 : 3)
+          ? date(-1) + "T02:02:00Z" : date(-i * 3) + "T00:00:00Z",
         SiteClosed: i === 3 ? null : false,
         SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",
         SiteStartDate:

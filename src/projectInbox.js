@@ -147,10 +147,25 @@ export function newestFirst(a,b) {
   if (right === undefined) return -1;
   return right-left || tail(b.FirstSeenAt)-tail(a.FirstSeenAt);
 }
+function compareStamp(a,b) {
+  const delta=Date.parse(a)-Date.parse(b);
+  return delta===0 ? tail(a)-tail(b) : delta;
+}
 export function discoveredAfter(project, cutoff) {
-  if (!newDiscovery(project) || !cutoff) return false;
-  const delta = Date.parse(project.FirstSeenAt) - Date.parse(cutoff);
-  return delta > 0 || (delta === 0 && tail(project.FirstSeenAt) > tail(cutoff));
+  return newDiscovery(project) && !!cutoff && compareStamp(project.FirstSeenAt,cutoff)>0;
+}
+export function changeTime(project, now = Date.now()) {
+  const time=contactTime(project.LastChangedAt);
+  if (time<=now && (siteDate(project.FirstSeenAt) || recordedAt(project.FirstSeenAt,now)) &&
+      compareStamp(project.LastChangedAt,project.FirstSeenAt)>=0) return time;
+}
+// New since review wins even when a second import already changed the job.
+export function updatedAfter(project, cutoff) {
+  return changeTime(project)!==undefined && compareStamp(project.FirstSeenAt,cutoff)<=0 &&
+    compareStamp(project.LastChangedAt,cutoff)>0;
+}
+export function latestChangeFirst(a,b) {
+  return compareStamp(b.LastChangedAt,a.LastChangedAt) || newestFirst(a,b);
 }
 export function matchesPackage(p, stage, start) {
   if (!stage && !start) return true;
@@ -169,12 +184,13 @@ function missingContactHistory(project) {
   return !project.Contact || project.Contact.label === 'History unavailable';
 }
 export function registerCoverage(projects) {
-  let missingDiscovery = 0, missingHistory = 0;
+  let missingDiscovery = 0, missingHistory = 0, missingChanges = 0;
   for (const p of projects) {
     if (discoveryTime(p) === undefined || typeof p.DiscoveredAfterBaseline !== 'boolean') missingDiscovery++;
     if (missingContactHistory(p)) missingHistory++;
+    if (changeTime(p) === undefined) missingChanges++;
   }
-  return {projects: projects.length, missingDiscovery, missingHistory};
+  return {projects: projects.length, missingDiscovery, missingHistory, missingChanges};
 }
 export function matchesContact(p, filter) {
   const record = p.Contact;
@@ -379,6 +395,7 @@ export function projectChanges(listed, detail) {
         listed.SiteStartDate !== detail.SiteStartDate || listed.SiteEndDate !== detail.SiteEndDate)),
     package: JSON.stringify(listed.Package) !== JSON.stringify(detail.Package),
     history: listed.FirstSeenAt !== detail.FirstSeenAt ||
+      listed.LastChangedAt !== detail.LastChangedAt ||
       listed.DiscoveredAfterBaseline !== detail.DiscoveredAfterBaseline ||
       JSON.stringify(listed.Contact) !== JSON.stringify(detail.Contact),
   };

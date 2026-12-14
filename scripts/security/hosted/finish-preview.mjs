@@ -44,6 +44,23 @@ try {
       await button(job).waitFor();
       assert.equal(await quarter.inputValue(),'');
       assert.equal(await review.count(),role==='Admin'?1:0);
+      if(role==='Admin'){
+        const updated=page.getByRole('button',{name:/^Updated since my review/});
+        const arrivals=page.getByRole('button',{name:/^Since my review/});
+        await updated.click();
+        await button('Last updated').waitFor();
+        await button(team.startsWith('Alder')?'Foundry Court':'Victoria Mills').waitFor();
+        assert.equal(await button(job).count(),0);
+        assert.equal(await button(other).count(),0);
+        assert.equal(await page.getByRole('table').locator('tbody tr').count(),team.startsWith('Alder')?3:1);
+        await arrivals.click();
+        await button(job).waitFor();
+        page.once('dialog',dialog=>dialog.accept());
+        await review.click();
+        await page.getByText(/No new projects since your review/).waitFor();
+        await updated.click();
+        await page.getByText(/No matching projects/).waitFor();
+      }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(failures,[]);
       console.log('PASS',team,role,width,'site finish, drawer, unknown, reset and personal review');

@@ -37,16 +37,22 @@ export async function attachProjectHistory({ db, id }, projects) {
   }
   const index = (records) =>
     Object.fromEntries(records.map((r) => [r.project_id, r]));
-  const sites = await rows(
-    "ccs_projects",
-    "project_id,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition,site_closed",
-    "project_id",
-  );
+  const fields = "project_id,first_seen_at,discovered_after_baseline,marker_email,outreach_disposition,site_closed";
+  // Some staging overlays predate the change timestamp. Keep the existing
+  // contact checks on those schemas, but never substitute last_seen_at.
+  let sites;
+  try {
+    sites = await rows("ccs_projects", fields + ",last_changed_at", "project_id");
+  } catch (error) {
+    if (error?.code !== "42703") throw error;
+    sites = await rows("ccs_projects", fields, "project_id");
+  }
   const history = index(sites);
   for (const project of projects) {
     const meta = history[project.Id];
     if (!meta) throw Error("Project history incomplete");
     project.FirstSeenAt = meta.first_seen_at;
+    project.LastChangedAt = meta.last_changed_at;
     project.DiscoveredAfterBaseline = typeof meta.discovered_after_baseline === 'boolean'
       ? meta.discovered_after_baseline : undefined;
   }

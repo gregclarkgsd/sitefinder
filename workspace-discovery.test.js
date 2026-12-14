@@ -291,7 +291,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam;
+  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
@@ -328,6 +328,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         assert.equal(q.get('user_id'),'eq.'+user);
         return rows([{user_id:user,workspace_imports:{imported_at:cutoff}}]);
       case '/rest/v1/ccs_projects': {
+        if(changeFault==='old' && q.get('select')?.includes('last_changed_at'))
+          return Response.json({code:'42703',message:'Missing column'},{status:400});
         const selection=q.get('project_id');
         // Inactive keys appear only in the complete history read. Reverse
         // the disputed site between tenants sharing the same active IDs.
@@ -335,6 +337,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
           ? [{project_id:team==='Alder'?'\u00a0SiTe0044\t':'43',site_closed:true}] : [];
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
+            last_changed_at:changeFault==='old' ? undefined : changeFault && i===3 ? changeFault :
+              i!==0 ? now : team==='Alder' ? '2026-07-01T22:59:59.123457Z' : cutoff,
             marker_email:'buyer@example.test',
             package:i!==1 ? null : {tenant_id,project_id:'site43',trade:'Decorating',stage:'Tender',
               stage_source:'Fixture',awarded_to:null,quote_status:null,priced_for:null,quote_source:null,
@@ -561,6 +565,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       [{},[2,1,0,3]],
       [{main_contractor_id:tasks[0].main_contractor_id},[2,1,3]],
       [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
+      [{updated_since:'review'},i?[3]:[3,0]],
       [{contact:'contacted'},i?[2]:[1]],
       [{new_since:'yesterday',location:'cam',contractor:team},[2]],
       [{contractor:team,exact_match:true},[]],
@@ -583,6 +588,20 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.new_since,'review');
     assert.equal(morning.reviewed_through,cutoff);
     assert.equal(morning.new_projects.total,2);
+    assert.equal(morning.updated_since_review.total,i?1:2);
+    assert.equal(morning.updated_since_review.examples[0].site_id,'45');
+    assert.equal(morning.updated_since_review.search_projects.updated_since,'review');
+    await api({updated_since:'review',new_since:'7'},400);
+    assert.ok((await search({updated_since:'review',new_since:'7'})).isError);
+    for(changeFault of ['old','2026-06-31T00:00:00Z','2026-05-31T00:00:00Z','2026-07-05T00:00:00Z']){
+      await api({updated_since:'review'},503);
+      assert.ok((await search({updated_since:'review'})).isError);
+      const partial=await brief();
+      assert.equal(partial.updated_since_review,null);
+      assert.equal(partial.new_projects.total,2);
+      assert.equal(partial.contacted.total,morning.contacted.total);
+    }
+    changeFault=undefined;
     assert.equal(morning.new_projects.examples.length,1);
     assert.equal(morning.contacted.examples[0].site_id,i?'44':'43');
     assert.equal(morning.sitefinder_reviews_due.total,2);
@@ -708,6 +727,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok((await briefing({new_since:'review'})).isError);
     assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
     await api({new_since:'review'},503);
+    await api({updated_since:'review'},503);
+    assert.ok((await search({updated_since:'review'})).isError);
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;

@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery } from './src/projectInbox.js';
+import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, updatedAfter } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','7','30','90'];
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact'];
@@ -7,6 +7,7 @@ const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 export const discoveryQuery = z.object({
   new_since:z.enum(discoveryPeriods).optional(),
+  updated_since:z.literal('review').optional(),
   seen_from:z.iso.date().optional(), seen_to:z.iso.date().optional(),
   contractor:name, location:name,
   main_contractor_id:companyIdFilter, client_id:companyIdFilter,
@@ -17,19 +18,22 @@ export const discoveryQuery = z.object({
   related_activity:z.literal('true').optional(),
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
 
-export function discoveryIssue({new_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
+export function discoveryIssue({new_since,updated_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
   if (daily_review && daily_review !== today)
     return 'Daily review date changed. Refresh the briefing before continuing.';
   if ((contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
     return 'Contact history unavailable. Refresh before filtering.';
-  if (new_since !== 'review') return;
+  if (updated_since && new_since) return 'Choose new or updated projects, not both.';
+  if (new_since !== 'review' && !updated_since) return;
+  if (updated_since && coverage.missingChanges)
+    return 'Change dates are incomplete. Cannot confirm updates since review.';
   if (!Number.isFinite(Date.parse(receipt?.reviewedThrough)))
     return 'No personal review available in this workspace. Choose a date range.';
   if (coverage.missingDiscovery)
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({new_since,seen_from,seen_to,contractor,location,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({new_since,updated_since,seen_from,seen_to,contractor,location,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
@@ -42,6 +46,7 @@ export function discoveryFilter({new_since,seen_from,seen_to,contractor,location
     if (action_due_by && !actionDueBy(project,action_due_by)) return false;
     if (related_activity && !related.has(project.Id)) return false;
     if (new_since==='review' && !discoveredAfter(project,receipt?.reviewedThrough)) return false;
+    if (updated_since && !updatedAfter(project,receipt?.reviewedThrough)) return false;
     if (from && !newDiscovery(project)) return false;
     if (!from && !seen_from && !seen_to) return true;
     const day = londonDay(discoveryTime(project));
@@ -50,4 +55,4 @@ export function discoveryFilter({new_since,seen_from,seen_to,contractor,location
   };
 }
 
-export { newestFirst } from './src/projectInbox.js';
+export { newestFirst, latestChangeFirst } from './src/projectInbox.js';

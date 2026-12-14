@@ -98,6 +98,7 @@ export type Project = {
   Client?: string;
   LaId?: string;
   FirstSeenAt?: string;
+  LastChangedAt?: string;
   SiteStartDate?: string;
   SiteEndDate?: string;
   SiteClosed?: boolean | null;
