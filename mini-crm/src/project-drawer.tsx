@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
-import { buyerResearch, callPreparation, contractorId, conversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
+import { buyerResearch, callPreparation, contractorId, checkedConversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -241,7 +241,7 @@ export function ProjectDrawer({
   const identityChanged = changes.contractor || changes.client || changes.site;
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
-  const reference = detail && !refresh && !p.Contact?.referenceConflict && conversationReference(detail.Id);
+  const reference = detail && !refresh && checkedConversationReference(p);
   const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -444,6 +444,9 @@ export function ProjectDrawer({
           </p>
         )}
         {reference && <ConversationLookup reference={reference} />}
+        {detail && !refresh && !reference && !p.Contact?.referenceConflict && (
+          <p className="text-sm muted">Mailbox reference unavailable. Refresh the project history before linking correspondence.</p>
+        )}
         {p.Contact?.label !== "Do not contact" && (
           <p>{p.Contact?.label || "Contact history unavailable"}</p>
         )}

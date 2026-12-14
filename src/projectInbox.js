@@ -326,6 +326,14 @@ export function conversationReference(id) {
   return number ? 'CCS ' + number[1] : null;
 }
 
+// A history outage also hides conflicting aliases on inactive jobs.
+// A well-formed site number alone cannot establish a safe mailbox lookup.
+export function checkedConversationReference(project) {
+  if (missingContactHistory(project) || project.Contact.referenceConflict ||
+      !project.Contact.label || project.Contact.label === 'Check project reference') return null;
+  return conversationReference(project.Id);
+}
+
 // Same ordered research selection in the project register and the agent.
 // Callers supply one authorised feed. Never rank incomplete history as fresh.
 export function rankOpportunities(projects, priorities, period, cutoff, today) {

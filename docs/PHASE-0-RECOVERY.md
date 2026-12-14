@@ -415,7 +415,12 @@ Use a fresh private local socket and fictional data only. No hosted access.
   tokens now encode a fresh UUID as decimal text with collision checks.
   Never send these pseudonyms to CCS. Each SQL caller's visible rows
   feed workspace list/detail and history via simulated PostgREST transport
-  and in-memory MCP search/get. Both calls survived; one Do not contact,
+  and in-memory MCP search/get. The SQL caller's visible membership supplies
+  the workspace ID, name and role for the SDK session. Repeated call cards
+  retain order and holds. Foreign and missing references have no project
+  details or mailbox hints. The split opt-out case also checks an empty
+  register: one preserved block in Alpha, no visible job in Beta even
+  when given the exact Alpha reference. Both normal calls survived; one Do not contact,
   one quote to review, neither a fresh prospect. These are not HTTP,
   hosted Auth, browser or real backup results.
 - [Decision receipt](../scripts/security/staging/check-decisions.sql):

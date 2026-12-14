@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, conversationReference, dailyReviewRows, rankOpportunities,
+  callPreparation, checkedConversationReference, dailyReviewRows, rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -26,9 +26,11 @@ function summary(p, today) {
   };
 }
 
-export function conversationLookup(siteId) {
+export function conversationLookup(project) {
+  const reference = checkedConversationReference(project);
+  if (!reference) return null;
   return {
-    reference: conversationReference(siteId),
+    reference,
     thread_verified: false,
     guidance: 'Manual search only. Confirm the mailbox, job, bidder and scope for each task. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
   };
@@ -57,7 +59,7 @@ export function taskProjectContext(feed, siteIds) {
   const results = siteIds.map(raw => {
     const site_id = raw.replace(/^site/, '');
     const p = byId.get(site_id);
-    if (p?.Contact.referenceConflict)
+    if (p && !checkedConversationReference(p))
       return {matched:false,site_id,reason:'Check project reference'};
     return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
   });
@@ -69,7 +71,7 @@ export function taskProjectContext(feed, siteIds) {
     const firm = contractorId(byId.get(id));
     if (firm) firms.set(firm, []);
   }
-  for (const p of projects) if (!p.Contact.referenceConflict) firms.get(contractorId(p))?.push(p);
+  for (const p of projects) if (checkedConversationReference(p)) firms.get(contractorId(p))?.push(p);
   for (const rows of firms.values()) rows.sort(newestFirst);
   const otherJobs = id => {
     const current = byId.get(id);
@@ -94,7 +96,7 @@ export function taskProjectContext(feed, siteIds) {
     other_jobs_by_site: Object.fromEntries([...linked].map(id => [id,otherJobs(id)])),
     other_jobs_guidance: 'Same CCS main contractor ID in this register only, excluding the current project and disputed references. Null means unavailable. Up to three examples. Activity is on those jobs, not proof of the same buyer, quote recipient or permission to contact. Check CRM history separately.',
     call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
-    conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(id)])),
+    conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(byId.get(id))])),
   };
 }
 

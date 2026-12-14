@@ -5,27 +5,35 @@ import {createInterface} from 'node:readline';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {createSiteFinderMcpServer} from '../../../mcp/sitefinder-mcp.js';
+import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 import {workspaceProjects,workspaceDetail} from '../../../workspace-access.js';
 import {attachProjectHistory} from '../../../workspace-history.js';
 import {matchesContact} from '../../../src/projectInbox.js';
 
 const replay = process.argv.includes('--feed');
+const split = process.argv.includes('--split');
 globalThis.fetch = () => { throw Error('Offline register only'); };
 const views = [];
 for await (const line of createInterface({input:process.stdin})) {
   if (line.startsWith('REGISTER_FIXTURE:')) views.push(JSON.parse(line.slice('REGISTER_FIXTURE:'.length)));
 }
 assert.equal(views.length,2);
-const ids = views.map(v => v.ccs_projects.find(p=>!p.project_id.startsWith('site')).project_id);
+const ids = views.map(v => v.ccs_projects.find(p=>!p.project_id.startsWith('site'))?.project_id);
 assert.notEqual(...ids);
-assert.notEqual(...views.map(v => v.ccs_projects[0].tenant_id));
-for (const [index,view] of views.entries()) {
-  const id = view.ccs_projects[0].tenant_id;
+assert.deepEqual(views.map(v=>v.identity.workspace_name).sort(),['Alpha','Beta']);
+for (const [index,{identity,...view}] of views.entries()) {
+  const id = identity.workspace_id;
+  const alpha=identity.workspace_name==='Alpha';
+  assert.equal(id,'20000000-0000-4000-8000-00000000000'+(alpha?1:2));
+  assert.equal(identity.role,alpha?'admin':'member');
+  const empty=split && !alpha;
+  if (!empty) assert.match(ids[index],/^[1-9]\d*$/);
   const fresh = id.endsWith('1') ? '8001' : '8002';
-  const allowed = replay ? [ids[index],'site7000','site'+fresh] : [ids[index]];
+  const allowed = empty ? [] : replay ? [ids[index],'site7000','site'+fresh] : [ids[index]];
   assert.deepEqual(view.ccs_projects.map(p=>p.project_id).sort(),allowed);
   for (const [table,rows] of Object.entries(view)) {
-    assert.equal(rows.length,table==='ccs_projects' ? allowed.length : table==='outreach_leads' ? 0 : 1);
+    const absent=table==='outreach_leads' || (empty && table!=='outreach_suppressions');
+    assert.equal(rows.length,table==='ccs_projects' ? allowed.length : absent ? 0 : 1);
     for (const row of rows) {
       assert.equal(row.tenant_id,id);
       if (row.project_id && table!=='ccs_projects') assert.equal(row.project_id,ids[index]);
@@ -52,9 +60,10 @@ for (const [index,view] of views.entries()) {
     if (detail) await attachProjectHistory(scope,[detail]);
     return detail;
   };
-  assert.equal(await getProject(ids[1-index]),null);
+  if (ids[1-index]) assert.equal(await getProject(ids[1-index]),null);
   if (replay) assert.equal(await getProject(fresh==='8001'?'8002':'8001'),null);
-  const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects}),getProject}});
+  const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:id,
+    identity:async()=>identity,listProjects:async()=>({workspace:id,projects}),getProject}});
   const agent=new Client({name:'recovery',version:'1'});
   const [left,right]=InMemoryTransport.createLinkedPair();
   try {
@@ -66,7 +75,26 @@ for (const [index,view] of views.entries()) {
       assert.doesNotMatch(result.content[0].text,/example[.]invalid|canary|@example[.]test/);
       return JSON.parse(result.content[0].text);
     }
-    const {projects:[row]}=await call('search_projects',{contact:'contacted'});
+    const session=await openWorkspaceSession(agent,id);
+    assert.deepEqual(session.identity,identity);
+    const own=ids[index], foreign=ids[1-index];
+    const {cards}=await session.taskCards([own,foreign,null,own]);
+    assert.deepEqual(cards.map(card=>card.matched),[!empty,false,false,!empty]);
+    assert.deepEqual(cards[0],cards[3]);
+    assert.doesNotMatch(JSON.stringify(cards),/example[.]invalid|canary|@example[.]test/);
+    for(const card of cards.filter(c=>!c.matched))
+      assert.ok(Object.keys(card).every(key=>['site_id','reason','matched'].includes(key)));
+    const contacted=await call('search_projects',{contact:'contacted'});
+    if (empty) {
+      assert.equal(contacted.total_matches,0);
+      assert.equal((await session.read('search_projects',{})).total_matches,0);
+      continue;
+    }
+    const [row]=contacted.projects;
+    assert.equal(cards[0].project.contact,row.project_contact_history);
+    assert.equal(cards[0].project.needs_review,true);
+    assert.equal(cards[0].manual_reference,'CCS '+own);
+    if(alpha)assert.match(cards[0].checks.checks[0],/contact block/);
     assert.equal(row.site_id,ids[index]);
     assert.equal(row.last_contact.label,'Call logged');
     assert.equal(row.needs_review,true);
@@ -97,5 +125,6 @@ for (const [index,view] of views.entries()) {
     }
   } finally { await agent.close(); await server.close(); }
 }
-console.log(replay ? 'PASS: restored register and MCP retained prior calls; only one new job per contractor' :
+console.log(split ? 'PASS: split opt-out retained; empty contractor has no matching agent cards' :
+  replay ? 'PASS: restored register and MCP retained prior calls; only one new job per contractor' :
   'Restored register and MCP: two isolated projects, prior calls retained, zero new prospects');

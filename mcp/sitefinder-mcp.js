@@ -437,7 +437,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
           call_preparation:callPreparation(detail),
-          conversation_lookup: detail.Contact?.referenceConflict ? null : conversationLookup(detail.Id),
+          conversation_lookup: conversationLookup(detail),
           ...contactSummary(detail),
           ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,

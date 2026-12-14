@@ -5,7 +5,7 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { callPreparation, conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
+import { callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
@@ -74,6 +74,10 @@ test('shortlists preserve review precision, missing evidence and manual search b
   assert.equal(read([newer],[{trade:'Metalwork'}]),null);
   assert.equal(read([newer],[{location:'lambeth'}])[0].matched_on.location,'Lambeth');
   assert.equal(conversationReference(site.Id),'CCS 43');
+  assert.equal(checkedConversationReference(site),'CCS 43');
+  for(const Contact of [undefined,{}, {label:'History unavailable'},
+    {label:'Check project reference'}, {label:'Do not contact',referenceConflict:true}])
+    assert.equal(checkedConversationReference({...site,Contact}),null);
   assert.equal(conversationReference('44'),'CCS 44');
   for(const id of ['0044','site42?subject=bid','mailto:test@example.test',null])
     assert.equal(conversationReference(id),null);
@@ -540,9 +544,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(project.project_contact_history,label);
       assert.equal(project.call_preparation.external_history,'not_checked');
       assert.equal(project.call_preparation.checks.some(check=>check.includes('other job')),label==='Check other job');
-      if (label==='History unavailable') assert.match(project.call_preparation.checks[0],/hold/);
-      assert.equal(project.conversation_lookup.reference,'CCS '+site_id.replace(/^site/,''));
-      assert.equal(project.conversation_lookup.thread_verified,false);
+      if (label==='History unavailable') {
+        assert.match(project.call_preparation.checks[0],/hold/);
+        assert.equal(project.conversation_lookup,null);
+      } else {
+        assert.equal(project.conversation_lookup.reference,'CCS '+site_id.replace(/^site/,''));
+        assert.equal(project.conversation_lookup.thread_verified,false);
+      }
       assert.equal(project.needs_review,review);
       assert.equal(project.contact_logged,logged);
       assert.equal(project.next_action,null);
@@ -711,6 +719,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok(JSON.parse((await search({})).content[0].text).projects.every(p=>p.outreach_pending===null));
     await api(checks,503,withPackages);
     await open('42','History unavailable',true,null);
+    disputedTeam=id;
+    await open(disputed,'History unavailable',true,null);
+    disputedTeam=undefined;
     await api({contact:'new_uncontacted'},503);
     await api({daily_review:daily.daily_review},503);
     assert.ok((await search(daily)).isError);

@@ -81,7 +81,8 @@ to contact anyone.
    reason to verify the buyer, not proof that our quote was lost.
    If the reason is `Check project reference`, keep the original task,
    stop the lookup and ask the team to check both source records. Do not
-   remove leading zeroes or try another spelling. A disputed detail has
+   remove leading zeroes or try another spelling. A disputed detail or
+   unavailable project history returns
    `conversation_lookup: null`; never manufacture a replacement reference.
    For each matched `results` row, look up its normalised `site_id` in
    `call_preparation_by_site`. Repeated tasks share the site checks only;

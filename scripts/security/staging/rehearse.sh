@@ -161,6 +161,8 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   "${restore[@]}" -f "$stage/check-interruption.sql"
   "${restore[@]}" -At -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js"
   "${restore[@]}" -f "$stage/check-interruption.sql"
+  "${restore[@]}" -At -v split_optout=1 -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js" --split
+  "${restore[@]}" -f "$stage/check-interruption.sql"
 fi
 result=$("${restore[@]}" -v unknown_owner=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: disputed ownership preserved'* ]] || exit 1

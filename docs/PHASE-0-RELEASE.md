@@ -11,6 +11,22 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:40 UTC · Unavailable history and restored cards (local)
+
+Reproduced a manual correspondence reference on an MCP detail while the
+history read was unavailable. That read also checks for competing project
+references. The drawer and agent now withhold the lookup until the check
+succeeds. A valid exact reference for manual review cannot lift an opt-out.
+
+Node 22: `npm test` 217 passed, standard workspace build passed (chunk
+warning), `node scripts/security/hosted/release-session.mjs` passed for both
+teams. `bash scripts/security/hosted/offline.sh` passed, including restored
+membership and call cards before and after feed replay, split ownership
+with an empty register, worker queue and disposal. See [recovery scope](PHASE-0-RECOVERY.md#recovery-under-load-and-lost-confirmation--13-december-1955-utc).
+Synthetic SQL credentials and in-memory MCP only for recovery. No new
+hosted writes or browser acceptance. PR #25 green at 6144910, Render still
+b8466eb. **Production HOLD.**
+
 ## 14 December 2026 · 20:36 UTC · Shared buyer pending; SDK cards local
 
 Temporary install and removal passed inside a rollback. The subsequent

@@ -351,6 +351,9 @@ from transfer group by rollup(kind) order by kind;
 \if :{?split_optout}
   \set expected_hold 'unresolved opt-out'
   \ir transfer-held-project.sql
+  \if :{?emit_register}
+    \ir transfer-register.sql
+  \endif
   rollback;
   \echo HOLD: split opt-out withheld without sharing the suppression
   \q
