@@ -11,7 +11,36 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
-## 14 December 2026 · candidate for synthetic staging only
+## 14 December 2026 · 17:33 UTC · Render staging verified
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) 4/4 green on
+`9f70357f99ca86f81bbbbf66d7b5ba1067a953bf` (codex/project-register).
+[Manual Render staging deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg2druk1f9s73cehh90)
+replaced f7964a2. Workspace ready at that SHA before/after comparing all
+eight standard UI responses to the archived build (SHA-256, bytes, no-store,
+nosniff) and still pinned after cleanup. Not a merge or production release.
+
+- Hosted operator at 268b836: `node scripts/security/hosted/operator.mjs render-ui 9f70357f99ca86f81bbbbf66d7b5ba1067a953bf --catchup --files`
+  exited 0. Both admins and the viewer selecting each contractor passed
+  API/MCP, Chromium, notes, research (23 rows per team), recovery and private
+  file checks. Idle baseline restored.
+- Rehearsed install and removal of shared-buyers.sql in a rolled-back
+  transaction, then installed on idle synthetic staging (8 projects, 4 leads).
+  Same command with `--shared-buyers` exited 0. API, MCP, drawer and shortlist:
+  Alder held 43, 44 new; Birch held 44, 43 new, for both roles.
+- With zero sessions, active workers or open runs, removed only the six
+  temporary sites and four history rows using the unchanged fixture guard
+  with install=false. Independent Supabase read: 5 identities, 4 intended
+  memberships, 2 tenants, 2 projects, 2 files; zero temporary rows, leads,
+  sessions, active workers, open runs, public buckets or public tables missing RLS.
+
+**Synthetic staging PASS; production HOLD.** Not a new expiry or worker
+rehearsal. Production history attribution, authorised masked recovery,
+ledger and runtime reconciliation, service access and rollback sign-off
+remain separate. No live mail, CRM, outreach or onboarding. Local call
+preparation and subsequent features are not included in this deployment.
+
+## 14 December 2026 · earlier candidate for synthetic staging only
 
 **Decision: production HOLD.** At the time of the check, PR #25's four
 green checks and the Render staging health response were for f7964a2,
