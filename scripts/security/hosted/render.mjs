@@ -96,14 +96,20 @@ async function timedVisit({ login, probe, verify, logout }) {
 }
 
 const staging = stageURL("ezkqrrufvstfvbtrdjao");
-const get = (path, init = {}) =>
-  fetch(base + path, {
+const readerFor = origin => (path, init = {}) =>
+  fetch(origin + path, {
     ...init,
     redirect: "error",
     signal: AbortSignal.timeout(75000),
   });
 
-export async function verifyTarget({ url, key, revision, files = false }) {
+const get = readerFor(base);
+
+export function verifyTarget(options) {
+  return verifyService(options, get);
+}
+
+async function verifyService({ url, key, revision, files = false }, get) {
   assert.equal(url, staging);
   assert.match(revision, /^[a-f0-9]{40}$/);
   const status = await (await get("/health")).json();
@@ -126,7 +132,25 @@ export async function verifyTarget({ url, key, revision, files = false }) {
   return config.stagingCatchup === true;
 }
 
-export async function visit({
+export function visit(options) {
+  return exercise(options, get, "Render");
+}
+
+export async function visitCandidate({ ref, key, accounts, teams, revision }) {
+  const { startCandidate } = await import("./local-api.mjs");
+  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true};
+  const local = await startCandidate(ref, key, revision);
+  try {
+    assert.match(local.base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const read = readerFor(local.base);
+    assert.equal(await verifyService(options, read), true);
+    await exercise(options, read, "Loopback + hosted staging");
+  } finally {
+    await new Promise(resolve => local.server.close(resolve));
+  }
+}
+
+async function exercise({
   url,
   key,
   accounts,
@@ -136,7 +160,7 @@ export async function visit({
   expiry = false,
   buyers = false,
   revision,
-}) {
+}, get, target) {
   assert.equal(url, staging);
   assert.equal(accounts.length, 3);
   const verify = async () =>
@@ -154,6 +178,10 @@ export async function visit({
     // The fixed synthetic jobs age out of relative windows. Verify access
     // independently of the day this walkthrough happens to run.
     params: { name: "search_projects", arguments: { limit: 5 } },
+  });
+  const detailRpc = JSON.stringify({
+    jsonrpc: "2.0", id: 2, method: "tools/call",
+    params: { name: "get_project", arguments: {site_id: "42"} },
   });
   const client = (accessToken) =>
     createClient(url, key, {
@@ -214,7 +242,7 @@ export async function visit({
           active ? selected.map(t => [teams[t],["Tender","Live"][t]]).sort() : []);
       }
     }
-    if (expiry) {
+    if (expiry || catchup) {
       // Never let the SDK silently substitute a refreshed token for this read.
       const reader = client(async () => session.access_token);
       const rows = await reader.from("ccs_projects").select("tenant_id");
@@ -222,7 +250,7 @@ export async function visit({
         assert.equal(rows.status, 200);
         assert.deepEqual(
           rows.data.map((r) => r.tenant_id).sort(),
-          selected.map((t) => teams[t]),
+          selected.flatMap((t) => Array(buyers ? 4 : 1).fill(teams[t])),
         );
       } else {
         if (rows.status === 401) assert.equal(rows.data, null);
@@ -238,7 +266,8 @@ export async function visit({
         if (catchup) await request(t, "/api/projects?quote_review=all", [401, 403]);
         if (catchup) await request(t, "/api/projects?quote_award=different", [401, 403]);
         if (files) await request(t, "/api/workspace/file", [401, 403]);
-        if (expiry) {
+        if (expiry || catchup) {
+          await request(t, "/mcp", [401, 403], detailRpc);
           for (const path of [
             "/api/projects/42",
             "/api/workspace/access",
@@ -256,6 +285,8 @@ export async function visit({
     if (catchup) await request(denied, "/api/projects?quote_review=all", 403);
     if (catchup) await request(denied, "/api/projects?quote_award=different", 403);
     await request(denied, "/mcp", 403);
+    await request(denied, "/mcp", 403, detailRpc);
+    await request(denied, "/api/projects/42", 403);
     if (files) await request(denied, "/api/workspace/file", 403);
     for (const t of selected) {
       if (expiry)
@@ -308,7 +339,10 @@ export async function visit({
         assert.equal(item.awarded_to, t ? "Fenbrook Build" : null);
         assert.equal(item.priced_for, t ? "Hillmere Projects" : null);
         assert.equal(item.trade_start_quarter, t ? start : null);
-        assert.deepEqual((await request(t,"/api/projects/42")).Package,item);
+        const detail = await request(t,"/api/projects/42");
+        assert.deepEqual(detail.Package,item);
+        assert.deepEqual(detail.Contact,feed.projects[0].Contact);
+        assert.equal(detail.Name,names[t]);
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
         await request(t,"/api/projects?buyer_research=invalid",400);
         await request(t,"/api/projects?quote_award=lost",400);
@@ -397,8 +431,21 @@ export async function visit({
         result.projects.map((p) => [p.project_name, p.project_contact_history]),
         [[names[t], labels[t]]],
       );
+      if (catchup) {
+        const reply = await request(t,"/mcp",200,detailRpc);
+        const detail = JSON.parse(reply.result.content[0].text);
+        const listed = result.projects[0];
+        assert.equal(detail.site_id, "42");
+        assert.equal(detail.package_hold, t ? "Check the winning contractor and buyer before drafting." : null);
+        assert.equal(detail.quote_review?.award_comparison, t ? "different" : undefined);
+        assert.equal(detail.contact_logged, t === 1);
+        for (const field of ["project_name","buyer_research","package_hold","quote_review",
+          "project_contact_history","last_contact","next_action","package_evidence"]) {
+          assert.deepEqual(detail[field], listed[field], field);
+        }
+      }
       console.log(
-        "PASS Render:",
+        "PASS " + target + ":",
         feed.role,
         names[t],
         labels[t],

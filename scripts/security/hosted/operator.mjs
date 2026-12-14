@@ -24,6 +24,12 @@ async function launch(mode){
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const pairing=mode==='pairing-fixture';
+  const candidate=mode==='candidate';
+  if(candidate){
+    const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+    insist(process.argv.length===4 && /^[a-f0-9]{40}$/.test(direction));
+    insist(git('rev-parse','HEAD')===direction && !git('status','--porcelain','-uall'));
+  }
   const rendered=mode==='render' || viewer || browserOnRender;
   const revision=rendered && process.argv[3];
   const flags=process.argv.slice(4);
@@ -36,8 +42,8 @@ async function launch(mode){
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
-    process.argv.length===3 || reconnect || (mode==='workspace' && history && process.argv.length===4));
-  insist(['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture'].includes(mode));
+    process.argv.length===3 || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
+  insist(['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
   if(mode==='workspace' || browserOnRender || reconnect || pairing){
     const {accessSync}=await import('node:fs');
     if(!browserOnRender && !deployedCheck) accessSync(new URL('../../../mini-crm/dist/index.html',import.meta.url));
@@ -142,7 +148,7 @@ async function launch(mode){
     }
     return;
   }
-  const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs'}[mode];
+  const file={check:'verify.mjs',browser:'browser.mjs',workspace:'workspace-host.mjs','render-ui':'workspace-host.mjs',candidate:'candidate.mjs'}[mode];
   const env={PATH:process.env.PATH};
   if(mode==='workspace'||browserOnRender||reconnect) for(const k of ['NODE_PATH','SF_TEST_CHROMIUM','HOME'])env[k]=process.env[k];
   const child=fork('scripts/security/hosted/'+file,[],{env,stdio:['pipe','inherit','inherit','ipc']});
@@ -161,7 +167,9 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,buyers,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined})+'\n');
+  const input=candidate ? {ref,key,accounts,teams,revision:direction} :
+    {ref,key,accounts,history,catchup,files,buyers,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
+  child.stdin.end(JSON.stringify(input)+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});

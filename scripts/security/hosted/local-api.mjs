@@ -7,6 +7,12 @@ export async function startApi(ref,key,setup,workspaceUI=false,history=false) {
   return listen(stageURL(ref),key,setup,true,workspaceUI,history);
 }
 
+// Run the read-only register against the two hosted fixtures, never a Render URL.
+export function startCandidate(ref,key,revision) {
+  if (!/^[a-f0-9]{40}$/.test(revision)) throw Error('Expected candidate SHA');
+  return listen(stageURL(ref),key,undefined,true,true,true,revision);
+}
+
 // No hosted project selector, privileged credentials or file bridge.
 export function startExpiryApi(key,history=false) {
   return listen('http://127.0.0.1:57981',key,undefined,false,false,history);
@@ -29,7 +35,7 @@ export async function loadRoutes(settings) {
   }
 }
 
-async function listen(url,key,setup,files,workspaceUI=false,history=false) {
+async function listen(url,key,setup,files,workspaceUI=false,history=false,revision) {
   let server;
   // Use the same route stack as production, bound to loopback only.
   try {
@@ -44,6 +50,10 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false) {
       SITEFINDER_WORKSPACE_UI:'enabled',SITEFINDER_LOOPBACK:'enabled',SITEFINDER_URL:'http://127.0.0.1:'+port
     });
     if(history)settings.SITEFINDER_WORKSPACE_HISTORY='enabled';
+    if(revision) Object.assign(settings,{
+      SITEFINDER_STAGING_REVISION:revision,SITEFINDER_WORKSPACE_IMPORTS:'enabled',
+      SITEFINDER_STAGING_CATCHUP:'read-only'
+    });
     if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
     if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
     const app=await loadRoutes(settings);

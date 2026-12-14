@@ -465,6 +465,19 @@ or Auth sessions, four human memberships and no storage policies. Do not run
 concurrent checks. Operator requires an authorised Supabase CLI session on
 a private machine. Never print credentials or put them in files or arguments.
 
+**Before Render, optional hosted-data check:** with the same idle preflight
+and authorisation to rotate the three human fixture passwords, use
+`node scripts/security/hosted/operator.mjs candidate <full-clean-HEAD-sha>`
+from the repository root, after building the standard workspace bundle.
+The app runs on a random loopback port; Auth, the database and the two
+operator-bridged private files are hosted on synthetic staging. The signed-in
+reads compare project 42 in the list, API detail, MCP search and get_project
+for both admins and both viewer selections, including the award mismatch,
+contact and quote review. Verify denial after logout and the idle counts
+again. Use only with the normal two-project baseline. This does not exercise
+the browser, Render deploy, Edge file bridge, timed expiry or extra buyer
+fixtures. Repeat render-ui on the deployed revision separately.
+
 **New compiled UI, separate approval required:** build with `npm run build:workspace`
 and use trusted Playwright and Chromium paths as above. After the preflight
 and explicit permission to rotate just the three human test passwords, run
