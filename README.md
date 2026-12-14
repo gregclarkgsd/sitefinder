@@ -53,6 +53,18 @@ use this window. Other lists include older active jobs. Each list has a
 total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue. Lists overlap; never add the totals.
 
+For a separate research shortlist, pass optional `priorities` to
+`get_bd_brief`, e.g. `[{"main_contractor_id":"42","location":"North"},{"client_id":"17"}]`
+(fictional; also include the verified workspace ID). Supply only preferences
+confirmed for this workspace, not guessed account IDs or CRM identifiers.
+Rules can also match `main_contract_stage` (tender/live) and recorded package
+`trade`. Fields within a rule must all match; first matching rule wins,
+then newest first. `new_business_shortlist` is a subset of
+`new_without_contact` ranked before limiting; show the evidence in `matched_on`.
+Null means required package data unavailable. No rules means no shortlist,
+not a claim that the latest jobs are the best. Preferences are per request.
+Cross-check external commitments and ownership before proposing contact.
+
 `quote_award_checks` covers open returned quotes where the main award
 names someone other than the recipient, even on older or held jobs.
 It is null when package evidence is unavailable. Check `quote_status`

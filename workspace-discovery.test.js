@@ -7,6 +7,53 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
+test('brief ranks all eligible jobs by explicit priorities without changing the chronological list',async t=>{
+  const workspace='20000000-0000-4000-8000-000000000001';
+  const now=Date.now();
+  const rows=Array.from({length:8},(_,i)=>({
+    Id:'site'+(i+1),Name:'Test job '+i,LaId:'North',ClientId:3,MainContractorId:i?7:3,
+    FirstSeenAt:new Date(now-(i+1)*60000).toISOString(),DiscoveredAfterBaseline:true,
+    SiteClosed:false,SiteDetailsCheckedAt:new Date(now).toISOString(),
+    Contact:{group:'none',label:'No contact logged'},
+    Package:{stage:i===2?'Tender':'Live',trade:'Steelwork'},
+  }));
+  rows[3].Contact.group='queued';
+  rows[4].Contact.next={at:new Date(now).toISOString()};
+  rows[5].Package.quote_status='Returned';
+  rows[6].Package.check_contractor=true;
+  rows[7].Contact={group:'review',label:'Do not contact'};
+  const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,
+    listProjects:async()=>({workspace,projects:rows,lastImport:{capturedAt:new Date(now).toISOString()}})}});
+  const agent=new Client({name:'shortlist',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  t.after(async()=>{await agent.close();await server.close()});
+  await server.connect(right);
+  await agent.connect(left);
+  const priorities=[{main_contractor_id:'7',trade:'steelwork',main_contract_stage:'tender'},
+    {main_contractor_id:'7'},{client_id:'3',location:'north'}];
+  const call=args=>agent.callTool({name:'get_bd_brief',arguments:{expected_workspace_id:workspace,...args}});
+  const read=async args=>{
+    const response=await call(args);
+    assert.ok(!response.isError,response.content[0].text);
+    return JSON.parse(response.content[0].text);
+  };
+  const limited=await read({priorities,limit:1});
+  assert.equal(limited.new_without_contact.examples[0].site_id,'1');
+  assert.equal(limited.new_business_shortlist.total,3);
+  assert.deepEqual(limited.new_business_shortlist.examples.map(p=>p.site_id),['3']);
+  assert.deepEqual(limited.new_business_shortlist.examples[0].matched_on,{...priorities[0],trade:'Steelwork'});
+  const ranked=async priorities=>(await read({priorities})).new_business_shortlist.examples.map(p=>p.site_id);
+  assert.deepEqual(await ranked(priorities),['3','2','1']);
+  assert.deepEqual(await ranked([...priorities].reverse()),['1','2','3']);
+  assert.deepEqual(await ranked([{main_contractor_id:'3'}]),['1']);
+  assert.deepEqual(await ranked([{location:'Nor'}]),[]);
+  assert.equal((await read({})).new_business_shortlist,undefined);
+  for(const rule of [{},{location:' '},{company:'guess'},{client_id:'03'}])
+    assert.ok((await call({priorities:[rule]})).isError);
+  delete rows[0].Package;
+  assert.equal((await read({priorities})).new_business_shortlist,null);
+});
+
 test('opening a job requires fresh client, site, programme and activity evidence before drafting',()=>{
   for (const team of ['Alder','Birch']) {
     const listed={Name:team+' Yard',Client:'Example Client',ClientId:10,MainContractor:team,MainContractorId:'2',
@@ -347,6 +394,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
     assert.equal(first.projects[0].site_id,'45');
     withTasks=false;
+    const priorities=[{main_contractor_id:'1',location:'Camden'}];
+    const ranked=await brief({priorities});
+    assert.deepEqual(ranked.new_business_shortlist.examples.map(p=>p.project),[team+(i?1:2)]);
     assert.deepEqual((await brief()).new_without_contact.examples.map(p=>p.site_id),[i?'43':'44']);
     for(const args of [{buyer_research:'needs_check'},{main_contractor_id:'01'},{client_id:'0'},
         {client_id:' 2'},{main_contractor_id:'unknown'}]){
@@ -394,7 +444,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       const linked=await taskContext();
       assert.equal(linked[0].needs_review,heldHere);
       if (heldHere) assert.equal(linked[0].contact,'Check other job');
-      const summary=await brief();
+      const summary=await brief({priorities});
+      assert.equal(summary.new_business_shortlist.total,heldHere?0:1);
       assert.equal(summary.review.total,heldHere?4:0);
       assert.equal(summary.other_job.total,heldHere?4:0);
       assert.equal(summary.do_not_contact.total,0);

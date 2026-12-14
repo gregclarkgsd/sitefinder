@@ -59,6 +59,27 @@ their own review marker deliberately, never by opening the page.
    Make retries idempotent. No template can waive isolation or contact holds.
    External writes and sends require separately enabled, authorised actions.
 
+## Acceptance cases for the briefing and follow-ups
+
+These are product requirements, not live integrations. Keep source assertions
+with timestamps and provenance; never silently pick the newest stage.
+
+| Evidence | What the briefing should show | What must not happen |
+| --- | --- | --- |
+| Expected appointment, future re-tender and a later agreed callback | Award pending; watch for revised documents, preserve the later callback | Promote to won, chase early or create two call tasks |
+| Recipient acknowledges the price and expects news next year | Received, outcome unknown; suggest an internal review if undated | Treat it as no reply, a win, or a precise appointment |
+| CRM says won but current conversation disputes it | Flag which award is disputed, preserve both sources and callback window | Automatically change stage, close, launch follow-ups or erase a promise |
+| Colleague handling buyer, address bounced, or person has left | Show the relevant hold and route a check to the owner | Chase via an alternative channel to bypass the hold |
+
+For a call card, separate verified direct contact details from site details,
+show price and submission date, dated attempts, outcomes and open questions.
+Group other jobs by verified person, not employer alone. Show company-wide
+pricing separately. A transcript retry must not duplicate activity or tasks.
+
+Automate identifying due work first. Require confirmation before campaign
+creation, independently of approval to launch. Preparing a draft or selecting
+a template is not authorisation to send. Do not close on silence.
+
 ## Acceptance walkthroughs
 
 Run these independently, then switch workspaces as the same user. No priorities,

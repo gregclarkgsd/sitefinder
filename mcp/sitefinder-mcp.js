@@ -194,6 +194,14 @@ export function createSiteFinderMcpServer(options = {}) {
     inputSchema: {
       expected_workspace_id: expectedWorkspace,
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
+      priorities: z.array(z.strictObject({
+        main_contractor_id: companyIdFilter,
+        client_id: companyIdFilter,
+        location: z.string().trim().min(1).max(200).optional(),
+        main_contract_stage: z.enum(['tender','live']).optional(),
+        trade: z.string().trim().min(1).max(120).optional(),
+      }).refine(rule=>Object.keys(rule).length>0,'Choose at least one priority criterion.'))
+        .min(1).max(50).optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
       limit: z.number().int().min(1).max(10).default(5).describe('Maximum examples per list; totals cover all matches.'),
     },
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
