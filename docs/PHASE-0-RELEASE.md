@@ -27,6 +27,15 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · recovery to repeat import
+
+Offline only: corrected a held job's missing contractor exclusion and
+checked exclusions against source decisions even after ownership is
+cleared. Two mismatched reviews with unchanged totals stopped and
+rolled back. With corrected reviews, the register and MCP returned
+one genuinely new synthetic job per contractor and retained prior calls.
+See [recovery evidence](PHASE-0-RECOVERY.md). No production data accessed.
+
 ## 14 December 2026 · offline buyer history recovery
 
 The [recovery rehearsal](PHASE-0-RECOVERY.md#buyer-history-on-another-project--14-december)

@@ -10,11 +10,24 @@ insert into source_scope
   select k,true,false from unnest(array['one','wrong-actor','future-call','no-rights',
     'mail-pending','wrong-caller','mail-only','optout-pending','unsubscribe-source',
     'unsubscribe-lead','unsubscribe-marker','45','47','48','orphan']) k
-  union all select k,false,true from unnest(array['two','unverified','wrong-task',
+  union all select k,false,true from unnest(array['two','unverified',
     'wrong-assignee','unknown-caller','46','49']) k
-  union all select k,true,true from unnest(array['unknown','conflicting','42','43','44']) k;
+  -- Preserve Birch's existing exclusion. The reviewed project decision
+  -- also names Alder, despite the task referring to the other team.
+  union all select k,true,true from unnest(array['unknown','conflicting','wrong-task','42','43','44']) k;
 \if :{?missing_review}
   delete from pg_temp.source_scope where original='orphan';
+\endif
+\if :{?wrong_hold_scope}
+  -- Both source decisions are known but neither job is published.
+  -- Swap the exclusions before sealing, preserving both totals.
+  update pg_temp.source_scope set alder=birch,birch=alder
+    where original in ('mail-pending','wrong-assignee');
+\endif
+\if :{?narrow_unknown_scope}
+  -- The unknown site has no candidate owner. An extra exclusion on
+  -- another site cannot compensate for leaving it out of Alder's review.
+  update pg_temp.source_scope set alder=not alder where original in ('unknown','wrong-assignee');
 \endif
 
 -- A feed alias must have the same synthetic number even when the recovery

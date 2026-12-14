@@ -102,7 +102,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   fi
   [[ "$failure" == *'History link mismatch'* ]] || exit 1
   echo 'Inconsistent reply and project rejected at source'
-  for fault in missing_review swap_mapping missing_history_signal; do
+  for fault in missing_review swap_mapping missing_history_signal wrong_hold_scope narrow_unknown_scope; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1
     fi
@@ -110,6 +110,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
       missing_review) expected='Missing or extraneous exclusion review' ;;
       swap_mapping) expected='Recovery mapping changed' ;;
       missing_history_signal) expected='Requires isolated blank restore and fresh batch' ;;
+      wrong_hold_scope|narrow_unknown_scope) expected='Incomplete or incompatible recovery scope' ;;
     esac
     [[ "$failure" == *"$expected"* ]] || { echo "$failure" >&2; exit 1; }
     "${restore[@]}" -f "$stage/check-interruption.sql"

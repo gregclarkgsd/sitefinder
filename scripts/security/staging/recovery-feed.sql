@@ -32,9 +32,20 @@ do $$ begin
         where r.project is null or refs.project_id is null)
     or exists(select from pg_temp.feed_review group by site having
       count(*)>1 and not bool_and(alder and birch))
-    or exists(select from pg_temp.transfer x join pg_temp.feed_review r on r.project=x.project_id
-      join public.tenants t on t.id=x.ownership
-      where not case t.slug when 'alpha' then r.alder when 'beta' then r.birch else false end)
+    -- A quarantine clears ownership, not the original candidate scopes.
+    -- Check every decision (even a veto) and every actual destination.
+    -- Without a mapped decision, both fictional teams must exclude the
+    -- site. Never silently add a hold to another contractor's list.
+    or exists(with candidates as (
+        select project_id,tenant_id from pg_temp.decisions
+        union select project_id,ownership from pg_temp.transfer
+          where project_id is not null and ownership is not null
+      )
+      select from pg_temp.feed_review r
+      left join candidates c on c.project_id=r.project
+      left join public.tenants t on t.id=c.tenant_id
+      where not case t.slug when 'alpha' then r.alder when 'beta' then r.birch
+        else r.alder and r.birch end)
     then raise exception 'Incomplete or incompatible recovery scope'; end if;
 end $$;
 insert into sitefinder_authz.ccs_licences
@@ -60,7 +71,7 @@ set session authorization sf_alder_import;
 \set delta :alder_delta
 \set team '20000000-0000-4000-8000-000000000001'
 \set fresh '8001'
-\set expected 20
+\set expected 21
 \ir recovery-delta.sql
 reset session authorization;
 set session authorization sf_birch_import;

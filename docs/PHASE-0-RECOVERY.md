@@ -114,10 +114,21 @@ rehearsal the [source review](../scripts/security/staging/recovery-scope.sql)
 covers every project reference in the masked snapshot and decisions, even
 a note without a parent. The 30 references reduce to 27 fictional site
 numbers after alias matching. Synthetic reviewers explicitly excluded
-20 for Alder and 12 for Birch (five overlap). A hold is **not** an
+21 for Alder and 12 for Birch (six overlap). A hold is **not** an
 ownership grant. Neither tenant gets another's contacts or opt-out list.
 Every legacy site stays excluded for its reviewed scope, including the
 two restored records pending territory and identity reconciliation.
+
+14 December correction: validation previously skipped projects with
+cleared ownership. The fictional wrong-task record named Alder in the
+source review but had only a Birch exclusion. Keep that exclusion and
+also cover Alder. Check the exclusions against each source decision
+and destination, not the assignee. Where the source cannot be mapped,
+require explicit exclusion from both fictional scopes. Never infer
+access from an exclusion or automatically pool independent tenants.
+Both a pre-seal swap of held projects and a narrowed unknown site
+preserve the totals but must stop the handoff before import. The previous
+check accepted the swap. Both now abort and roll back independently.
 
 The [handoff](../scripts/security/staging/recovery-feed.sql) checks the
 snapshot mapping and compares all references, then binds the independent
