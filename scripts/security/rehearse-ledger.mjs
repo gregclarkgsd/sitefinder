@@ -75,10 +75,10 @@ try {
     from unnest(array['${original.join("','")}']) v;
     create schema fixture;
     create table fixture.original as table supabase_migrations.schema_migrations;`);
-  const comparison = `select not exists(
-    (table fixture.original except all table supabase_migrations.schema_migrations)
-    union all (table supabase_migrations.schema_migrations except all table fixture.original))`;
-  const originalMatches = db => sql(comparison,db);
+  const matches = reference => `select not exists(
+    (table fixture.${reference} except all table supabase_migrations.schema_migrations)
+    union all (table supabase_migrations.schema_migrations except all table fixture.${reference}))`;
+  const originalMatches = db => sql(matches('original'),db);
   const add = () => migration('repair','--status','applied',...repaired.map(version));
   const revert = versions => migration('repair','--status','reverted',...versions);
   const stage = join(root,'scripts/security/staging');
@@ -131,15 +131,19 @@ try {
   add();
   verify('intermediate');
   revert(Object.keys(EXPECTED_REMOTE_TO_LOCAL));
+  sql('create table fixture.reviewed as table supabase_migrations.schema_migrations');
   verify('after');
   // Only inside this new disposable cluster. Never take an external dump
   // or substitute this fixture for a production incident procedure.
   const restoreLedger = rows => sql(`begin;
     lock table supabase_migrations.schema_migrations in access exclusive mode;
+    do $$ begin
+      if not (${matches('reviewed')}) then raise exception 'Ledger changed since review'; end if;
+    end $$;
     delete from supabase_migrations.schema_migrations;
     ${rows}
     do $$ begin
-      if not (${comparison}) then raise exception 'Incomplete ledger restore'; end if;
+      if not (${matches('original')}) then raise exception 'Incomplete ledger restore'; end if;
     end $$;
     commit;`);
   // A valid COPY missing a row must fail before commit, even though
@@ -148,6 +152,23 @@ try {
   assert.notEqual(incomplete,restore);
   const snapshot = 'select row_to_json(m) from supabase_migrations.schema_migrations m order by version';
   const after = sql(snapshot);
+  // Another connection edits history after the last approved snapshot.
+  // Version lists and even row counts are unchanged in the first case.
+  for (const change of [
+    "update supabase_migrations.schema_migrations set statements=array['select 99;'] where version='20260816111759'",
+    "insert into supabase_migrations.schema_migrations values ('20991231000000','later',array['select 1;'])",
+  ]) {
+    sql(change);
+    const changed = sql(snapshot);
+    assert.notEqual(changed,after);
+    assert.throws(()=>restoreLedger(restore),/Ledger changed since review/);
+    assert.equal(sql(snapshot),changed,'Unexpected ledger update was lost');
+    sql(`delete from supabase_migrations.schema_migrations where version='20991231000000';
+         update supabase_migrations.schema_migrations m set statements=r.statements
+           from fixture.reviewed r where m.version=r.version and m.version='20260816111759';`);
+    assert.equal(sql(snapshot),after);
+  }
+  console.log('PASS post-review statement change and new migration preserved');
   assert.throws(()=>restoreLedger(incomplete),/Incomplete ledger restore/);
   assert.equal(sql(snapshot),after,'Failed recovery did not roll back');
   console.log('PASS incomplete recovery rejected; repaired ledger unchanged');

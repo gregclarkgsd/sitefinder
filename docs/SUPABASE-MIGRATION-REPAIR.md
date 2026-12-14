@@ -156,7 +156,7 @@ The real CLI produced these results on a fictional ledger:
 | Path | Checked ledger rows | Recovery evidence |
 | --- | --- | --- |
 | Stop after adding the 21 versions | 29 → 50 → 29 | Reverting only the additions restored every original row. |
-| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | A 28-row restore failed before commit, leaving all 30 repaired rows intact. Restoring ledger data from the archive in one transaction matched the original in both directions. |
+| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | A later edit to an existing statement array and a newly committed version each stopped recovery without losing that change. A 28-row restore also failed before commit. Only the reviewed state plus a complete archive restored the original ledger. |
 
 The local bootstrap executes 29 frozen files, skipping the nightly pg_cron /
 pg_net installer. No jobs are installed. A trigger queues a fictional new
@@ -220,7 +220,9 @@ node scripts/verify-supabase-migration-drift.mjs \
 If phase 1 or this guard fails, do not assume the CLI exit status proves whether
 the server committed. Capture a fresh migration-list snapshot immediately:
 
-- If the `before` guard passes, the original ledger is intact.
+- If the `before` guard passes, the original **version list** matches.
+  Confirm names and statement arrays against the protected original export
+  before calling it intact. Stop on any discrepancy.
 - If the `intermediate` guard passes, either continue after review or restore
   the original state with the exact recovery command below.
 - If neither guard passes, stop all ledger commands and begin incident review.
@@ -249,7 +251,8 @@ schema SQL, stop. That is outside this repair.
 
 If the phase-2 command returns an error or loses its connection, recapture the
 ledger before doing anything else. If the `after` guard passes, the server
-committed and the repair is complete despite the client-side failure. If the
+has the expected final version list; verify the entire ledger and complete
+postflight before accepting the repair. If the
 `intermediate` guard passes, use the exact 21-version recovery command above
 and prove the `before` state. If neither passes, stop and begin incident
 review. Never infer server state from the CLI exit alone.
@@ -297,7 +300,12 @@ Before phase 2 completes, use the phase-specific recovery above.
 After a successful phase 2, there is no safe generic CLI rollback because the
 20 old timestamps have no corresponding local files. Any restoration must be a
 separately reviewed incident procedure that uses the secure pre-repair export
-of `version`, `name`, and `statements` in a single database transaction, then
+of `version`, `name`, and `statements` in a single database transaction. Before
+changing any row, hold an exclusive ledger lock and compare the current rows in
+both directions with the separately approved incident snapshot, including names,
+complete statement arrays and multiplicity. A new migration or changed metadata
+requires fresh review; do not recapture automatically to pass the comparison.
+Compare the restored ledger with the original export before commit. The procedure then
 re-runs the before-state guard and schema health checks. Do not improvise that
 transaction during the repair, and never restore a full database backup merely
 to change migration history unless incident response establishes a genuine
