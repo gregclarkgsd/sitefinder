@@ -11,6 +11,28 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 18:41 UTC · Offline server rollback
+
+[Reproduce](../scripts/security/hosted/README.md#server-rollback--disposable-fixture-only):
+`node scripts/security/hosted/local-expiry.mjs --rollback-agent`.
+Server sources 4ae71dcebc3dfea1eeb1946ae0cfcdc8f204e3b1 →
+6d3346f4cf2a12a0de05e2b95df82247c136e965 → 4ae71dc, on the same
+isolated Auth/PostgREST database. Exit 0. Both admins and both viewer
+selections passed all three starts: eight SDK tools, correct daily review
+contract, opposite holds on 43/44 and logged-out access denied. The two
+candidate admin note changes survived the server reversal. The restored
+server refused stale admin edits (409) and viewer edits (403); two refresh
+events across two tenants. Eight other table fingerprints unchanged,
+zero sessions and active workers at each checkpoint. Guarded buyer removal
+returned to two projects and zero leads; no fixture containers remained.
+
+**Local rehearsal only; production HOLD.** Same installed dependencies,
+local write-enabled notes overlay, no hosted deployment or provider.
+Reconnect and restart partial agent lists after a revision switch; the
+previous build lacks daily continuity checks. This does not prove runtime,
+Edge, database recovery, browser or live service rollback. The last
+verified hosted version remains 4ae71dc.
+
 ## 14 December 2026 · 18:27 UTC · Agent worklists and team questions
 
 [PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [4 checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49357843874) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg35mcs728c73c1sgf0).

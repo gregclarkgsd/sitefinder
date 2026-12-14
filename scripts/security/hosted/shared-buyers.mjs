@@ -158,7 +158,7 @@ export async function checkBuyerSearch(t, feed, request) {
 
 // Unlike direct JSON-RPC assertions, run initialization, discovery and a
 // complete read-only conversation using the SDK's HTTP transport.
-export async function agentConversation(base, token, team, t, role) {
+export async function agentConversation(base, token, team, t, role, version) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const agent=new Client({name:"synthetic-bd",version:"1"});
   const transport=new StreamableHTTPClientTransport(new URL("/mcp",base),{
@@ -204,6 +204,18 @@ export async function agentConversation(base, token, team, t, role) {
     assert.equal(project.call_preparation.external_history,"not_checked");
     assert.equal(project.call_preparation.checks.some(check=>check.includes("bidder")),t===1);
     const brief=await call("get_bd_brief",args);
+    if(version){
+      // Verify the server changed, not just the script or the revision label.
+      const daily=brief.daily_review.search_projects;
+      assert.equal(brief.daily_review.total,t);
+      if(version==="candidate")assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
+      else assert.equal(Object.hasOwn(daily,"daily_review_digest"),false);
+      for(const offset of [0,1]){
+        const page=await call("search_projects",{...daily,limit:1,offset});
+        assert.equal(page.daily_review_digest,daily.daily_review_digest);
+        assert.deepEqual(page.projects.map(p=>p.site_id),t&&!offset?["42"]:[]);
+      }
+    }
     const checks=brief.quote_award_checks;
     assert.equal(checks.total,t);
     assert.deepEqual(checks.examples.map(row=>row.site_id),t?["42"]:[]);
@@ -225,8 +237,29 @@ export async function agentConversation(base, token, team, t, role) {
   }
 }
 
+// A version switch rolls back code, not the team's intervening work.
+async function verifyRollbackNote(base,token,team,t,role,version,request){
+  const path="/api/workspace/notes/42";
+  const original=t?"Birch review":"Alder review";
+  const saved=original+" after change";
+  const editable=role==="admin";
+  const before=version==="previous" || (version==="candidate" && editable) ? original : saved;
+  assert.deepEqual(await request(t,path),{note:before,canEdit:editable});
+  if(version==="previous")return;
+  const edit=await fetch(base+path,{
+    method:"PUT",redirect:"error",signal:AbortSignal.timeout(8000),
+    headers:{Authorization:"Bearer "+token,"X-SiteFinder-Workspace":team,
+      Origin:base,"Content-Type":"application/json"},
+    body:JSON.stringify({previous:editable?original:saved,
+      note:version==="candidate" && editable?saved:"must not persist"}),
+  });
+  assert.equal(edit.status,!editable?403:version==="candidate"?204:409);
+  await edit.body?.cancel();
+  assert.deepEqual(await request(t,path),{note:saved,canEdit:editable});
+}
+
 // Only called from inside the network-disabled, disposable Docker stack.
-export async function localBuyers({ base, client, accounts }) {
+export async function localBuyers({ base, client, accounts, version }) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const teams = [
     "20000000-0000-4000-8000-000000000001",
@@ -271,7 +304,8 @@ export async function localBuyers({ base, client, accounts }) {
         const feed = await request(t, "/api/projects");
         assert.equal(feed.workspace, teams[t]);
         assert.equal(feed.role, i === 2 ? "viewer" : "admin");
-        await agentConversation(base,session.access_token,teams[t],t,feed.role);
+        if(version)await verifyRollbackNote(base,session.access_token,teams[t],t,feed.role,version,request);
+        await agentConversation(base,session.access_token,teams[t],t,feed.role,version);
         await checkBuyerSearch(t, feed, request);
       }
     } finally {

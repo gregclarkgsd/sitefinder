@@ -20,6 +20,33 @@ recreates the old account check and exercises the guarded upgrade before
 worker binding. Keep the previous body for comparison only; don't restore
 an account rule that permits an unbounded confirmation date.
 
+## Server rollback · disposable fixture only
+
+Run `node scripts/security/hosted/local-expiry.mjs --rollback-agent`
+with the local Docker images below, root dependencies installed, Git
+history and a committed candidate. No operator, hosted key or network.
+The [runner](rollback-agent.mjs) loads server files from the pinned
+staging revision (4ae71dc) and HEAD into separate directories inside the
+temporary Node container. It requires the same dependency manifests and
+uses the same installed modules, fixture database and Auth service. It
+does not build the UI or simulate a change of runtime or DB schema.
+
+1. Start the previous server. Check both teams as admin and viewer,
+   including API, eight MCP tools, contact holds and private notes.
+2. Start the candidate. Verify the new daily page contract. Each admin
+   replaces their own fictional note; viewers can read but cannot edit.
+   This uses the local notes overlay, not a staging write permission.
+3. Restart the previous server. Require the updated notes to survive,
+   stale admin writes to fail (409), viewer writes to fail (403) and
+   exactly one refresh per team. Check the database contents and zero
+   sessions and active workers between runs. Tear down the fixture.
+
+**At any revision switch:** discard partial worklists and cursors,
+reconnect the agent, discover the tools again, confirm the workspace and
+start a fresh brief. The old server does not provide the new continuity
+checks. Never combine pages across versions. This is not a Render
+rollback, an Edge rollback or authorisation for either one.
+
 ## Shared buyer history · two fictional contractors
 
 For the isolated agent path only (Node 22 and the offline Docker images

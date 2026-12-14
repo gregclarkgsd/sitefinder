@@ -15,10 +15,11 @@ const containers=[];
 const concurrent=process.argv[2]==='--concurrent';
 const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
-const agentOnly=process.argv[2]==='--shared-buyers-agent';
+const rollback=process.argv[2]==='--rollback-agent';
+const agentOnly=rollback||process.argv[2]==='--shared-buyers-agent';
 const buyers=agentOnly||process.argv[2]==='--shared-buyers';
 const workspaceApp=buyers||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --shared-buyers-agent, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -94,6 +95,11 @@ try {
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
     ...files.flatMap(f=>['--mount','type=bind,source='+root+f+',target=/fixture/'+f+',readonly'])],
     ['-e','setInterval(()=>{},60000)']);
+  if(rollback){
+    phase='pin isolated application revisions';
+    const {installRevisions}=await import('./rollback-agent.mjs');
+    installRevisions(root,node,files);
+  }
   phase='local roles';
   const authPassword=secret(),restPassword=secret(),jwt=secret();
   if(realtime)sql('create role postgres; create role dashboard_user; create schema _realtime;');
@@ -224,7 +230,12 @@ try {
       }
     }
   }else if(workspaceApp){
-    if(buyers){
+    if(rollback){
+      phase='agent rollback';
+      const {rehearseRollback}=await import('./rollback-agent.mjs');
+      rehearseRollback(sql,version=>run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
+        '--shared-buyers',version],JSON.stringify(accounts.slice(0,3))));
+    }else if(buyers){
       phase='shared buyer API and MCP';
       console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
     }
