@@ -293,6 +293,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault;
   let changeReview=false, reviewed=cutoff;
+  const reviewWrites=[];
+  let missingDate=false, empty=false;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
@@ -316,6 +318,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     if(pathname==='/rest/v1/tenant_members' && !q.has('tenant_id'))
       return Response.json(teams.map(tenant_id=>({tenant_id,role})));
+    if(pathname==='/rest/v1/workspace_register_reviews' && init.method==='POST'){
+      reviewWrites.push(JSON.parse(init.body));
+      return new Response(null,{status:201});
+    }
     const tenant_id=teams.find(id=>q.get('tenant_id')==='eq.'+id);
     assert.ok(tenant_id);
     const team=tenant_id===teams[0]?'Alder':'Birch';
@@ -329,6 +335,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         assert.equal(q.get('user_id'),'eq.'+user);
         return rows([{user_id:user,workspace_imports:{imported_at:reviewed}}]);
       case '/rest/v1/ccs_projects': {
+        if(empty)return rows([]);
         if(changeReview) reviewed=now;
         if(changeFault==='old' && q.get('select')?.includes('last_changed_at'))
           return Response.json({code:'42703',message:'Missing column'},{status:400});
@@ -338,7 +345,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         const old=disputedTeam===tenant_id && !q.has('is_active')
           ? [{project_id:team==='Alder'?'\u00a0SiTe0044\t':'43',site_closed:true}] : [];
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
-          .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
+          .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at:missingDate && i===1 ? null : first_seen_at,discovered_after_baseline:i!==3,
             last_changed_at:changeFault==='old' ? undefined : changeFault && i===3 ? changeFault :
               i!==0 ? now : team==='Alder' ? '2026-07-01T22:59:59.123457Z' : cutoff,
             marker_email:'buyer@example.test',
@@ -621,8 +628,24 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok((await search({...next,expected_workspace_id:teams[1-i]})).isError);
     }
     await api({updated_since:'review',new_since:'7'},400);
+    const markReview=async (expected,capturedAt=now)=>{
+      const response=await request(workspaceOrigin+'/api/workspace/register-review',{
+        method:'POST',headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id,
+          'Content-Type':'application/json',Origin:'http://127.0.0.1:8787'},
+        body:JSON.stringify({capturedAt})});
+      assert.equal(response.status,expected);
+      assert.deepEqual(reviewWrites.splice(0),expected===204?[{tenant_id:id,captured_at:now}]:[]);
+    };
+    await markReview(409,cutoff);
+    missingDate=true;
+    await markReview(422);
+    missingDate=false;
+    empty=true;
+    await markReview(422);
+    empty=false;
     assert.ok((await search({updated_since:'review',new_since:'7'})).isError);
     for(changeFault of ['old','2026-06-31T00:00:00Z','2026-05-31T00:00:00Z','2026-07-05T00:00:00Z']){
+      await markReview(422);
       await api({updated_since:'review'},503);
       assert.ok((await search({updated_since:'review'})).isError);
       const partial=await brief();
@@ -632,6 +655,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     changeFault=undefined;
     changeReview=true;
+    await markReview(409);
+    reviewed=cutoff;
     const staleReview=await api({updated_since:'review'},503);
     assert.equal(staleReview.projects,undefined);
     reviewed=cutoff;
@@ -760,6 +785,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     pendingTeam=undefined;
     role='viewer';
+    await markReview(403);
     await taskContext();
     assert.equal((await brief()).new_since,'7');
     assert.ok((await briefing({new_since:'review'})).isError);
@@ -770,6 +796,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;
+    await markReview(422);
     assert.ok((await briefing()).isError);
     assert.equal((await httpBrief(id)).isError,true);
     assert.equal((await httpBrief(id,200,taskIds)).isError,true);
@@ -797,5 +824,6 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     assert.equal((await api({})).coverage.missingHistory,4);
     outage=false;
+    await markReview(204);
   }
 });

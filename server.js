@@ -355,6 +355,26 @@ async function registerReceipt(workspace) {
   return receipt;
 }
 
+function sameReceipt(a,b) {
+  return a?.capturedAt===b?.capturedAt && a?.importedAt===b?.importedAt &&
+    a?.reviewedThrough===b?.reviewedThrough;
+}
+
+async function loadWorkspaceRegister(workspace,receipt) {
+  const projects=await workspaceProjects(workspace,receiptsEnabled || historyEnabled,
+    receiptsEnabled ? receipt : undefined,packageEnabled);
+  if (historyEnabled) {
+    try {
+      const {attachProjectHistory}=await import('./workspace-history.js');
+      await attachProjectHistory(workspace,projects);
+    } catch {
+      // Missing history cannot imply permission to contact or advance a review.
+      for (const project of projects) delete project.Contact;
+    }
+  }
+  return projects;
+}
+
 // Preview only. Never use a privileged client, infer a workspace from a
 // lead ID, or expose provider account details through the workspace API.
 if (useWorkspaces) {
@@ -491,7 +511,14 @@ if (useWorkspaces) {
     if (typeof captured!=='string' || !Number.isFinite(Date.parse(captured)) ||
         Object.keys(req.body).length!==1) return res.sendStatus(400);
     try {
-      if ((await lastImport(req.workspace))?.capturedAt!==captured) return res.sendStatus(409);
+      const receipt=await registerReceipt(req.workspace);
+      if (receipt?.capturedAt!==captured) return res.sendStatus(409);
+      const coverage=registerCoverage(await loadWorkspaceRegister(req.workspace,receipt));
+      if (!coverage.projects || coverage.missingDiscovery || coverage.missingHistory ||
+          (receipt.reviewedThrough && coverage.missingChanges))
+        return res.status(422).json({error:'Incomplete register. Refresh before marking reviewed.'});
+      if (!sameReceipt(receipt,await registerReceipt(req.workspace))) return res.sendStatus(409);
+      if (!await stillSelected(req.workspace)) return res.sendStatus(403);
       const {error}=await db.from('workspace_register_reviews')
         .insert({tenant_id:id,captured_at:captured});
       // Duplicate receipt: another tab already recorded this same review.
@@ -629,21 +656,10 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       return res.status(400).json({error:'Use a workspace site finish quarter (YYYY-Q1 to YYYY-Q4 or unknown).'});
     }
     const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
-    const all = req.workspace ? await workspaceProjects(req.workspace,receiptsEnabled || historyEnabled,
-      receiptsEnabled ? receipt : undefined,packageEnabled) : await enrichedMarkers();
-    if (req.workspace && historyEnabled) {
-      try {
-        const {attachProjectHistory}=await import('./workspace-history.js');
-        await attachProjectHistory(req.workspace,all);
-      } catch {
-        // An unavailable history source must never imply permission to contact.
-        for (const project of all) delete project.Contact;
-      }
-    }
+    const all = req.workspace ? await loadWorkspaceRegister(req.workspace,receipt) : await enrichedMarkers();
     if (req.workspace && receiptsEnabled) {
       const after=await registerReceipt(req.workspace);
-      if (after?.capturedAt !== receipt?.capturedAt || after?.importedAt !== receipt?.importedAt ||
-          after?.reviewedThrough !== receipt?.reviewedThrough) {
+      if (!sameReceipt(receipt,after)) {
         return res.status(503).set('Cache-Control','private, no-store')
           .json({error:'Import or review changed during read. Refresh the register.'});
       }

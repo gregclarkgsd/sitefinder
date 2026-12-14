@@ -146,9 +146,11 @@ function ImportSummary({
         AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
       );
       if (controller.signal.aborted) return;
+      if (response.status === 422)
+        return notify("Review not saved. Project history is incomplete. Refresh and try again.");
       if (response.status === 409)
         return notify(
-          "A newer import is available. Refresh before marking reviewed.",
+          "The import or your review changed. Refresh before marking reviewed.",
         );
       if (response.status !== 204) throw Error();
       reload();
