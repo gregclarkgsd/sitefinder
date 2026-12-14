@@ -31,14 +31,18 @@ try {
   const client=(accessToken,realtime)=>createClient('http://127.0.0.1:57981',key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
-  if(process.argv[2]==='--workspace'){
+  if(process.argv[2]==='--shared-buyers'){
+    api=await startExpiryApi(key,true);
+    const {localBuyers}=await import('./shared-buyers.mjs');
+    await localBuyers({base:api.base,client,accounts});
+  }else if(process.argv[2]==='--workspace'){
     api=await startExpiryApi(key,true);
     for await(const line of lines){
       const {id,path,token,team,login,edit}=JSON.parse(line);
       if(edit&&path!=='/api/workspace/notes/42')throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
       const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
-      const app=/^\/api\/(?:projects(?:\/42)?|workspace\/(?:notes\/42|research|access))$/.test(path);
+      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|research|access))$/.test(path);
       if(!app&&!auth&&!rest)throw Error();
       const headers={'Content-Type':'application/json'};
       if(token)headers.Authorization=token;
@@ -70,7 +74,7 @@ try {
     await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
   }
 } catch(error) {
-  const location=error.stack?.match(/(?:surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
+  const location=error.stack?.match(/(?:shared-buyers|surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
   const missing=error.code==='ERR_MODULE_NOT_FOUND'
     ? error.message.match(/Cannot find module '\/fixture\/([a-z0-9_./-]+)'/i)?.[1] : null;
   console.error('Stopped at',missing ? 'missing fixture module '+missing : location||'local runner');

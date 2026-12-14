@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
+import { checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
 
@@ -133,6 +134,7 @@ export async function visit({
   catchup = false,
   files = false,
   expiry = false,
+  buyers = false,
   revision,
 }) {
   assert.equal(url, staging);
@@ -201,6 +203,9 @@ export async function visit({
     const selected = i === 2 ? [0, 1] : [i];
     if (catchup) {
       const reader = client(async () => session.access_token);
+      if (buyers) {
+        await checkBuyerHistory(reader, active, selected, teams);
+      }
       const rows = await reader.from("project_package_evidence").select("tenant_id,stage");
       if (!active && rows.status === 401) assert.equal(rows.data, null);
       else {
@@ -264,6 +269,10 @@ export async function visit({
       const feed = await request(t, "/api/projects");
       assert.equal(feed.workspace, teams[t]);
       assert.equal(feed.role, i === 2 ? "viewer" : "admin");
+      if (buyers) {
+        await checkBuyerSearch(t, feed, request);
+        continue;
+      }
       assert.equal(feed.projects.length, 1);
       assert.equal(feed.projects[0].Name, names[t]);
       assert.equal(feed.projects[0].Contact.label, labels[t]);

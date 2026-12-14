@@ -204,7 +204,7 @@ export async function workspaceDetail(workspace, number, includeChecks=false, re
   if (!row.source_data && !row.detail_data) return null;
   const evidence=row.detail_data ? siteEvidence(row,includeChecks,row.detail_data.SiteClosed,receipt) : {};
   const checked=evidence.SiteDetailsCheckedAt;
-  return {...published(row.detail_data,checked ? detailFields : ['Name','SiteName']),
+  return {Id:row.project_id,...published(row.detail_data,checked ? detailFields : ['Name','SiteName']),
     ...(checked ? {SiteStartDate:row.site_start_date, SiteEndDate:row.site_end_date} : {}),
     ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
     ...published(row.source_data,markerFields),

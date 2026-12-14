@@ -27,6 +27,23 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · shared buyer detail and agent
+
+08:15 UTC · **Isolated stack passed; targeted hosted rehearsal pending.**
+The detail endpoint previously returned no contact status even when search
+said “Check other job”. Reproduced with `workspace-discovery.test.js`.
+The project API, MCP detail and drawer now re-evaluate tenant-scoped history
+on opening. Missing history is unknown, not a fresh lead. This is not a
+live update while the drawer stays open, or permission to contact a buyer.
+
+Node 22: `npm test` (173), `npm run build`, `SF_STANDARD_UI=1 npm run build:workspace`
+(chunk warning) and the [isolated shared buyer walkthrough](../scripts/security/hosted/README.md#shared-buyer-history--two-fictional-contractors)
+passed for both admins and both viewer selections. Direct RLS, filtered lists,
+API/MCP detail, browser and local simulated opt-out checked. Restored two
+projects, zero leads, no sessions or active workers. The hosted SQL approval
+expired before the exercise; no hosted fixture was installed. Do not infer
+production recovery, hosted email-row coverage or a real provider test.
+
 ## 14 December 2026 · simulated mailbox recovery
 
 - 00:11 UTC · Cross-project contact holds. Reproduced a three-day-old send

@@ -20,6 +20,32 @@ recreates the old account check and exercises the guarded upgrade before
 worker binding. Keep the previous body for comparison only; don't restore
 an account rule that permits an unbounded confirmation date.
 
+## Shared buyer history · two fictional contractors
+
+With Node 22, the standard workspace build and the Playwright/Chromium
+setup below, run `node scripts/security/hosted/local-expiry.mjs --shared-buyers`.
+This is a network-disabled, disposable stack with real Auth, PostgREST and
+workspace endpoints. The same two fictional emails appear on inactive site
+45 in both teams. Only one old send in each team has a receipt. Alder Yard
+43 and Birch Yard 44 need review; reverse the numbers for the fresh jobs.
+Neither job inherits the other site's activity. Compare the active list,
+contact filters, project details and both MCP tools under each admin and
+both viewer selections. Verify sign-out, then restore two projects and no
+leads. The browser alone overlays a fictional programme and a late opt-out
+on the fresh job to prove the draft preview disappears on reopening.
+
+Hosted is separate. Only on idle, approved synthetic staging, with install
+and cleanup access confirmed together, run [shared-buyers.sql](shared-buyers.sql)
+as one statement, never as a migration. First rehearse install and removal
+inside a rolled-back transaction. Confirm 2 projects, 0 leads, no sessions,
+active workers or open runs; after install expect 8 projects and 4 leads.
+Use `node scripts/security/hosted/operator.mjs render-ui <approved-40-character-sha> --catchup --files --shared-buyers`.
+This is an additional targeted run, not a replacement for the normal walk.
+Even if it fails, confirm sign-out and run the same SQL with only
+`install constant boolean := false;` changed. Verify the original counts.
+If a guard fails stop and inspect; do not remove unfamiliar data or bypass
+the guard. No production, CRM, Gmail, emails or background jobs.
+
 ## Provider return walkthrough
 
 With approved rotation of the three synthetic human passwords, confirm

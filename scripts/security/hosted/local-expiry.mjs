@@ -15,8 +15,9 @@ const containers=[];
 const concurrent=process.argv[2]==='--concurrent';
 const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
-const workspaceApp=process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --browser, --realtime or --concurrent');
+const buyers=process.argv[2]==='--shared-buyers';
+const workspaceApp=buyers||process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -86,7 +87,7 @@ try {
   phase='isolated Node runner';
   const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','src/attioComparison.js','workspace-history.js','supabase/functions/_shared/read-pages.js',
     'supabase/functions/_shared/sync-safety.js','supabase/functions/_shared/legacy-boundary.js',
-    'server.js','mcp/sitefinder-mcp.js','credential-utils.js',
+    'server.js','mcp/sitefinder-mcp.js','credential-utils.js','workspace-discovery.js',
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js','workspace-files.js',
     'deploy/supabase/functions/staging-private-file/handler.js'];
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
@@ -171,7 +172,10 @@ try {
       'SiteManagerLastName', 'Fixture', 'SiteManagerJobTitle', 'Surveyor')
       where project_id='42'`);
   }
-  sql(fixture('bind.sql'));
+  if(buyers){
+    phase='install shared buyers';
+    sql(fixture('shared-buyers.sql'));
+  }else sql(fixture('bind.sql'));
   phase='PostgREST';
   start(id+'-rest',registry+'postgrest:v14.15',{
     PGRST_DB_URI:'postgres://sf_rest:'+restPassword+'@127.0.0.1:5432/postgres?sslmode=disable',
@@ -210,9 +214,13 @@ try {
       if(sql('select count(*) from public.tenant_members;')!=='4')throw Error();
     }
   }else if(workspaceApp){
+    if(buyers){
+      phase='shared buyer API and MCP';
+      console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
+    }
     phase='signed-in workspace';
     const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
-    await walkWorkspace(node,accounts.slice(0,3));
+    await walkWorkspace(node,accounts.slice(0,3),buyers);
   }else if(browser){
     phase='browser expiry';
     const {verifyBrowser}=await import('./verify-browser.mjs');
@@ -222,7 +230,12 @@ try {
     console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs'],JSON.stringify(accounts)));
   }
   phase='close workers';
-  sql(fixture('close.sql'));
+  if(buyers){
+    phase='restore shared buyer baseline';
+    sql(fixture('shared-buyers.sql').replace('install constant boolean := true;', 'install constant boolean := false;'));
+    if(sql('select count(*) from public.ccs_projects; select count(*) from public.outreach_leads;')!=='2\n0')throw Error();
+    console.log('PASS restored two original projects and zero email rows');
+  }else sql(fixture('close.sql'));
   if(sql('select count(*) from auth.sessions; select count(*) from public.research_workers where expires_at>now();')!=='0\n0')
     throw Error();
   console.log('PASS no remaining sessions or enabled workers');

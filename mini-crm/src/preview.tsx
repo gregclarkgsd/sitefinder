@@ -297,8 +297,9 @@ function previewReader(role: "admin" | "viewer"): Read {
     const project = projects.find((p) => path === "projects/" + p.Id);
     if (!project) return new Response(null, { status: 404 });
     if (!project.SiteDetailsCheckedAt)
-      return Response.json({ SiteDetailsAvailable: false });
+      return Response.json({ SiteDetailsAvailable: false, Contact: project.Contact });
     return Response.json({
+      Contact: project.Contact,
       SiteDetailsAvailable: true,
       SiteDetailsCheckedAt: project.SiteDetailsCheckedAt,
       SiteClosed: project.SiteClosed,

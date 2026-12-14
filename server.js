@@ -665,6 +665,16 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
     if (req.workspace) {
       const receipt = receiptsEnabled ? await lastImport(req.workspace) : undefined;
       const detail = await workspaceDetail(req.workspace,id,receiptsEnabled || historyEnabled,receipt,packageEnabled);
+      if (detail && historyEnabled) {
+        // Re-evaluate holds for direct links and agent reads, including
+        // activity on inactive jobs. Keep the final access check below.
+        try {
+          const {attachProjectHistory}=await import('./workspace-history.js');
+          await attachProjectHistory(req.workspace,[detail]);
+        } catch {
+          detail.Contact={group:'review',label:'History unavailable'};
+        }
+      }
       if (receiptsEnabled && (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt)
         return res.status(503).json({error:'Import changed during read. Refresh the register.'});
       if (!(await stillSelected(req.workspace))) return res.status(403).json({error:'Workspace access changed'});

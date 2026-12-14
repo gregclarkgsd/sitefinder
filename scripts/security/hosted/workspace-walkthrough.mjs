@@ -11,7 +11,7 @@ const names=['Alder Mill','Birch Hall'];
 const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
 const notes=['Alder review','Birch review'];
 
-export async function walkWorkspace(node,accounts){
+export async function walkWorkspace(node,accounts,buyers=false){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
@@ -41,6 +41,19 @@ export async function walkWorkspace(node,accounts){
         const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
+        if(buyers && path==='/api/projects' && result.status===200){
+          const feed=JSON.parse(result.body);
+          // Local browser-only controls: give the two yards a usable programme.
+          for(const project of feed.projects)if(['43','44'].includes(project.Id))
+            Object.assign(project,{MainContractor:'Example Build',LaId:'Camden',
+              SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'});
+          result.body=JSON.stringify(feed);
+        }
+        if(outage==='opt-out' && /^\/api\/projects\/4[34]$/.test(path) && result.status===200){
+          const detail=JSON.parse(result.body);
+          detail.Contact={group:'review',label:'Do not contact'};
+          result.body=JSON.stringify(detail);
+        }
         if(outage==='history' && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
           for(const project of feed.projects)delete project.Contact;
@@ -50,7 +63,7 @@ export async function walkWorkspace(node,accounts){
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
-    await visit(context,accounts,{interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
   }catch(error){
     console.error('Stopped in workspace',phase,error?.name==='TimeoutError'?'timeout':'check failed');
     throw Error('Workspace walkthrough failed');
@@ -60,7 +73,7 @@ export async function walkWorkspace(node,accounts){
   }
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false,buyers=false}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -83,6 +96,46 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
       for(const t of i===2?[0,1]:[i]){
         mark('load '+i+':'+t);
         await button(teams[t]).click();
+        if(buyers){
+          mark('shared buyer drawer '+i+':'+t);
+          const yard = id => ['Alder','Birch'][t]+' Yard '+id;
+          const held=yard(43+t), fresh=yard(44-t);
+          const table=p.locator('tbody');
+          await table.getByText('Check other job',{exact:true}).waitFor();
+          assert.doesNotMatch(await table.innerText(), t ? /Alder|Yard 45/ : /Birch|Yard 45/);
+          await button(held).click();
+          const drawer=p.getByRole('dialog');
+          await drawer.getByText(/The same email address has recent activity/).waitFor();
+          await drawer.getByText(/Site details checked/).waitFor();
+          assert.equal(await button('Preview package enquiry').count(),0);
+          assert.doesNotMatch(await drawer.innerText(),/joint-buyer-v1|@example\.test|Yard 45/);
+          await p.keyboard.press('Escape');
+          await drawer.waitFor({state:'hidden'});
+          if(origin===app){
+            mark('new opt-out on open '+i+':'+t);
+            await button(fresh).click();
+            await button('Preview package enquiry').waitFor();
+            await p.keyboard.press('Escape');
+            await drawer.waitFor({state:'hidden'});
+            interrupt('opt-out');
+            await button(fresh).click();
+            await drawer.getByText('Do not contact',{exact:true}).waitFor();
+            await drawer.getByText(/Contact history changed/).waitFor();
+            assert.equal(await button('Preview package enquiry').count(),0);
+            interrupt(false);
+            await p.keyboard.press('Escape');
+            await drawer.waitFor({state:'hidden'});
+          }
+          mark('shared buyer shortlist '+i+':'+t);
+          await p.getByRole('button',{name:/^Buyer research/}).click();
+          await p.getByRole('checkbox',{name:'New jobs with no contact logged'}).check();
+          await button(fresh).waitFor();
+          assert.equal(await button(held).count(),0);
+          assert.equal(await button(names[t]).count(),1-t);
+          await button('Switch workspace').click();
+          console.log('PASS shared buyer drawer and shortlist',i,t);
+          continue;
+        }
         if(history){
           const labels=['No contact logged','Call logged'];
           await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();

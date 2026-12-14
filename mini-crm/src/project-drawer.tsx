@@ -185,7 +185,7 @@ function TeamNote({
 }
 
 export function ProjectDrawer({
-  project: p,
+  project: listed,
   related,
   pendingUpdate,
   workspace,
@@ -205,6 +205,14 @@ export function ProjectDrawer({
 }) {
   const team = workspace.id;
   const [detail, setDetail] = useState<Detail | null>(null);
+  // A reply, opt-out or review hold may arrive between listing and opening.
+  // Never use an older “no contact” row to offer a draft after a failed read.
+  const p: Project = detail ? { ...listed, Contact: detail.Contact } : listed;
+  const historyChanged = detail !== null && (
+    listed.Contact?.label !== detail.Contact?.label ||
+    listed.Contact?.group !== detail.Contact?.group ||
+    listed.Contact?.contacted !== detail.Contact?.contacted
+  );
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const request = new AbortController();
@@ -262,6 +270,9 @@ export function ProjectDrawer({
             Workspace updates available. Save any draft before closing this
             project. The list will refresh when you close it.
           </p>
+        )}
+        {historyChanged && (
+          <p role="status">Contact history changed. Refresh the register before drafting.</p>
         )}
         {p.Contact?.label === "Do not contact" && (
           <p className="bad font-semibold">Do not contact</p>
@@ -433,7 +444,7 @@ export function ProjectDrawer({
           project={p}
           detail={detail}
           today={today}
-          pendingUpdate={pendingUpdate}
+          pendingUpdate={pendingUpdate || historyChanged || !detail}
         />
         {p.MainContractor && (
           <Button className="mt-6 w-full" onClick={() => company(p)}>

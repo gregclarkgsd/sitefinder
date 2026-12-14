@@ -32,6 +32,17 @@ export const inDateRange = (value, from, to) => {
   return (!from || date >= from) && (!to || date <= to);
 };
 
+function contactSummary(project) {
+  const review = matchesContact(project,'review');
+  return {
+    project_contact_history: project.Contact?.label || 'History unavailable',
+    needs_review: review,
+    contact_logged: matchesContact(project,'contacted') ? true : review ? null : false,
+    last_contact: project.Contact?.last ?? null,
+    next_action: review ? null : project.Contact?.next ?? null,
+  };
+}
+
 function publicProject(project,workspace,related,reviewDay) {
   return {
     site_id: siteNumber(project.Id),
@@ -49,17 +60,13 @@ function publicProject(project,workspace,related,reviewDay) {
       package_evidence: project.Package,
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
-      project_contact_history: project.Contact?.label || 'History unavailable',
+      ...contactSummary(project),
       ...(related ? {other_jobs_with_same_main_contractor: {
         jobs_with_contact: related.count,
         latest_dated_site_id: related.latest ? siteNumber(related.latest.Id) : null,
         latest_dated_activity: related.latest?.Contact?.last ?? null,
         note: 'Other project activity only; not proof of contact with the contractor or this project.',
       }} : {}),
-      needs_review: matchesContact(project,'review'),
-      contact_logged: matchesContact(project,'contacted') ? true : matchesContact(project,'review') ? null : false,
-      last_contact: project.Contact?.last ?? null,
-      next_action: project.Contact?.next ?? null,
       quote_review: project.Contact?.quoteReview ? {
         award_comparison: project.Package === undefined ? null : quoteAward(project.Package),
         source: project.Contact.quoteReview.source === 'package' ? 'package' : 'quoting',
@@ -267,6 +274,7 @@ export function createSiteFinderMcpServer(options = {}) {
         site_manager_job_title: clean(detail.SiteManagerJobTitle),
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
+          ...contactSummary(detail),
           site_details_available:detail.SiteDetailsAvailable ?? null,
           site_finish_quarter:siteFinishQuarter(detail),
           package_evidence:detail.Package,
@@ -280,7 +288,7 @@ export function createSiteFinderMcpServer(options = {}) {
         latitude: Number.isFinite(Number(detail.Latitude)) ? Number(detail.Latitude) : null,
         longitude: Number.isFinite(Number(detail.Longitude)) ? Number(detail.Longitude) : null,
         source_url: detail.SourceUrl,
-        ccs_record: client.workspace ? {...detail,Package:undefined} : detail,
+        ccs_record: client.workspace ? {...detail,Package:undefined,Contact:undefined,FirstSeenAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
       });
     } catch (error) {
       return errorResult(error);

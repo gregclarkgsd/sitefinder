@@ -36,12 +36,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       case '/rest/v1/workspace_register_reviews':
         assert.equal(q.get('user_id'),'eq.'+user);
         return rows([{user_id:user,workspace_imports:{imported_at:cutoff}}]);
-      case '/rest/v1/ccs_projects':
+      case '/rest/v1/ccs_projects': {
+        const selection=q.get('project_id');
         return rows([cutoff,'2026-07-01T22:59:59.123457Z','2026-07-01T23:00:00Z','2026-06-01T12:00:00Z']
           .map((first_seen_at,i)=>({project_id:'site'+(42+i),first_seen_at,discovered_after_baseline:i!==3,
             marker_email:'buyer@example.test',
             source_data:{MainContractor:team+' Build',LaId:'Camden',Name:team+i},
-            site_closed:false,detail_last_checked_at:now})));
+            detail_data:{SiteClosed:false},site_closed:false,detail_last_checked_at:now}))
+          .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')'));
+      }
       case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
         channel:'phone',status:'logged',occurred_at:now}]);
       case '/rest/v1/outreach_suppressions':
@@ -69,13 +72,32 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(res.status,status,JSON.stringify(args));
       return res.json();
     };
-    const mcp=createSiteFinderMcpServer({client:{workspace:true,listProjects:()=>api({})}});
+    const getProject=async number=>{
+      const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects/'+number,
+        {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
+      assert.equal(res.status,200);
+      return res.json();
+    };
+    const mcp=createSiteFinderMcpServer({client:{workspace:true,listProjects:()=>api({}),getProject}});
     const agent=new Client({name:'discovery',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
     await mcp.connect(right);
     await agent.connect(left);
     t.after(async()=>{await agent.close();await mcp.close()});
     const search=args=>agent.callTool({name:'search_projects',arguments:args});
+    const open=async (site_id,label,review,logged)=>{
+      const detail=await getProject(site_id);
+      assert.equal(detail.Contact?.label,label);
+      const reply=await agent.callTool({name:'get_project',arguments:{site_id}});
+      assert.ok(!reply.isError);
+      const project=JSON.parse(reply.content[0].text);
+      assert.equal(project.project_contact_history,label);
+      assert.equal(project.needs_review,review);
+      assert.equal(project.contact_logged,logged);
+      assert.equal(project.next_action,null);
+      assert.equal(project.ccs_record.Contact,undefined);
+      assert.doesNotMatch(JSON.stringify([detail,project]),/buyer@example.test|inactive/i);
+    };
     for (const [args,expected] of [
       [{},[2,1,0,3]],
       [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
@@ -104,6 +126,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(held.length,heldTeam===id?4:0);
       assert.ok(held.every(row=>row.needs_review && !row.next_action));
       assert.doesNotMatch(review.content[0].text,/buyer@example.test|inactive/i);
+      const heldHere=heldTeam===id;
+      await open(i?'43':'44',heldHere?'Check other job':'No contact logged',heldHere,heldHere?null:false);
+      await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
     heldTeam=undefined;
     role='viewer';
@@ -111,6 +136,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await search({new_since:'review'})).isError,true);
     role='admin';
     outage=true;
+    await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);
     assert.equal((await search({contact:'new_uncontacted'})).isError,true);
     assert.equal((await api({})).coverage.missingHistory,4);

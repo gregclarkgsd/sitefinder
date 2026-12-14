@@ -30,8 +30,10 @@ async function launch(mode){
   const requireCatchup=flags.includes('--catchup');
   const files=flags.includes('--files');
   const expiry=flags.includes('--expiry');
+  const buyers=flags.includes('--shared-buyers');
+  if(buyers)insist(browserOnRender && requireCatchup && files && !expiry);
   const validFlags = !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
-    flags.length===Number(requireCatchup)+Number(files)+Number(expiry))
+    flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
     process.argv.length===3 || reconnect || (mode==='workspace' && history && process.argv.length===4));
@@ -122,7 +124,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision});
+    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
@@ -159,7 +161,7 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined})+'\n');
+  child.stdin.end(JSON.stringify({ref,key,accounts,history,catchup,files,buyers,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined})+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }
 launch(process.argv[2]).catch(()=>{console.error('Stopped at '+step);process.exitCode=1});
