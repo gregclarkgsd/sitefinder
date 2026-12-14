@@ -156,35 +156,42 @@ insert into public.lead_tracking(project_id,stage,updated_by,assigned_to,assigne
   cross join lateral (select case when project_id=U&'\00a0SiTe0042\0009' then '10000000-0000-4000-8000-000000000002'
     else '10000000-0000-4000-8000-000000000001' end::uuid as actor) staff;
 
--- Connect directly as an unprivileged fixture login, not SET ROLE from an owner.
-create role sf_history_reader login noinherit;
+-- Only the non-login projection owner can inspect selected source columns.
+-- The export login has no membership in that role and owns no source objects.
+create role sf_history_reader login noinherit nobypassrls;
+create role sf_mask_owner nologin noinherit nobypassrls;
 alter role sf_history_reader set default_transaction_read_only=on;
-revoke connect on database sf_history from public;
+revoke connect,temporary on database sf_history from public;
 grant connect on database sf_history to sf_history_reader;
-grant usage on schema public to sf_history_reader;
-grant usage on schema history_input,auth to sf_history_reader;
-grant select on history_input.staff,history_input.decisions to sf_history_reader;
+create schema history_export;
+revoke all on schema history_export from public,anon,authenticated,service_role;
+grant usage on schema history_export to sf_history_reader;
+grant usage,create on schema history_export to sf_mask_owner;
+grant usage on schema public to sf_mask_owner;
+grant usage on schema history_input,auth to sf_mask_owner;
+grant select(actor,team,reviewed) on history_input.staff to sf_mask_owner;
+grant select(project_id,team,reviewed,source_allowed) on history_input.decisions to sf_mask_owner;
 alter table history_input.staff enable row level security;
 alter table history_input.decisions enable row level security;
-create policy read_staff on history_input.staff for select to sf_history_reader using (true);
-create policy read_decisions on history_input.decisions for select to sf_history_reader using (true);
-grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to sf_history_reader;
-grant select(created_by,updated_by,approved_by) on public.outreach_leads to sf_history_reader;
-grant select(created_by) on public.outreach_communications to sf_history_reader;
-grant select(updated_by) on public.project_notes to sf_history_reader;
-grant select(saved_by) on public.saved_projects to sf_history_reader;
-grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf_history_reader;
-grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_history_reader;
-grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_history_reader;
+create policy read_staff on history_input.staff for select to sf_mask_owner using (true);
+create policy read_decisions on history_input.decisions for select to sf_mask_owner using (true);
+grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to sf_mask_owner;
+grant select(created_by,updated_by,approved_by) on public.outreach_leads to sf_mask_owner;
+grant select(created_by) on public.outreach_communications to sf_mask_owner;
+grant select(updated_by) on public.project_notes to sf_mask_owner;
+grant select(saved_by) on public.saved_projects to sf_mask_owner;
+grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf_mask_owner;
+grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_mask_owner;
+grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_mask_owner;
 grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at)
-  on public.outreach_leads to sf_history_reader;
+  on public.outreach_leads to sf_mask_owner;
 grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
-  on public.outreach_communications to sf_history_reader;
-grant select(project_id,outreach_lead_id) on public.outreach_reply_outcomes to sf_history_reader;
-grant select(email,created_by) on public.outreach_suppressions to sf_history_reader;
-grant select(entity_type) on public.attio_sync_links to sf_history_reader;
+  on public.outreach_communications to sf_mask_owner;
+grant select(project_id,outreach_lead_id) on public.outreach_reply_outcomes to sf_mask_owner;
+grant select(email,created_by) on public.outreach_suppressions to sf_mask_owner;
+grant select(entity_type) on public.attio_sync_links to sf_mask_owner;
 grant select(project_id) on public.saved_projects,public.project_notes,public.project_tasks,
-  public.lead_tracking,public.attio_sync_links,public.ccs_project_enrichment to sf_history_reader;
+  public.lead_tracking,public.attio_sync_links,public.ccs_project_enrichment to sf_mask_owner;
 do $$ declare rel regclass;
 begin
   foreach rel in array array[
@@ -194,7 +201,15 @@ begin
     'public.ccs_project_enrichment'
   ]::regclass[] loop
     if not (select relrowsecurity from pg_class where oid=rel) then raise exception 'Missing RLS'; end if;
-    execute format('create policy synthetic_history_reader on %s for select to sf_history_reader using (true)',rel);
+    execute format('create policy synthetic_history_reader on %s for select to sf_mask_owner using (true)',rel);
   end loop;
 end $$;
+
+set local role sf_mask_owner;
+set local search_path=pg_catalog;
+\ir history-projection.sql
+reset role;
+revoke create on schema history_export from sf_mask_owner;
+revoke all on history_export.masked from public,anon,authenticated,service_role;
+grant select on history_export.masked to sf_history_reader;
 commit;

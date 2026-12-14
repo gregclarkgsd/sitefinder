@@ -205,10 +205,13 @@ before the existing restore test. Neither script is a real-data importer.
 
 1. [Fictional source](../scripts/security/staging/seed-history.sql): a separate
    database on a private socket. The fixture owner sets up 11 tables' test
-   policies and a column-limited login with no RLS bypass. The reader must
-   be denied UPDATE even in a read-write transaction. This role can see
-   synthetic addresses and payload columns to derive flags. It is **not**
-   a production grant or a boundary against a malicious database operator.
+   policies. A dedicated column-limited NOLOGIN role without RLS bypass
+   reads the inputs for the [private projection](../scripts/security/staging/history-projection.sql).
+   The owner-rights security-barrier view uses that role, not an administrator.
+   Its schema is private; the export login gets only USAGE and view SELECT,
+   not role membership, source table permissions or temporary tables.
+   This fixture setup is **not** a production grant or a boundary against a
+   malicious database operator.
 2. [Read](../scripts/security/staging/read-history.sql): one repeatable-read,
    read-only snapshot, no source DDL or installed functions. Compare
    synthetic account status and staff decisions at source. Return fresh
@@ -243,6 +246,22 @@ before the existing restore test. Neither script is a real-data importer.
    by anon, authenticated and service_role, with no publication membership.
    The session role and policy checks assume a trusted fixture owner. During
    intake only the controlled test client writes; no external logins.
+
+14 December, 20:10 UTC: `bash scripts/security/hosted/offline.sh` exited 0.
+The former reader could select raw payloads and account email directly.
+After separation, PostgreSQL denied source column reads, role switching
+and updates. The app roles (including service_role) could not read the
+projection. A malformed suppression or contradictory reply returned only
+one fixed error item and **no** records or digest. The client requires a
+valid digest, not just SQL success. The separate aggregate preflight runs
+under the fixture owner's explicit switch to the NOLOGIN role. The fixture
+revoked source access, confirmed zero reader sessions and failed a fresh
+login. Early failures rely on disposal of the entire cluster.
+
+The view is installed during **fictional setup**, not by the read-only
+export. Do not install it on a hosted source. If the approved source
+cannot provide an independently reviewed projection without changing
+production permissions, stop; never grant the export login raw access.
 
 All three databases are **on the same disposable cluster**, not separate
 hosts. This private hold survives disconnects within the rehearsal; it

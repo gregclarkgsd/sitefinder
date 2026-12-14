@@ -11,6 +11,15 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:10 UTC · Recovery reader separated (offline)
+
+[Recovery procedure](PHASE-0-RECOVERY.md#read-only-history-rehearsal--13-december):
+the extraction login can no longer select source records. The masked
+archive and independent restore reconciled 11,182 held synthetic records.
+The two-contractor register replay, worker queue and disposal passed.
+No hosted permissions, data or application changes in this checkpoint.
+The real masked exercise remains unapproved. **Production HOLD.**
+
 ## 14 December 2026 · 20:04 UTC · Disputed references (local)
 
 Before the fix an inactive spelling of a current job left one false

@@ -10,177 +10,35 @@ do $$ begin
     or current_user<>session_user or current_setting('transaction_read_only')<>'on'
     or current_setting('transaction_isolation')<>'repeatable read'
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
-    or exists(select from pg_roles where rolname=current_user and (rolsuper or rolbypassrls))
-    or exists(select from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r'
-      and (has_table_privilege(c.oid,'delete,truncate,trigger')
-        or has_any_column_privilege(c.oid,'insert,update')))
-    or has_column_privilege('public.outreach_leads','email_body','select')
-    or has_column_privilege('public.outreach_communications','body','select')
-    or has_column_privilege('public.project_notes','note','select')
-    or has_column_privilege('public.ccs_projects','project_name','select')
+    or exists(select from pg_roles where rolname in (current_user,'sf_mask_owner')
+      and (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb
+        or (rolname='sf_mask_owner' and rolcanlogin)))
+    or pg_has_role('sf_mask_owner','member')
+    or exists(select from pg_roles where rolname in ('anon','authenticated','service_role')
+      and (has_schema_privilege(oid,'history_export','usage,create')
+        or has_table_privilege(oid,'history_export.masked','select')
+        or pg_has_role(oid,'sf_mask_owner','member')))
+    or has_database_privilege(current_database(),'create,temp')
+    or has_schema_privilege('history_export','create')
+    or exists(select from pg_class c where c.relnamespace in
+      ('public'::regnamespace,'auth'::regnamespace,'history_input'::regnamespace)
+      and c.relkind in ('r','p','v','m','f')
+      and (has_table_privilege('sf_mask_owner',c.oid,'delete,truncate,trigger,maintain')
+        or has_any_column_privilege('sf_mask_owner',c.oid,'insert,update,references')))
+    or has_column_privilege('sf_mask_owner','public.outreach_leads','email_body','select')
+    or has_column_privilege('sf_mask_owner','public.outreach_communications','body','select')
+    or has_column_privilege('sf_mask_owner','public.project_notes','note','select')
+    or has_column_privilege('sf_mask_owner','public.ccs_projects','project_name','select')
+    or not exists(select from pg_class where oid='history_export.masked'::regclass
+      and relkind='v' and relowner='sf_mask_owner'::regrole
+      and 'security_barrier=true'=any(reloptions))
+    or exists(select from pg_class c where c.relnamespace in
+      ('public'::regnamespace,'auth'::regnamespace,'history_input'::regnamespace)
+      and c.relkind in ('r','p','v','m','f')
+      and (has_table_privilege(c.oid,'delete,truncate,trigger,maintain')
+        or has_any_column_privilege(c.oid,'select,insert,update,references')))
     then raise exception 'Not an isolated history reader'; end if;
-  -- An orphaned call without either reference stays private and unassigned.
-  -- A contradictory project/lead pair must stop the entire snapshot.
-  if exists(
-    select from (
-      select project_id,outreach_lead_id from public.outreach_reply_outcomes
-      union all select project_id,outreach_lead_id from public.outreach_communications
-      where outreach_lead_id is not null
-    ) e left join public.outreach_leads l on l.id=e.outreach_lead_id
-    where l.id is null or l.project_id is distinct from e.project_id
-  ) then raise exception 'History link mismatch'; end if;
-  -- Stop before masking: a blank or duplicate opt-out would be impossible
-  -- to reconcile once the address itself has been discarded.
-  if exists (
-    select email from public.outreach_suppressions
-    group by email
-    having count(*)<>1 or email is null or email<>lower(email)
-      or email !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
-      or email ~ U&'[\00a0\1680\2000-\200a\2028\2029\202f\205f\3000\feff]'
-  ) then raise exception 'History suppression needs review'; end if;
 end $$;
-
--- Same trim set as the register, including non-ASCII whitespace in C locale.
-with trim_chars as (
-  select U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff' as ws
-), leads as materialized (
-  select id,project_id,created_by,updated_by,approved_by,gen_random_uuid() as token,
-    nullif(lower(btrim(recipient_email,ws)),'') as recipient,
-    last_unsubscribe_at is not null as unsubscribed, status='suppressed' as suppressed,
-    (sent_at is not null and isfinite(sent_at) and sent_at<=now()
-      and nullif(btrim(gmail_message_id,ws),'') is not null) as paired,
-    (sent_at is not null or gmail_message_id is not null or status in
-      ('sent','replied','bounced','followup_due','sending','reconciliation_required')) as signal
-  from public.outreach_leads cross join trim_chars
-), blocked as (
-  select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
-  union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
-), references_seen as (
-  -- Count spellings, not rows. An unlinked child or a review can be the
-  -- only surviving evidence that a site has a second spelling.
-  select project_id from public.ccs_projects
-  union select project_id from history_input.decisions
-  union select project_id from leads
-  union select project_id from public.outreach_communications
-  union select project_id from public.outreach_reply_outcomes
-  union select project_id from public.saved_projects
-  union select project_id from public.project_notes
-  union select project_id from public.project_tasks
-  union select project_id from public.lead_tracking
-  union select project_id from public.attio_sync_links
-  union select project_id from public.ccs_project_enrichment
-), site_keys as (
-  -- Only compare aliases for holds. Keep exact IDs for all ownership joins.
-  select project_id, regexp_replace(lower(btrim(project_id,ws)), '^(site)?0*(?=[0-9]+$)', '') as site_key
-  from references_seen cross join trim_chars where btrim(project_id,ws) ~* '^(site)?[0-9]+$'
-), disputed_ids as (
-  select project_id from site_keys where project_id !~ '^(site)?[1-9][0-9]*$' or site_key in (
-    select site_key from site_keys group by site_key having count(*)>1
-  )
-), decisions as (
-  select project_id,min(team) as team,case
-    when count(*)<>1 or min(team) not in ('alpha','beta') then 'disputed'
-    when not bool_and(reviewed is true) then 'unreviewed'
-    when not bool_and(source_allowed is true) then 'restricted'
-    else 'reviewed' end as decision
-  from history_input.decisions group by project_id
-), accounts as (
-  select id,lower(btrim(email,ws)) as mailbox,
-    (deleted_at is null and is_anonymous is false and isfinite(email_confirmed_at)
-      and email_confirmed_at<=now() and (banned_until is null or (isfinite(banned_until) and banned_until<=now()))) is true as active
-  from auth.users cross join trim_chars
-), members as materialized (
-  select a.*,s.team,count(*) over(partition by mailbox) as aliases
-  from accounts a left join (
-    select actor,case when count(*)=1 and bool_and(reviewed is true) then min(team) end as team
-    from history_input.staff group by actor
-  ) s on s.actor=a.id
-), assignments as (
-  select project_id,assigned_to,assigned_email from public.lead_tracking
-  union all select project_id,null,assigned_email from public.project_tasks
-), bad_assignments as (
-  select distinct project_id from assignments cross join trim_chars
-  left join members m on m.mailbox=lower(btrim(assigned_email,ws))
-  where assigned_email is not null and
-    (m.id is null or m.aliases<>1 or (assigned_to is not null and assigned_to<>m.id))
-), actors(project_id,actor) as (
-  -- Null primary authors count as missing even if a later editor is known.
-  select project_id,created_by from leads
-  union all select project_id,updated_by from leads where updated_by is not null
-  union all select project_id,approved_by from leads where approved_by is not null
-  union all select project_id,created_by from public.outreach_communications
-  union all select project_id,saved_by from public.saved_projects
-  union all select project_id,updated_by from public.project_notes
-  union all select project_id,created_by from public.project_tasks
-  union all select project_id,updated_by from public.project_tasks
-  union all select project_id,updated_by from public.lead_tracking
-  union all select project_id,assigned_to from assignments where assigned_to is not null
-  union all
-  select project_id,m.id
-  from assignments cross join trim_chars
-  left join members m on m.mailbox=lower(btrim(assigned_email,ws))
-  where assigned_email is not null
-), attribution as (
-  select d.project_id,case
-    when d.decision<>'reviewed' then d.decision
-    when d.project_id in (select project_id from bad_assignments) then 'conflict'
-    when bool_or(a.actor is not null and m.active is not true) then 'inactive'
-    when bool_or(a.actor is not null and (m.team is distinct from d.team or m.aliases<>1
-      or m.mailbox is null or m.mailbox !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
-      or m.mailbox ~ U&'[\00a0\1680\2000-\200a\2028\2029\202f\205f\3000\feff]')) then 'conflict'
-    when bool_or(a.actor is null) then 'missing'
-    else 'consistent' end as result
-  from decisions d left join actors a using(project_id) left join members m on a.actor=m.id
-  group by d.project_id,d.decision
-), projects as materialized (
-  select project_id,gen_random_uuid() as token,
-    case when project_id in (select project_id from disputed_ids)
-      then 'disputed' else coalesce(attribution.result,'unreviewed') end as ownership,
-    (source_data is distinct from '{}'::jsonb or detail_data is not null or detail_error is not null) as raw,
-    b.recipient is not null as marker_hold
-  from public.ccs_projects cross join trim_chars
-  left join blocked b on b.recipient=nullif(lower(btrim(marker_email,ws)),'')
-  left join attribution using(project_id)
-),
--- Only controlled flags and fresh opaque references cross the source boundary.
-evidence(kind,project_id,token,lead_id,flags) as (
-  select 'project',project_id,token,null::uuid,jsonb_build_object('raw',raw,'markerHold',marker_hold,
-    'ownership',ownership) from projects
-  union all
-  select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,'incomplete',signal and not paired,
-    'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)
-  from leads l left join blocked b using(recipient)
-  union all
-  select 'communication',project_id,gen_random_uuid(),outreach_lead_id,
-    jsonb_build_object('missingCreator',created_by is null,
-      'partyHold',channel<>'note' and b.recipient is not null,'activity',case
-      when occurred_at is null or not isfinite(occurred_at) or occurred_at>now() then 'unknown'
-      when channel='phone' and status='logged' then 'call'
-      when channel='email' and direction='inbound' and status in ('received','replied') then 'reply'
-      when channel='email' and direction='outbound' and status in ('sent','delivered') then 'outbound'
-      else 'unknown' end)
-  from public.outreach_communications cross join trim_chars
-  left join blocked b on b.recipient=nullif(lower(btrim(
-    case when direction='inbound' then sender_email else recipient_email end,ws)),'')
-  union all select 'reply',project_id,gen_random_uuid(),outreach_lead_id,'{}' from public.outreach_reply_outcomes
-  union all select 'suppression',null,gen_random_uuid(),null,
-    jsonb_build_object('missingCreator',created_by is null) from public.outreach_suppressions
-  union all select 'note',project_id,gen_random_uuid(),null,'{}' from public.project_notes
-  union all select 'save',project_id,gen_random_uuid(),null,'{}' from public.saved_projects
-  union all select 'task',project_id,gen_random_uuid(),null,'{}' from public.project_tasks
-  union all select 'tracking',project_id,gen_random_uuid(),null,'{}' from public.lead_tracking
-  union all select 'link',project_id,gen_random_uuid(),null,
-    jsonb_build_object('entity',entity_type) from public.attio_sync_links
-  union all select 'enrichment',project_id,gen_random_uuid(),null,'{}' from public.ccs_project_enrichment
-), masked as materialized (
-  select e.kind,e.token,p.token as project,l.token as lead,
-    e.project_id is not null and p.token is null as "missingParent",e.flags
-  from evidence e left join projects p using(project_id) left join leads l on l.id=e.lead_id
-)
-select to_jsonb(m) from masked m
-union all
--- Bind the full graph, including unassigned calls and each child relationship.
-select jsonb_build_object('decisionDigest',encode(sha256(convert_to(
-  string_agg(to_jsonb(m)::text,E'\n' order by token),
-  'UTF8')),'hex')) from masked m;
+-- The only output on invalid source input is one error item, never a batch.
+select item from history_export.masked;
 rollback;

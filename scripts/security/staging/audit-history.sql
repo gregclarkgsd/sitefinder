@@ -12,7 +12,7 @@ do $$ begin
     select from pg_class c, pg_roles r
     where c.relnamespace='history_hold'::regnamespace and c.relkind='r'
       and (not c.relrowsecurity or
-        (r.rolname in ('anon','authenticated','service_role','sf_history_reader') and (
+        (r.rolname in ('anon','authenticated','service_role','sf_history_reader','sf_mask_owner') and (
           has_schema_privilege(r.oid,c.relnamespace,'usage,create')
           or has_any_column_privilege(r.oid,c.oid,'select,insert,update,references')
           or has_table_privilege(r.oid,c.oid,'delete,truncate,trigger')))

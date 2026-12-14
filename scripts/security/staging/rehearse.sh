@@ -82,29 +82,45 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     exit 1
   fi
   [[ "$failure" == *'permission denied for table outreach_leads'* ]] || exit 1
+  for probe in 'select marker_email,source_data from public.ccs_projects limit 0' \
+    'select email from auth.users limit 0' 'select email from public.outreach_suppressions limit 0' \
+    'select recipient_email from public.outreach_leads limit 0' \
+    'select actor from history_input.staff limit 0' 'set role sf_mask_owner'; do
+    if failure=$("${history_db[@]}" -U sf_history_reader -c "$probe" 2>&1); then
+      echo 'Unexpected source access for export login' >&2; exit 1
+    fi
+    [[ "$failure" == *'permission denied'* ]] || { echo 'Unexpected export login probe failure' >&2; exit 1; }
+  done
+  echo 'PASS: export login denied source columns and masking role'
+  for role in anon authenticated service_role; do
+    if failure=$("${history_db[@]}" -c "begin read only; set local role $role;
+        select item from history_export.masked limit 0; rollback" 2>&1); then
+      echo 'Unexpected export visibility to an application role' >&2; exit 1
+    fi
+    [[ "$failure" == *'permission denied for schema history_export'* ]] || exit 1
+  done
+  echo 'PASS: private export denied to anon, authenticated and service_role'
   createdb sf_archive
   node "$stage/history-contract.js"
-  key_counts=("${history_db[@]}" -U sf_history_reader -f scripts/security/ccs-reference-counts.sql)
+  # Separate owner-run aggregate preflight, not a privilege of the export login.
+  key_counts=("${history_db[@]}" -c 'set role sf_mask_owner' -f scripts/security/ccs-reference-counts.sql)
   [[ "$("${key_counts[@]}")" == '2000|1997|2|2|0|2000' ]] || {
     echo 'Incorrect source key review counts' >&2; exit 1;
   }
   # Replace an address with a padded alias without changing the row count.
   "${history_db[@]}" -c "update public.outreach_suppressions set email=U&'\00a0blocked@example.test' where email='other@example.test'"
-  if failure=$("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql" 2>&1); then
-    echo 'Malformed suppression accepted' >&2
-    exit 1
-  fi
-  [[ "$failure" == *'History suppression needs review'* ]] || exit 1
+  export_rows=("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql")
+  [[ "$("${export_rows[@]}")" == '{"error": "History suppression needs review"}' ]] || {
+    echo 'Malformed suppression did not stop output' >&2; exit 1;
+  }
   "${history_db[@]}" -c "update public.outreach_suppressions set email='other@example.test' where email=U&'\00a0blocked@example.test'"
   echo 'Padded suppression rejected before masking'
   "${restore[@]}" -f "$stage/check-interruption.sql"
   # Two valid foreign keys that contradict each other must not be silently joined.
   "${history_db[@]}" -c "update public.outreach_reply_outcomes set project_id='fiction-1'"
-  if failure=$("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql" 2>&1); then
-    echo 'Conflicting history references accepted' >&2
-    exit 1
-  fi
-  [[ "$failure" == *'History link mismatch'* ]] || exit 1
+  [[ "$("${export_rows[@]}")" == '{"error": "History link mismatch"}' ]] || {
+    echo 'Conflicting history references did not stop output' >&2; exit 1;
+  }
   echo 'Inconsistent reply and project rejected at source'
   # A second spelling exists only on a note. No history is joined by alias.
   "${history_db[@]}" -c "update public.ccs_projects set project_id='49' where project_id='fiction-1997';
@@ -113,6 +129,20 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     echo 'Child-only source alias not counted' >&2; exit 1;
   }
   echo 'PASS: aggregate reference review including note-only alias'
+  # End source access explicitly. Refuse to claim closure with a reader
+  # still connected. Never disconnect another session to force a pass.
+  "${history_db[@]}" -1 -c 'alter role sf_history_reader nologin;
+    revoke connect on database sf_history from sf_history_reader;
+    revoke select on history_export.masked from sf_history_reader;
+    revoke usage on schema history_export from sf_history_reader'
+  [[ "$("${history_db[@]}" -c "select not exists(select from pg_stat_activity
+    where usename='sf_history_reader') and not has_database_privilege('sf_history_reader','sf_history','connect')
+    and not has_table_privilege('sf_history_reader','history_export.masked','select')")" == t ]] || exit 1
+  if failure=$("${history_db[@]}" -U sf_history_reader -c 'select 1' 2>&1); then
+    echo 'History reader still able to connect' >&2; exit 1
+  fi
+  [[ "$failure" == *'not permitted to log in'* ]] || exit 1
+  echo 'PASS: source export closed with zero reader sessions'
   for fault in missing_review swap_mapping missing_history_signal wrong_hold_scope narrow_unknown_scope; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1
