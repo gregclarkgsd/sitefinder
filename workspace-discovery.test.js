@@ -5,8 +5,34 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { conversationReference, rankOpportunities } from './src/projectInbox.js';
+import { conversationReference, dailyReview, rankOpportunities } from './src/projectInbox.js';
+import { bdBrief } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+
+test('daily review counts sites before paging, preserves both reasons and never turns a hold into a task',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-07-01T23:30:00Z')});
+  const project=(Id,at,group='contacted')=>({
+    Id,FirstSeenAt:'2026-06-01T00:00:00Z',DiscoveredAfterBaseline:true,
+    Contact:{group,label:group==='review'?'Do not contact':'Call logged',
+      next:{label:'Team action',at:'2026-07-01T23:00:00Z'},quoteReview:{at}},
+  });
+  const held=project('41','2026-07-02','review');
+  const both=project('42','2026-07-01T22:59:59Z');
+  const later=project('43','2026-07-03','review');
+  const read=limit=>bdBrief({projects:[held,later,both]}, {limit});
+  const daily=read(1).daily_review;
+  assert.equal(daily.total,2);
+  assert.deepEqual(daily.examples.map(p=>p.site_id),['42']);
+  assert.deepEqual(daily.examples[0].reasons,[
+    {label:'Quote review',day:'2026-07-01'},{label:'Team action',day:'2026-07-02'}]);
+  const blocked=read(5).daily_review.examples[1];
+  assert.equal(blocked.contact,'Do not contact');
+  assert.equal(blocked.sitefinder_review,null);
+  assert.deepEqual(blocked.reasons,[{label:'Quote review',day:'2026-07-02'}]);
+  assert.equal(dailyReview(later,'2026-07-02'),null);
+  held.Contact.label='History unavailable';
+  assert.throws(()=>read(1),/history/i);
+});
 
 test('shortlists preserve review precision, missing evidence and manual search boundaries',()=>{
   const cutoff='2025-04-11T10:00:00.123456Z';
@@ -416,6 +442,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.new_projects.examples.length,1);
     assert.equal(morning.contacted.examples[0].site_id,i?'44':'43');
     assert.equal(morning.sitefinder_reviews_due.total,2);
+    assert.equal(morning.daily_review.total,2);
+    assert.deepEqual(morning.daily_review.examples.map(p=>p.site_id),['45']);
     assert.equal(morning.sitefinder_reviews_due.examples[0].site_id,'45');
     assert.equal(morning.sitefinder_reviews_due.examples[0].sitefinder_review.label,'Team action');
     assert.equal(morning.buyer_checks,null);

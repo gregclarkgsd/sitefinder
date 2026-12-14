@@ -78,4 +78,12 @@ Map current call activity, historical imports, task ownership, intake and active
 
 **Implementation checkpoint, 14 December:** The register and read-only MCP support a ranked research shortlist and manual correspondence lookup. The project drawer and linked task context share internal call checks: other-job holds, pending outreach, contractor changes, pricing versus submission, and the need to check ownership and promised callbacks. These are prompts based on SiteFinder evidence, not a live CRM comparison. The agent must keep current phone calls separate from imported history and match each commitment to the right bidder and scope outside SiteFinder. See the [agent instructions](../README.md#bd-manager-via-an-agent-workspace-candidate).
 
+**Daily review (local candidate, not the 9f70357 deployment):** The register
+and `get_bd_brief.daily_review` group due internal signals by project before
+limiting examples, earliest review day first. The quote date remains separate
+from a team action, even when both are due. A quote on hold stays visible for
+internal review only. The list pauses on incomplete history. It neither
+imports nor replaces assigned CRM tasks. Node suite 208/208 and the local
+workspace browser walkthrough passed for both admins and both viewer selections.
+
 Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. Verified deep links, provider checks and live acceptance remain outstanding. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

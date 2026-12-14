@@ -107,6 +107,21 @@ export function earliestAction(a,b) {
   return Date.parse(left) - Date.parse(right) || tail(left) - tail(right) || newestFirst(a,b);
 }
 
+// One row per site, not one task per signal. A held quote is still worth
+// reviewing internally. Never substitute a team action for a quote date.
+export function dailyReview(project, today) {
+  if (missingContactHistory(project)) return null;
+  const {next, quoteReview} = project.Contact;
+  const reasons = [];
+  if (matchesQuote(project, 'due', today))
+    reasons.push({label:'Quote review', day:londonDay(quoteReview.at)});
+  if (actionDueBy(project, today))
+    reasons.push({label:next.label, day:siteDate(next.at) || londonDay(next.at)});
+  if (!reasons.length) return null;
+  reasons.sort((a,b) => a.day.localeCompare(b.day));
+  return {day:reasons[0].day, reasons};
+}
+
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {

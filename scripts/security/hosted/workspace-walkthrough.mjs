@@ -221,6 +221,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const table=await p.locator('tbody').innerText();
           assert.ok(table.includes(people[t]) && table.includes('Surveyor'));
           assert.ok(!table.includes(people[1-t]));
+          mark('daily review '+i+':'+t);
+          await p.getByRole('button',{name:/^Daily review/}).click();
+          await p.getByText(/One row per project/).waitFor();
+          if(t) {
+            await button(names[t]).waitFor();
+            assert.match(await p.locator('tbody').innerText(),/Team action.*Overdue/s);
+          } else await p.getByText(/No dated actions due/).waitFor();
+          assert.equal(await button(names[1-t]).count(),0);
+          await p.getByRole('button',{name:/^All projects/}).click();
+          await button(names[t]).waitFor();
         }
         if(origin===app || (renderRevision && catchup)){
           mark('main contract and package '+i+':'+t);
@@ -407,7 +417,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           interrupt('history');
           await button('Refresh').click();
           await p.getByText(/Shortlist paused/).waitFor();
-          for(const view of ['Due or overdue','New, no contact','Contacted','In queue','Buyer research','Quotes to review']){
+          for(const view of ['Daily review','Due or overdue','New, no contact','Contacted','In queue','Buyer research','Quotes to review']){
             await p.getByRole('button',{name:new RegExp('^'+view)}).click();
             await p.getByText(view+' paused.',{exact:false}).waitFor();
             assert.equal(await p.getByText(/No dated actions due/).count(),0);

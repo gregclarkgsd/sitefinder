@@ -28,6 +28,7 @@ import { buyerActions, day, displayDate, finishLabel, programme, title, type Pro
 import {
   buyerResearch,
   contractorId,
+  dailyReview,
   discoveryTime,
   earliestAction,
   newestFirst,
@@ -73,7 +74,7 @@ export function ProjectGrid({
 }: {
   caughtUp?: boolean;
   priorities?: Map<string, number>;
-  mode: "register" | "due" | "prospects" | "quotes" | "buyers";
+  mode: "register" | "due" | "daily" | "prospects" | "quotes" | "buyers";
   packages?: Map<string, PackagePreview>;
   data: Project[];
   today: string;
@@ -81,7 +82,7 @@ export function ProjectGrid({
   company: (p: Project) => void;
   related: Map<string, RelatedActivity>;
 }) {
-  const timed = mode === "due" || mode === "quotes";
+  const timed = mode === "due" || mode === "quotes" || mode === "daily";
   const columns = useMemo<ColumnDef<Project>[]>(
     () => [
       {
@@ -259,24 +260,38 @@ export function ProjectGrid({
         header: heading(
           key === "last"
             ? "Last contact"
+            : mode === "daily"
+              ? "Why due"
             : mode === "quotes"
               ? "Quote review"
               : "Next action",
           CalendarClock,
         ),
-        accessorFn: (p) =>
-          key === "next" && mode === "quotes"
-            ? p.Contact?.quoteReview?.at
-              ? Date.parse(p.Contact.quoteReview.at)
-              : undefined
-            : p.Contact?.[key]
-              ? Date.parse(p.Contact[key].at)
-              : undefined,
+        accessorFn: (p) => {
+          if (key === "next" && mode === "daily") return dailyReview(p,today)?.day;
+          const at = key === "next" && mode === "quotes"
+            ? p.Contact?.quoteReview?.at : p.Contact?.[key]?.at;
+          return at ? Date.parse(at) : undefined;
+        },
         sortUndefined: "last",
         sortingFn: mode === "due" && key === "next"
           ? (a,b) => earliestAction(a.original,b.original)
+          : mode === "daily" && key === "next"
+          ? (a,b) => String(a.getValue(key)).localeCompare(String(b.getValue(key))) ||
+              newestFirst(a.original,b.original)
           : "basic",
         cell: ({ row }) => {
+          if (key === "next" && mode === "daily") {
+            const review = dailyReview(row.original, today);
+            return review?.reasons.map(reason => (
+              <div key={reason.label}>
+                {reason.label}
+                <small className={reason.day < today ? "bad" : "amber"}>
+                  {reason.day < today ? "Overdue · " + displayDate(reason.day) : "Today"}
+                </small>
+              </div>
+            ));
+          }
           if (key === "next" && mode === "quotes") {
             const timing = quoteTiming(row.original, today);
             const at = row.original.Contact?.quoteReview?.at;
@@ -372,7 +387,7 @@ export function ProjectGrid({
         ? [
             "mark",
             "Name",
-            ...(packages ? ["award", "packageStart"] : []),
+            ...(packages && mode !== "daily" ? ["award", "packageStart"] : []),
             "next",
             "contact",
             "MainContractor",

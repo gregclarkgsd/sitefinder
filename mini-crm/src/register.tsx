@@ -41,6 +41,7 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   actionDueBy,
+  dailyReview,
   buyerResearch,
   matchesPackage,
   matchesSiteFinish,
@@ -584,6 +585,7 @@ function Selected({
 
 const views = [
   ["All projects", HardHat, "Projects"],
+  ["Daily review", CalendarCheck, "Opportunities"],
   ["Since my review", CalendarCheck, "Projects"],
   ["New yesterday", CalendarPlus, "Companies"],
   ["New in last 30 days", CalendarClock, "Tasks"],
@@ -601,7 +603,7 @@ const views = [
 type View = (typeof views)[number][0];
 const historyViews = new Set<View>([
   "New, no contact", "Contacted", "In queue", "Due or overdue",
-  "Buyer research", "Quotes to review",
+  "Buyer research", "Quotes to review", "Daily review",
 ]);
 function Board({
   role,
@@ -730,6 +732,7 @@ function Board({
       "In queue": projects.filter((p) => matchesContact(p, "queued")),
       "Quotes to review": projects.filter((p) => p.Contact?.quoteReview),
       "Due or overdue": projects.filter((p) => actionDueBy(p, today)),
+      "Daily review": projects.filter((p) => dailyReview(p, today)),
       "Needs review": projects.filter((p) => matchesContact(p, "review")),
       "Buyer research": projects.filter((p) => buyerResearch(p) !== null),
       "All projects": projects,
@@ -1429,6 +1432,12 @@ function Board({
                     )}
                   </div>
                 </>
+              ) : view === "Daily review" ? (
+                <p className="my-3 text-sm muted">
+                  One row per project with a team action or quote review due.
+                  Internal checks only. Check ownership, holds and agreed callbacks
+                  in your team records before contacting anyone.
+                </p>
               ) : view === "Due or overdue" ? (
                 <Stats
                   hasHydrated
@@ -1565,6 +1574,8 @@ function Board({
                 mode={
                   buyers
                     ? "buyers"
+                    : view === "Daily review"
+                    ? "daily"
                     : view === "Quotes to review"
                     ? "quotes"
                     : view === "Due or overdue"

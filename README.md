@@ -76,7 +76,11 @@ without a personal review the default is seven UK calendar days. An explicit
 `{"new_since":"review"}` never falls back. Only arrivals and new-without-contact
 use this window. Other lists include older active jobs. Each list has a
 total, up to five examples by default (`limit`: 1–10) and arguments for
-`search_projects` to continue. Lists overlap; never add the totals.
+`search_projects` to continue on the individual worklists. Lists overlap;
+never add the totals. Use **Daily review** in the register or `daily_review`
+in the brief for a distinct count of projects with dated actions or quotes
+due. One site can have both reasons. Open the two source lists for the
+full breakdown. Keep holds visible and CRM tasks separate.
 
 For a separate research shortlist, pass optional `priorities` to
 `get_bd_brief`, e.g. `[{"main_contractor_id":"42","location":"North"},{"client_id":"17"}]`
