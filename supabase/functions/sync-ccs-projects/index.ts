@@ -212,7 +212,10 @@ Deno.serve(async request => {
     const mirrorToken = attioAutoSyncEnabled ? jobKey('mirror') : undefined;
     if (attioAutoSyncEnabled && !mirrorToken) attioSyncErrors.push('Separate Attio mirror credential unavailable');
     const projectsForAttio = mirrorToken ? projectsEligibleForAttio : [];
+    let attioRequestedProjects = 0;
     for (let index = 0; mirrorToken && index < projectsForAttio.length; index += 10) {
+      const batch = projectsForAttio.slice(index, index + 10);
+      attioRequestedProjects += batch.length;
       try {
         const response = await fetch(
           `${Deno.env.get('SUPABASE_URL')}/functions/v1/sync-ccs-projects-to-attio`,
@@ -224,21 +227,31 @@ Deno.serve(async request => {
             },
             body: JSON.stringify({
               action: 'sync',
-              project_ids: projectsForAttio.slice(index, index + 10),
+              project_ids: batch,
             }),
             redirect: 'error',
             signal: AbortSignal.timeout(120_000),
           },
         );
-        const result = await response.json().catch(() => ({}));
-        attioSyncedProjects += Number(result.synced || 0);
-        if (!response.ok || result.failed) {
-          attioSyncErrors.push(
-            String(result.error || `${result.failed || 0} Attio project sync failures`).slice(0, 500),
-          );
+        const result = await response.json();
+        const confirmed = result?.project_ids, failed = result?.failed_ids;
+        if (!Array.isArray(confirmed) || !Array.isArray(failed) ||
+            result.requested !== batch.length || result.complete !== true ||
+            result.synced !== confirmed.length || result.failed !== failed.length ||
+            confirmed.length + failed.length !== batch.length ||
+            result.ok !== (failed.length === 0) || response.status !== (failed.length ? 207 : 200) ||
+            !batch.every(id => confirmed.includes(id) || failed.includes(id))) {
+          throw new Error('Unconfirmed batch');
         }
-      } catch (error) {
-        attioSyncErrors.push(error instanceof Error ? error.message : String(error));
+        attioSyncedProjects += confirmed.length;
+        if (failed.length) {
+          attioSyncErrors.push(`${failed.length} Attio project sync failures; reconcile before continuing`);
+          break;
+        }
+      } catch {
+        // A missing receipt is not proof that the CRM did nothing. Never retry blindly.
+        attioSyncErrors.push('Attio batch unconfirmed; reconcile before continuing');
+        break;
       }
     }
 
@@ -252,7 +265,7 @@ Deno.serve(async request => {
       detailErrors,
       attioAutoSyncEnabled,
       attioEligibleProjects: projectsEligibleForAttio.length,
-      attioRequestedProjects: projectsForAttio.length,
+      attioRequestedProjects,
       attioSyncedProjects,
       attioSyncErrors,
       attioSyncSkippedReason: !attioAutoSyncEnabled && projectsEligibleForAttio.length

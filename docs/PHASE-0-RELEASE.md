@@ -27,6 +27,32 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · signed-in candidate and catalogue handoff
+
+Before Render, commit 886fdd4: run the [candidate command](../scripts/security/hosted/README.md#repeat-on-the-existing-staging-project-only)
+with the full clean revision. The loopback app used hosted synthetic
+Auth, data and two fixed operator-bridged files. Both admins and both
+shared viewer selections passed. Site 42 had different names and contact
+history; Birch alone showed the conflicting award and package hold.
+API and MCP list/detail, 23 research rows per team, notes, catch-up,
+wrong or missing workspace and post-logout denials passed. Before and
+after: two projects, two package rows, zero leads, sessions, active
+workers or open runs. Not Render, browser, extra shared buyers or timed expiry.
+
+Separately, the offline legacy importer accepted an empty mirror response
+with no error. Now only a complete partition of the requested IDs into
+successful and failed rows counts as a receipt. Reconcile an uncertain
+or partial batch before continuing; a stopped batch does not undo a
+published catalogue. The importer's ok describes catalogue publication,
+not CRM success. Compare eligible, requested, synced and attioSyncErrors.
+Review and roll back importer and mirror **as a pair**, with mirroring
+disabled. Neither function belongs on workspace staging.
+
+Deno: `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+(13 passed). Intercepted calls only: missing, wrong, repeated, malformed,
+partial, failed and interrupted receipts, plus 11 successful projects in
+two batches. No live CRM, provider action, production change or clearance.
+
 ## 14 December 2026 · competing enquiries across jobs
 
 08:48 UTC · **Isolated only. Production held.** Reproduced “No contact

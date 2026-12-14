@@ -1069,7 +1069,9 @@ Deno.serve(async (req: Request) => {
 
   try {
     const projects = scope ? await loadProjects(db, scope) : [];
-    if (scope && 'ids' in scope && projects.length !== scope.ids.length) {
+    const selectedIds = new Set(projects.map(project => project.project_id));
+    if (scope && 'ids' in scope && (projects.length !== scope.ids.length ||
+      !scope.ids.every(id => selectedIds.has(id)))) {
       return json({error:'Incomplete project selection. Refresh and reselect projects.'}, 409);
     }
     if (scope && !projects.length) {
@@ -1158,12 +1160,12 @@ Deno.serve(async (req: Request) => {
     );
     if (contactReference.warning) warnings.push(contactReference.warning);
 
-    let synced = 0;
+    const syncedIds: string[] = [];
     const failures: Array<{ project_id: string; error: string }> = [];
     for (const project of projects) {
       try {
         await syncProject(db, attio, projectObject, attributes, project);
-        synced++;
+        syncedIds.push(project.project_id);
       } catch (error) {
         const message = errorMessage(error);
         failures.push({ project_id: project.project_id, error: message });
@@ -1180,12 +1182,18 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // The importer needs exact outcomes, not provider errors or CRM metadata.
+    if (internalRequest) return json({
+      ok: failures.length === 0, requested: projects.length, complete: true,
+      synced: syncedIds.length, failed: failures.length, project_ids: syncedIds,
+      failed_ids: failures.map(row => row.project_id),
+    }, failures.length ? 207 : 200);
     const complete = 'ids' in scope || projects.length < scope.limit;
     return json({
       ok: failures.length === 0,
       project_object: projectObject,
       requested: projects.length,
-      synced,
+      synced: syncedIds.length,
       failed: failures.length,
       failures,
       warnings,
@@ -1193,6 +1201,6 @@ Deno.serve(async (req: Request) => {
       complete,
     }, failures.length ? 207 : 200);
   } catch (error) {
-    return json({ error: errorMessage(error) }, 500);
+    return json({ error: internalRequest ? 'Project mirror unconfirmed' : errorMessage(error) }, 500);
   }
 });

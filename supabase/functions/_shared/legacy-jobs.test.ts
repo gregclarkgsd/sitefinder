@@ -65,6 +65,19 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
     assert.equal((await post(2,'watch')).status,401);
     assert.equal(calls,0);
 
+    // An equal-size result is not a receipt for the selected project.
+    env.CCS_ATTIO_AUTO_SYNC_ENABLED='true';
+    env.CCS_ATTIO_MIRROR_TOKEN='mirror';
+    const lookups:string[]=[];
+    globalThis.fetch=(input,init)=>{
+      lookups.push(new URL(new Request(input,init).url).pathname);
+      return Promise.resolve(Response.json([{project_id:'site43'}]));
+    };
+    const mismatch=await post(5,'mirror',{action:'sync',project_ids:['site42']});
+    assert.equal(mismatch.status,409);
+    assert.deepEqual(lookups,['/rest/v1/ccs_projects']);
+    assert.doesNotMatch(await mismatch.text(),/site43/);
+
     // Synthetic due lead. Only the dispatch credential can cross this boundary.
     env.FOLLOWUP_CRON_SECRET = 'schedule';
     env.FOLLOWUP_DISPATCH_SECRET = 'dispatch';
