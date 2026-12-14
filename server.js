@@ -107,7 +107,13 @@ app.set('trust proxy', 1);
 // The independently operated worker and local rehearsals have their own entry points.
 if (stagingRevision) {
   app.use('/api', (req, res, next) => {
-    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    res.set('X-SiteFinder-Revision', stagingRevision);
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const expected = req.get('X-SiteFinder-Revision');
+      if (expected !== undefined && expected !== stagingRevision)
+        return res.set('Cache-Control','no-store').status(409).json({error:'Staging revision changed'});
+      return next();
+    }
     return res.set('Cache-Control','no-store').status(403).json({error:'Staging is read-only'});
   });
 }

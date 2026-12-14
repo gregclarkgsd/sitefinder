@@ -20,6 +20,18 @@ recreates the old account check and exercises the guarded upgrade before
 worker binding. Keep the previous body for comparison only; don't restore
 an account rule that permits an unbounded confirmation date.
 
+## Open tabs during deployment · disposable fixture only
+
+Run `SF_STANDARD_UI=1 npm run build:workspace`, then
+`node scripts/security/hosted/local-expiry.mjs --workspace` with the Docker
+and browser prerequisites below. After the normal walkthrough, both admins
+get a simulated version conflict on a drawer note; both viewer selections
+get a successful note without a revision header (older server). All four
+must send the configured version, clear the workspace, sign out and require
+a reload. The browser intercepts the synthetic hostname locally. This is
+not a hosted rollback. Older tabs opened before this change must be reloaded
+manually. The header is a consistency check, not an access credential.
+
 ## Server rollback · disposable fixture only
 
 Run `node scripts/security/hosted/local-expiry.mjs --rollback-agent`

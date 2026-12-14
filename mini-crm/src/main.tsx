@@ -18,6 +18,7 @@ import { Register, type Team, type Subscribe } from "./register";
 import "sitefinder-theme.css";
 let syntheticFile = false;
 let stagingLabel = "";
+let pinnedRevision = "";
 let temporaryConnections = false;
 
 function SignIn({
@@ -131,10 +132,12 @@ function App({ db }: { db: SupabaseClient }) {
   const session = login?.session;
   const [notice, setNotice] = useState("");
   const [closing, setClosing] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState(false);
   const end = useCallback(
-    async (message: string, explicitLogout = false) => {
+    async (message: string, reason?: "logout" | "release") => {
       if (signedOut.current) return;
       signedOut.current = true;
+      if (reason === "release") setReloadRequired(true);
       const token = sessionToken.current;
       sessionToken.current = "";
       setLogin(null);
@@ -155,7 +158,7 @@ function App({ db }: { db: SupabaseClient }) {
           : null;
       try {
         // Do not delay Auth sign-out behind a network call during navigation.
-        if (explicitLogout && release && !(await release))
+        if (reason === "logout" && release && !(await release))
           setNotice(
             message +
               " Temporary connection cleanup was not confirmed. Revoke any grants at the provider.",
@@ -214,6 +217,14 @@ function App({ db }: { db: SupabaseClient }) {
     };
   }, [session, end]);
   if (closing) return <p role="status">Signing out…</p>;
+  if (reloadRequired)
+    return (
+      <main className="mx-auto max-w-md space-y-4 p-8">
+        <p role="alert">SiteFinder changed version. Reload and sign in again.</p>
+        {notice && <p>{notice}</p>}
+        <Button onClick={() => window.location.reload()}>Reload SiteFinder</Button>
+      </main>
+    );
   return login ? (
     <Workspace
       key={login.key}
@@ -243,7 +254,7 @@ function Workspace({
   db: SupabaseClient;
   session: Session;
   renewal: number;
-  end: (s: string, explicitLogout?: boolean) => Promise<void>;
+  end: (s: string, reason?: "logout" | "release") => Promise<void>;
 }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [selected, select] = useState("");
@@ -282,10 +293,19 @@ function Workspace({
             ...(body ? { "Content-Type": "application/json" } : {}),
             Authorization: "Bearer " + current,
             "X-SiteFinder-Workspace": team,
+            ...(pinnedRevision ? { "X-SiteFinder-Revision": pinnedRevision } : {}),
           },
         });
         signal.throwIfAborted();
         if (!bearer.current) throw Error("Session closed");
+        // Older servers may return valid records without the version header
+        // after rollback. Never consume them. Proxy outages still need retries.
+        const served = response.headers.get("X-SiteFinder-Revision");
+        if (pinnedRevision && served !== pinnedRevision && (response.ok || served !== null)) {
+          bearer.current = "";
+          void end("", "release");
+          throw Error("Staging revision changed");
+        }
         if (current !== bearer.current) {
           if (method !== "GET") return response;
           if (attempt === 0) continue;
@@ -498,7 +518,7 @@ function Workspace({
     },
     [selected, teams, workspaceRequest],
   );
-  const logout = () => void end("Signed out.", true);
+  const logout = () => void end("Signed out.", "logout");
   if (!teams?.length)
     return (
       <main className="p-8 space-y-4">
@@ -567,8 +587,10 @@ async function start() {
     if (
       typeof stagingRevision === "string" &&
       /^[0-9a-f]{40}$/.test(stagingRevision)
-    )
+    ) {
+      pinnedRevision = stagingRevision;
       stagingLabel = "Staging · Read-only · " + stagingRevision.slice(0, 7);
+    }
     document.title = "SiteFinder · " + stagingLabel;
   }
   syntheticFile =

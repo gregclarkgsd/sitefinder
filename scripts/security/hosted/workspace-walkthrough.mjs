@@ -17,6 +17,8 @@ export async function walkWorkspace(node,accounts,buyers=false){
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
   const pipe=bridge(node,accounts,'--workspace');
   let phase='start',outage=false;
+  const pinned='a'.repeat(40);
+  let switchMode='', badPin=false, switched=0;
   try{
     const context=await browser.newContext({serviceWorkers:'block'});
     context.setDefaultTimeout(8000);
@@ -28,10 +30,11 @@ export async function walkWorkspace(node,accounts,buyers=false){
         if(path==='/workspace/')return route.fulfill({path:dist+'index.html'});
         if(/^\/workspace\/assets\/[\w.-]+\.(js|css|woff2)$/.test(path))
           return route.fulfill({path:dist+path.slice(11)});
-        if(path==='/workspace/config')return route.fulfill({json:{url:project,key:'sb_publishable_fixture'}});
+        if(path==='/workspace/config')return route.fulfill({json:{
+          url:authOrigin(),key:'sb_publishable_fixture',stagingRevision:switchMode?pinned:undefined}});
         if(!path.startsWith('/api/'))return route.abort();
         if(outage===true&&path==='/api/projects')return route.fulfill({status:503,json:{}});
-      }else if(url.origin!==project)return route.abort();
+      }else if(url.origin!==authOrigin())return route.abort();
       const headers={'access-control-allow-origin':app,'access-control-allow-headers':'*',
         'access-control-allow-methods':'POST, GET, OPTIONS','content-type':'application/json'};
       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{...headers,
@@ -72,10 +75,44 @@ export async function walkWorkspace(node,accounts,buyers=false){
           result.body=JSON.stringify(feed);
         }
         if(result.status>=400)console.log('Workspace fixture HTTP',path,result.status);
+        if(switchMode && url.origin===app){
+          if(req.headers()['x-sitefinder-revision']!==pinned)badPin=true;
+          if(path==='/api/workspace/notes/42' && result.status===200){
+            switched++;
+            if(switchMode==='deploy')return route.fulfill({status:409,json:{},
+              headers:{...headers,'x-sitefinder-revision':'b'.repeat(40)}});
+            // A previous server returns a successful note but no header.
+          }else headers['x-sitefinder-revision']=pinned;
+        }
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
     await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
+    if(!buyers){
+      outage=false;
+      for(const [user,team] of [[0,0],[1,1],[2,0],[2,1]]){
+        switchMode=user===2?'rollback':'deploy';
+        phase=switchMode+' during note read '+user+':'+team;
+        const page=await context.newPage();
+        const click=name=>page.getByRole('button',{name,exact:true}).click();
+        await page.goto(app+'/workspace/');
+        await page.getByLabel('Email').fill(accounts[user].email);
+        await page.getByLabel('Password').fill(accounts[user].password);
+        await click('Sign in');
+        await page.getByText('Choose a workspace').waitFor({timeout:26000});
+        await click(teams[team]);
+        await click(names[team]);
+        await page.getByRole('alert').filter({hasText:'SiteFinder changed version'}).waitFor();
+        assert.equal(await page.locator('table,[role=dialog],input').count(),0);
+        assert.doesNotMatch(await page.locator('body').innerText(),/Alder|Birch|could not be confirmed/);
+        await click('Reload SiteFinder');
+        await page.getByLabel('Email').waitFor();
+        await page.close();
+        console.log('PASS',phase);
+      }
+      assert.equal(switched,4);
+      assert.equal(badPin,false);
+    }
   }catch(error){
     console.error('Stopped in workspace',phase,error?.name==='TimeoutError'?'timeout':'check failed');
     throw Error('Workspace walkthrough failed');
@@ -83,6 +120,8 @@ export async function walkWorkspace(node,accounts,buyers=false){
     await browser.close();
     await pipe.close();
   }
+  // Browser routes above intercept all requests; Auth only runs inside Docker.
+  function authOrigin(){return switchMode?'https://ezkqrrufvstfvbtrdjao.supabase.co':project}
 }
 
 export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false,buyers=false}){

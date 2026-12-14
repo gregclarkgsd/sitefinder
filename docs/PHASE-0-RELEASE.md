@@ -11,6 +11,39 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 19:38 UTC · Agent worklists deployed
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) · [4 checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49363941516) · [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg3mldg1s2s73d5e82g).
+Deployed `b8466ebf087b2bf1f63ee11f5f654fcce98da906` over 4ae71dc.
+After an initial connection timeout, /health reported ready on that SHA
+before and after comparing all eight deployed assets (standard Node 22
+build, byte equality, no-store and nosniff).
+
+- Run `node scripts/security/hosted/operator.mjs render-ui b8466ebf087b2bf1f63ee11f5f654fcce98da906 --catchup --files`.
+  Exit 0 for both admins and both viewer selections: daily review continuity,
+  CRM task context, API, MCP, register, private files, notes, recovery and
+  research (23 rows each). Project 42: no contact logged for Alder, call
+  logged for Birch.
+- [Shared-buyer exercise](../scripts/security/hosted/README.md#shared-buyer-history--two-fictional-contractors):
+  rolled back setup and cleanup together first. Installed on idle staging,
+  eight projects and four leads. Same command plus `--shared-buyers` exited
+  0 for all four selections. API/MCP and drawer/shortlist held 43 only
+  for Alder and 44 only for Birch. First cleanup confirmation expired;
+  verified 8/4 unchanged, then repeated guarded removal. Independent read:
+  two teams, five users, four memberships, two projects, two private files;
+  zero leads, sessions, active workers, open runs, storage policies, public
+  buckets or public tables lacking RLS.
+
+**Synthetic staging PASS; production HOLD.** No new hosted expiry, worker
+or provider run. Historical ownership, approved masked recovery, migration
+ledger, Edge/runtime identity, service permissions and rollback remain open.
+
+Local only after deployment: [open-tab version changes](../scripts/security/hosted/README.md#open-tabs-during-deployment--disposable-fixture-only)
+passed for both contractors and roles, zero remaining sessions/workers.
+Loopback server returned 401 for unpinned and matching unauthenticated
+requests, 409 for mismatched GET/HEAD and 403 for POST. Standard build and
+210 Node tests passed. This does not upgrade existing hosted tabs.
+
 ## 14 December 2026 · 18:41 UTC · Offline server rollback
 
 [Reproduce](../scripts/security/hosted/README.md#server-rollback--disposable-fixture-only):
