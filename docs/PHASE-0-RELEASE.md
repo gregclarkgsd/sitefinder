@@ -11,6 +11,27 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · Legacy CRM destination and schema · local only
+
+Previously a wrong-workspace lead token reached CRM queries and a reused
+provider token passed the delivery job check. The candidate now rejects
+both. Follow the [credential boundary](OPERATIONAL-CRON-JOBS.md#legacy-crm-bindings-candidate-only).
+Project sync no longer provisions attributes, statuses or options, infers
+the CRM stage from a programme, clears missing source fields or renames
+an existing site key. Verify both key spellings again after writes. The
+lead handoff assigns an owner only on creation and does not guess a
+relationship from a title. Other mapped values can still update records.
+
+Local Deno 2.8.1: `deno check --frozen supabase/functions/*/index.ts`
+and `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+(14 passed). Two independent simulated legacy configurations, not two
+real accounts. Wrong token, scopes, workspace, reference, metadata,
+receipt, changed project and missing option cases held. Node 22:
+`npm test` (242 passed), `node scripts/security/rehearse-handlers.mjs`
+(isolated import, CRM, mail, containment and recovery passed). No
+real provider request. No legacy deployment, rotation or live verification.
+Keep the legacy Edge hold separate from the Render workspace candidate.
+
 ## 14 December 2026 · Dispatch conflicts on inactive projects · local only
 
 Of five simulated unresolved attempts, three had a prior confirmed send.

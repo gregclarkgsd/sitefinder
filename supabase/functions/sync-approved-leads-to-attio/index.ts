@@ -1,6 +1,6 @@
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
 import { scopedOperator } from '../_shared/legacy-scopes.ts';
-import { AttioClient, recordReference } from '../_shared/attio.ts';
+import { type AttioAttribute, AttioClient, acceptsReference, legacyAttio, recordReference } from '../_shared/attio.ts';
 import { matchesApproval, matchesListedContact, requireNoPriorContact } from '../_shared/initial-contact.js';
 import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
@@ -92,22 +92,13 @@ export async function resolveLeadContacts(
 }
 
 function relationshipSlug(
-  attributes: any[],
-  target: 'companies' | 'people',
-  envOverride: string | undefined,
+  attributes: AttioAttribute[], target: 'companies' | 'people', slug: string | undefined, workspace?: string,
 ) {
-  if (envOverride && attributes.some(attribute => attribute.api_slug === envOverride)) return envOverride;
-  const titlePattern = target === 'companies'
-    ? /(company|companies|contractor|organisation|organization)/i
-    : /(person|people|contact|contacts)/i;
-  return attributes.find(attribute => {
-    if (attribute.type !== 'record-reference') return false;
-    const relationshipObject = String(attribute?.relationship?.object_slug || '');
-    const allowed = attribute?.config?.record_reference?.allowed_object_ids || [];
-    return relationshipObject === target
-      || allowed.includes(target)
-      || titlePattern.test(String(attribute.title || ''));
-  })?.api_slug || '';
+  if (slug === undefined) return '';
+  const matches = attributes.filter(attribute => attribute.api_slug === slug);
+  if (!slug || matches.length !== 1 || !acceptsReference(matches[0],target,workspace))
+    throw new Error('Review the configured project relationship.');
+  return slug;
 }
 
 Deno.serve(async (req: Request) => {
@@ -122,9 +113,8 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const attioToken = Deno.env.get('ATTIO_ACCESS_TOKEN');
   const ownerId = Deno.env.get('ATTIO_DEFAULT_OWNER_ID');
-  if (!supabaseUrl || !anonKey || !serviceKey || !attioToken || !ownerId) {
+  if (!supabaseUrl || !anonKey || !serviceKey || !ownerId) {
     return json({ error: 'Attio sync is not fully configured' }, 503);
   }
 
@@ -212,7 +202,8 @@ Deno.serve(async (req: Request) => {
           link.attio_object_slug !== 'projects' || link.sync_status !== 'synced' || !link.attio_record_id)) ||
         mapped.some(id => typeof id !== 'string' || !id.trim() || id !== mapped[0]))
       return json({error:'Review the saved Attio project links before syncing.'},409);
-    const attio = new AttioClient(attioToken);
+    const attio = await legacyAttio('lead');
+    if (!attio) return json({error:'Attio handoff connection not verified.'},503);
     const attributes = await attio.listAttributes('projects');
     const keys = attributes.filter(a => a.api_slug === 'ccs_site_id');
     if (keys.length !== 1 || keys[0].is_writable !== true || keys[0].is_archived !== false)
@@ -221,6 +212,10 @@ Deno.serve(async (req: Request) => {
     if (!existing && keys[0].is_unique !== true)
       return json({error:'A unique CCS site ID is required before creating a new project.'},409);
 
+    const companyAttribute = relationshipSlug(attributes, 'companies',
+      Deno.env.get('ATTIO_PROJECT_COMPANY_ATTRIBUTE'), attio.workspace);
+    const peopleAttribute = relationshipSlug(attributes, 'people',
+      Deno.env.get('ATTIO_PROJECT_PEOPLE_ATTRIBUTE'), attio.workspace);
     const {companyResult, personResult} = await resolveLeadContacts(
       attio, companyName, personName, email,
       lead.attio_company_record_id, lead.attio_person_record_id,
@@ -228,24 +223,15 @@ Deno.serve(async (req: Request) => {
     const companyId = recordId(companyResult.record);
     const personId = recordId(personResult.record);
 
-    const available = new Set(attributes.filter(a => a.is_writable).map(a => a.api_slug));
-    const companyAttribute = relationshipSlug(
-      attributes,
-      'companies',
-      Deno.env.get('ATTIO_PROJECT_COMPANY_ATTRIBUTE'),
-    );
-    const peopleAttribute = relationshipSlug(
-      attributes,
-      'people',
-      Deno.env.get('ATTIO_PROJECT_PEOPLE_ATTRIBUTE'),
-    );
-
+    const available = new Set(attributes.filter(a => a.is_writable === true && a.is_archived === false &&
+      a.type !== 'status' && (a.type !== 'record-reference' ||
+        a.api_slug === companyAttribute || a.api_slug === peopleAttribute)).map(a => a.api_slug));
     const sourceUrl = `https://portal.ccscheme.org.uk/api/searchwebapi/getsiteposterdetails/${ccsNumber}/null`;
     const summary = project?.summary
       || `${lead.project_name} is a CCS-registered construction project in ${project?.local_authority || 'the GSD target area'}.`;
     const candidateValues = optionalValues({
       name: lead.project_name,
-      owner: [{
+      owner: existing ? null : [{
         referenced_actor_type: 'workspace-member',
         referenced_actor_id: ownerId,
       }],

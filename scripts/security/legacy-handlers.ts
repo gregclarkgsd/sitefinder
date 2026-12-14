@@ -14,7 +14,9 @@ const env:Record<string,string> = {
   GMAIL_CLIENT_ID:'fixture',GMAIL_CLIENT_SECRET:'fixture',GMAIL_WEBHOOK_SECRET:'webhook-only',
   SITEFINDER_LEGACY_FOLLOWUPS:'enabled',FOLLOWUP_DISPATCH_SECRET:'dispatch-only',
   SITEFINDER_LEGACY_LEAD_SYNC:'enabled',SITEFINDER_LEGACY_LEAD_OPERATORS:actor,
-  ATTIO_ACCESS_TOKEN:'synthetic',ATTIO_DEFAULT_OWNER_ID:'fiction',
+  ATTIO_LEAD_TOKEN:'synthetic',ATTIO_DEFAULT_OWNER_ID:'fiction',
+  ATTIO_LEAD_TOKEN_ID:'10000000-0000-4000-8000-000000000004',
+  ATTIO_WORKSPACE_ID:'20000000-0000-4000-8000-000000000001',
 };
 const input = new Uint8Array(64 * 1024);
 const decoder = new TextDecoder();
@@ -65,9 +67,17 @@ globalThis.fetch=async (input,init)=>{
     return Response.json({Id:id,SiteClosed:false,MainContractor:'Fictional',SiteManagerFirstName:'Test',
       MarkerEmail:'buyer'+id+'@example.test',Summary:'Fictional summary. '.repeat(115)});
   if(url.origin==='https://api.attio.com'){
-    const record=(id:string)=>({id:{record_id:id}});
+    assert.equal(req.headers.get('authorization'),'Bearer synthetic');
+    assert.equal(req.redirect,'error');
+    const workspace_id=env.ATTIO_WORKSPACE_ID;
+    if(url.pathname==='/v2/self') return Response.json({
+      active:true, workspace_id, sub:workspace_id, client_id:env.ATTIO_LEAD_TOKEN_ID, aud:env.ATTIO_LEAD_TOKEN_ID,
+      token_level:'workspace', token_type:'Bearer', iss:'attio.com', exp:null,
+      scope:'object_configuration:read record_permission:read-write',
+    });
+    const record=(id:string)=>({id:{record_id:id,workspace_id}});
     if(url.pathname==='/v2/objects/projects/attributes' && req.method==='GET')
-      return Response.json({data:[{api_slug:'ccs_site_id',type:'text',is_writable:true,is_unique:true,is_archived:false}]});
+      return Response.json({data:[{id:{workspace_id},api_slug:'ccs_site_id',type:'text',is_writable:true,is_unique:true,is_archived:false}]});
     if(req.method==='POST' && url.pathname.endsWith('/records/query')){
       const filter=(await req.json()).filter;
       return Response.json({data:crmProject && filter.ccs_site_id==='1446'?[record('fictional')]:[]});

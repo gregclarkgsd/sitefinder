@@ -510,7 +510,7 @@ timing from the published start and finish dates. It classifies sector, work
 type, fit-out and new-build housing only when the CCS project name or summary
 contains explicit evidence; otherwise the value remains unknown.
 
-The Attio Project record receives the native project address, postcode, map,
+In the disabled legacy candidate, existing mapped fields can receive the project address, postcode, map,
 dates, contractor, client, site contact, CCS metrics, data-completeness score
 and the exact SiteFinder project URL. SiteFinder stores Attio's canonical
 record URL so users can move between the same project in either system.
@@ -532,14 +532,18 @@ Before creating CRM records, `sync-approved-leads-to-attio` searches Attio for:
 Existing records are reused and linked. A company or person is created only
 when no safe existing match is found; ambiguous matches are held for review.
 Unreviewed CCS projects remain in SiteFinder and are never bulk-loaded into the
-CRM. The function requires a signed-in GSD user and stores its API token only in
-Supabase Edge Function secrets:
+CRM under this handoff. The independent legacy project mirror must remain off.
+The candidate requires a scoped operator and server-only configuration.
+Do not configure these values on workspace staging or reuse the old shared
+token. See [legacy isolation and cutover](docs/OPERATIONAL-CRON-JOBS.md#legacy-crm-bindings-candidate-only).
 
 ```text
-ATTIO_ACCESS_TOKEN
+ATTIO_WORKSPACE_ID
+ATTIO_LEAD_TOKEN
+ATTIO_LEAD_TOKEN_ID
 ATTIO_DEFAULT_OWNER_ID
-ATTIO_PROJECT_COMPANY_ATTRIBUTE    # optional relationship slug override
-ATTIO_PROJECT_PEOPLE_ATTRIBUTE     # optional relationship slug override
+ATTIO_PROJECT_COMPANY_ATTRIBUTE    # optional explicit company relationship slug
+ATTIO_PROJECT_PEOPLE_ATTRIBUTE     # optional explicit people relationship slug
 ```
 
 The outreach screen presents SiteFinder's Gmail communication history alongside

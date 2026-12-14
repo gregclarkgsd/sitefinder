@@ -1,4 +1,32 @@
+import { legacyAttioKey } from './legacy-jobs.ts';
+
 export const ATTIO_API = 'https://api.attio.com/v2';
+
+// One verified workspace token per legacy operation. Never derive the
+// destination from a CRM link or from the token being checked.
+export async function legacyAttio(purpose: 'project'|'lead') {
+  const binding = legacyAttioKey(purpose);
+  if (!binding) return null;
+  const {token, workspace, id} = binding;
+  try {
+    const response = await fetch(ATTIO_API+'/self', {
+      headers:{Authorization:'Bearer '+token, Accept:'application/json'},
+      redirect:'error', cache:'no-store', signal:AbortSignal.timeout(8000),
+    });
+    if (response.status !== 200) return null;
+    const self = await response.json();
+    if (self?.active !== true || self.token_level !== 'workspace' || self.token_type !== 'Bearer' ||
+        self.iss !== 'attio.com' || self.workspace_id !== workspace || self.sub !== workspace ||
+        self.client_id !== id || self.aud !== id || self.exp !== null ||
+        typeof self.scope !== 'string') return null;
+    const scopes = self.scope.trim().split(/\s+/);
+    if (scopes.length !== 2 || !scopes.includes('object_configuration:read') ||
+        !scopes.includes('record_permission:read-write')) return null;
+    return new AttioClient(token,workspace);
+  } catch {
+    return null;
+  }
+}
 
 export type AttioAttribute = {
   api_slug: string;
@@ -9,7 +37,8 @@ export type AttioAttribute = {
   is_multiselect: boolean;
   is_archived: boolean;
   id?: { attribute_id?: string };
-  config?: Record<string, unknown>;
+  config?: { record_reference?: { allowed_object_ids?: string[] } | null };
+  relationship?: { object_slug?: string; id?: { workspace_id?: string; object_id?: string } } | null;
 };
 
 export type AttioRecord = {
@@ -70,11 +99,13 @@ export class AttioError extends Error {
 }
 
 export class AttioClient {
-  token: string;
-  selectOptionCache = new Map<string, Array<{ title: string }>>();
+  readonly token: string;
+  readonly workspace?: string;
+  selectOptionCache = new Map<string, Array<{ title: string; is_archived: boolean }>>();
 
-  constructor(token: string) {
+  constructor(token: string, workspace?: string) {
     this.token = token;
+    this.workspace = workspace;
   }
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -97,7 +128,16 @@ export class AttioClient {
           signal: AbortSignal.timeout(25_000),
         });
         const body = await response.json().catch(() => ({}));
-        if (response.ok) return body as T;
+        if (response.ok) {
+          if (this.workspace) {
+            const items = Array.isArray(body?.data) ? body.data : [body?.data];
+            for (const item of items) {
+              if (item?.id?.workspace_id !== this.workspace)
+                throw new AttioError(409,'Unconfirmed CRM workspace. Reconcile before retrying.',null);
+            }
+          }
+          return body as T;
+        }
 
         const message = String(
           (body as { message?: string })?.message || `Attio returned ${response.status}`,
@@ -210,93 +250,38 @@ export class AttioClient {
     return confirmedRecord(body?.data, recordId);
   }
 
-  async createAttribute(
-    object: string,
-    definition: {
-      title: string;
-      api_slug: string;
-      type: string;
-      description: string;
-      is_unique?: boolean;
-      is_multiselect?: boolean;
-      config?: Record<string, unknown>;
-      relationship?: Record<string, unknown>;
-    },
-  ) {
-    const body = await this.request<{ data: AttioAttribute }>(
-      `/objects/${encodeURIComponent(object)}/attributes`,
-      {
-        method: 'POST',
-        body: {
-          data: {
-            ...definition,
-            is_required: false,
-            is_unique: definition.is_unique ?? false,
-            is_multiselect: definition.is_multiselect ?? false,
-            config: definition.config || {},
-          },
-        },
-      },
-    );
-    return body.data;
-  }
-
-  async listStatuses(object: string, attribute: string) {
-    const body = await this.request<{ data: Array<{ title: string }> }>(
-      `/objects/${encodeURIComponent(object)}/attributes/${encodeURIComponent(attribute)}/statuses?limit=500`,
-    );
-    return body.data;
-  }
-
-  async createStatus(object: string, attribute: string, title: string) {
-    const body = await this.request<{ data: { title: string } }>(
-      `/objects/${encodeURIComponent(object)}/attributes/${encodeURIComponent(attribute)}/statuses`,
-      {
-        method: 'POST',
-        body: { data: { title, celebration_enabled: false } },
-      },
-    );
-    return body.data;
-  }
-
   async listSelectOptions(object: string, attribute: string) {
     const cacheKey = `${object}:${attribute}`;
     const cached = this.selectOptionCache.get(cacheKey);
     if (cached) return cached;
-    const body = await this.request<{ data: Array<{ title: string }> }>(
+    const body = await this.request<{ data: Array<{ title: string; is_archived: boolean }> }>(
       `/objects/${encodeURIComponent(object)}/attributes/${encodeURIComponent(attribute)}/options?limit=500`,
     );
     this.selectOptionCache.set(cacheKey, body.data);
     return body.data;
   }
 
-  async createSelectOption(object: string, attribute: string, title: string) {
-    const body = await this.request<{ data: { title: string } }>(
-      `/objects/${encodeURIComponent(object)}/attributes/${encodeURIComponent(attribute)}/options`,
-      {
-        method: 'POST',
-        body: { data: { title } },
-      },
-    );
-    const cacheKey = `${object}:${attribute}`;
-    this.selectOptionCache.set(cacheKey, [
-      ...(this.selectOptionCache.get(cacheKey) || []),
-      body.data,
-    ]);
-    return body.data;
-  }
 }
 
 export function findAttribute(attributes: AttioAttribute[], aliases: string[]) {
   const normalisedAliases = aliases.map(normaliseSlug);
   return attributes.find(attribute => {
-    const candidates = [attribute.api_slug, attribute.title].map(normaliseSlug);
-    return candidates.some(candidate => normalisedAliases.includes(candidate));
+    return normalisedAliases.includes(attribute.api_slug);
   });
 }
 
 export function normaliseSlug(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+export function acceptsReference(attribute: AttioAttribute, target: string, workspace: string | undefined) {
+  const relation = attribute.relationship;
+  const allowed = attribute.config?.record_reference?.allowed_object_ids;
+  if (!workspace || attribute.type !== 'record-reference' || attribute.is_archived !== false ||
+      attribute.is_writable !== true || !Array.isArray(allowed) || allowed.length !== 1) return false;
+  if (!relation) return allowed[0] === target;
+  return relation.object_slug === target && relation.id?.workspace_id === workspace &&
+    (allowed[0] === target || Boolean(relation.id.object_id && allowed[0] === relation.id.object_id));
 }
 
 export function recordReference(object: string, recordId: string) {

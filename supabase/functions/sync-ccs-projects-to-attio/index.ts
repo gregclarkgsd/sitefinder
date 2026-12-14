@@ -8,7 +8,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
   AttioAttribute,
   AttioClient,
-  errorMessage,
+  acceptsReference,
+  legacyAttio,
   findAttribute,
   normaliseSlug,
   optionalValues,
@@ -82,264 +83,6 @@ type LinkRow = {
   attio_record_id: string | null;
   attio_web_url: string | null;
 };
-
-type AttributeDefinition = {
-  title: string;
-  api_slug: string;
-  type: string;
-  description: string;
-  is_unique?: boolean;
-  is_multiselect?: boolean;
-  config?: Record<string, unknown>;
-  relationship?: Record<string, unknown>;
-  aliases?: string[];
-};
-
-const PROJECT_ATTRIBUTES: AttributeDefinition[] = [
-  {
-    title: 'CCS Site ID',
-    api_slug: 'ccs_site_id',
-    type: 'text',
-    description: 'Stable Considerate Constructors Scheme site identifier.',
-    aliases: ['ccs id', 'ccs number'],
-  },
-  {
-    title: 'Open in SiteFinder',
-    api_slug: 'sitefinder_url',
-    type: 'text',
-    description: 'Opens this exact project in GSD SiteFinder.',
-    aliases: ['sitefinder link', 'sitefinder project'],
-  },
-  {
-    title: 'Map',
-    api_slug: 'map_url',
-    type: 'text',
-    description: 'Opens the published CCS coordinates in Google Maps.',
-    aliases: ['google maps', 'map link'],
-  },
-  {
-    title: 'Project Address',
-    api_slug: 'site_address',
-    type: 'text',
-    description: 'Full project address published on the CCS record.',
-    aliases: ['address', 'project_address'],
-  },
-  {
-    title: 'Postcode',
-    api_slug: 'postcode',
-    type: 'text',
-    description: 'UK postcode extracted from the published CCS address.',
-  },
-  {
-    title: 'Local Authority',
-    api_slug: 'local_authority',
-    type: 'text',
-    description: 'Local authority published on the CCS record.',
-  },
-  {
-    title: 'Site Start Date',
-    api_slug: 'site_start_date',
-    type: 'date',
-    description: 'Published CCS project start date.',
-    aliases: ['start_date'],
-  },
-  {
-    title: 'Site Finish Date',
-    api_slug: 'site_end_date',
-    type: 'date',
-    description: 'Published CCS project finish date.',
-    aliases: ['end_date'],
-  },
-  {
-    title: 'Months Remaining',
-    api_slug: 'months_remaining',
-    type: 'number',
-    description: 'Whole months from today to the published project finish date.',
-  },
-  {
-    title: 'Site Closed',
-    api_slug: 'site_closed',
-    type: 'checkbox',
-    description: 'Whether CCS marks the site as closed.',
-  },
-  {
-    title: 'GSD Timing',
-    api_slug: 'gsd_timing',
-    type: 'text',
-    description: 'Deterministic sales timing derived from the CCS project end date.',
-  },
-  {
-    title: 'Programme Stage',
-    api_slug: 'programme_stage',
-    type: 'text',
-    description: 'Early, mid, late, closed or unknown based on the CCS programme dates.',
-  },
-  {
-    title: 'Site Contact Name',
-    api_slug: 'site_contact_name',
-    type: 'text',
-    description: 'Site contact name published on the CCS record.',
-  },
-  {
-    title: 'Site Manager Job Title',
-    api_slug: 'site_manager_job_title',
-    type: 'text',
-    description: 'Job title published on the CCS record.',
-  },
-  {
-    title: 'Site Contact Email',
-    api_slug: 'site_contact_email',
-    type: 'text',
-    description: 'Contact email published on the CCS record.',
-  },
-  {
-    title: 'Site Contact Phone',
-    api_slug: 'site_contact_phone',
-    type: 'text',
-    description: 'Contact telephone number published on the CCS record.',
-  },
-  {
-    title: 'Contact Available',
-    api_slug: 'contact_available',
-    type: 'checkbox',
-    description: 'Whether the CCS record includes a usable email or telephone number.',
-  },
-  {
-    title: 'CCS Source',
-    api_slug: 'ccs_source_url',
-    type: 'text',
-    description: 'Verified source record from the Considerate Constructors Scheme.',
-    aliases: ['sitefinder_source_url'],
-  },
-  {
-    title: 'Project Summary',
-    api_slug: 'project_summary',
-    type: 'text',
-    description: 'Published CCS summary or source-honest SiteFinder fallback.',
-    aliases: ['summary'],
-  },
-  {
-    title: 'CCS Rating',
-    api_slug: 'ccs_rating',
-    type: 'text',
-    description: 'CCS performance level when published.',
-  },
-  {
-    title: 'Complaints',
-    api_slug: 'complaints_count',
-    type: 'number',
-    description: 'Number of complaints published on the CCS record.',
-  },
-  {
-    title: 'CCS Registrations',
-    api_slug: 'registration_count',
-    type: 'number',
-    description: 'Number of registrations associated with the CCS site.',
-  },
-  {
-    title: 'Fit Out',
-    api_slug: 'fit_out_state',
-    type: 'text',
-    description: 'Yes, no or unknown. Unknown is retained when the source does not prove it.',
-  },
-  {
-    title: 'New Build Housing',
-    api_slug: 'new_build_housing_state',
-    type: 'text',
-    description: 'Yes, no or unknown. Unknown is retained when the source does not prove it.',
-  },
-  {
-    title: 'Sector',
-    api_slug: 'sector',
-    type: 'text',
-    description: 'Evidence-backed project sector; blank when it cannot be established.',
-  },
-  {
-    title: 'Work Type',
-    api_slug: 'work_type',
-    type: 'text',
-    description: 'Evidence-backed work type; blank when it cannot be established.',
-  },
-  {
-    title: 'Classification Confidence',
-    api_slug: 'classification_confidence',
-    type: 'number',
-    description: 'Confidence from 0 to 1 for the source-backed classification.',
-  },
-  {
-    title: 'Classification Evidence',
-    api_slug: 'classification_evidence',
-    type: 'text',
-    description: 'Short evidence explaining the project classification.',
-  },
-  {
-    title: 'CCS Has Alerts',
-    api_slug: 'has_ccs_alerts',
-    type: 'checkbox',
-    description: 'Whether CCS publishes alerts for the site.',
-  },
-  {
-    title: 'CCS Has News',
-    api_slug: 'has_ccs_news',
-    type: 'checkbox',
-    description: 'Whether CCS publishes news for the site.',
-  },
-  {
-    title: 'CCS Ultra Site',
-    api_slug: 'is_ultra_site',
-    type: 'checkbox',
-    description: 'Whether the CCS record identifies this as an Ultra Site.',
-  },
-  {
-    title: 'First Seen in SiteFinder',
-    api_slug: 'first_seen',
-    type: 'timestamp',
-    description: 'When SiteFinder first observed this CCS project.',
-  },
-  {
-    title: 'Last Seen in SiteFinder',
-    api_slug: 'last_seen',
-    type: 'timestamp',
-    description: 'When SiteFinder most recently observed this CCS project.',
-  },
-  {
-    title: 'Last Changed in SiteFinder',
-    api_slug: 'last_changed',
-    type: 'timestamp',
-    description: 'When SiteFinder most recently detected a CCS source change.',
-  },
-  {
-    title: 'Last CCS Visit',
-    api_slug: 'last_visit_date',
-    type: 'date',
-    description: 'Most recent visit date published on the CCS record.',
-  },
-  {
-    title: 'CCS Detail Last Checked',
-    api_slug: 'ccs_detail_last_checked',
-    type: 'timestamp',
-    description: 'When SiteFinder most recently checked the detailed CCS record.',
-  },
-  {
-    title: 'Project Data Completeness',
-    api_slug: 'project_data_completeness',
-    type: 'number',
-    description: 'Percentage of core SiteFinder project fields currently populated.',
-  },
-  {
-    title: 'Data Sources',
-    api_slug: 'data_sources',
-    type: 'text',
-    description: 'Systems supplying the project data.',
-  },
-  {
-    title: 'Last Refreshed',
-    api_slug: 'last_refreshed',
-    type: 'timestamp',
-    description: 'Last successful SiteFinder to Attio refresh.',
-    aliases: ['sitefinder_synced_at'],
-  },
-];
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -468,82 +211,6 @@ async function digest(value: unknown) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function ensureProjectAttributes(
-  attio: AttioClient,
-  object: string,
-  current: AttioAttribute[],
-) {
-  const attributes = [...current];
-  const warnings: string[] = [];
-  for (const definition of PROJECT_ATTRIBUTES) {
-    if (findAttribute(attributes, [definition.api_slug, definition.title, ...(definition.aliases || [])])) {
-      continue;
-    }
-    try {
-      const { aliases: _aliases, ...apiDefinition } = definition;
-      attributes.push(await attio.createAttribute(object, apiDefinition));
-    } catch (error) {
-      warnings.push(`Could not create ${definition.title}: ${errorMessage(error)}`);
-    }
-  }
-  return { attributes, warnings };
-}
-
-async function ensureReferenceAttribute(
-  attio: AttioClient,
-  object: string,
-  attributes: AttioAttribute[],
-  definition: AttributeDefinition,
-  allowedObject: string,
-) {
-  const existing = findAttribute(
-    attributes,
-    [definition.api_slug, definition.title, ...(definition.aliases || [])],
-  );
-  if (existing?.type === 'record-reference') return { attribute: existing, warning: null };
-  try {
-    const { aliases: _aliases, ...apiDefinition } = definition;
-    const attribute = await attio.createAttribute(object, {
-      ...apiDefinition,
-      type: 'record-reference',
-      config: { record_reference: { allowed_objects: [allowedObject] } },
-    });
-    attributes.push(attribute);
-    return { attribute, warning: null };
-  } catch (error) {
-    return { attribute: null, warning: `Could not create ${definition.title}: ${errorMessage(error)}` };
-  }
-}
-
-async function ensureProjectStatuses(
-  attio: AttioClient,
-  object: string,
-  attributes: AttioAttribute[],
-) {
-  const stage = findAttribute(attributes, ['stage']);
-  if (!stage || stage.type !== 'status') return [];
-  const warnings: string[] = [];
-  try {
-    const current = await attio.listStatuses(object, stage.api_slug);
-    const titles = new Set(current.map(status => status.title.toLowerCase()));
-    for (const title of [
-      'Completing 0–3 months',
-      'Decorating 3–9 months',
-      'Monitor 9–18 months',
-      'Early >18 months',
-      'Past end date',
-      'Unknown',
-    ]) {
-      if (!titles.has(title.toLowerCase())) {
-        await attio.createStatus(object, stage.api_slug, title);
-      }
-    }
-  } catch (error) {
-    warnings.push(`Could not prepare honest Project stages: ${errorMessage(error)}`);
-  }
-  return warnings;
-}
-
 function put(
   values: Record<string, unknown>,
   attributes: AttioAttribute[],
@@ -571,21 +238,9 @@ function put(
     values[attribute.api_slug] = new Date(String(value)).toISOString();
     return;
   }
-  if (attribute.type === 'text' || attribute.type === 'status' || attribute.type === 'select') {
+  if (attribute.type === 'text' || attribute.type === 'select') {
     values[attribute.api_slug] = String(value);
   }
-}
-
-function putOrClear(
-  values: Record<string, unknown>,
-  attributes: AttioAttribute[],
-  aliases: string[],
-  value: unknown,
-) {
-  const attribute = findAttribute(attributes, aliases);
-  if (!attribute?.is_writable) return;
-  put(values, attributes, aliases, value);
-  if (!(attribute.api_slug in values)) values[attribute.api_slug] = [];
 }
 
 function putReference(
@@ -604,8 +259,6 @@ function putReference(
     values[attribute.api_slug] = recordReference(targetObject, targetRecordId);
   } else if (attribute.type === 'text' && textFallback) {
     values[attribute.api_slug] = textFallback;
-  } else {
-    values[attribute.api_slug] = [];
   }
 }
 
@@ -620,12 +273,11 @@ async function ensureSelectValues(
     const requested = String(values[attribute.api_slug] || '').trim();
     if (!requested) continue;
     const options = await attio.listSelectOptions(object, attribute.api_slug);
-    const existing = options.find(option => option.title.toLowerCase() === requested.toLowerCase());
+    const existing = options.find(option => option.is_archived === false && option.title.toLowerCase() === requested.toLowerCase());
     if (existing) {
       values[attribute.api_slug] = existing.title;
     } else {
-      const created = await attio.createSelectOption(object, attribute.api_slug, requested);
-      values[attribute.api_slug] = created.title;
+      throw new Error('Missing configured project select option. Review the field mapping.');
     }
   }
 }
@@ -771,27 +423,29 @@ async function upsertProjectRecord(
 ) {
   const values: Record<string, unknown> = {};
   put(values, attributes, ['name', 'project'], project.project_name);
-  put(values, attributes, ['ccs_site_id', 'ccs id', 'ccs number'], ccsNumber(project.project_id));
-  put(values, attributes, ['stage'], timingLabel(enrichment.gsd_timing));
+  if (!existingRecordId) {
+    const number = ccsNumber(project.project_id);
+    values.ccs_site_id = attributes.find(a => a.api_slug === 'ccs_site_id')?.type === 'number' ? Number(number) : number;
+  }
   put(values, attributes, ['gsd_timing'], timingLabel(enrichment.gsd_timing));
   put(values, attributes, ['programme_stage'], programmeLabel(enrichment.programme_stage));
-  putOrClear(
+  put(
     values,
     attributes,
     ['months_remaining', 'months remaining'],
     enrichment.months_remaining,
   );
-  putOrClear(values, attributes, ['start_date', 'site_start_date'], project.site_start_date);
-  putOrClear(values, attributes, ['end_date', 'site_end_date'], project.site_end_date);
-  putOrClear(values, attributes, ['site_address', 'address', 'project_address'], project.address);
-  putOrClear(values, attributes, ['postcode'], postcodeFromAddress(project.address));
-  putOrClear(values, attributes, ['local_authority'], project.local_authority);
-  putOrClear(values, attributes, ['site_closed'], project.site_closed);
+  put(values, attributes, ['start_date', 'site_start_date'], project.site_start_date);
+  put(values, attributes, ['end_date', 'site_end_date'], project.site_end_date);
+  put(values, attributes, ['site_address', 'address', 'project_address'], project.address);
+  put(values, attributes, ['postcode'], postcodeFromAddress(project.address));
+  put(values, attributes, ['local_authority'], project.local_authority);
+  put(values, attributes, ['site_closed'], project.site_closed);
   put(values, attributes, ['first_seen'], project.first_seen_at);
   put(values, attributes, ['last_seen'], project.last_seen_at);
   put(values, attributes, ['last_changed'], project.last_changed_at);
-  putOrClear(values, attributes, ['last_visit_date'], project.last_visit_date);
-  putOrClear(
+  put(values, attributes, ['last_visit_date'], project.last_visit_date);
+  put(
     values,
     attributes,
     ['ccs_detail_last_checked'],
@@ -799,31 +453,31 @@ async function upsertProjectRecord(
   );
   put(values, attributes, ['last_refreshed', 'sitefinder_synced_at'], new Date().toISOString());
   put(values, attributes, ['sitefinder_url', 'sitefinder link'], sitefinderProjectUrl(project.project_id));
-  putOrClear(values, attributes, ['map_url', 'map link', 'google maps'], enrichment.map_url);
+  put(values, attributes, ['map_url', 'map link', 'google maps'], enrichment.map_url);
   put(values, attributes, ['ccs_source_url', 'sitefinder_source_url'], ccsSourceUrl(project.project_id));
-  putOrClear(values, attributes, ['project_summary', 'summary'], project.summary);
-  putOrClear(values, attributes, ['site_contact_name'], project.site_manager_name);
-  putOrClear(values, attributes, ['site_manager_job_title'], project.site_manager_job_title);
-  putOrClear(values, attributes, ['site_contact_email'], project.marker_email);
-  putOrClear(values, attributes, ['site_contact_phone'], project.site_manager_phone);
+  put(values, attributes, ['project_summary', 'summary'], project.summary);
+  put(values, attributes, ['site_contact_name'], project.site_manager_name);
+  put(values, attributes, ['site_manager_job_title'], project.site_manager_job_title);
+  put(values, attributes, ['site_contact_email'], project.marker_email);
+  put(values, attributes, ['site_contact_phone'], project.site_manager_phone);
   put(values, attributes, ['contact_available'], Boolean(project.marker_email || project.site_manager_phone));
-  putOrClear(values, attributes, ['ccs_rating'], enrichment.ccs_rating);
-  putOrClear(values, attributes, ['complaints_count'], enrichment.complaints_count);
-  putOrClear(values, attributes, ['registration_count'], enrichment.registration_count);
+  put(values, attributes, ['ccs_rating'], enrichment.ccs_rating);
+  put(values, attributes, ['complaints_count'], enrichment.complaints_count);
+  put(values, attributes, ['registration_count'], enrichment.registration_count);
   put(values, attributes, ['has_ccs_alerts'], enrichment.has_alerts);
   put(values, attributes, ['has_ccs_news'], enrichment.has_news);
   put(values, attributes, ['is_ultra_site'], enrichment.is_ultra_site);
-  putOrClear(values, attributes, ['sector'], enrichment.sector);
-  putOrClear(values, attributes, ['work_type'], enrichment.work_type);
+  put(values, attributes, ['sector'], enrichment.sector);
+  put(values, attributes, ['work_type'], enrichment.work_type);
   put(values, attributes, ['fit_out_state'], enrichment.fit_out_state || 'unknown');
   put(values, attributes, ['new_build_housing_state'], enrichment.new_build_housing_state || 'unknown');
-  putOrClear(
+  put(
     values,
     attributes,
     ['classification_confidence'],
     enrichment.classification_confidence,
   );
-  putOrClear(
+  put(
     values,
     attributes,
     ['classification_evidence'],
@@ -900,11 +554,15 @@ async function syncProject(
   const enrichment = deriveEnrichment(project);
   const detail = project.detail_data || {};
   const projectLink = await findLink(db, 'project', project.project_id);
-  const idAttribute = findAttribute(attributes, ['ccs_site_id', 'ccs id', 'ccs number']);
-  if (!idAttribute?.is_writable) throw new Error('Projects object needs a writable CCS Site ID attribute');
+  const ids = attributes.filter(attribute => attribute.api_slug === 'ccs_site_id');
+  const idAttribute = ids[0];
+  if (ids.length !== 1 || idAttribute.is_writable !== true)
+    throw new Error('Projects object needs a writable CCS Site ID attribute');
   const existingId = await attio.projectRecordId(
     projectObject, idAttribute, ccsNumber(project.project_id), projectLink?.attio_record_id,
   );
+  if (!existingId && idAttribute.is_unique !== true)
+    throw new Error('A unique CCS Site ID is required to create a project.');
   const {contractor, client, person} = await resolveProjectContacts(db, attio, project);
 
   const sourceHash = await digest({
@@ -948,6 +606,7 @@ async function syncProject(
     person,
     existingId,
   );
+  await attio.projectRecordId(projectObject, idAttribute, ccsNumber(project.project_id), record.id.record_id);
   await saveLink(db, {
     entityType: 'project',
     sourceKey: project.project_id,
@@ -1030,8 +689,7 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const attioToken = Deno.env.get('ATTIO_ACCESS_TOKEN');
-  if (!supabaseUrl || !anonKey || !serviceKey || !attioToken) {
+  if (!supabaseUrl || !anonKey || !serviceKey) {
     return json({ error: 'SiteFinder Attio sync is not fully configured' }, 503);
   }
 
@@ -1065,7 +723,6 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Only explicit import batches are supported' }, 403);
   if (!inspect && !scope) return json({ error: 'Expected explicit project IDs or sync_batch with offset and limit' }, 400);
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const attio = new AttioClient(attioToken);
 
   try {
     const projects = scope ? await loadProjects(db, scope) : [];
@@ -1081,14 +738,12 @@ Deno.serve(async (req: Request) => {
     if (scope && !await latestImportCovers(db, projects)) {
       return json({error:'Site details need rechecking. No projects in this batch were synced.'}, 409);
     }
+    const attio = await legacyAttio('project');
+    if (!attio) return json({error:'Attio project connection not verified.'},503);
     const objects = await attio.listObjects();
-    const projectObject = objects.find(object =>
-      object.api_slug === 'projects'
-      || normaliseSlug(object.singular_noun) === 'project'
-      || normaliseSlug(object.plural_noun) === 'projects'
-    )?.api_slug;
-    if (!projectObject) throw new Error('Attio Projects object was not found');
-
+    const projectObject = 'projects';
+    if (objects.filter(object => object.api_slug === projectObject).length !== 1)
+      return json({error:'Expected a single configured Projects object.'}, 409);
     const initialAttributes = await attio.listAttributes(projectObject);
     if (!scope) {
       return json({
@@ -1109,65 +764,24 @@ Deno.serve(async (req: Request) => {
         })),
       });
     }
-    const ensured = await ensureProjectAttributes(attio, projectObject, initialAttributes);
-    const warnings = [...ensured.warnings];
-    const attributes = ensured.attributes;
-    warnings.push(...await ensureProjectStatuses(attio, projectObject, attributes));
-
-    const contractorReference = await ensureReferenceAttribute(
-      attio,
-      projectObject,
-      attributes,
-      {
-        title: 'Main Contractor Company',
-        api_slug: 'sitefinder_main_contractor',
-        type: 'record-reference',
-        description: 'Attio company delivering the project.',
-        aliases: ['main_contractor'],
-      },
-      'companies',
-    );
-    if (contractorReference.warning) warnings.push(contractorReference.warning);
-
-    const clientReference = await ensureReferenceAttribute(
-      attio,
-      projectObject,
-      attributes,
-      {
-        title: 'Client Company',
-        api_slug: 'sitefinder_client',
-        type: 'record-reference',
-        description: 'Attio company commissioning the project.',
-        aliases: ['client', 'client_name'],
-      },
-      'companies',
-    );
-    if (clientReference.warning) warnings.push(clientReference.warning);
-
-    const contactReference = await ensureReferenceAttribute(
-      attio,
-      projectObject,
-      attributes,
-      {
-        title: 'Site Contact Records',
-        api_slug: 'sitefinder_contacts',
-        type: 'record-reference',
-        description: 'People published as contacts for this CCS site.',
-        is_multiselect: true,
-        aliases: ['site_contacts', 'site_contact'],
-      },
-      'people',
-    );
-    if (contactReference.warning) warnings.push(contactReference.warning);
-
+    // Never infer a CRM stage from site dates or provision missing fields.
+    const protectedFields = new Set(['stage', 'status', 'project_stage', 'project_status']);
+    const attributes = initialAttributes.filter(attribute =>
+      attribute.type !== 'status' && attribute.is_archived === false && attribute.is_writable === true &&
+      (attribute.type !== 'record-reference' || acceptsReference(attribute,
+        ['site_contacts','site_contact','sitefinder_contacts'].includes(attribute.api_slug) ? 'people' : 'companies',
+        attio.workspace)) &&
+      !protectedFields.has(normaliseSlug(attribute.api_slug)) &&
+      !protectedFields.has(normaliseSlug(attribute.title)));
+    const warnings: string[] = [];
     const syncedIds: string[] = [];
     const failures: Array<{ project_id: string; error: string }> = [];
     for (const project of projects) {
       try {
         await syncProject(db, attio, projectObject, attributes, project);
         syncedIds.push(project.project_id);
-      } catch (error) {
-        const message = errorMessage(error);
+      } catch {
+        const message = 'Project mirror unconfirmed. Reconcile before retrying.';
         failures.push({ project_id: project.project_id, error: message });
         await saveLink(db, {
           entityType: 'project',
@@ -1200,7 +814,7 @@ Deno.serve(async (req: Request) => {
       next_offset: 'offset' in scope && !complete ? scope.offset + projects.length : null,
       complete,
     }, failures.length ? 207 : 200);
-  } catch (error) {
-    return json({ error: internalRequest ? 'Project mirror unconfirmed' : errorMessage(error) }, 500);
+  } catch {
+    return json({ error: 'Project mirror unconfirmed' }, 500);
   }
 });

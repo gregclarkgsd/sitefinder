@@ -108,6 +108,26 @@ as signed-in users. This separates incoming requests, **not** the shared
 legacy Edge environment or database privileges. Do not use this as a
 multi-tenant worker or enable previously unscheduled jobs.
 
+### Legacy CRM bindings (candidate only)
+
+Leave unset. The single-company candidate rejects the old shared
+`ATTIO_ACCESS_TOKEN` and requires independently recorded lowercase UUIDs:
+`ATTIO_WORKSPACE_ID` plus the matching `ATTIO_PROJECT_TOKEN_ID` for
+`ATTIO_PROJECT_TOKEN` (inspection and mirror), or `ATTIO_LEAD_TOKEN_ID`
+for `ATTIO_LEAD_TOKEN` (approved handoff). The importer credential
+`CCS_ATTIO_MIRROR_TOKEN` is neither provider token.
+
+Before any approved cutover, confirm the intended destination and token IDs
+independently. The candidate checks [Identify](https://docs.attio.com/rest-api/endpoint-reference/meta/identify)
+for an active non-expiring workspace token, matching subject and audience,
+and exactly `object_configuration:read` and `record_permission:read-write`.
+This is the candidate's allowlist, not proof of record-level isolation.
+Check [attribute mappings](https://docs.attio.com/rest-api/endpoint-reference/attributes/list-attributes),
+including the exact projects object, unique CCS key for creation, contact
+relationships, writable fields and active options. No schema provisioning.
+Reconcile partial writes manually: a rejected response cannot undo an
+already accepted write. Keep the shared runtime and service-role risk open.
+
 ## Command shape (for an approved reinstall only)
 
 Example for watch renewal only. The CCS importer uses a different header.

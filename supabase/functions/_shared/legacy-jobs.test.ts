@@ -12,6 +12,7 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
     OUTREACH_CRON_SECRET: 'retired', GMAIL_WEBHOOK_SECRET: 'webhook', GMAIL_WATCH_CRON_SECRET: 'watch',
     FOLLOWUP_CRON_SECRET: 'schedule', FOLLOWUP_DISPATCH_SECRET: 'dispatch', GMAIL_PUBSUB_TOPIC: 'topic',
     CCS_SYNC_TOKEN: 'import', CCS_ATTIO_MIRROR_TOKEN: 'mirror', ATTIO_ACCESS_TOKEN: 'crm',
+    ATTIO_PROJECT_TOKEN:'project-only', ATTIO_LEAD_TOKEN:'lead-only',
     CCS_ATTIO_AUTO_SYNC_ENABLED: 'true',
   };
   let calls = 0;
@@ -60,6 +61,10 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
     env.FOLLOWUP_DISPATCH_SECRET = 'retired';
     assert.equal((await post(3,'retired')).status,401);
     assert.equal(jobKey('watch'),'watch');
+    for (const value of ['lead-only','project-only']) {
+      env.FOLLOWUP_DISPATCH_SECRET=value;
+      assert.equal(jobKey('delivery'),undefined);
+    }
     env.FOLLOWUP_CRON_SECRET = 'watch';
     assert.equal((await post(1,'watch')).status,401);
     assert.equal((await post(2,'watch')).status,401);
