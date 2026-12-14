@@ -20,6 +20,23 @@ recreates the old account check and exercises the guarded upgrade before
 worker binding. Keep the previous body for comparison only; don't restore
 an account rule that permits an unbounded confirmation date.
 
+## Hosted agent client · isolated synthetic staging only
+
+After the normal signed-in walkthrough and removal of shared-buyer test
+rows, confirm the idle two-project, zero-lead baseline with no sessions,
+active workers or open runs. With the same three synthetic password
+rotation approvals, use the client matching the deployed release:
+
+    node scripts/security/hosted/operator.mjs render <40-character-SHA> --catchup --files --sdk
+
+This separate pass pins the Render origin and revision and uses the SDK's
+Streamable HTTP transport, not a live Claude or ChatGPT account. It verifies
+initialisation, read-only tool discovery, calls to all eight tools, workspace
+and role on the two admin and two viewer selections, and denial following
+logout. No real CRM, mailbox or directory connections. Confirm idle counts
+independently at the end. Do not combine with the temporary buyer data,
+browser, expiry, or changed-site exercises.
+
 ## Agent release checks · no hosted login
 
 After the standard workspace build, run

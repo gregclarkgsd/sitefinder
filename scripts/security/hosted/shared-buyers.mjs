@@ -163,8 +163,25 @@ export async function checkBuyerSearch(t, feed, request, revision) {
 // complete read-only conversation using the SDK's HTTP transport.
 export async function agentConversation(base, token, team, t, role, version, revision) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+  return conversation(base,token,team,t,role,version,revision,true);
+}
+
+// Never accept a caller-selected remote destination for a staging bearer.
+export async function stagingConversation(token,team,t,role,revision) {
+  assert.match(revision,/^[a-f0-9]{40}$/);
+  return conversation("https://sitefinder-workspace-staging.onrender.com",token,team,t,role,undefined,revision,false);
+}
+
+async function conversation(base,token,team,t,role,version,revision,buyers) {
   const agent=new Client({name:"synthetic-bd",version:"1"});
-  const transport=new StreamableHTTPClientTransport(new URL("/mcp",base),{
+  const endpoint=new URL("/mcp",base);
+  const transport=new StreamableHTTPClientTransport(endpoint,{
+    fetch:(url,init)=>{
+      assert.equal(String(url),endpoint.href);
+      return fetch(endpoint,{...init,redirect:"error",signal:AbortSignal.any([
+        ...(init?.signal?[init.signal]:[]),AbortSignal.timeout(30000)
+      ])});
+    },
     requestInit:{redirect:"error",headers:{Authorization:"Bearer "+token,"X-SiteFinder-Workspace":team}},
   });
   try {
@@ -194,7 +211,7 @@ export async function agentConversation(base, token, team, t, role, version, rev
     const args={expected_workspace_id:identity.workspace_id,expected_revision:identity.staging_revision};
     const status=await call("sitefinder_status",args);
     assert.equal(status.sitefinder_url,base);
-    assert.equal(status.active_projects,3);
+    assert.equal(status.active_projects,buyers?3:1);
     const tasks=await call("get_task_project_context",{...args,site_ids:["42"]});
     assert.equal(tasks.results[0].project,names[t]);
     assert.equal(tasks.results[0].quote_status,t?"Returned":null);
@@ -223,8 +240,9 @@ export async function agentConversation(base, token, team, t, role, version, rev
     assert.deepEqual(quotes.projects.map(row=>row.site_id),t?["42"]:[]);
     const list=await call("search_projects",brief.review.search_projects);
     const site_id=String(43+t);
-    assert.deepEqual(list.projects.map(row=>row.site_id),[site_id]);
-    assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");
+    assert.deepEqual(list.projects.map(row=>row.site_id),buyers?[site_id]:[]);
+    if(buyers)assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");
+    else assert.equal(project.project_contact_history,t?"Call logged":"No contact logged");
     const firms=await call("list_contractors",args);
     assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");
     assert.equal(firms.contractors[0].jobs_with_returned_price,t);

@@ -41,9 +41,10 @@ async function launch(mode){
   const expiry=flags.includes('--expiry');
   const buyers=flags.includes('--shared-buyers');
   const updates=flags.includes('--updates');
+  const sdk=mode==='render' && flags.length===3 && requireCatchup && files && flags.includes('--sdk');
   if(updates)insist(candidateUpdates || (browserOnRender && requireCatchup && files && !expiry && !buyers));
   if(buyers)insist(candidateBuyers || (browserOnRender && requireCatchup && files && !expiry));
-  const validFlags = !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
+  const validFlags = sdk || !flags.length || (browserOnRender && (!expiry || (requireCatchup && files)) &&
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers)+Number(updates))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
@@ -152,7 +153,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers,updates});
+    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers,updates,sdk});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
