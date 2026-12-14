@@ -4,6 +4,14 @@ From the repository root, Node 22. No project link, production snapshot,
 provider connection, invitations, scheduled work or website deployment.
 Never run the hosted steps in CI or against a project with real users.
 
+**14 December, 00:02 UTC.** Synthetic staging only:
+[synthetic_finite_worker_dates](finite-worker-dates.sql), version
+20261214000223 applied and validated. Do not replay. Both existing workers
+were expired before and after. This rejects infinite timestamps, not an
+arbitrarily long finite grant. Continue using only the 30-minute operator
+window. The fresh overlay includes the same constraint. The isolated
+`bash scripts/security/hosted/ci.sh` checks both forms and rebind/close.
+
 **13 December, 23:21 UTC.** Staging only: applied
 [synthetic_finite_account_dates](finite-account-dates.sql), version
 20261213232126. Do not replay. The fresh schema already uses the new

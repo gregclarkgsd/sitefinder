@@ -29,6 +29,16 @@ and separate production approval still apply.
 
 ## 14 December 2026 · simulated mailbox recovery
 
+- 00:02 UTC · [Worker expiry](../scripts/security/hosted/finite-worker-dates.sql)
+  on synthetic staging only. `bash scripts/security/hosted/ci.sh` in the
+  network-disabled database and `bash scripts/security/hosted/offline.sh`
+  passed. Hosted migration 20261214000223 read back with validated
+  `CHECK (isfinite(expires_at))`. Two matching expired workers, four
+  memberships and no sessions or open runs before and after. No live
+  worker rebound. Security advisor unchanged: one [informational notice](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy)
+  on the private research targets. No SELECT/INSERT/UPDATE column grants
+  there for anon, authenticated or service_role. No policy opened.
+
 - 00:00 UTC · Offline only. `bash scripts/security/hosted/offline.sh`
   reproduced “Lost late opt-out” on an unresolved follow-up. The corrected
   [inbound exercise](../scripts/security/staging/inbound-test.sql) passed

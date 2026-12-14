@@ -56,5 +56,25 @@ SQL
 "${pg[@]}" -f "$stage/evidence-revocation.sql"
 render rehearse-claims | "${pg[@]}"
 "${pg[@]}" -f "$stage/close.sql"
+# Verify the fresh constraint, simulate the previous schema locally, and
+# rehearse the guarded upgrade on both idle synthetic bindings.
+"${pg[@]}" -f - <<'SQL'
+do $$ begin
+  begin
+    update public.research_workers set expires_at='infinity';
+    raise exception 'Fresh worker accepted indefinite access';
+  exception when check_violation then null; end;
+end $$;
+alter table public.research_workers drop constraint worker_expiry_finite;
+\ir scripts/security/hosted/finite-worker-dates.sql
+do $$ begin
+  begin
+    update public.research_workers set expires_at='infinity';
+    raise exception 'Upgraded worker accepted indefinite access';
+  exception when check_violation then null; end;
+end $$;
+SQL
+"${pg[@]}" -f "$stage/bind.sql"
+"${pg[@]}" -f "$stage/close.sql"
 "${pg[@]}" -c 'select 1/(count(*)=0)::int from public.research_workers where expires_at>now()'
 echo 'Staging contract: synthetic isolation, role restrictions and revocation passed'
