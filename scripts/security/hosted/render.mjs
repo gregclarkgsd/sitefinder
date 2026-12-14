@@ -198,6 +198,10 @@ async function exercise({
     jsonrpc: "2.0", id: 5, method: "tools/call",
     params: { name: "get_bd_brief", arguments: {} },
   });
+  const taskRpc = JSON.stringify({
+    jsonrpc: "2.0", id: 6, method: "tools/call",
+    params: { name: "get_task_project_context", arguments: {site_ids:["site42","999999","42"]} },
+  });
   const client = (accessToken) =>
     createClient(url, key, {
       accessToken,
@@ -286,6 +290,7 @@ async function exercise({
           await request(t, "/mcp", [401, 403], worklistRpc);
           await request(t, "/mcp", [401, 403], directoryRpc);
           await request(t, "/mcp", [401, 403], briefRpc);
+          await request(t, "/mcp", [401, 403], taskRpc);
           await request(t, "/mcp", [401, 403], detailRpc);
           for (const path of [
             "/api/projects/42",
@@ -308,6 +313,7 @@ async function exercise({
       await request(denied, "/mcp", 403, worklistRpc);
       await request(denied, "/mcp", 403, directoryRpc);
       await request(denied, "/mcp", 403, briefRpc);
+      await request(denied, "/mcp", 403, taskRpc);
     }
     await request(denied, "/mcp", 403);
     await request(denied, "/mcp", 403, detailRpc);
@@ -349,11 +355,18 @@ async function exercise({
         assert.equal(brief.captured_at, receipt.capturedAt);
         if (i !== 2) assert.equal(brief.new_without_contact.total, 1-t);
         assert.equal(brief.contacted.total, t);
-        assert.equal(brief.actions_due.total, t);
+        assert.equal(brief.sitefinder_reviews_due.total, t);
         assert.equal(brief.quotes_due.total, 0);
         assert.equal(brief.quotes_undated.total, t);
         assert.deepEqual(brief.buyer_checks.examples.map(p=>p.project), [names[t]]);
         if (t) assert.equal(brief.buyer_checks.examples[0].buyer_check, "recheck");
+        const linked = await request(t,"/mcp",200,taskRpc);
+        const context = JSON.parse(linked.result.content[0].text);
+        assert.deepEqual(context.results, [brief.buyer_checks.examples[0],
+          {matched:false,site_id:"999999"},brief.buyer_checks.examples[0]]
+          .map(row => ({matched:true,...row})));
+        assert.equal(context.results[0].priced_for, t ? "Hillmere Projects" : null);
+        assert.equal(context.results[0].awarded_to, t ? "Fenbrook Build" : null);
         const query = JSON.parse(rpc);
         const item = feed.projects[0].Package;
         assert.deepEqual(feed.projects[0].Contact.quoteReview,

@@ -14,10 +14,24 @@ checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 
 ### BD manager via an agent (workspace candidate)
 
-Ask: “Brief me on new jobs since my last review. Which have no recorded
-contact? What needs attention today, and which quotes need a date?”
+For Claude or ChatGPT, start with the user's authorised CRM task list.
+For GSD this is Attio. Keep the original assignee, status, order, due
+date and link. Never turn SiteFinder signals into assigned tasks.
+If CRM access fails, say the task list is unavailable, not empty.
 
-Use the signed-in workspace MCP tool `get_bd_brief` with `{}`. It reads one
+1. From each linked Project in the same organisation, read the exact
+   `ccs_site_id` as text. Keep unlinked tasks in place for manual review.
+   Never guess a match from a name, address or an Attio record ID.
+2. Call `get_task_project_context` with only those IDs, e.g.
+   `{"site_ids":["site42","999999","42"]}` (fictional; 25 max per call).
+   Results preserve order and repeats. A missing match is unresolved,
+   not a reason to create a record or remove a task. Don't send task text,
+   credentials or contact details. A different awarded contractor is a
+   reason to verify the buyer, not proof that our quote was lost.
+3. Separately ask: “Which jobs are new, which have no recorded contact,
+   and which quotes need a date?” Label these as SiteFinder suggestions.
+
+For step 3 use the signed-in workspace MCP tool `get_bd_brief` with `{}`. It reads one
 register snapshot. Report the capture time, warnings and discovery period;
 without a personal review the default is seven UK calendar days. An explicit
 `{"new_since":"review"}` never falls back. Only arrivals and new-without-contact
@@ -30,7 +44,9 @@ Distinguish site contacts from package buyers, trade dates from completion,
 and queued work from logged activity. Contact holds take priority. A task
 or a quote review is not permission to call. The brief never marks a review,
 changes a record, contacts a provider or sends an email. It is not available
-with the legacy single-company token described below.
+with the legacy single-company token described below. Neither tool reads
+Attio itself. These are workspace candidates; actual Claude and ChatGPT
+connections, delegated sign-in and live CRM pairing require separate tests.
 
 ## Local development (legacy)
 
@@ -116,7 +132,7 @@ model with the approved-lead handoff.
 
 Use is intended for authorised GSD Decorating employees and remains subject to CCS terms and applicable data-protection requirements.
 
-## MCP access for Codex and Claude Code
+## Legacy single-company MCP access for Codex and Claude Code
 
 The production service exposes a read-only Streamable HTTP MCP endpoint at:
 

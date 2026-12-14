@@ -151,17 +151,20 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   await new Promise(resolve=>withPackages.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>withPackages.close(resolve)));
   workspaceOrigin='http://127.0.0.1:'+withPackages.address().port;
-  const httpBrief=async (workspace,status=200)=>{
+  const httpBrief=async (workspace,status=200,ids)=>{
     const result=await request(workspaceOrigin+'/mcp',{
       method:'POST',headers:{Authorization:'Bearer synthetic',Accept:'application/json, text/event-stream',
         'Content-Type':'application/json',...(workspace?{'X-SiteFinder-Workspace':workspace}:{})},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'get_bd_brief',arguments:{}}}),
+        params:ids ? {name:'get_task_project_context',arguments:{site_ids:ids}}
+          : {name:'get_bd_brief',arguments:{}}}),
     });
     assert.equal(result.status,status);
     if(status===200)return (await result.json()).result;
   };
   await httpBrief(null,403);
+  const taskIds=['site44','9007199254740993','43','44'];
+  await httpBrief(null,403,taskIds);
   assert.deepEqual(forwarded,[]);
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
@@ -172,6 +175,24 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(viaHttp.new_without_contact.examples[0].project,team+(i?1:2));
     assert.deepEqual(viaHttp.buyer_checks.examples.map(p=>p.project),[team+'2',team+'0',team+'3']);
     assert.doesNotMatch(replyBrief.content[0].text,/example\.test|gmail_message_id/);
+    const taskContext=async()=>{
+      const result=await httpBrief(id,200,taskIds);
+      assert.deepEqual(forwarded.splice(0),[id]);
+      assert.ok(!result.isError);
+      assert.doesNotMatch(result.content[0].text,/example\.test|gmail_message_id/);
+      const {results,capture_today}=JSON.parse(result.content[0].text);
+      assert.equal(capture_today,true);
+      assert.deepEqual(results.map(p=>p.project),[team+'2',undefined,team+'1',team+'2']);
+      assert.deepEqual(results[1],{matched:false,site_id:taskIds[1]});
+      assert.deepEqual(results[0],results[3]);
+      return results;
+    };
+    const tasks=await taskContext();
+    assert.equal(tasks[i?0:2].contact,'Call logged');
+    assert.equal(tasks[2].buyer_check,'recorded');
+    for (const invalid of [['wrong'],['0042'],[42],[],Array(26).fill('42')])
+      assert.ok((await httpBrief(id,200,invalid)).isError);
+    assert.deepEqual(forwarded,[]);
     const api=async (args,status=200,instance=server)=>{
       const res=await request('http://127.0.0.1:'+instance.address().port+'/api/projects?'+new URLSearchParams(args),
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
@@ -249,9 +270,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.new_projects.total,2);
     assert.equal(morning.new_projects.examples.length,1);
     assert.equal(morning.contacted.examples[0].site_id,i?'44':'43');
-    assert.equal(morning.actions_due.total,2);
-    assert.equal(morning.actions_due.examples[0].site_id,'45');
-    assert.equal(morning.actions_due.examples[0].next_action.label,'Team action');
+    assert.equal(morning.sitefinder_reviews_due.total,2);
+    assert.equal(morning.sitefinder_reviews_due.examples[0].site_id,'45');
+    assert.equal(morning.sitefinder_reviews_due.examples[0].sitefinder_review.label,'Team action');
     assert.equal(morning.buyer_checks,null);
     assert.ok((await briefing({limit:11})).isError);
     for(const [args,expected] of [
@@ -314,10 +335,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(held.every(row=>row.needs_review && !row.next_action));
       assert.doesNotMatch(review.content[0].text,/buyer@example.test|inactive/i);
       const heldHere=heldTeam===id;
+      const linked=await taskContext();
+      assert.equal(linked[0].needs_review,heldHere);
+      if (heldHere) assert.equal(linked[0].contact,'Check other job');
       const summary=await brief();
       assert.equal(summary.review.total,heldHere?4:0);
       assert.equal(summary.new_without_contact.total,heldHere?0:1);
-      assert.ok(summary.review.examples.every(p=>p.contact==='Check other job' && !p.next_action));
+      assert.ok(summary.review.examples.every(p=>p.contact==='Check other job' && p.sitefinder_review===null));
       await open(i?'43':'44',heldHere?'Check other job':'No contact logged',heldHere,heldHere?null:false);
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
@@ -332,6 +356,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     pendingTeam=undefined;
     role='viewer';
+    await taskContext();
     assert.equal((await brief()).new_since,'7');
     assert.ok((await briefing({new_since:'review'})).isError);
     assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
@@ -341,7 +366,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     outage=true;
     assert.ok((await briefing()).isError);
     assert.equal((await httpBrief(id)).isError,true);
-    assert.deepEqual(forwarded.splice(0),[id]);
+    assert.equal((await httpBrief(id,200,taskIds)).isError,true);
+    assert.deepEqual(forwarded.splice(0),[id,id]);
     assert.ok((await companies()).every(g=>g.jobs_with_contact===null && g.buyer_checks===null));
     assert.ok(JSON.parse((await search({})).content[0].text).projects.every(p=>p.outreach_pending===null));
     await api(checks,503,withPackages);
