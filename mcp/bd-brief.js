@@ -151,6 +151,18 @@ export function dailyReviewDigest(feed, today, rows) {
   return hash.digest('hex');
 }
 
+// Changes to a different project can change related-buyer warnings on
+// this page. Bind each list to the complete authorised register, not just
+// the rows in the page. Never cache the data or grant access via a digest.
+export function discoverySnapshot(feed,today) {
+  const hash=createHash('sha256').update(JSON.stringify([
+    'discovery-v1',feed.workspace,feed.stagingRevision,today,feed.lastImport,
+  ]));
+  for(const project of feed.projects) hash.update(JSON.stringify(project));
+  return filters=>hash.copy().update(JSON.stringify(Object.entries(filters)
+    .filter(([,value])=>value!==undefined).sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
+}
+
 export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) {
   const {projects, lastImport} = feed;
   const coverage = registerCoverage(projects);
@@ -160,8 +172,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor}) 
   if (issue) throw Error(issue);
   if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Refresh before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
+  const version=discoverySnapshot(feed,today);
   const list = (filters, rows, order = newestFirst) => ({
-    search_projects: {...searchScope(feed),...filters},
+    search_projects: {...searchScope(feed),...filters,...(filters.new_since || filters.updated_since
+      ? {discovery_digest:version(filters)} : {})},
     total: rows.length,
     examples: rows.sort(order).slice(0,limit).map(p => summary(p,today)),
   });

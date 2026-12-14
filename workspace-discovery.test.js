@@ -292,6 +292,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault;
+  let changeReview=false, reviewed=cutoff;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
@@ -326,8 +327,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         accepted:4,new_projects:0,changed_projects:0}]);
       case '/rest/v1/workspace_register_reviews':
         assert.equal(q.get('user_id'),'eq.'+user);
-        return rows([{user_id:user,workspace_imports:{imported_at:cutoff}}]);
+        return rows([{user_id:user,workspace_imports:{imported_at:reviewed}}]);
       case '/rest/v1/ccs_projects': {
+        if(changeReview) reviewed=now;
         if(changeFault==='old' && q.get('select')?.includes('last_changed_at'))
           return Response.json({code:'42703',message:'Missing column'},{status:400});
         const selection=q.get('project_id');
@@ -591,6 +593,19 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.updated_since_review.total,i?1:2);
     assert.equal(morning.updated_since_review.examples[0].site_id,'45');
     assert.equal(morning.updated_since_review.search_projects.updated_since,'review');
+    for(const list of [morning.new_projects,morning.new_without_contact,morning.updated_since_review]){
+      const next={...list.search_projects,offset:1,limit:1};
+      const second=await search(next);
+      assert.ok(!second.isError,second.content[0].text);
+      assert.equal(JSON.parse(second.content[0].text).total_matches,list.total);
+      reviewed=now;
+      assert.ok((await search(next)).isError,'An earlier review must not page into a newer one');
+      reviewed=cutoff;
+      assert.match(next.discovery_digest,/^[a-f0-9]{64}$/);
+      assert.ok((await search({...next,discovery_digest:undefined})).isError);
+      assert.ok((await search({...next,location:'Camden'})).isError);
+      assert.ok((await search({...next,expected_workspace_id:teams[1-i]})).isError);
+    }
     await api({updated_since:'review',new_since:'7'},400);
     assert.ok((await search({updated_since:'review',new_since:'7'})).isError);
     for(changeFault of ['old','2026-06-31T00:00:00Z','2026-05-31T00:00:00Z','2026-07-05T00:00:00Z']){
@@ -602,6 +617,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(partial.contacted.total,morning.contacted.total);
     }
     changeFault=undefined;
+    changeReview=true;
+    const staleReview=await api({updated_since:'review'},503);
+    assert.equal(staleReview.projects,undefined);
+    reviewed=cutoff;
+    assert.ok((await httpBrief(id)).isError);
+    assert.deepEqual(forwarded.splice(0),[id]);
+    changeReview=false;
+    assert.equal((await api({updated_since:'review'})).total,0);
+    reviewed=cutoff;
     assert.equal(morning.new_projects.examples.length,1);
     assert.equal(morning.contacted.examples[0].site_id,i?'44':'43');
     assert.equal(morning.sitefinder_reviews_due.total,2);

@@ -124,6 +124,11 @@ without a personal review the default is seven UK calendar days. An explicit
 `updated_since_review` separately: already-known active sites whose source
 changed or returned, latest change first. Continue with its supplied
 `search_projects` arguments (`updated_since:"review"`, not `new_since`).
+For new and updated lists, retain the workspace, discovery_digest and all
+filters from the supplied arguments. Change only limit and offset; advance
+by the returned count. If the digest is absent, changes, or a read fails,
+discard the partial list and start a fresh briefing. A review on another
+device can move the boundary while you are reading.
 Missing or null is unavailable, not zero. A change is not proof of a
 contract award or a reason to contact someone. Marking the register
 reviewed advances both personal lists. Other lists include older active jobs. Each list has a

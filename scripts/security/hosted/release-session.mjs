@@ -87,7 +87,15 @@ try {
       const call=(name,args)=>client.callTool({name,arguments:args});
       if(rollback)await releases.walk(client,team,value=>{legacy=value;});
       const session=await openWorkspaceSession(client,team,revision);
-      await session.read('get_bd_brief');
+      const morning=await session.read('get_bd_brief');
+      const discovery=morning.new_projects.search_projects;
+      const page=await session.read('search_projects',{...discovery,offset:1,limit:1});
+      assert.equal(page.discovery_digest,discovery.discovery_digest);
+      assert.equal(page.returned,1);
+      const interruptedList=await openWorkspaceSession(client,team,revision);
+      holdOnRead=1;
+      await assert.rejects(interruptedList.read('search_projects',{...discovery,offset:1,limit:1}),/discard/i);
+      assert.equal(holdOnRead,0);
       const {cards}=await session.taskCards(['site42',null,'0042','43','42','123456']);
       assert.deepEqual(cards.map(card=>card.matched),[true,false,false,true,true,false]);
       assert.equal(cards[0].manual_reference,'CCS 42');

@@ -81,7 +81,15 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
             'get_task_project_context','get_bd_brief','sitefinder_status'].includes(name) ||
           (args.expected_workspace_id !== undefined && args.expected_workspace_id !== workspaceId) ||
           (args.expected_revision !== undefined && args.expected_revision !== expectedRevision)) stop();
-      return receive(name, {...args,...scope});
+      const request = {...args,...scope};
+      const data = await receive(name, request);
+      if (name === 'search_projects' &&
+          (request.new_since || request.updated_since || request.discovery_digest !== undefined)) {
+        if (typeof data.discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.discovery_digest) ||
+            (request.discovery_digest !== undefined && request.discovery_digest !== data.discovery_digest) ||
+            (request.offset && !request.discovery_digest)) stop();
+      }
+      return data;
     },
   };
 }

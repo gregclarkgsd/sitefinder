@@ -60,6 +60,9 @@ export async function walk(agent,team,switchBack){
   switchBack(true);
   // Previous server accepts unknown fields. Do not expose its unversioned
   // reply, even if both servers have identical projects and tenant IDs.
+  const staleDiscovery=await open();
+  await assert.rejects(staleDiscovery.read('search_projects',{updated_since:'review'}),/discard/i);
+  await assert.rejects(staleDiscovery.read('get_bd_brief'),/discard/i);
   await assert.rejects(fresh.read('get_task_project_context',{site_ids:['42']}),/discard/i);
   await assert.rejects(open(candidate),/discard/i);
   const restored=await open();

@@ -640,9 +640,13 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         for (const project of all) delete project.Contact;
       }
     }
-    if (req.workspace && receiptsEnabled &&
-        (await lastImport(req.workspace))?.capturedAt !== receipt?.capturedAt) {
-      return res.status(503).json({error:'Import changed during read. Refresh the register.'});
+    if (req.workspace && receiptsEnabled) {
+      const after=await registerReceipt(req.workspace);
+      if (after?.capturedAt !== receipt?.capturedAt || after?.importedAt !== receipt?.importedAt ||
+          after?.reviewedThrough !== receipt?.reviewedThrough) {
+        return res.status(503).set('Cache-Control','private, no-store')
+          .json({error:'Import or review changed during read. Refresh the register.'});
+      }
     }
     const coverage = req.workspace ? registerCoverage(all) : null;
     if ((quote || award || buyer) && coverage?.missingHistory) {

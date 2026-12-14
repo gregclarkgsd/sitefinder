@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { bdBrief, conversationLookup, dailyReviewDigest, taskProjectContext } from './bd-brief.js';
+import { bdBrief, conversationLookup, dailyReviewDigest, discoverySnapshot, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
@@ -280,6 +280,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
+        discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For new_since or updated_since: repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero. Discard prior pages on change.'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership before chasing) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
@@ -311,25 +312,30 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({
-    query,
-    contractor,
-    client: clientFilter,
-    main_contractor_id, client_id,
-    expected_workspace_id, expected_revision,
-    location,
-    site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
-    daily_review, daily_review_digest,
-    new_since, updated_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
-    start_from: startFrom,
-    start_to: startTo,
-    completion_from: completionFrom,
-    completion_to: completionTo,
-    limit,
-    offset,
-  }) => {
+  }, async args => {
+    const {
+      query,
+      contractor,
+      client: clientFilter,
+      main_contractor_id, client_id,
+      expected_workspace_id, expected_revision,
+      location,
+      site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
+      daily_review, daily_review_digest,
+      new_since, updated_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+      start_from: startFrom,
+      start_to: startTo,
+      completion_from: completionFrom,
+      completion_to: completionTo,
+      limit,
+      offset,
+    } = args;
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
+      const dated=new_since || updated_since;
+      if (args.discovery_digest && !dated) throw Error('Repeat the original discovery window.');
+      if (dated && offset && (!args.discovery_digest || !expected_workspace_id))
+        throw Error('Restart discovery at offset zero. Repeat the workspace and discovery_digest on later pages.');
       if (daily_review && !expected_workspace_id) throw Error('Daily review requires a verified workspace.');
       if (daily_review_digest && !daily_review) throw Error('A daily review digest requires the original review date.');
       if (daily_review && offset && !daily_review_digest)
@@ -348,6 +354,15 @@ export function createSiteFinderMcpServer(options = {}) {
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);
+      let version;
+      if (dated) {
+        const filters={...args};
+        for(const key of ['limit','offset','expected_workspace_id','expected_revision','discovery_digest','daily_review_digest'])
+          delete filters[key];
+        version=discoverySnapshot(feed,today)(filters);
+        if (args.discovery_digest && args.discovery_digest!==version)
+          throw Error('Discovery changed. Discard earlier pages and restart the briefing.');
+      }
       const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today,related);
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
@@ -392,6 +407,7 @@ export function createSiteFinderMcpServer(options = {}) {
         } : {}),
         feed_stale: feed.stale ?? null,
         ...(daily ? {daily_review_digest:digest} : {}),
+        ...(dated ? {discovery_digest:version} : {}),
         total_matches: total,
         offset,
         returned: Math.min(limit, Math.max(0, total - offset)),
