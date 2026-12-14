@@ -11,6 +11,43 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 23:10 UTC · Local rollback to d8c02fb
+
+Using application source 9091195 and the updated local verifier, Node 22
+standard UI built (chunk warning). release-session.mjs --rollback passed
+both teams. The first test incorrectly expected custom-date digests from
+d8c02fb; unlike relative new-site searches these were absent. Require
+the new client to reject such undigested dates after restoration.
+local-expiry.mjs --rollback-agent passed previous → candidate → restored
+with all eight tools for four selections per version, correct buyer holds,
+preserved note changes, unchanged register and zero residual sessions or
+workers. Disposable Docker only, not a Render rollback or provider test.
+
+## 14 December 2026 · 23:08 UTC · Render reconnect and synthetic worker checks
+
+Render d8c02fb7b4aa12b6c0e2f26de04e972f01f0ef54, local verifier fcb116a.
+Follow scripts/security/hosted/README.md: idle check, bind.sql, then
+node scripts/security/hosted/operator.mjs check --reconnect SHA,
+check remaining viewer, restore-viewer.sql, close.sql, read back.
+Repeat independently with --reconnect-birch. Both exited 0.
+
+- Disconnected viewer lost Alder, kept Birch Hall; then lost Birch,
+  kept Alder Mill. Removed drawer closed. Pinned Render file, project
+  and MCP checks passed. Active subscription saw only retained changes.
+  Two local refresh markers per team, zero foreign markers per run.
+- Worker and human actions and held file response used loopback against
+  hosted synthetic Supabase. This is not a delayed Render file response,
+  a production worker check or another natural token expiry test.
+- Initial restore SQL failed to parse due to placeholder expansion.
+  Rechecked one viewer in Birch, three memberships and no sessions before
+  correcting the substitution. Both resets verified independently. Two
+  correct notes and authors, four memberships, two files, zero sessions,
+  active workers and open runs. Completed synthetic runs 50 → 52 → 54.
+  No real provider accounts, production reads or changes.
+
+Synthetic staging PASS. Production HOLD pending the separate ownership,
+masked rehearsal, ledger, runtime, credentials and release decisions.
+
 ## 14 December 2026 · 23:02 UTC · Hosted agent client and contractor isolation
 
 [Render staging](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcg6ttbncjis73fppkcg)

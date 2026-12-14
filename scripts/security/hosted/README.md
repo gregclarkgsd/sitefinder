@@ -52,7 +52,7 @@ the prior commit when checking a rollback to an older server.
 For a release transition use Node 22.15+ and
 `node scripts/security/hosted/release-session.mjs --rollback` after building
 the workspace. Requires local Git history. [Release pair](release-pair.mjs)
-loads the server modules of b8466eb and committed HEAD with Node module
+loads the server modules of d8c02fb and committed HEAD with Node module
 hooks. Both share installed dependencies, current UI files (not exercised)
 and fictional responses. For each workspace switch the same endpoint
 old → new → old. Reject interrupted and mixed-version reads, old daily
@@ -77,7 +77,7 @@ Run `node scripts/security/hosted/local-expiry.mjs --rollback-agent`
 with the local Docker images below, root dependencies installed, Git
 history and a committed candidate. No operator, hosted key or network.
 The [runner](rollback-agent.mjs) loads server files from the pinned
-staging revision (b8466eb, shared with the release-session test) and HEAD into separate directories inside the
+staging revision (d8c02fb, shared with the release-session test) and HEAD into separate directories inside the
 temporary Node container. It requires the same dependency manifests and
 uses the same installed modules, fixture database and Auth service. It
 does not build the UI or simulate a change of runtime or DB schema.
@@ -86,8 +86,9 @@ does not build the UI or simulate a change of runtime or DB schema.
    including API, eight MCP tools, contact holds and private notes.
 2. Start the candidate. Verify task and discovery digests, including
    retrieval of the first page. Check daily paging on both versions.
-   The current client must discard undigested discovery pages and stop
-   further reads on the old server, including after restoration. Each admin
+   The previous server provides task and discovery digests separately.
+   The client must refuse to combine those with a briefing lacking a shared
+   snapshot, including after restoration. Each admin
    replaces their own fictional note; viewers can read but cannot edit.
    This uses the local notes overlay, not a staging write permission.
 3. Restart the previous server. Require the updated notes to survive,

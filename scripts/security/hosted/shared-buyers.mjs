@@ -232,7 +232,7 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     const legacy=version && version!=="candidate";
     async function standaloneSearch(params) {
       if(legacy){
-        // An unpinned server can serve one search, not a combined worklist.
+        // The old server can serve one search, not a combined worklist.
         const fresh=await openWorkspaceSession(agent,team,revision);
         assert.deepEqual(fresh.identity,identity);
         read=fresh.read;
@@ -241,9 +241,11 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
       if(!legacy)assert.equal(page.task_context_digest,brief.task_context_digest);
       return page;
     }
-    if(!version || version==="candidate"){
-      assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
+    assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
+    if(!legacy){
       assert.equal(brief.task_context_digest,tasks.task_context_digest);
+    }else{
+      assert.equal(Object.hasOwn(brief,"task_context_digest"),false);
     }
     if(version){
       // Verify the server changed, not just the script or the revision label.
@@ -251,15 +253,10 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
       assert.equal(brief.daily_review.total,t);
       assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
       const arrivals=brief.new_projects.search_projects;
-      if(version==="candidate"){
-        assert.match(arrivals.discovery_digest,/^[a-f0-9]{64}$/);
-        const first=await call("search_projects",{...arrivals,limit:1});
-        assert.equal(first.discovery_digest,arrivals.discovery_digest);
-      }else{
-        assert.equal(Object.hasOwn(tasks,"task_context_digest"),false);
-        assert.equal(Object.hasOwn(arrivals,"discovery_digest"),false);
-        await assert.rejects(read("search_projects",daily),/discard/i);
-      }
+      assert.match(arrivals.discovery_digest,/^[a-f0-9]{64}$/);
+      if(legacy)await assert.rejects(read("search_projects",daily),/discard/i);
+      const first=await standaloneSearch({...arrivals,limit:1});
+      assert.equal(first.discovery_digest,arrivals.discovery_digest);
       for(const offset of [0,1]){
         const page=await standaloneSearch({...daily,limit:1,offset});
         assert.equal(page.daily_review_digest,daily.daily_review_digest);

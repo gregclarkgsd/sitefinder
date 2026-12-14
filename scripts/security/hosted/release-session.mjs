@@ -29,7 +29,7 @@ globalThis.fetch=async(input,init)=>{
   if(origin===base){
     const internal=pathname.startsWith('/api/');
     if(internal){
-      assert.equal(headers.get('x-sitefinder-revision'),legacy ? null : revision);
+      assert.equal(headers.get('x-sitefinder-revision'),legacy ? old : revision);
       reads++;
     }
     const response=await request(input,{...init,redirect:'error'});

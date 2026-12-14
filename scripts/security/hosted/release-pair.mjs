@@ -45,7 +45,7 @@ export async function walk(agent,team,switchBack){
   const open=rev=>openWorkspaceSession(agent,team,rev);
   const args={limit:1,priorities:[{main_contractor_id:'7'}]};
   switchBack(true);
-  const before=await open();
+  const before=await open(previous);
   const start=await before.read('get_bd_brief',args);
   const cursor=start.new_business_shortlist.next_cursor;
   assert.ok(cursor);
@@ -59,23 +59,26 @@ export async function walk(agent,team,switchBack){
   const daily=await open(candidate);
   await assert.rejects(daily.read('search_projects',start.daily_review.search_projects),/discard/i);
   switchBack(true);
-  // Previous server accepts unknown fields. Do not expose its unversioned
-  // reply, even if both servers have identical projects and tenant IDs.
-  const staleDiscovery=await open();
-  await assert.rejects(staleDiscovery.read('search_projects',{updated_since:'review'}),/discard/i);
+  // The old server pins discovery pages, but has no shared task/brief snapshot.
+  // Its response must not be used to continue a new worklist.
+  const staleDiscovery=await open(previous);
+  await assert.rejects(staleDiscovery.read('search_projects',brief.new_projects.search_projects),/discard/i);
   await assert.rejects(staleDiscovery.read('get_bd_brief'),/discard/i);
-  const staleDates=await open();
+  const staleDates=await open(previous);
+  // Custom date ranges did not return discovery digests on d8c02fb.
   await assert.rejects(staleDates.read('search_projects',{seen_from:'2026-01-01'}),/discard/i);
-  const staleHolds=await open();
+  await assert.rejects(staleDates.read('get_bd_brief'),/discard/i);
+  const staleHolds=await open(previous);
   await assert.rejects(staleHolds.read('search_projects',{
     contact:'do_not_contact',task_context_digest:brief.task_context_digest,
   }),/discard/i);
   await assert.rejects(fresh.read('get_task_project_context',{site_ids:['42']}),/discard/i);
   await assert.rejects(open(candidate),/discard/i);
-  const restored=await open();
+  const restored=await open(previous);
   const again=await restored.read('get_bd_brief',args);
   assert.deepEqual(again.new_business_shortlist,start.new_business_shortlist);
-  await assert.rejects(restored.read('get_bd_brief',{
+  const staleCursor=await open(previous);
+  await assert.rejects(staleCursor.read('get_bd_brief',{
     ...args,shortlist_cursor:brief.new_business_shortlist.next_cursor,
   }),/discard/i);
   switchBack(false);
