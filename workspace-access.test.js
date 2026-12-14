@@ -65,14 +65,16 @@ test('workspace agent orders quote reviews before paging and reports history out
 
 test('compare returned quotes to the award, not the CCS listing, for both workspaces', async t=>{
   for(const team of ['Alder','Birch']){
+    const workspace='20000000-0000-4000-8000-00000000000'+(team==='Alder'?1:2);
     const returned={stage:'Live',quote_status:'Returned',priced_for:'Firm One',awarded_to:'Firm Two'};
     const projects=[returned,{...returned,awarded_to:'  FIRM   One ', check_contractor:true},
       {...returned,stage:'Tender',awarded_to:null},{...returned,quote_status:'Pricing'},null,
       {...returned,priced_for:'Firm Two Ltd'},returned].map((item,i)=>({
         Id:String(42+i),Name:team+' '+i,MainContractor:'Firm Two',Package:item,
+        FirstSeenAt:'2025-01-01T12:00:00Z',DiscoveredAfterBaseline:false,
         Contact:{group:'review',label:'Do not contact',quoteReview:i===6?undefined:{at:i===5?'2026-01-01T12:00:00Z':null}},
       }));
-    const server=createSiteFinderMcpServer({client:{workspace:true,listProjects:async()=>({projects})}});
+    const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,listProjects:async()=>({projects,workspace})}});
     const agent=new Client({name:'awards',version:'1'});
     const [left,right]=InMemoryTransport.createLinkedPair();
     t.after(async()=>{await agent.close();await server.close()});
@@ -92,7 +94,24 @@ test('compare returned quotes to the award, not the CCS listing, for both worksp
     const page=await search('different',{quote_review:'undated',limit:1});
     assert.deepEqual(JSON.parse(page.content[0].text).projects.map(p=>p.site_id),['42']);
     assert.ok((await search('lost')).isError);
+    const brief=async(name,args)=>{
+      const result=await agent.callTool({name,arguments:{expected_workspace_id:workspace,...args}});
+      assert.ok(!result.isError,result.content[0].text);
+      return JSON.parse(result.content[0].text);
+    };
+    const alerts=(await brief('get_bd_brief',{limit:1})).quote_award_checks;
+    assert.equal(alerts.total,2);
+    assert.deepEqual(alerts.examples.map(row=>row.site_id),['47']);
+    assert.deepEqual(alerts.search_projects,{expected_workspace_id:workspace,quote_award:'different'});
+    const follow=await brief('search_projects',alerts.search_projects);
+    assert.deepEqual(follow.projects.map(row=>row.site_id),['47','42']);
+    const {results}=await brief('get_task_project_context',{site_ids:projects.map(p=>p.Id)});
+    assert.deepEqual(results.map(row=>row.quote_award),['different','same','pending','pricing','unknown','different',null]);
+    assert.equal(results[3].quote_status,'Pricing');
+    assert.equal(results[0].quote_status,'Returned');
+    assert.ok(results.every(row=>row.contact==='Do not contact' && !row.sitefinder_review));
     projects[0].Package=undefined;
+    assert.equal((await brief('get_bd_brief',{})).quote_award_checks,null);
     assert.ok((await search('different')).isError);
     projects[0].Contact=undefined;
     assert.match((await search('same')).content[0].text,/history unavailable/);

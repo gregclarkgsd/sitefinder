@@ -1,7 +1,7 @@
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
   buyerResearch, compareQuotes, earliestAction, londonDay, matchesBuyer, matchesContact,
-  matchesQuote, packageHold, quoteTiming, registerCoverage, siteCheckNeeded,
+  matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 // Only include the evidence needed for triage. Open get_project for details.
@@ -11,7 +11,8 @@ function summary(p, today) {
     project: p.Name, contractor: p.MainContractor, location: p.LaId,
     first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
     stage: p.Package?.stage ?? null, awarded_to: p.Package?.awarded_to ?? null,
-    priced_for: p.Package?.priced_for ?? null,
+    priced_for: p.Package?.priced_for ?? null, quote_status: p.Package?.quote_status ?? null,
+    quote_award: p.Contact.quoteReview && p.Package !== undefined ? quoteAward(p.Package) : null,
     trade_start_quarter: p.Package?.trade_start_quarter ?? null,
     contact: p.Contact.label, last_contact: p.Contact.last ?? null,
     sitefinder_review: matchesContact(p,'review') ? null : p.Contact.next ?? null,
@@ -70,15 +71,17 @@ export function bdBrief(feed, {new_since, limit}) {
       ...(!new_since && period === '7' ? ['No saved review. Showing the last 7 UK calendar days.'] : []),
       ...(!lastImport ? ['No confirmed import. Saved register only.'] :
         londonDay(lastImport.capturedAt) !== today ? ['No source capture today. Report the capture time.'] : []),
-      ...(!packages ? ['Package evidence unavailable. Buyer checks paused; quote reviews cover tracked quotes only.'] : []),
+      ...(!packages ? ['Package evidence unavailable. Buyer and award checks paused; quote reviews cover tracked quotes only.'] : []),
     ],
-    guidance: 'Keep assigned tasks in the CRM. Lists overlap. Due signals and quotes are internal reviews, not instructions to call. Never infer permission from missing contact. Verify the current project and buyer before any outreach.',
+    guidance: 'Keep assigned tasks in the CRM. Lists overlap. Due signals and quotes are internal reviews, not instructions to call. An award check compares names only: verify the winning contractor and buyer, never assume the package was lost. Never infer permission from missing contact. Verify the current project and buyer before any outreach.',
     new_projects: list({new_since:period}, arrivals),
     new_without_contact: list({new_since:period,contact:'new_uncontacted'},
       arrivals.filter(p => matchesContact(p,'new_uncontacted'))),
     sitefinder_reviews_due: actions,
     quotes_due: list({quote_review:'due'}, projects.filter(p => matchesQuote(p,'due',today)), compareQuotes),
     quotes_undated: list({quote_review:'undated'}, projects.filter(p => matchesQuote(p,'undated',today)), compareQuotes),
+    quote_award_checks: packages ? list({quote_award:'different'},
+      projects.filter(p => matchesQuoteAward(p,'different')), compareQuotes) : null,
     buyer_checks: packages ? list({buyer_research:'needs_check'}, projects.filter(p => matchesBuyer(p,'needs_check'))) : null,
     ...Object.fromEntries(['contacted','queued','review'].map(contact =>
       [contact,list({contact}, projects.filter(p => matchesContact(p,contact)))])),

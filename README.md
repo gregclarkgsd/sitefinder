@@ -47,6 +47,13 @@ use this window. Other lists include older active jobs. Each list has a
 total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue. Lists overlap; never add the totals.
 
+`quote_award_checks` covers open returned quotes where the main award
+names someone other than the recipient, even on older or held jobs.
+It is null when package evidence is unavailable. Check `quote_status`
+and `quote_award` beside linked CRM tasks: pricing is not a return and
+a name discrepancy is not a lost package. Verify the buying team and
+scope with estimating. Preserve all contact holds.
+
 Use `get_project` to verify each site ID before recommending a next step.
 Include `expected_workspace_id` on all follow-ups: `get_project`,
 `search_projects`, `list_contractors`, `list_locations` and

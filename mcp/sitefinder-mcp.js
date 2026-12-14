@@ -188,7 +188,7 @@ export function createSiteFinderMcpServer(options = {}) {
 
   if (client.workspace) server.registerTool('get_bd_brief', {
     title: 'Brief business development',
-    description: 'Supplement the CRM task list with new jobs, contact history, buyer checks and internal review signals. Not assigned tasks. Use get_task_project_context for CRM tasks first. Never a call or send authorisation. Does not advance the personal review.',
+    description: 'Supplement the CRM task list with new jobs, contact history, buyer checks, returned quotes with different main award names and internal review dates. Not assigned tasks. Use get_task_project_context for CRM tasks first. Never a call or send authorisation. Does not advance the personal review.',
     inputSchema: {
       expected_workspace_id: expectedWorkspace,
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
