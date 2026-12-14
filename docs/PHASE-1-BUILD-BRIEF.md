@@ -56,10 +56,18 @@ No SiteFinder mailbox OAuth is required for the basic link-only flow. Existing C
 - **Campaign mail:** [Lemlist connects to Google and Microsoft](https://help.lemlist.com/en/articles/4536030-connect-your-email-provider-to-lemlist). Use a separately approved campaign sender. No parallel sequence for the same person. Reconcile replies, opt-outs and bounces across routes and verify stop behaviour before expanding.
 - **Later only:** real mailbox draft creation, reading bodies, watches, attachments or sending require a separate decision. [Gmail metadata](https://developers.google.com/workspace/gmail/api/auth/scopes) excludes bodies; Gmail compose also permits sending. [Outlook draft creation](https://learn.microsoft.com/en-us/graph/api/user-post-messages?view=graph-rest-1.0) uses Mail.ReadWrite, not a requirement to grant Mail.Send. Never turn CRM promotion into send approval. [Gmail thread reference](https://developers.google.com/apps-script/reference/gmail/gmail-thread) and [Microsoft message webLink](https://learn.microsoft.com/en-us/graph/api/resources/message?view=graph-rest-1.0) describe possible link sources, not existing SiteFinder integrations.
 
+## Existing workflow checks before connecting a contractor
+
+Map current call activity, historical imports, task ownership, intake and active stage fields separately. Confirm which existing tool writes each event and what access the briefing agent actually has. A field imported from an old CRM can be in active use; an archive is not a current activity feed. Do not add another writer. If there is no CRM, keep sourced discovery available and mark external history unknown.
+
 ## Pilot acceptance and release boundary
 
 | Test | Pass condition |
 |---|---|
+| Current call plus historical import and a transcript retry | One current call and one existing callback, with any older history labelled separately. If current calls are inaccessible, flag the gap rather than recommending a chase. |
+| Client appointment disputed in a call | Show conflicting source and date beside the maintained fields. Preserve the callback and our separate package outcome. No automatic correction, win or close. |
+| Enquiry delivered but board entry unconfirmed | Flag for the existing intake owner. Do not re-forward, infer success or create a second tender. |
+| Running campaign named “draft” and a different campaign awaiting approval | Match by exact workspace and campaign ID. Separate actual provider state from approval. No enrolment or launch. Verify opt-out propagation and stopped follow-ups before expansion. |
 | Two contractors, same buyer, different policies | Changing workspace drops cached cards, links and preferences. No cross-workspace record, owner or thread disclosed. |
 | One Google user and one Microsoft user | Each opens the intended authorised conversation or sees the labelled fallback. Test multiple signed-in accounts, access revoked and missing thread. No email sent by SiteFinder. |
 | Shared intake, forwarded copy and revised pack | One existing tender and folder reused; ambiguous cases require a human. No duplicate message activity or follow-up. |
