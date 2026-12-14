@@ -267,7 +267,48 @@ select (select jsonb_agg(m) from pg_temp.masked_rows m) as batch,
    ) f(p,slug)
        on btrim(s.email)=case when p='invalid' then p else p||'@example.test' end) as reviews
 \gset legacy_
+-- Pin all masked inputs before the source disappears. This checks transport
+-- integrity, not the authority of the reviewer. No original keys included.
+select encode(sha256(convert_to(jsonb_build_array(
+  :'legacy_batch'::jsonb, :'legacy_counts'::jsonb, :'legacy_actors'::jsonb,
+  :'legacy_projects'::jsonb, :'legacy_reviews'::jsonb
+)::text,'UTF8')),'hex') as source_commitment
+\gset
 rollback to legacy;
+\if :{?swap_staff_roles}
+  select jsonb_agg(jsonb_set(a,'{member_role}',to_jsonb(case a->>'member_role'
+    when 'admin' then 'member'::text else 'admin' end)) order by pos) as legacy_actors
+  from jsonb_array_elements(:'legacy_actors'::jsonb) with ordinality f(a,pos)
+  \gset
+\endif
+\if :{?swap_project_reviews}
+  select jsonb_agg(case when d->>'project_id' in (:'legacy_first_project',:'legacy_second_project')
+    then jsonb_set(d,'{slug}',to_jsonb(case d->>'slug' when 'alpha' then 'beta'::text else 'alpha' end))
+    else d end order by pos) as legacy_projects
+  from jsonb_array_elements(:'legacy_projects'::jsonb) with ordinality f(d,pos)
+  \gset
+\endif
+\if :{?change_suppression_review}
+  select jsonb_set(:'legacy_reviews'::jsonb,'{0,allowed}',
+    to_jsonb(not (:'legacy_reviews'::jsonb#>>'{0,allowed}')::boolean)) as legacy_reviews
+  \gset
+\endif
+\if :{?change_project_hold}
+  select jsonb_agg(case when m->'payload'->>'project_id'=:'legacy_second_project' and m->>'kind'='project'
+    then jsonb_set(m,'{buyer_history}','true') else m end order by pos) as legacy_batch
+  from jsonb_array_elements(:'legacy_batch'::jsonb) with ordinality f(m,pos)
+  \gset
+\endif
+select encode(sha256(convert_to(jsonb_build_array(
+  :'legacy_batch'::jsonb, :'legacy_counts'::jsonb, :'legacy_actors'::jsonb,
+  :'legacy_projects'::jsonb, :'legacy_reviews'::jsonb
+)::text,'UTF8')),'hex') is not distinct from :'source_commitment' as intact
+\gset
+\if :intact
+\else
+  do $$ begin raise exception 'Masked recovery envelope changed'; end $$;
+\endif
+\unset source_commitment
 \ir workspace.sql
 \ir identity.sql
 \ir research-actions.sql

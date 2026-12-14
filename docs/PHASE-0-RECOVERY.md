@@ -10,6 +10,24 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Check the masked input before assigning access · 14 December 2026 23:17 UTC
+
+The disposable transfer now hashes the complete ordered JSONB shipment
+before rolling back the fictional source: masked rows with their hold
+signals, per-kind counts, staff roles, project decisions and independent
+suppression decisions. Compare again before installing the target workspace
+or creating any memberships. This complements the post-transfer receipt
+check. It does not authenticate the source or confirm the decisions.
+Both checks use the same PostgreSQL version and operator session. Never
+accept the checksum from an untrusted transport as proof of ownership.
+
+Reproduce with Node 22 and PostgreSQL 17: `bash scripts/security/hosted/offline.sh`.
+Swapping two roles, swapping project owners, changing an opt-out decision
+or changing a buyer-history flag each stopped the batch before setup with
+no residual records in a new connection. The unchanged fixture passed
+both contractor views; all 2,027 raw projects in the volume case remained
+withheld. This is not approval to extract records or perform a live restore.
+
 ### Validate original observation dates · 14 December 2026 21:43 UTC
 
 Disposable recovery only. Before masking, require finite first-seen,

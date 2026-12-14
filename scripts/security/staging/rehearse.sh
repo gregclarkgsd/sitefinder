@@ -164,6 +164,14 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   "${restore[@]}" -At -v split_optout=1 -v emit_register=1 -f "$stage/transfer-test.sql" | node "$stage/register-contract.js" --split
   "${restore[@]}" -f "$stage/check-interruption.sql"
 fi
+for fault in swap_staff_roles swap_project_reviews change_suppression_review change_project_hold; do
+  if failure=$("${restore[@]}" -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
+    echo "Recovery accepted $fault" >&2; exit 1
+  fi
+  [[ "$failure" == *'Masked recovery envelope changed'* ]] || { echo "$failure" >&2; exit 1; }
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  echo "PASS: $fault stopped before membership setup; rollback checked"
+done
 result=$("${restore[@]}" -v explicit_null_detail=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: explicit null detail withheld with dependants'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"
