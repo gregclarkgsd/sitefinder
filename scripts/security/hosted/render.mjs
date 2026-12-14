@@ -183,6 +183,12 @@ async function exercise({
     jsonrpc: "2.0", id: 2, method: "tools/call",
     params: { name: "get_project", arguments: {site_id: "42"} },
   });
+  const worklist = { action_due_by: "2027-07-01", related_activity: true };
+  const worklistPath = "/api/projects?" + new URLSearchParams(worklist);
+  const worklistRpc = JSON.stringify({
+    jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name: "search_projects", arguments: worklist },
+  });
   const client = (accessToken) =>
     createClient(url, key, {
       accessToken,
@@ -267,6 +273,8 @@ async function exercise({
         if (catchup) await request(t, "/api/projects?quote_award=different", [401, 403]);
         if (files) await request(t, "/api/workspace/file", [401, 403]);
         if (expiry || catchup) {
+          await request(t, worklistPath, [401, 403]);
+          await request(t, "/mcp", [401, 403], worklistRpc);
           await request(t, "/mcp", [401, 403], detailRpc);
           for (const path of [
             "/api/projects/42",
@@ -284,6 +292,10 @@ async function exercise({
     await request(denied, "/api/projects", 403);
     if (catchup) await request(denied, "/api/projects?quote_review=all", 403);
     if (catchup) await request(denied, "/api/projects?quote_award=different", 403);
+    if (catchup) {
+      await request(denied, worklistPath, 403);
+      await request(denied, "/mcp", 403, worklistRpc);
+    }
     await request(denied, "/mcp", 403);
     await request(denied, "/mcp", 403, detailRpc);
     await request(denied, "/api/projects/42", 403);
@@ -346,8 +358,15 @@ async function exercise({
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
         await request(t,"/api/projects?buyer_research=invalid",400);
         await request(t,"/api/projects?quote_award=lost",400);
+        await request(t,"/api/projects?action_due_by=2027-02-29",400);
+        // One project per workspace, no dated task. Neither a call nor
+        // an undated quote is due or evidence of activity on another job.
+        assert.equal(feed.projects[0].Contact.next?.at, undefined);
         await request(t,"/api/projects?quote_award=different&quote_award=same",400);
         for (const [args,match] of [
+          [{action_due_by:worklist.action_due_by},false],
+          [{related_activity:true},false],
+          [worklist,false],
           [{quote_award:"different",quote_review:"undated"},t===1],
           [{quote_award:"same"},false],
           [{buyer_research:"recheck"},t === 1],
