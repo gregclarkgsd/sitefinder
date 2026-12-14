@@ -45,8 +45,56 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   const identity = await receive('get_workspace_context', {});
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
-  return {
+  let taskOrder;
+  const session = {
     identity,
+    // Do not send CRM task data to discovery. Compare exact references locally
+    // and keep task positions (including repeats) for the caller to join.
+    async morningReview(references, options = {}) {
+      if (!options || typeof options !== 'object' || Array.isArray(options) ||
+          (options.expected_workspace_id !== undefined && options.expected_workspace_id !== workspaceId) ||
+          (options.expected_revision !== undefined && options.expected_revision !== expectedRevision)) stop();
+      const linked = references !== undefined;
+      if (linked && !Array.isArray(references)) stop();
+      const ids = linked ? Array.from(references, value =>
+        typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] ?? null : null) : null;
+      const order = JSON.stringify(ids);
+      if ((options.shortlist_cursor && taskOrder === undefined) ||
+          (taskOrder !== undefined && taskOrder !== order)) stop();
+      taskOrder = order;
+      const tasks = linked ? await session.taskCards(ids) : null;
+      const {new_since, priorities, limit, shortlist_cursor, task_context_digest} = options;
+      const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest});
+      const slots = new Map();
+      let unresolved = 0;
+      tasks?.cards.forEach((card,index) => {
+        if (!card.matched) { unresolved++; return; }
+        if (!slots.has(card.site_id)) slots.set(card.site_id,[]);
+        slots.get(card.site_id).push(index);
+      });
+      const compare = list => {
+        if (!list) return list;
+        if (!Array.isArray(list.examples)) stop();
+        const research = [], already_assigned = [];
+        for (const row of list.examples) {
+          if (typeof row?.site_id !== 'string' ||
+              workspaceSitePattern.exec(row.site_id)?.[1] !== row.site_id) stop();
+          const indices = slots.get(row.site_id);
+          if (indices) already_assigned.push({site_id:row.site_id,task_indices:[...indices]});
+          else research.push(row);
+        }
+        // Totals and continuation arguments belong to the unfiltered register.
+        const {examples,total,...rest} = list;
+        return {...rest,register_total:total,research,already_assigned};
+      };
+      return {
+        tasks,
+        task_coverage: !linked ? 'not_checked' : unresolved ? 'unresolved_links' : 'supplied_tasks_only',
+        unresolved_tasks: linked ? unresolved : null,
+        review: {...brief,new_without_contact:compare(brief.new_without_contact),
+          new_business_shortlist:compare(brief.new_business_shortlist)},
+      };
+    },
     // Keep private CRM tasks in the caller. Only exact, distinct site IDs
     // cross the wire. Never publish a partially prepared call list.
     async taskCards(references) {
@@ -101,4 +149,5 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       return data;
     },
   };
+  return session;
 }

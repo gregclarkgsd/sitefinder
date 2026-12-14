@@ -208,7 +208,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       ...list(changes,projects.filter(discoveryFilter(changes,lastImport,today)),latestChangeFirst),
       guidance:'Existing sites changed or reactivated, not new leads or confirmed awards.',
     }} : {}),
-    new_without_contact: list({new_since:period,contact:'new_uncontacted'}, candidates),
+    new_without_contact: {
+      ...list({new_since:period,contact:'new_uncontacted'}, candidates),
+      guidance:'Register evidence only. On every page, including ranked examples, compare exact site IDs with the supplied active tasks. Keep assigned sites with those tasks, not in new outreach. Flag missing links and unavailable task history. Never treat these counts as permission to contact.',
+    },
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
     daily_review: {

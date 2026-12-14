@@ -800,6 +800,53 @@ test('briefing lists and other jobs reject a new hold even when the requested pa
   }
 });
 
+test('morning review separates tasks from research per workspace, even across ranked pages',async t=>{
+  const capture=new Date(Date.now()-1000).toISOString();
+  for (const n of [1,2]) {
+    const team='20000000-0000-4000-8000-00000000000'+n;
+    const projects=['42','43','44'].map(Id=>({Id,Name:team+Id,MainContractorId:'7',
+      FirstSeenAt:capture,DiscoveredAfterBaseline:true,SiteClosed:false,SiteDetailsCheckedAt:capture,
+      Contact:{group:'none',label:'No contact logged'}}));
+    const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:team,
+      identity:async()=>({workspace_id:team,role:'viewer'}),
+      listProjects:async()=>({workspace:team,projects,lastImport:{capturedAt:capture}})}});
+    const agent=new Client({name:'morning',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const session=await openWorkspaceSession(agent,team);
+    const prefs={limit:1,priorities:[{main_contractor_id:'7'}]};
+    const refs=n===1 ? ['site42',null,'42','43'] : undefined;
+    const {tasks,task_coverage,unresolved_tasks,review}=await session.morningReview(refs,prefs);
+    assert.equal(task_coverage,refs?'unresolved_links':'not_checked');
+    assert.equal(unresolved_tasks,refs?1:null);
+    assert.equal(tasks?.cards.length,refs?.length);
+    for(const list of [review.new_without_contact,review.new_business_shortlist]){
+      assert.equal(list.register_total,3);
+      assert.equal(Object.hasOwn(list,'examples'),false);
+      assert.deepEqual(list.already_assigned,refs?[{site_id:'42',task_indices:[0,2]}]:[]);
+      assert.deepEqual(list.research.map(p=>p.project),refs?[]:[team+'42']);
+    }
+    const next={...prefs,shortlist_cursor:review.new_business_shortlist.next_cursor};
+    const reordered=await openWorkspaceSession(agent,team);
+    await reordered.morningReview(refs,prefs);
+    await assert.rejects(reordered.morningReview(refs ? [...refs].reverse() : [],next),/discard/i);
+    const wrong=await openWorkspaceSession(agent,team);
+    await assert.rejects(wrong.morningReview(refs,{expected_workspace_id:a}),/discard/i);
+    const second=(await session.morningReview(refs,next)).review.new_business_shortlist;
+    assert.deepEqual(second.already_assigned,refs?[{site_id:'43',task_indices:[3]}]:[]);
+    assert.deepEqual(second.research.map(p=>p.site_id),refs?[]:['43']);
+    projects[2].Contact={group:'review',label:'Do not contact'};
+    await assert.rejects(session.morningReview(refs,prefs),/discard/i);
+    const fresh=await openWorkspaceSession(agent,team);
+    const restarted=await fresh.morningReview([],prefs);
+    assert.equal(restarted.task_coverage,'supplied_tasks_only');
+    assert.equal(restarted.review.do_not_contact.total,1);
+    assert.equal(restarted.review.new_without_contact.register_total,2);
+  }
+});
+
 test('SDK rejects mixed briefing snapshots even for parallel reads or servers ignoring the digest',async()=>{
   for (const team of [a,b]) {
     const response=digest=>({content:[{type:'text',text:JSON.stringify({

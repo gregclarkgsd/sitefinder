@@ -53,7 +53,21 @@ On any failed read discard the whole briefing, including concurrent pages;
 reconnect and recheck the setup before starting over. This helper does not
 install itself in external chat clients or grant access to any workspace.
 
-After confirming identity and the CRM mapping, call
+For a combined morning review, after checking the mapping, call
+`session.morningReview(references, options)`. Pass the active tasks' linked
+site IDs in order (null for missing links), or undefined if no task source
+is available. Only pass [] for a checked empty list. Use the verified
+shortlist settings for options. Join `tasks.cards` by position when present.
+In `review.new_without_contact` and `review.new_business_shortlist`,
+`already_assigned` points to zero-based task positions; `research` contains
+the remaining examples only. `register_total` counts the original register
+matches, not the number of unassigned sites. Use the same session and
+ordered references with the next shortlist cursor. Restart if the task
+source, assignment or order changes. Only site references are compared,
+not owners, bidders, other CRM records or commitments. Check these separately.
+Raw MCP clients must perform this comparison locally on every page.
+
+For task cards alone, after confirming identity and the CRM mapping, call
 `session.taskCards(tasks.map(task => task.ccs_site_id ?? null))` with
 the exact linked site references in task order. Keep task text, contacts
 and CRM links in the caller. Join `cards[i]` to `tasks[i]`, not to a
