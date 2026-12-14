@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { openWorkspaceSession } from "../../../mcp/workspace-session.js";
 
 const names = ["Alder Mill", "Birch Hall"];
 export async function checkBuyerHistory(reader, active, selected, teams) {
@@ -160,7 +161,7 @@ export async function checkBuyerSearch(t, feed, request, revision) {
 
 // Unlike direct JSON-RPC assertions, run initialization, discovery and a
 // complete read-only conversation using the SDK's HTTP transport.
-export async function agentConversation(base, token, team, t, role, version) {
+export async function agentConversation(base, token, team, t, role, version, revision) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const agent=new Client({name:"synthetic-bd",version:"1"});
   const transport=new StreamableHTTPClientTransport(new URL("/mcp",base),{
@@ -181,17 +182,14 @@ export async function agentConversation(base, token, team, t, role, version) {
       assert.equal(Boolean(tool.inputSchema.required?.includes("expected_workspace_id")),
         ["get_task_project_context","get_bd_brief"].includes(tool.name));
     }
+    const {identity,read}=await openWorkspaceSession(agent,team,revision);
     async function call(name,args) {
-      const result=await agent.callTool({name,arguments:args});
-      assert.ok(!result.isError);
-      const text=result.content[0].text;
+      const item=await read(name,args);
+      const text=JSON.stringify(item);
       assert.doesNotMatch(text,t?/Alder/:/Birch/);
       assert.doesNotMatch(text,/joint-buyer-v1|@example\.test|Yard 45/);
-      const item=JSON.parse(text);
-      assert.equal(item.workspace_id,team);
       return item;
     }
-    const identity=await call("get_workspace_context",{});
     assert.equal(identity.role,role);
     const args={expected_workspace_id:identity.workspace_id,expected_revision:identity.staging_revision};
     const status=await call("sitefinder_status",args);

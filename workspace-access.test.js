@@ -6,6 +6,7 @@ import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
 import { workspaceMode, workspaceProjects, workspaceDetail } from './workspace-access.js';
 import { createSiteFinderClient, createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+import { openWorkspaceSession } from './mcp/workspace-session.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -729,6 +730,41 @@ test('agent verifies the release before every follow-up tool for each contractor
       }
       if (name==='get_task_project_context')
         assert.equal(data.other_jobs_by_site['42'].search_all_including_current.expected_revision,revision);
+    }
+  }
+});
+
+test('SDK briefing rejects mixed replies, lost connections and pending reads after failure',async()=>{
+  const revision='a'.repeat(40);
+  for(const [team,other] of [[a,b],[b,a]]){
+    const reply=(id,sha)=>({content:[{type:'text',text:JSON.stringify({
+      workspace_id:id,staging_revision:sha,private:'never print a rejected result',
+    })}]});
+    for(const failed of [
+      ()=>reply(other,revision),()=>reply(team),()=>reply(team,'b'.repeat(40)),
+      ()=>{throw Error('private transport details')},()=>({isError:true,...reply(team,revision)}),
+    ]){
+      const pending=Promise.withResolvers();
+      const calls=[];
+      const session=await openWorkspaceSession({callTool:async request=>{
+        calls.push(request);
+        if(request.name==='get_workspace_context')return reply(team,revision);
+        if(request.name==='search_projects')return pending.promise;
+        return failed();
+      }},team,revision);
+      const page=session.read('search_projects',{offset:0});
+      assert.deepEqual(calls[1].arguments,{offset:0,expected_workspace_id:team,expected_revision:revision});
+      await assert.rejects(session.read('get_bd_brief'),/Discard the briefing/);
+      pending.resolve(reply(team,revision));
+      await assert.rejects(page,/Discard the briefing/);
+      await assert.rejects(session.read('sitefinder_status'),/Discard the briefing/);
+      assert.equal(calls.length,3);
+    }
+    for(const args of [{expected_workspace_id:other},{expected_revision:'f'.repeat(40)}]){
+      let calls=0;
+      const session=await openWorkspaceSession({callTool:async()=>{calls++;return reply(team,revision)}},team,revision);
+      await assert.rejects(session.read('search_projects',args),/Discard the briefing/);
+      assert.equal(calls,1);
     }
   }
 });

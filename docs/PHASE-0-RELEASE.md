@@ -11,6 +11,24 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 20:20 UTC · Candidate and interrupted briefing
+
+[PR #25](https://github.com/gregclarkgsd/sitefinder/pull/25) ·
+[all four checks passed](https://github.com/gregclarkgsd/sitefinder/actions/runs/49381937295)
+at `6144910938b5ad45029c641e5374ebcf7e82750b`. Standard workspace build
+passed with bundle size warning. Ran `node scripts/security/hosted/operator.mjs candidate 6144910938b5ad45029c641e5374ebcf7e82750b`.
+Loopback app and hosted synthetic Supabase: both admins and both viewer
+selections passed, including 23 research rows per selection, private
+files, notes, API, MCP and post-logout denial. Idle readback: two teams,
+five synthetic users, four memberships, two projects, two private files;
+zero sessions, leads, active workers, open runs, public buckets, storage
+policies or public tables without RLS. Render still reported b8466eb.
+
+Local SDK follow-up: Node 22.23.2, 216/216 tests. [HTTP rehearsal](../scripts/security/hosted/README.md#agent-release-checks--no-hosted-login)
+passed with and without `--rollback` (b8466eb → 6144910 → b8466eb),
+both contractors. Synthetic HTTP dependencies, not a live rollback or
+proof of behaviour in external chat clients. **Production HOLD.**
+
 ## 14 December 2026 · 20:10 UTC · Recovery reader separated (offline)
 
 [Recovery procedure](PHASE-0-RECOVERY.md#read-only-history-rehearsal--13-december):

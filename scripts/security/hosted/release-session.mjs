@@ -7,8 +7,11 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {loadRoutes} from './local-api.mjs';
 import {stageURL} from './prepare.mjs';
+import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 
-const revision='a'.repeat(40),old='b'.repeat(40);
+const rollback=process.argv[2]==='--rollback';
+const releases=rollback ? await import('./release-pair.mjs') : null;
+const revision=releases?.candidate??'a'.repeat(40),old=releases?.previous??'b'.repeat(40);
 const url=stageURL('ezkqrrufvstfvbtrdjao');
 const teams=[1,2].map(n=>'20000000-0000-4000-8000-00000000000'+n);
 const now=new Date(Date.now()-10000).toISOString();
@@ -18,14 +21,14 @@ server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const port=String(server.address().port);
 const base='http://127.0.0.1:'+port;
-let mode='normal',reads=0;
+let mode='normal',reads=0,legacy=false;
 globalThis.fetch=async(input,init)=>{
   const {origin,pathname,searchParams}=new URL(input.url??input);
   const headers=new Headers(init?.headers??input.headers);
   if(origin===base){
     const internal=pathname.startsWith('/api/');
     if(internal){
-      assert.equal(headers.get('x-sitefinder-revision'),revision);
+      assert.equal(headers.get('x-sitefinder-revision'),legacy ? null : revision);
       reads++;
     }
     const response=await request(input,{...init,redirect:'error'});
@@ -50,9 +53,9 @@ globalThis.fetch=async(input,init)=>{
   switch(pathname){
     case '/rest/v1/tenants':return rows([{id:team,name}]);
     case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
-    case '/rest/v1/ccs_projects':return rows([{project_id:'site42',first_seen_at:now,
+    case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:now,
       discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
-      source_data:{Name:name+' Works',MainContractorId:7},package:null}]);
+      source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
     case '/rest/v1/lead_tracking':
     case '/rest/v1/outreach_leads':
     case '/rest/v1/outreach_suppressions':
@@ -61,12 +64,15 @@ globalThis.fetch=async(input,init)=>{
   }
 };
 try {
-  server.on('request',await loadRoutes({
+  const settings={
     PORT:port,SITEFINDER_URL:base,SITEFINDER_LOOPBACK:'enabled',
     SITEFINDER_ACCESS_MODE:'workspace',SITEFINDER_WORKSPACE_UI:'enabled',
     SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_STAGING_REVISION:revision,
     VITE_SUPABASE_URL:url,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',
-  }));
+  };
+  const current=releases ? await releases.routes(revision,settings) : await loadRoutes(settings);
+  const prior=releases && await releases.routes(old,{...settings,SITEFINDER_STAGING_REVISION:old});
+  server.on('request',(req,res)=>(legacy?prior:current)(req,res));
   for(const team of teams){
     const client=new Client({name:'synthetic-release',version:'1'});
     try {
@@ -74,6 +80,9 @@ try {
         requestInit:{headers:{Authorization:'Bearer fictional','X-SiteFinder-Workspace':team}},
       }));
       const call=(name,args)=>client.callTool({name,arguments:args});
+      if(rollback)await releases.walk(client,team,value=>{legacy=value;});
+      const session=await openWorkspaceSession(client,team,revision);
+      await session.read('get_bd_brief');
       const read=async(name,args)=>{
         const result=await call(name,args);
         assert.ok(!result.isError,result.content[0].text);

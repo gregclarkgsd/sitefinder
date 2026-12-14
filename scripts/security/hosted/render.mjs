@@ -343,7 +343,7 @@ async function exercise({
       assert.equal(feed.workspace, teams[t]);
       assert.equal(feed.role, i === 2 ? "viewer" : "admin");
       if (buyers) {
-        if (candidateBase) await agentConversation(candidateBase,session.access_token,teams[t],t,feed.role);
+        if (candidateBase) await agentConversation(candidateBase,session.access_token,teams[t],t,feed.role,undefined,revision);
         await checkBuyerSearch(t, feed, request,revision);
         continue;
       }

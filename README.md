@@ -40,6 +40,14 @@ date and link. Never turn SiteFinder signals into assigned tasks. If CRM
 access fails, say the task list is unavailable, not empty. For a local MCP
 workspace client set both `SITEFINDER_WORKSPACE_ID` and `SITEFINDER_URL`.
 
+For SDK consumers, [openWorkspaceSession](mcp/workspace-session.js) wraps
+one connected MCP client. Pass the independently verified workspace ID
+and the approved full SHA for staging (omit only on unversioned servers).
+Check the returned identity and role before calling `read(name, args)`.
+On any failed read discard the whole briefing, including concurrent pages;
+reconnect and recheck the setup before starting over. This helper does not
+install itself in external chat clients or grant access to any workspace.
+
 1. Call `get_workspace_context` with `{}` before sharing task IDs. Check the
    contractor name, role and workspace ID. For CRM tasks also confirm the ID
    against the intended CRM organisation's verified mapping. These systems

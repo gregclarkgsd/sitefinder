@@ -32,6 +32,16 @@ This does not replace the hosted checks below. The current verifier expects
 a server with revision-aware agent tools; use the matching verifier from
 the prior commit when checking a rollback to an older server.
 
+For a release transition use Node 22.15+ and
+`node scripts/security/hosted/release-session.mjs --rollback` after building
+the workspace. Requires local Git history. [Release pair](release-pair.mjs)
+loads the server modules of b8466eb and committed HEAD with Node module
+hooks. Both share installed dependencies, current UI files (not exercised)
+and fictional responses. For each workspace switch the same endpoint
+old → new → old. Reject interrupted and mixed-version reads, old daily
+digests and stale shortlist pages. Verify a new session can restart.
+This does not rehearse database, UI or hosting changes.
+
 ## Open tabs during deployment · disposable fixture only
 
 Run `SF_STANDARD_UI=1 npm run build:workspace`, then
