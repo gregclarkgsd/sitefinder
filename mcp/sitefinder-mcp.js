@@ -219,12 +219,14 @@ export function createSiteFinderMcpServer(options = {}) {
       ...briefingScope,
       site_ids: z.array(z.string().regex(workspaceSitePattern)).min(1).max(25)
         .describe('Up to 25 exact CCS IDs from linked projects in the same authorised workspace. Repeats preserved.'),
+      task_context_digest: z.string().regex(/^[a-f0-9]{64}$/).optional()
+        .describe('Repeat the first response digest on every later task batch. Discard all cards on change or missing digest.'),
     },
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
-  }, async ({site_ids,expected_workspace_id,expected_revision}) => {
+  }, async ({site_ids,expected_workspace_id,expected_revision,task_context_digest}) => {
     try {
       const feed=await readRegister(expected_workspace_id,expected_revision,true);
-      return result({workspace_id:feed.workspace,...taskProjectContext(feed,site_ids)});
+      return result({workspace_id:feed.workspace,...taskProjectContext(feed,site_ids,task_context_digest)});
     } catch (error) {
       return errorResult(error);
     }

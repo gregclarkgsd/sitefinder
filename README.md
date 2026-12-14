@@ -53,8 +53,10 @@ After confirming identity and the CRM mapping, call
 the exact linked site references in task order. Keep task text, contacts
 and CRM links in the caller. Join `cards[i]` to `tasks[i]`, not to a
 person or bidder by name. Only distinct valid site references are sent,
-25 per read. Longer lists require the same recorded import timestamp on
-every batch; this is not a snapshot of intervening manual edits.
+25 per read. Longer lists require the same recorded import timestamp and
+task context digest on every batch. A change to the visible register,
+including a new hold on an earlier card, invalidates the whole list.
+Refresh before acting: this does not lock the register or check CRM changes.
 Unmatched cards require manual review. Never treat a card as permission
 to contact anyone.
 
@@ -75,6 +77,9 @@ to contact anyone.
 3. Call `get_task_project_context` with those IDs, e.g. for an unversioned workspace:
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
+   For another batch, repeat the first response's `task_context_digest`.
+   Verify that both the digest and `captured_at` are present and unchanged
+   on every batch. If either changes or is missing, discard all batches.
    Results preserve order and repeats. A missing match is unresolved,
    not a reason to create a record or remove a task. Don't send task text,
    credentials or contact details. A different awarded contractor is a

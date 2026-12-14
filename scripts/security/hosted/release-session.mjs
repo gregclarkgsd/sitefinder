@@ -22,6 +22,7 @@ await once(server,'listening');
 const port=String(server.address().port);
 const base='http://127.0.0.1:'+port;
 let mode='normal',reads=0,legacy=false;
+let holdOnRead=0;
 globalThis.fetch=async(input,init)=>{
   const {origin,pathname,searchParams}=new URL(input.url??input);
   const headers=new Headers(init?.headers??input.headers);
@@ -51,13 +52,16 @@ globalThis.fetch=async(input,init)=>{
   const rows=data=>Response.json(data.map(row=>({...row,tenant_id:team})),{
     headers:{'Content-Range':data.length?'0-'+(data.length-1)+'/'+data.length:'*/0'}});
   switch(pathname){
+    case '/rest/v1/workspace_imports':return rows([{captured_at:now,imported_at:now,
+      baseline:false,accepted:2,new_projects:2,changed_projects:0}]);
     case '/rest/v1/tenants':return rows([{id:team,name}]);
     case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
     case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:now,
       discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
-    case '/rest/v1/lead_tracking':
+    case '/rest/v1/lead_tracking':return rows([]);
     case '/rest/v1/outreach_leads':
+      return rows(holdOnRead && --holdOnRead===0 ? [{project_id:'site42',status:'suppressed'}] : []);
     case '/rest/v1/outreach_suppressions':
     case '/rest/v1/outreach_communications':return rows([]);
     default:throw Error('Unexpected fixture request');
@@ -67,7 +71,8 @@ try {
   const settings={
     PORT:port,SITEFINDER_URL:base,SITEFINDER_LOOPBACK:'enabled',
     SITEFINDER_ACCESS_MODE:'workspace',SITEFINDER_WORKSPACE_UI:'enabled',
-    SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_STAGING_REVISION:revision,
+    SITEFINDER_WORKSPACE_HISTORY:'enabled',SITEFINDER_WORKSPACE_IMPORTS:'enabled',
+    SITEFINDER_STAGING_REVISION:revision,
     VITE_SUPABASE_URL:url,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',
   };
   const current=releases ? await releases.routes(revision,settings) : await loadRoutes(settings);
@@ -90,6 +95,15 @@ try {
       assert.deepEqual(cards[0],cards[4]);
       assert.notEqual(cards[0],cards[4]);
       assert.doesNotMatch(JSON.stringify(cards),team===teams[0]?/Birch/:/Alder/);
+      const batch=['42',...Array.from({length:24},(_,i)=>String(100+i)),'43'];
+      const prepared=await session.taskCards(batch);
+      assert.equal(prepared.cards[0].matched,true);
+      assert.equal(prepared.cards[25].matched,true);
+      const interrupted=await openWorkspaceSession(client,team,revision);
+      holdOnRead=2; // Suppress an earlier card during page two, same import.
+      await assert.rejects(interrupted.taskCards(batch),/Discard the briefing/);
+      assert.equal(holdOnRead,0);
+      await assert.rejects(interrupted.read('get_bd_brief'),/Discard the briefing/);
       const read=async(name,args)=>{
         const result=await call(name,args);
         assert.ok(!result.isError,result.content[0].text);

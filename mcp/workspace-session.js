@@ -40,10 +40,17 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] : undefined);
       const sites = [...new Set(keys.filter(Boolean))];
       const cards = new Map();
-      let capture;
+      let capture, digest;
       for (let i = 0; i < sites.length; i += 25) {
         const site_ids = sites.slice(i, i + 25);
-        const data = await receive('get_task_project_context', {...scope,site_ids});
+        const data = await receive('get_task_project_context', {
+          ...scope, site_ids, ...(i ? {task_context_digest:digest} : {}),
+        });
+        if (sites.length > 25) {
+          if (!i) digest = data.task_context_digest;
+          if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
+              data.task_context_digest !== digest) stop();
+        }
         if (!Array.isArray(data.results) || data.results.length !== site_ids.length ||
             (i && (!capture || capture !== data.captured_at))) stop();
         capture = data.captured_at;

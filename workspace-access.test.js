@@ -729,8 +729,19 @@ test('agent verifies the release before every follow-up tool for each contractor
         assert.equal(data.daily_review.search_projects.expected_revision,revision);
         assert.equal(data.new_projects.search_projects.expected_revision,revision);
       }
-      if (name==='get_task_project_context')
+      if (name==='get_task_project_context') {
         assert.equal(data.other_jobs_by_site['42'].search_all_including_current.expected_revision,revision);
+        assert.match(data.task_context_digest,/^[a-f0-9]{64}$/);
+        const continuation={...scope,...params,task_context_digest:data.task_context_digest};
+        assert.ok(!(await call(name,continuation)).isError);
+        const original=job.Contact;
+        job.Contact={group:'review',label:'Do not contact'};
+        const stale=await call(name,continuation);
+        job.Contact=original;
+        assert.equal(stale.isError,true);
+        assert.match(stale.content[0].text,/restart/i);
+        assert.doesNotMatch(stale.content[0].text,/Private/);
+      }
     }
   }
 });
@@ -750,7 +761,11 @@ test('SDK cards preserve task slots, send unique references and stop on mixed im
         calls.push(args);
         const capturedAt=change==='missing' ? null :
           change==='changed' && calls.length===2 ? '2026-12-14T11:00:00Z' : '2026-12-14T10:00:00Z';
-        Object.assign(data,taskProjectContext({workspace:team,projects,lastImport:{capturedAt}},args.site_ids));
+        const rows=change==='hold' && calls.length===2
+          ? [{...projects[0],Contact:{group:'review',label:'Do not contact'}},...projects.slice(1)]
+          : projects;
+        Object.assign(data,taskProjectContext({workspace:team,projects:rows,lastImport:{capturedAt}},args.site_ids));
+        if(change==='legacy' && calls.length===2)delete data.task_context_digest;
         if(change==='order')data.results.reverse();
       }
       return {content:[{type:'text',text:JSON.stringify(data)}]};
@@ -762,6 +777,9 @@ test('SDK cards preserve task slots, send unique references and stop on mixed im
     assert.deepEqual(calls.map(call=>call.site_ids.length),[25,25,2]);
     assert.deepEqual(calls.flatMap(call=>call.site_ids),[...references,'99']);
     assert.ok(calls.every(call=>call.expected_workspace_id===team));
+    assert.equal(calls[0].task_context_digest,undefined);
+    assert.match(calls[1].task_context_digest,/^[a-f0-9]{64}$/);
+    assert.equal(calls[1].task_context_digest,calls[2].task_context_digest);
     assert.doesNotMatch(JSON.stringify(calls),/private task/);
     assert.deepEqual(cards.map((c,i)=>c.matched?null:i).filter(i=>i!==null),[0,1,2,3,29,56]);
     assert.equal(cards[29].reason,'Check project reference');
@@ -769,7 +787,7 @@ test('SDK cards preserve task slots, send unique references and stop on mixed im
     assert.deepEqual(cards[4],cards[55]);
     cards[4].project.project='separate task';
     assert.equal(cards[55].project.project,team+' Site 1');
-    for(change of ['changed','missing','order']){
+    for(change of ['changed','missing','order','hold','legacy']){
       calls.length=0;
       const fresh=await openWorkspaceSession(agent,team);
       await assert.rejects(fresh.taskCards(ids),/Discard the briefing/);

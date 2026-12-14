@@ -45,17 +45,31 @@ function searchScope(feed) {
 
 // A CRM task may concern an older job, including one outside the discovery
 // window. Match exact site keys only and never infer a CRM relationship.
-export function taskProjectContext(feed, siteIds) {
+export function taskProjectContext(feed, siteIds, expectedDigest) {
   const {projects, lastImport, source} = feed;
   const today = londonDay(Date.now());
   if (registerCoverage(projects).missingHistory)
     throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
   const byId = new Map();
+  // A hold, callback or bidder can change without a new feed import.
+  // Include the entire authorised listing: an earlier batch may depend
+  // on another job at the same firm. Never hash private CRM task text.
+  const hash = createHash('sha256').update(JSON.stringify([
+    feed.workspace, feed.stagingRevision, today, lastImport?.capturedAt,
+  ]));
   for (const project of projects) {
     const id = project.Id.replace(/^site/i, '');
     if (byId.has(id)) throw Error('Conflicting site identifiers. Check project links.');
     byId.set(id,project);
+    const reference = checkedConversationReference(project);
+    hash.update(JSON.stringify(reference ? [
+      reference, summary(project,today), callPreparation(project),
+      matchesContact(project,'contacted'), project.DiscoveredAfterBaseline,
+    ] : [id,null]));
   }
+  const digest = hash.digest('hex');
+  if (expectedDigest !== undefined && expectedDigest !== digest)
+    throw Error('Task context changed. Discard the call cards and restart the briefing.');
   const results = siteIds.map(raw => {
     const site_id = raw.replace(/^site/, '');
     const p = byId.get(site_id);
@@ -89,7 +103,7 @@ export function taskProjectContext(feed, siteIds) {
     };
   };
   return {
-    source, captured_at: lastImport?.capturedAt ?? null,
+    source, captured_at: lastImport?.capturedAt ?? null, task_context_digest:digest,
     capture_today: londonDay(lastImport?.capturedAt) === today,
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results,
