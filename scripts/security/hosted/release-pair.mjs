@@ -5,10 +5,11 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
+import {previous} from './rollback-agent.mjs';
 
 const root=new URL('../../../',import.meta.url);
 const git=(...args)=>execFileSync('git',args,{cwd:fileURLToPath(root),encoding:'utf8'});
-export const previous='b8466ebf087b2bf1f63ee11f5f654fcce98da906';
+export {previous};
 export const candidate=git('rev-parse','HEAD').trim();
 git('merge-base','--is-ancestor',previous,candidate);
 for(const sha of [previous,candidate])

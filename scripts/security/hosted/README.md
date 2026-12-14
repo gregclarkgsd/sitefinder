@@ -60,14 +60,17 @@ Run `node scripts/security/hosted/local-expiry.mjs --rollback-agent`
 with the local Docker images below, root dependencies installed, Git
 history and a committed candidate. No operator, hosted key or network.
 The [runner](rollback-agent.mjs) loads server files from the pinned
-staging revision (4ae71dc) and HEAD into separate directories inside the
+staging revision (b8466eb, shared with the release-session test) and HEAD into separate directories inside the
 temporary Node container. It requires the same dependency manifests and
 uses the same installed modules, fixture database and Auth service. It
 does not build the UI or simulate a change of runtime or DB schema.
 
 1. Start the previous server. Check both teams as admin and viewer,
    including API, eight MCP tools, contact holds and private notes.
-2. Start the candidate. Verify the new daily page contract. Each admin
+2. Start the candidate. Verify task and discovery digests, including
+   retrieval of the first page. Check daily paging on both versions.
+   The current client must discard undigested discovery pages and stop
+   further reads on the old server, including after restoration. Each admin
    replaces their own fictional note; viewers can read but cannot edit.
    This uses the local notes overlay, not a staging write permission.
 3. Restart the previous server. Require the updated notes to survive,
