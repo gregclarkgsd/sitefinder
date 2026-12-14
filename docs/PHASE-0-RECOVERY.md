@@ -32,6 +32,16 @@ Even a lone noncanonical numeric ID goes to review.
 
 These are offline candidates, not production migrations or live feed tests.
 
+**Proposed counts-only read, not authorised on production:** the
+[reference query](../scripts/security/ccs-reference-counts.sql) needs only
+project IDs from ten public tables. It returns six aggregate counts and
+no identifiers or staff data. Categories overlap; use the final distinct
+project count, not their sum. Unlinked keys are counted separately. Zero
+ambiguities does not prove ownership. No external review lists are read.
+On the disposable history fixture, two projects had competing spellings;
+when a note alone introduced an alias on a third, three were flagged and
+one distinct unlinked key was counted. No raw records were exported.
+
 ### Project aliases · 14 December 2026 18:32 UTC
 
 Offline only: `bash scripts/security/hosted/offline.sh` (Node 22.23.2,

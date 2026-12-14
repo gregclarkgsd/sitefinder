@@ -84,6 +84,10 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   [[ "$failure" == *'permission denied for table outreach_leads'* ]] || exit 1
   createdb sf_archive
   node "$stage/history-contract.js"
+  key_counts=("${history_db[@]}" -U sf_history_reader -f scripts/security/ccs-reference-counts.sql)
+  [[ "$("${key_counts[@]}")" == '2000|1997|2|2|0|2000' ]] || {
+    echo 'Incorrect source key review counts' >&2; exit 1;
+  }
   # Replace an address with a padded alias without changing the row count.
   "${history_db[@]}" -c "update public.outreach_suppressions set email=U&'\00a0blocked@example.test' where email='other@example.test'"
   if failure=$("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql" 2>&1); then
@@ -102,6 +106,13 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   fi
   [[ "$failure" == *'History link mismatch'* ]] || exit 1
   echo 'Inconsistent reply and project rejected at source'
+  # A second spelling exists only on a note. No history is joined by alias.
+  "${history_db[@]}" -c "update public.ccs_projects set project_id='49' where project_id='fiction-1997';
+    update public.project_notes set project_id='site0049' where project_id='fiction-9'"
+  [[ "$("${key_counts[@]}")" == '2000|1996|2|3|1|2000' ]] || {
+    echo 'Child-only source alias not counted' >&2; exit 1;
+  }
+  echo 'PASS: aggregate reference review including note-only alias'
   for fault in missing_review swap_mapping missing_history_signal wrong_hold_scope narrow_unknown_scope; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1
