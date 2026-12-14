@@ -34,7 +34,7 @@ Deno.serve(async req => {
   if (!isCron) {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
-      auth: { persistSession: false },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
     operator = userError ? null : scopedOperator(userData.user, 'mailbox');
@@ -45,7 +45,7 @@ Deno.serve(async req => {
 
   try {
     const requestBody = await req.json().catch(() => ({}));
-    const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+    const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     let mailboxes: any[] = [];
     if (isCron) {
       mailboxes = await activeMailboxes(db);

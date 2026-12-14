@@ -95,7 +95,7 @@ Deno.serve(async request => {
   const db = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-    { auth: { persistSession: false } },
+    { auth: { persistSession: false, autoRefreshToken: false } },
   );
   const { data: run, error: runError } = await db
     .from('ccs_sync_runs')

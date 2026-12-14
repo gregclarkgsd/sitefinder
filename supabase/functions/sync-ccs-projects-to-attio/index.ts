@@ -1043,7 +1043,7 @@ Deno.serve(async (req: Request) => {
     const authorization = req.headers.get('Authorization') || '';
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
     if (userError || !scopedOperator(userData.user, 'project')) {
@@ -1064,7 +1064,7 @@ Deno.serve(async (req: Request) => {
   if (internalRequest && (!scope || !('ids' in scope) || scope.ids.length > 10))
     return json({ error: 'Only explicit import batches are supported' }, 403);
   if (!inspect && !scope) return json({ error: 'Expected explicit project IDs or sync_batch with offset and limit' }, 400);
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const attio = new AttioClient(attioToken);
 
   try {

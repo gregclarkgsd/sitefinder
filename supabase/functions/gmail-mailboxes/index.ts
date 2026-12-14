@@ -52,7 +52,7 @@ async function encryptRefreshToken(refreshToken: string) {
 async function authenticatedUser(req: Request, supabaseUrl: string, anonKey: string) {
   const client = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
-    auth: { persistSession: false },
+    auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await client.auth.getUser();
   return error ? null : data.user;
@@ -86,7 +86,7 @@ Deno.serve(async req => {
   const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
   const topicName = Deno.env.get('GMAIL_PUBSUB_TOPIC');
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: 'Mailbox service is not configured' }, 503);
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const redirectUri = `${supabaseUrl}/functions/v1/gmail-mailboxes`;
 
   if (req.method === 'GET') {

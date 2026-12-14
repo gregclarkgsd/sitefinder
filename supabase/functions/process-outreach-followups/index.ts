@@ -39,7 +39,7 @@ Deno.serve(async req => {
   if (!supabaseUrl || !serviceKey || !gatewayKey || gatewayKey === serviceKey)
     return json({ error: 'Follow-up processor not configured' }, 503);
 
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: queue, error } = await db.rpc('legacy_followup_queue')
     .abortSignal(AbortSignal.timeout(15_000));
   const {total,held,batch:due}=queue || {};

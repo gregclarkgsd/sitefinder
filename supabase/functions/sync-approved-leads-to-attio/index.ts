@@ -131,7 +131,7 @@ Deno.serve(async (req: Request) => {
   const authorization = req.headers.get('Authorization') || '';
   const userClient = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization } },
-    auth: { persistSession: false },
+    auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: userData, error: userError } = await userClient.auth.getUser();
   const operator = !userError && scopedOperator(userData.user, 'lead');
@@ -149,7 +149,7 @@ Deno.serve(async (req: Request) => {
   }
   if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json({ error: 'Valid lead_id required' }, 400);
 
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
     .select(`

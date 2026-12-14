@@ -285,7 +285,7 @@ Deno.serve(async req => {
     const authorization = req.headers.get('Authorization') || '';
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
     operator = userError ? null : scopedOperator(userData.user, 'delivery');
@@ -294,7 +294,7 @@ Deno.serve(async req => {
     }
   }
 
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
     .select('*,ccs_projects(is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error,marker_email,site_manager_name,main_contractor,client)')

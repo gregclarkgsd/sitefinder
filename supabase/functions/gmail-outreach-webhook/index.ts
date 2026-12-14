@@ -136,7 +136,7 @@ Deno.serve(async req => {
     const senderEmail = String(notification.emailAddress || '').trim().toLowerCase();
     if (!senderEmail.endsWith('@gsdecorating.com')) return json({ ok: true, ignored: true });
     const notificationHistoryId = latestHistoryCursor(notification.historyId);
-    const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+    const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: state, error: stateError } = await db
       .from('outreach_mailbox_state')
       .select('*')
