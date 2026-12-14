@@ -171,6 +171,17 @@ insert into source_members values
 -- Neither should let a site escape its original hold on the next feed.
 update public.project_notes set project_id=U&'\0009site0043\00a0' where project_id='site43';
 update source_decisions set project_id=U&'\feff044\000a' where project_id='44';
+\if :{?invalid_history}
+  -- A common date shift can turn tomorrow's events into plausible history.
+  update public.ccs_projects set
+    first_seen_at=case when :'invalid_history'='future' then now()+interval '1 day' else now() end,
+    last_seen_at=case :'invalid_history' when 'future' then now()+interval '1 day'
+      when 'unbounded' then 'infinity'::timestamptz else now() end,
+    last_changed_at=case :'invalid_history' when 'reversed' then now()-interval '1 day'
+      when 'future' then now()+interval '1 day' else now() end,
+    detail_last_checked_at=case when :'invalid_history'='future-check' then now()+interval '1 day' end
+  where project_id='two';
+\endif
 \ir mask-source.sql
 \ir mask-identifiers.sql
 \if :{?feed_replay}
@@ -288,6 +299,7 @@ insert into decisions
 create temp table transfer (
   receipt_id uuid unique not null default gen_random_uuid(),
   lead_optout boolean, marker_optout boolean, buyer_history boolean, ambiguous_key boolean, invalid_call boolean,
+  invalid_history boolean,
   kind text not null, source_id text not null, payload jsonb not null,
   project_id text generated always as (payload->>'project_id') stored,
   ownership uuid, hold text, primary key(kind,source_id)
@@ -300,10 +312,13 @@ insert into suppression_decisions
   from jsonb_array_elements(:'legacy_reviews'::jsonb) s
   left join public.tenants t on t.slug=s->>'slug';
 revoke all on transfer,decisions from public,anon,authenticated,service_role;
-insert into transfer(kind,source_id,payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call)
-  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call
+insert into transfer(kind,source_id,payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call,invalid_history)
+  select kind,coalesce(payload->>'id',payload->>'project_id'),payload,lead_optout,marker_optout,buyer_history,ambiguous_key,invalid_call,invalid_history
   from jsonb_to_recordset(:'legacy_batch'::jsonb)
-    m(kind text,payload jsonb,lead_optout boolean,marker_optout boolean,buyer_history boolean,ambiguous_key boolean,invalid_call boolean);
+    m(kind text,payload jsonb,lead_optout boolean,marker_optout boolean,buyer_history boolean,ambiguous_key boolean,invalid_call boolean,invalid_history boolean);
+\if :{?missing_date_signal}
+  update transfer set invalid_history=null where kind='project' and project_id=:'legacy_second_project';
+\endif
 \if :{?missing_history_signal}
   update transfer set buyer_history=null where kind='project' and project_id=:'legacy_second_project';
 \endif
@@ -325,6 +340,13 @@ do $$ begin
 end $$;
 select kind,count(*) as inputs,count(ownership) as restored,count(hold) as held
 from transfer group by rollup(kind) order by kind;
+\if :{?invalid_history}
+  \set expected_hold 'invalid project history'
+  \ir transfer-held-project.sql
+  rollback;
+  \echo HOLD: invalid project history withheld with dependants
+  \q
+\endif
 \if :{?unknown_owner}
   create temp table disputed on commit drop as
     select :'legacy_first_project'::text as marker, :'legacy_second_project'::text as contested;

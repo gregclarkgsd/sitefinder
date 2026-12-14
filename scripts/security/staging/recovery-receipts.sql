@@ -17,7 +17,7 @@ create table recovery_review.receipts (
   kind text not null check(kind in ('project','note','save','task','tracking','communication',
     'suppression','lead','reply','link','enrichment')),
   hold text check(hold in ('source rights not confirmed','no single reviewed owner',
-    'ambiguous project key','raw source pending','requires separate review',
+    'ambiguous project key','invalid project history','raw source pending','requires separate review',
     'suppression review required','unresolved opt-out','communication review required',
     'dependent history pending','other buyer history','actor mismatch','unresolved parent','lead opt-out')),
   rolled_back_at timestamptz not null default transaction_timestamp()
