@@ -5,7 +5,29 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction } from './src/projectInbox.js';
+import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, projectChanges } from './src/projectInbox.js';
+
+test('opening a job requires fresh client, site, programme and activity evidence before drafting',()=>{
+  for (const team of ['Alder','Birch']) {
+    const listed={Name:team+' Yard',Client:'Example Client',ClientId:10,MainContractor:team,MainContractorId:'2',
+      LaId:'Camden',SiteStartDate:'2026-01-01',SiteEndDate:'2027-04-01',Package:null,
+      Contact:{group:'none',label:'No contact logged'}};
+    const changes=patch=>projectChanges(listed,{...listed,SiteDetailsAvailable:true,...patch});
+    const unchanged={client:false,contractor:false,site:false,history:false,package:false};
+    assert.deepEqual(changes({ClientId:'10',MainContractorId:2}),unchanged);
+    for(const [key,patch] of [
+      ['client',{ClientId:11}],['client',{ClientId:undefined}],['client',{Client:'Renamed'}],
+      ['contractor',{MainContractorId:3}],['site',{Name:'New yard'}],['site',{LaId:'Kent'}],
+      ['site',{SiteStartDate:null}],['site',{SiteEndDate:'2027-03-31'}],
+      ['history',{DiscoveredAfterBaseline:false}],['history',{FirstSeenAt:'2026-02-05'}],
+      ['history',{Contact:{...listed.Contact,queued:true}}],
+      ['history',{Contact:{...listed.Contact,next:{at:'2027-01-15',label:'Call'}}}],
+      ['history',{Contact:{...listed.Contact,last:{at:'2026-01-15',label:'Call'}}}],
+      ['package',{Package:{stage:'Tender'}}],
+    ])assert.deepEqual(changes(patch),{...unchanged,[key]:true});
+    assert.deepEqual(changes({SiteDetailsAvailable:false,SiteEndDate:undefined}),unchanged);
+  }
+});
 
 test('company lists distinguish roles, namesakes and uncertain IDs; unavailable history is not zero',()=>{
   const key=(row,role='Main contractor')=>companyGroupKey(row,role);

@@ -32,9 +32,10 @@ Neither job inherits the other site's activity. Compare the active list,
 contact filters, project details and both MCP tools under each admin and
 both viewer selections. Verify sign-out, then restore two projects and no
 leads. The isolated browser alone overlays a fictional programme, then a
-late opt-out, new award, quote or change of contractor on the fresh job.
-Each change must remove the draft preview on reopening. The contractor
-change also hides the old company and site contact pending refresh.
+late opt-out, new award, quote, change of contractor, same-name client
+reassignment or revised finish quarter on the fresh job. Each change must
+remove the draft preview on reopening. Reassignment hides the old company
+and site contact pending refresh.
 
 Before scheduling a hosted run, use `bash scripts/security/hosted/ci.sh`
 on Node 22 with Docker and the local postgres:17 image. This runs the

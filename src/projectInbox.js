@@ -220,6 +220,25 @@ export function contractorId(project) {
   return companySourceId(project.MainContractorId);
 }
 
+// A detail read may have overtaken the list even within a single import.
+// Unchecked sites intentionally omit dates; they have their own draft hold.
+export function projectChanges(listed, detail) {
+  if (!detail) return {};
+  return {
+    contractor: listed.MainContractor !== detail.MainContractor ||
+      contractorId(listed) !== contractorId(detail),
+    client: listed.Client !== detail.Client ||
+      companySourceId(listed.ClientId) !== companySourceId(detail.ClientId),
+    site: listed.Name !== detail.Name || listed.LaId !== detail.LaId ||
+      (detail.SiteDetailsAvailable === true && (
+        listed.SiteStartDate !== detail.SiteStartDate || listed.SiteEndDate !== detail.SiteEndDate)),
+    package: JSON.stringify(listed.Package) !== JSON.stringify(detail.Package),
+    history: listed.FirstSeenAt !== detail.FirstSeenAt ||
+      listed.DiscoveredAfterBaseline !== detail.DiscoveredAfterBaseline ||
+      JSON.stringify(listed.Contact) !== JSON.stringify(detail.Contact),
+  };
+}
+
 export function companyGroupKey(project, role) {
   if (role !== 'Client' && role !== 'Main contractor') return;
   const client = role === 'Client';

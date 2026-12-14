@@ -27,6 +27,16 @@ for Phase 0. This supersedes earlier sandbox prerequisites below. Simulations
 do not clear either provider for use. The [remaining security gates](PHASE-0-SECURITY.md#remaining-release-gates)
 and separate production approval still apply.
 
+## 14 December 2026 · refreshed project details
+
+On opening a project, use the current detail record instead of overlaying
+new contact data on an old client and programme. Pause drafting on changed
+identity, dates, discovery, contact history or package evidence. Node 22:
+184 tests passed, both builds passed (bundle warning), demo rebuilt.
+Static drawer rendering exercised 30 cases across Alder and Birch. This
+does not verify browser behaviour. Repeat the signed-in candidate,
+Render walkthrough and separate shared-buyer exercise before acceptance.
+
 ## 14 December 2026 · overlapping outreach and contractor identity
 
 Local follow-up to 0954faa. Pending outbound email now stays visible

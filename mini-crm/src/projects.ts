@@ -103,16 +103,9 @@ export type Project = {
   SiteDetailsCheckedAt?: string | null;
   PreviousSiteCheckAt?: string;
 };
-export type Detail = {
-  Id: string;
-  Package?: Project["Package"];
-  MainContractor?: string;
-  MainContractorId?: string | number;
-  Contact?: Project["Contact"];
+export type Detail = Omit<Project, "Name" | "SiteContact"> & {
+  Name?: string;
   SiteDetailsAvailable?: boolean;
-  SiteDetailsCheckedAt?: string | null;
-  PreviousSiteCheckAt?: string;
-  SiteClosed?: boolean | null;
   Summary?: string;
   ContractorText?: string;
   Address?: string;

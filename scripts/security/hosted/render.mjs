@@ -190,6 +190,10 @@ async function exercise({
     jsonrpc: "2.0", id: 3, method: "tools/call",
     params: { name: "search_projects", arguments: worklist },
   });
+  const directoryRpc = JSON.stringify({
+    jsonrpc: "2.0", id: 4, method: "tools/call",
+    params: { name: "list_contractors", arguments: {} },
+  });
   const client = (accessToken) =>
     createClient(url, key, {
       accessToken,
@@ -276,6 +280,7 @@ async function exercise({
         if (expiry || catchup) {
           await request(t, worklistPath, [401, 403]);
           await request(t, "/mcp", [401, 403], worklistRpc);
+          await request(t, "/mcp", [401, 403], directoryRpc);
           await request(t, "/mcp", [401, 403], detailRpc);
           for (const path of [
             "/api/projects/42",
@@ -296,6 +301,7 @@ async function exercise({
     if (catchup) {
       await request(denied, worklistPath, 403);
       await request(denied, "/mcp", 403, worklistRpc);
+      await request(denied, "/mcp", 403, directoryRpc);
     }
     await request(denied, "/mcp", 403);
     await request(denied, "/mcp", 403, detailRpc);
@@ -356,6 +362,17 @@ async function exercise({
         assert.deepEqual(detail.Package,item);
         assert.deepEqual(detail.Contact,feed.projects[0].Contact);
         assert.equal(detail.Name,names[t]);
+        for (const field of ["Client","ClientId","MainContractor","MainContractorId","LaId",
+          "SiteStartDate","SiteEndDate","FirstSeenAt","DiscoveredAfterBaseline","SiteDetailsCheckedAt"])
+          assert.equal(detail[field],feed.projects[0][field],field);
+        const directory = await request(t,"/mcp",200,directoryRpc);
+        const firms = JSON.parse(directory.result.content[0].text);
+        assert.deepEqual(firms.contractors,[{
+          contractor: t ? "Birch Roofing" : "Alder Finishes",
+          main_contractor_id:null, name_match_only:true,
+          active_projects:1, jobs_with_contact:t, buyer_checks:1,
+          locations:[t ? "Leeds" : "London"],
+        }]);
         await request(t,"/api/projects?trade_start_quarter=2027-Q5",400);
         await request(t,"/api/projects?buyer_research=invalid",400);
         await request(t,"/api/projects?quote_award=lost",400);
@@ -465,7 +482,8 @@ async function exercise({
         assert.equal(detail.package_hold, t ? "Check the winning contractor and buyer before drafting." : null);
         assert.equal(detail.quote_review?.award_comparison, t ? "different" : undefined);
         assert.equal(detail.contact_logged, t === 1);
-        for (const field of ["project_name","buyer_research","package_hold","quote_review",
+        assert.equal(detail.outreach_pending,false);
+        for (const field of ["project_name","buyer_research","package_hold","quote_review","outreach_pending",
           "project_contact_history","last_contact","next_action","package_evidence"]) {
           assert.deepEqual(detail[field], listed[field], field);
         }

@@ -41,17 +41,21 @@ export async function walkWorkspace(node,accounts,buyers=false){
         const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
+        const yardDetails={MainContractor:'Example Build',LaId:'Camden',
+          Client:'Example Client',ClientId:10,SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'};
         if(buyers && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
           // Local browser-only controls: give the two yards a usable programme.
           for(const project of feed.projects)if(['43','44'].includes(project.Id))
-            Object.assign(project,{MainContractor:'Example Build',LaId:'Camden',
-              SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'});
+            Object.assign(project,yardDetails);
           result.body=JSON.stringify(feed);
         }
         if(buyers && /^\/api\/projects\/4[34]$/.test(path) && result.status===200){
           const detail=JSON.parse(result.body);
-          detail.MainContractor=outage==='contractor'?'New Contractor':'Example Build';
+          Object.assign(detail,yardDetails);
+          if(outage==='contractor')detail.MainContractor='New Contractor';
+          if(outage==='client')detail.ClientId=11;
+          if(outage==='programme')detail.SiteEndDate='2098-12-31';
           if(outage==='opt-out')detail.Contact={group:'review',label:'Do not contact'};
           if(outage==='award'||outage==='quote'){
             const quote=outage==='quote';
@@ -125,11 +129,17 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button('Preview package enquiry').waitFor();
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
-            for(const change of ['opt-out','award','quote','contractor']){
+            for(const change of ['opt-out','award','quote','contractor','client','programme']){
               mark('changed '+change+' on open '+i+':'+t);
               interrupt(change);
               await button(fresh).click();
-              await drawer.getByText(change==='opt-out'?/Contact history changed/:/Contractor or package details changed/).waitFor();
+              const warning=change==='opt-out'?/Contact history changed/:
+                ['client','programme'].includes(change)?/Client, site or programme changed/:/Contractor or package details changed/;
+              await drawer.getByText(warning).waitFor();
+              if(change==='client'||change==='programme'){
+                await drawer.getByText(/Site contact hidden/).waitFor();
+                assert.doesNotMatch(await drawer.innerText(),change==='client'?/Example Client/:/2099/);
+              }
               if(change==='opt-out') await drawer.getByText('Do not contact',{exact:true}).waitFor();
               if(change==='award') await drawer.getByText('Buyer research · Recheck buyer').waitFor();
               if(change==='quote') await drawer.getByText(/Pricing for Example Build/).waitFor();

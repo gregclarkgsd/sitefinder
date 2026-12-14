@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
-import { buyerResearch, contractorId, siteDate } from "../../src/projectInbox.js";
+import { buyerResearch, contractorId, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -210,22 +210,13 @@ export function ProjectDrawer({
   const manager = [detail?.SiteManagerFirstName, detail?.SiteManagerLastName]
     .filter(Boolean).join(" ").trim();
   const p: Project = detail ? {
-    ...listed, Contact: detail.Contact, Package: detail.Package,
+    ...detail, Name: detail.Name ?? "",
     SiteContact: manager ? { name: manager, role: detail.SiteManagerJobTitle || "Site contact" } : undefined,
   } : listed;
-  const contractorChanged = detail !== null && (
-    listed.MainContractor !== detail.MainContractor ||
-    contractorId(listed) !== contractorId(detail)
-  );
-  const packageChanged = detail !== null &&
-    JSON.stringify(listed.Package) !== JSON.stringify(detail.Package);
-  const historyChanged = detail !== null && (
-    listed.Contact?.label !== detail.Contact?.label ||
-    listed.Contact?.group !== detail.Contact?.group ||
-    listed.Contact?.contacted !== detail.Contact?.contacted ||
-    listed.Contact?.queued !== detail.Contact?.queued ||
-    JSON.stringify(listed.Contact?.quoteReview) !== JSON.stringify(detail.Contact?.quoteReview)
-  );
+  const changes = projectChanges(listed, detail);
+  const identityChanged = changes.contractor || changes.client || changes.site;
+  const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
+  const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const request = new AbortController();
@@ -256,10 +247,10 @@ export function ProjectDrawer({
       request.abort();
     };
   }, [team, p.Id, read]);
-  const category = contractorChanged ? null : buyerResearch(p);
-  const finish = !pendingUpdate && finishLabel(p);
+  const category = identityChanged ? null : buyerResearch(p);
+  const finish = !pendingUpdate && detail?.SiteDetailsAvailable && !checkChanged && finishLabel(p);
   const buyer = category && buyerActions[category];
-  const packageReview = pendingUpdate || !detail || contractorChanged ? undefined
+  const packageReview = pendingUpdate || !detail || identityChanged ? undefined
     : workspace.previewPackage?.(p) ?? recordedPackage(p);
   return (
     <RecordDrawer
@@ -283,9 +274,11 @@ export function ProjectDrawer({
             project. The list will refresh when you close it.
           </p>
         )}
-        {contractorChanged || packageChanged ? (
+        {changes.client || changes.site ? (
+          <p role="status">Client, site or programme changed. Refresh the register before drafting.</p>
+        ) : changes.contractor || changes.package ? (
           <p role="status">Contractor or package details changed. Refresh the register before drafting.</p>
-        ) : historyChanged && (
+        ) : changes.history && (
           <p role="status">Contact history changed. Refresh the register before drafting.</p>
         )}
         {p.Contact?.label === "Do not contact" && (
@@ -296,17 +289,17 @@ export function ProjectDrawer({
         <dl>
           <div>
             <dt>{packageReview ? "CCS contractor" : "Main contractor"}</dt>
-            <dd>{contractorChanged ? "Changed · refresh to confirm" : p.MainContractor || "—"}</dd>
+            <dd>{changes.contractor ? "Changed · refresh to confirm" : p.MainContractor || "—"}</dd>
           </div>
           <div>
             <dt>Client</dt>
-            <dd>{p.Client || "—"}</dd>
+            <dd>{changes.client ? "Changed · refresh to confirm" : p.Client || "—"}</dd>
           </div>
           <div>
             <dt>Location</dt>
             <dd>
               {(!pendingUpdate &&
-                detail?.SiteDetailsCheckedAt === p.SiteDetailsCheckedAt &&
+                detail && !checkChanged &&
                 (detail?.Address || detail?.LocalAuthority)) ||
                 p.LaId || "—"}
             </dd>
@@ -329,7 +322,7 @@ export function ProjectDrawer({
             {finish ? "Site completion only." : "Site finish unverified."} Confirm the package start, buying deadline and award with the contractor before planning a follow-up.
           </p>
         )}
-        {pendingUpdate || contractorChanged ? (
+        {pendingUpdate || identityChanged ? (
           <p className="muted">
             Site contact hidden until the project list refreshes.
           </p>
@@ -351,7 +344,7 @@ export function ProjectDrawer({
             Site details not checked. Confirm the programme and site contact
             before outreach.
           </p>
-        ) : detail.SiteDetailsCheckedAt !== p.SiteDetailsCheckedAt ? (
+        ) : checkChanged ? (
           <p role="status">
             Site details changed. Close and refresh before using the contact.
           </p>
@@ -382,7 +375,7 @@ export function ProjectDrawer({
           </>
         )}
         <TeamNote team={team} project={p.Id} read={read} />
-        {p.MainContractor && !contractorChanged && (
+        {p.MainContractor && detail && !identityChanged && !pendingUpdate && (
           <CompanyResearch team={team} read={read} company={p.MainContractor} />
         )}
         {p.Contact?.quoteReview && (
@@ -438,7 +431,7 @@ export function ProjectDrawer({
             )}
           </dl>
         )}
-        {related && !contractorChanged && (
+        {related && detail && !identityChanged && !pendingUpdate && (
           <div className="my-3 rounded-lg border p-3 text-sm">
             <strong>
               {packageReview ? "Same CCS contractor" : "Same main contractor"} · {related.count} other{" "}
@@ -457,7 +450,7 @@ export function ProjectDrawer({
             </small>
           </div>
         )}
-        {p.Contact?.group === "none" && !contractorChanged && !packageChanged && (
+        {p.Contact?.group === "none" && detail && !refresh && (
           <p className="muted">Check the CRM before making contact.</p>
         )}
         <PackageEnquiry
@@ -465,9 +458,9 @@ export function ProjectDrawer({
           project={p}
           detail={detail}
           today={today}
-          pendingUpdate={pendingUpdate || historyChanged || contractorChanged || packageChanged || !detail}
+          pendingUpdate={refresh || !detail}
         />
-        {p.MainContractor && !contractorChanged && (
+        {p.MainContractor && detail && !identityChanged && !pendingUpdate && (
           <Button className="mt-6 w-full" onClick={() => company(p)}>
             {packageReview?.checkContractor
               ? "View CCS projects for " + p.MainContractor
