@@ -11,6 +11,35 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 14 December 2026 · 21:22 UTC · Returning sites and Edge dependencies
+
+- fc5cbec: the same inactive site returned unchanged in both fictional
+  workspaces. Before the fix, both imports reported zero changes even
+  though the register advanced the change date. Now each reports one
+  update and zero arrivals, preserving the first-seen date. No new leads
+  or CRM links. The separate legacy importer and disposable publication
+  SQL also count a return once, retain the original queued lead and do
+  not mirror a return alone. These candidates must be reviewed together.
+- Local reproduction, Node 22 and disposable PostgreSQL:
+  `bash scripts/security/hosted/offline.sh` and
+  `node scripts/security/rehearse-ledger.mjs` both passed after first
+  reproducing the mismatches. `npm test` passed 226/226. Deno 2.8.1
+  `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`
+  passed 13/13, including the simulated receipt and CRM selection.
+- a9e46ca pins all nine candidate runtime type imports to the already
+  resolved 2.120.0 and freezes the CI lockfile. All nine entry points
+  passed `deno test --cached-only --frozen --no-run supabase/functions/*/index.ts`.
+  Only the specifier key changed, not the 46 npm and one JSR package
+  versions or integrity hashes.
+- Historical readback at 4aa55f2: ten archived functions, 22 files,
+  192,683 bytes and 12 local imports verified offline. For replay use
+  the **original** lock at 4aa55f2 with the private graph verifier.
+  It correctly exited 2: the archived watch renewal uses a major-only
+  SDK reference. The candidate pin cannot prove historical dependencies
+  or deployed runtime identity. No archived function executed.
+- Local only. PR #25 checked at cd8268d, Render still b8466eb. No SQL
+  applied to either hosted environment. Production remains on hold.
+
 ## 14 December 2026 · 21:16 UTC · Multi-device catch-up
 
 - 986bbd4: reproduced a successful read while a second device moved the
