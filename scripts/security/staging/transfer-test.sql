@@ -163,6 +163,9 @@ insert into source_members values
         occurred_at=case when :'shared_history'='reply' then now() else now()-interval '3 days' end
     where (project_id='mail-only' and :'shared_history' in ('draft','reply'))
        or (project_id is null and :'shared_history'='unassigned');
+  -- Internal email rows can carry an unresolved recipient without a lead.
+  update public.outreach_communications set recipient_email='nobody@example.test'
+    where project_id='mail-only' and :'shared_history'='internal';
 \endif
 \ir mask-source.sql
 \ir mask-identifiers.sql

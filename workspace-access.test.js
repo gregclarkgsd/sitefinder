@@ -122,6 +122,7 @@ test('company and site lists use consistent buyer titles without promoting gener
   for (const [role, titles] of Object.entries({
     qs: ['Senior QS','SQS','Q.S.', 'Quantity-Surveyor'],
     commercial: ['Head of Commercial','Commercial Manager'],
+    project: ['Senior Project Manager','Project-Manager'],
     procurement: ['Buyer','Head of Procurement','Purchasing Officer'],
     other: ['Land Surveyor','Surveyor','Commercial Assistant', 'Site Manager', '', undefined],
   })) for (const title of titles) {

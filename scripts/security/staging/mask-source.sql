@@ -155,7 +155,8 @@ with buyers as (
   select pg_temp.address_key(recipient_email) as address from public.outreach_leads
   union
   select pg_temp.address_key(case when direction='inbound' then sender_email else recipient_email end)
-  from public.outreach_communications where channel='email' and direction in ('inbound','outbound')
+  -- An internal email record can still name an intended recipient.
+  from public.outreach_communications where channel='email'
 )
 update pg_temp.masked_rows m set marker_optout=exists(
   select from pg_temp.unsubscribed_addresses u where u.address=pg_temp.address_key(p.marker_email)

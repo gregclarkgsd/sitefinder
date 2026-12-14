@@ -73,6 +73,8 @@ export async function checkBuyerSearch(t, feed, request) {
   const brief=await call("get_bd_brief",{expected_workspace_id,new_since:"7"});
   assert.equal(brief.workspace_id,feed.workspace);
   assert.deepEqual(brief.review.examples.map(p=>p.site_id),[held]);
+  assert.equal(brief.do_not_contact.total,0);
+  assert.deepEqual(brief.other_job.examples.map(p=>p.site_id),[held]);
   assert.ok(brief.new_without_contact.examples.some(p=>p.site_id===fresh));
   assert.ok(!brief.new_without_contact.examples.some(p=>p.site_id===held));
   const followUp=await call("search_projects",brief.review.search_projects);
@@ -112,6 +114,8 @@ export async function checkBuyerSearch(t, feed, request) {
   for (const [contact, expected] of [
     ["new_uncontacted", t ? [fresh] : [fresh, "42"]],
     ["review", [held]],
+    ["other_job", [held]],
+    ["do_not_contact", []],
     ["contacted", t ? ["42"] : []],
   ]) {
     const query = {

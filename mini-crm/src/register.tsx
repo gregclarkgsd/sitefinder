@@ -299,7 +299,12 @@ const contactFilters = [
   ["contacted", "Contacted"],
   ["review", "Needs review"],
 ] as const;
-type ContactFilter = (typeof contactFilters)[number][0];
+const holdFilters = [
+  ["all", "All reviews"],
+  ["other_job", "Check other job"],
+  ["do_not_contact", "Do not contact"],
+] as const;
+type ContactFilter = (typeof contactFilters | typeof holdFilters)[number][0];
 type BuyerFilter = "all" | keyof typeof buyerActions;
 const quoteFilters = [
   ["Overdue", CalendarClock],
@@ -811,11 +816,12 @@ function Board({
   const reviewUnavailable = !canCompare &&
     (view === "Since my review" || (buyers && sinceReview));
   const historyUnavailable = !hasContacts && (historyViews.has(view) ||
-    (catchUp && contactFilter !== "all" && contactFilter !== "review"));
+    ((catchUp || view === "Needs review") && contactFilter !== "all" && contactFilter !== "review"));
+  const reviewHolds = view === "Needs review";
   const worklists = useMemo(() => {
     const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
-    if (catchUp)
-      for (const [key] of contactFilters) {
+    if (catchUp || reviewHolds)
+      for (const [key] of reviewHolds ? holdFilters : contactFilters) {
         if (key !== "all")
           lists.set(
             key,
@@ -823,7 +829,7 @@ function Board({
           );
       }
     return lists;
-  }, [selection, catchUp]);
+  }, [selection, catchUp, reviewHolds]);
   const buyerLists = useMemo(() => {
     const lists: Record<BuyerFilter, Project[]> = {
       all: [], recheck: [], recorded: [], possible: [], other: [], missing: [],
@@ -1221,9 +1227,10 @@ function Board({
                   )}
                 </p>
               )}
-              {catchUp && (
-                <div className="tools filters pb-3 text-xs">
-                  {contactFilters.map(([key, label]) => {
+              {(catchUp || reviewHolds) && (
+                <div className="tools filters pb-3 text-xs" role="group"
+                  aria-label={reviewHolds ? "Contact holds" : "New project contact filters"}>
+                  {(reviewHolds ? holdFilters : contactFilters).map(([key, label]) => {
                     const unavailable =
                       !hasContacts && key !== "all" && key !== "review";
                     return (
@@ -1243,8 +1250,9 @@ function Board({
                     );
                   })}
                   <span className="muted">
-                    First seen after the initial import. Contacted, In queue
-                    and Needs review can overlap.
+                    {reviewHolds
+                      ? "Check who is handling the conversation before chasing. Do not contact restrictions still apply."
+                      : "First seen after the initial import. Contacted, In queue and Needs review can overlap."}
                   </span>
                 </div>
               )}

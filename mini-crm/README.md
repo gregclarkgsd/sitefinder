@@ -83,10 +83,18 @@ email. Alder's Market Yard remains **Do not contact** even in the queue.
 Don't add the worklist totals together. MCP `outreach_pending` is null
 when history is unavailable. Queue membership never authorises a send.
 
+**Needs review** separates **Check other job** from **Do not contact**.
+Use `contact=other_job` or `contact=do_not_contact` on the register API or
+the equivalent `contact` value on `search_projects`. Both are subsets of
+review, not extra leads. Unknown history pauses both filters. Only a
+shared update can clarify who owns a conversation; no private mail is read.
+
 **Check other job** means a matching address has recent email activity
 (within 24 hours), an outstanding draft, queue entry, approval, pending
 follow-up or unresolved history elsewhere in this workspace. A pending
-enquiry does not expire like a completed send. Resolve competing entries
+enquiry, failed or bounced email does not expire like a completed send.
+The buyer can appear only on an email rather than a lead or site marker.
+Resolve competing entries
 before drafting. This job moves to Needs review, not Contacted, unless it
 also has its own evidence of contact. Refresh the register to re-evaluate
 the time window. Opt-outs take priority and do not expire after 24 hours.

@@ -156,6 +156,8 @@ export function registerCoverage(projects) {
 }
 export function matchesContact(p, filter) {
   const record = p.Contact;
+  if (filter === 'other_job') return record?.group === 'review' && record.label === 'Check other job';
+  if (filter === 'do_not_contact') return record?.group === 'review' && record.label === 'Do not contact';
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
   if (filter === 'queued') return record?.group === 'queued' || record?.queued === true;
   if (filter === 'review') return !record || record.group === 'review';
@@ -185,6 +187,7 @@ export function buyerRole(title) {
   const role = typeof title === 'string' ? title.replace(/[\s‐‑–-]+/g, ' ') : '';
   if (/\b(?:quantity surveyor|s?Q\.?S)\b/i.test(role)) return 'qs';
   if (/\b(?:commercial (?:manager|director|lead|head)|head of commercial)\b/i.test(role)) return 'commercial';
+  if (/\bproject manager\b/i.test(role)) return 'project';
   if (/\b(?:buyer|(?:procurement|purchasing) (?:manager|director|lead|officer|specialist|head)|head of (?:purchasing|procurement))\b/i.test(role)) return 'procurement';
   return 'other';
 }
@@ -380,6 +383,9 @@ export function blockedRecipients(leads, suppressions) {
 const email = v=>String(v||'').trim().toLowerCase();
 const pendingLead = status => ['approved','queued','reviewing'].includes(status);
 const pendingEmail = c => c.channel === 'email' && c.direction === 'outbound' && ['draft','approved','queued'].includes(c.status);
+const communicationParty = c => c.direction === 'inbound' ? c.sender_email : c.recipient_email;
+const emailSent = c => c.channel === 'email' && c.direction === 'outbound' && ['sent','delivered'].includes(c.status);
+const emailReceived = c => c.channel === 'email' && c.direction === 'inbound' && ['received','replied'].includes(c.status);
 
 // Tenant-scoped input includes inactive jobs. Keep just one source job per
 // address, or null for multiple jobs. Never copy another job's activity.
@@ -399,13 +405,11 @@ function otherJobReview(leads, communications, now) {
     }
   }
   for (const c of communications) {
-    // A pending enquiry isn't a completed send and cannot age out as one.
-    if (pendingEmail(c)) hold(c.recipient_email, c.project_id);
-    if (!recent(c.occurred_at)) continue;
-    if (c.direction === 'outbound' && ['sent','delivered','replied','bounced'].includes(c.status))
-      hold(c.recipient_email, c.project_id);
-    if (c.channel === 'email' && c.direction === 'inbound' && ['received','replied'].includes(c.status))
-      hold(c.sender_email, c.project_id);
+    if (c.channel !== 'email') continue;
+    // Only confirmed sends and replies age out. A draft, failure or
+    // ambiguous delivery needs review regardless of when it was logged.
+    if (recent(c.occurred_at) || !(emailSent(c) || emailReceived(c)))
+      hold(communicationParty(c), c.project_id);
   }
   return (address, id) => {
     const key = email(address);
@@ -444,12 +448,14 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
   for (const c of communications) {
     const r=records.get(c.project_id);
     if (!r || c.channel==='note') continue;
-    r.blocked ||= blocked.has(email(c.direction==='inbound'?c.sender_email:c.recipient_email));
+    const party = communicationParty(c);
+    r.blocked ||= blocked.has(email(party));
+    if (c.channel==='email') r.related ||= checkOther(party,c.project_id);
     if (pendingEmail(c)) r.queued=true;
     else if (!recordedAt(c.occurred_at, now)) r.review=true;
     else if (c.channel==='phone'&&c.status==='logged') r.call=true;
-    else if (c.channel==='email'&&c.direction==='outbound'&&['delivered','sent'].includes(c.status)) r.sent=true;
-    else if (c.channel==='email'&&c.direction==='inbound'&&['replied','received'].includes(c.status)) r.reply=true;
+    else if (emailSent(c)) r.sent=true;
+    else if (emailReceived(c)) r.reply=true;
     else r.review=true;
   }
   return new Map([...records].map(([id,r])=>{

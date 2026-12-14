@@ -288,6 +288,15 @@ project, private opt-outs and rollback are checked. Omitting the flag
 stops the batch. These synthetic results do not establish real ownership
 or replace the separate hosted shared-buyer walkthrough.
 
+### Internal email with an intended recipient · 14 December
+
+The communications table also permits an internal email with a recipient
+but no linked lead. The rehearsal restored both sites (56 holds), dropping
+the only remaining evidence of that shared recipient. Include the recipient
+in the same source-only comparison. With `shared_history=internal` the
+offline rehearsal now withholds the site and its five children, 62 holds
+in total. Both authenticated views and rollback passed. No hosted changes.
+
 ### Different project and opt-out owners · 13 December 20:58 UTC
 
 The [split ownership case](../scripts/security/staging/transfer-held-project.sql)

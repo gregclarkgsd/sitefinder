@@ -381,6 +381,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       if (heldHere) assert.equal(linked[0].contact,'Check other job');
       const summary=await brief();
       assert.equal(summary.review.total,heldHere?4:0);
+      assert.equal(summary.other_job.total,heldHere?4:0);
+      assert.equal(summary.do_not_contact.total,0);
+      assert.deepEqual(summary.other_job.search_projects,{expected_workspace_id:id,contact:'other_job'});
       assert.equal(summary.new_without_contact.total,heldHere?0:1);
       assert.ok(summary.review.examples.every(p=>p.contact==='Check other job' && p.sitefinder_review===null));
       await open(i?'43':'44',heldHere?'Check other job':'No contact logged',heldHere,heldHere?null:false);
@@ -414,6 +417,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await api(checks,503,withPackages);
     await open('42','History unavailable',true,null);
     await api({contact:'new_uncontacted'},503);
+    for(const contact of ['other_job','do_not_contact']) {
+      await api({contact},503);
+      assert.ok((await search({contact})).isError);
+    }
     assert.equal((await search({contact:'new_uncontacted'})).isError,true);
     for(const args of [{action_due_by:'2026-07-03'},{related_activity:true}]){
       const result=await search(args);

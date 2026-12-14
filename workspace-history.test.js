@@ -40,6 +40,34 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], baselin
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': unresolved email-only history holds other jobs even after a day',async()=>{
+    const event={project_id:'inactive',channel:'email',direction:'outbound',recipient_email:address,occurred_at:past};
+    for(const c of [
+      {...event,status:'failed'}, {...event,status:'bounced'}, {...event,status:'logged',direction:'internal'},
+      {...event,status:'failed',direction:'inbound',sender_email:address,recipient_email:'us@example.test'},
+    ]){
+      const jobs=await register(team,{calls:[c]});
+      assert.ok(jobs.every(p=>p.Contact.label==='Check other job' && !p.Contact.last),c.status);
+    }
+    const separate=await register(team,{calls:[{...event,status:'sent'}]});
+    assert.ok(separate.every(p=>matchesContact(p,'new_uncontacted')));
+  });
+
+  test(team+': communication-only buyers pick up another project’s pending work',async()=>{
+    const pending={project_id:'inactive',recipient_email:'other@example.test',status:'queued'};
+    const event={channel:'email',occurred_at:past,recipient_email:'other@example.test'};
+    for(const c of [
+      {...event,direction:'outbound',status:'draft'},
+      {...event,direction:'inbound',status:'received',sender_email:pending.recipient_email,recipient_email:address},
+    ]){
+      const [job,unrelated]=await register(team,{leads:[pending],calls:[c]});
+      assert.equal(job.Contact.label,'Check other job');
+      assert.equal(matchesContact(job,'queued'),c.status==='draft');
+      assert.equal(matchesContact(job,'contacted'),c.status==='received');
+      assert.equal(unrelated.Contact.group,'none');
+      assert.equal((await register(team,{calls:[c]}))[0].Contact.group,c.status==='draft'?'queued':'contacted');
+    }
+  });
   test(team+': a pending enquiry remains visible alongside a call or hold, never as a fresh job',async()=>{
     const pending={channel:'email',direction:'outbound',status:'draft',recipient_email:address,occurred_at:past};
     for(const blocks of [[],[{email:address}]]) {
@@ -230,6 +258,7 @@ test('unsubscribed recipients stay blocked on related jobs only within their wor
       recipient_email:'\u202fBUYER@example.test\ufeff'}]});
     assert.ok(held.every(p=>!matchesContact(p,'new_uncontacted') && buyerResearch(p)===null));
     assert.ok(held.every(p=>p.Contact.label==='Do not contact'));
+    assert.ok(held.every(p=>matchesContact(p,'do_not_contact') && !matchesContact(p,'other_job')));
     const optedOut = await register(team,{leads:[{project_id:'inactive',status:'suppressed',
       recipient_email:' Buyer@Example.Test ',last_unsubscribe_at:past}],calls:[phone]});
     assert.deepEqual(optedOut.map(p=>p.Contact.label),['Do not contact','Do not contact']);

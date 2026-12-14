@@ -115,6 +115,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const table=p.locator('tbody');
           await table.getByText('Check other job',{exact:true}).waitFor();
           assert.doesNotMatch(await table.innerText(), t ? /Alder|Yard 45/ : /Birch|Yard 45/);
+          mark('shared buyer review filters '+i+':'+t);
+          await p.getByRole('button',{name:/^Needs review/}).click();
+          const holds=p.getByRole('group',{name:'Contact holds'});
+          await holds.getByRole('button',{name:'Do not contact · 0'}).click();
+          await p.getByText(/No matching projects/).waitFor();
+          await holds.getByRole('button',{name:'Check other job · 1'}).click();
+          await button(held).waitFor();
+          assert.equal(await button(fresh).count(),0);
           await button(held).click();
           const drawer=p.getByRole('dialog');
           await drawer.getByText(/The same email address has recent activity/).waitFor();
@@ -123,6 +131,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(await drawer.innerText(),/joint-buyer-v1|@example\.test|Yard 45/);
           await p.keyboard.press('Escape');
           await drawer.waitFor({state:'hidden'});
+          await button('Reset').click();
           if(origin===app){
             mark('new opt-out on open '+i+':'+t);
             await button(fresh).click();

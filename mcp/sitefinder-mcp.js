@@ -220,14 +220,14 @@ export function createSiteFinderMcpServer(options = {}) {
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts even on contacted or held jobs; not permission to send.'),
+        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership before chasing) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
-        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named QS, commercial or purchasing role, other = other named site contact, missing = no name. Never permission to contact.'),
+        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named project manager, QS, commercial or purchasing role to verify, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),

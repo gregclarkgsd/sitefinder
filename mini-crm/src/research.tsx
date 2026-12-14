@@ -183,6 +183,7 @@ export function CompanyResearch(props: CompanyProps) {
 
 const roleLabels = {
   qs: "Quantity surveying",
+  project: "Project management",
   commercial: "Commercial management",
   procurement: "Buying & procurement",
   other: "Other or unknown role",

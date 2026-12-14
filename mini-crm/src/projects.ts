@@ -43,17 +43,17 @@ export const buyerActions = {
   },
   possible: {
     label: "Possible buyer",
-    action: "Confirm this person buys your package on this project. A job title alone is not confirmation.",
+    action: "Ask the project manager or QS who buys this package. A job title alone is not confirmation.",
     tone: "tone3",
   },
   other: {
     label: "Other site contact",
-    action: "Check the contractor’s team for the project QS or commercial manager. The listed person may only manage the site.",
+    action: "Ask the site contact who handles this package and when the tender list closes.",
     tone: "tone0",
   },
   missing: {
     label: "No name listed",
-    action: "Start with the main contractor. Look for a named surveyor or commercial manager assigned to this project.",
+    action: "For a priority job, check existing relationships or ask head office for the project manager or QS.",
     tone: "tone1",
   },
 } as const;
