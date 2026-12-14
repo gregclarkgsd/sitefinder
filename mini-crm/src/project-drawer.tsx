@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
-import { buyerResearch, contractorId, projectChanges, siteDate } from "../../src/projectInbox.js";
+import { buyerResearch, contractorId, conversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -17,6 +17,30 @@ import {
   type Team,
   type Read,
 } from "./projects";
+
+function ConversationLookup({ reference }: { reference: string }) {
+  const [message, setMessage] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reference);
+      setMessage("Reference copied.");
+    } catch {
+      setMessage("Select and copy the reference above.");
+    }
+  }
+  return (
+    <section className="my-3 rounded-lg border p-3 space-y-2 text-sm" aria-label="Find correspondence">
+      <strong>Find correspondence</strong>
+      <p>No verified email link. Search your CRM, Gmail or Outlook by project name or reference. Check the mailbox and bidder before relying on a match.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="select-all">{reference}</code>
+        <Button size="sm" variant="outline" onClick={copy}>Copy project reference</Button>
+      </div>
+      <small role="status">{message}</small>
+      <small className="muted">A missing thread does not mean nobody has been in touch.</small>
+    </section>
+  );
+}
 
 function TeamNote({
   team,
@@ -217,6 +241,7 @@ export function ProjectDrawer({
   const identityChanged = changes.contractor || changes.client || changes.site;
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
+  const reference = detail && !refresh && conversationReference(detail.Id);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const request = new AbortController();
@@ -395,6 +420,7 @@ export function ProjectDrawer({
           </div>
         )}
         <h3>Outreach</h3>
+        {reference && <ConversationLookup reference={reference} />}
         {p.Contact?.label !== "Do not contact" && (
           <p>{p.Contact?.label || "Contact history unavailable"}</p>
         )}

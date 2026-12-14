@@ -5,7 +5,38 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+import { conversationReference, rankOpportunities } from './src/projectInbox.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+
+test('shortlists preserve review precision, missing evidence and manual search boundaries',()=>{
+  const cutoff='2025-04-11T10:00:00.123456Z';
+  const site={Id:'site43',LaId:'Lambeth',FirstSeenAt:cutoff,DiscoveredAfterBaseline:true,
+    SiteClosed:false,SiteDetailsCheckedAt:cutoff,Contact:{group:'none',label:'No contact logged'}};
+  const newer={...site,Id:'44',FirstSeenAt:'2025-04-11T10:00:00.123457Z'};
+  const read=(rows,rules=[],period='review')=>rankOpportunities(rows,rules,period,cutoff,'2025-04-12');
+  assert.deepEqual(read([site,newer]).map(m=>m.project.Id),['44']);
+  assert.deepEqual(read([site,newer],[],'yesterday').map(m=>m.project.Id),['44','site43']);
+  assert.equal(read([newer,{...site,Contact:undefined}]),null);
+  assert.equal(read([newer,{...site,FirstSeenAt:null}]),null);
+  assert.equal(read([newer],[{trade:'Metalwork'}]),null);
+  assert.equal(read([newer],[{location:'lambeth'}])[0].matched_on.location,'Lambeth');
+  assert.equal(conversationReference(site.Id),'CCS 43');
+  assert.equal(conversationReference('44'),'CCS 44');
+  for(const id of ['0044','site42?subject=bid','mailto:test@example.test',null])
+    assert.equal(conversationReference(id),null);
+});
+
+test('agent refuses a different job before returning a correspondence reference',async t=>{
+  const server=createSiteFinderMcpServer({client:{workspace:true,getProject:async()=>({Id:'site43',Name:'Other job'})}});
+  const agent=new Client({name:'wrong-job',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  t.after(async()=>{await agent.close();await server.close()});
+  await server.connect(right);
+  await agent.connect(left);
+  const reply=await agent.callTool({name:'get_project',arguments:{site_id:'42'}});
+  assert.equal(reply.isError,true);
+  assert.doesNotMatch(JSON.stringify(reply),/Other job|CCS 43/);
+});
 
 test('brief ranks all eligible jobs by explicit priorities without changing the chronological list',async t=>{
   const workspace='20000000-0000-4000-8000-000000000001';
@@ -339,6 +370,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(!reply.isError);
       const project=JSON.parse(reply.content[0].text);
       assert.equal(project.project_contact_history,label);
+      assert.equal(project.conversation_lookup.reference,'CCS '+site_id.replace(/^site/,''));
+      assert.equal(project.conversation_lookup.thread_verified,false);
       assert.equal(project.needs_review,review);
       assert.equal(project.contact_logged,logged);
       assert.equal(project.next_action,null);

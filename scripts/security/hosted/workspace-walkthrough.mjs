@@ -127,6 +127,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const drawer=p.getByRole('dialog');
           await drawer.getByText(/The same email address has recent activity/).waitFor();
           await drawer.getByText(/Site details checked/).waitFor();
+          const lookup=drawer.getByRole('region',{name:'Find correspondence'});
+          await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
+          assert.equal(await lookup.getByRole('link').count(),0);
           assert.equal(await button('Preview package enquiry').count(),0);
           assert.doesNotMatch(await drawer.innerText(),/joint-buyer-v1|@example\.test|Yard 45/);
           await p.keyboard.press('Escape');
@@ -145,6 +148,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               const warning=change==='opt-out'?/Contact history changed/:
                 ['client','programme'].includes(change)?/Client, site or programme changed/:/Contractor or package details changed/;
               await drawer.getByText(warning).waitFor();
+              assert.equal(await drawer.getByRole('button',{name:'Copy project reference'}).count(),0);
               if(change==='client'||change==='programme'){
                 await drawer.getByText(/Site contact hidden/).waitFor();
                 assert.doesNotMatch(await drawer.innerText(),change==='client'?/Example Client/:/2099/);
@@ -164,6 +168,19 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             }
           }
           mark('shared buyer shortlist '+i+':'+t);
+          await button('Shortlist').click();
+          await p.getByLabel('Shortlist period').selectOption('7');
+          await button(fresh).waitFor();
+          assert.equal(await button(held).count(),0);
+          assert.equal(await button('Remove priority 1').count(),0);
+          if(origin===app){
+            await p.getByLabel('Priority Location').selectOption('Camden');
+            await button('Add priority').click();
+            await table.getByText('Priority #1',{exact:true}).waitFor();
+            assert.equal(await button(held).count(),0);
+            assert.equal(await button(names[t]).count(),0);
+            await button(fresh).waitFor();
+          }
           await p.getByRole('button',{name:/^Buyer research/}).click();
           await p.getByRole('checkbox',{name:'New jobs with no contact logged'}).check();
           await button(fresh).waitFor();
@@ -359,6 +376,17 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           interrupt('history');
           await button('Refresh').click();
           await p.getByText(/Contact history unknown for/).waitFor();
+          await button('Shortlist').click();
+          await p.getByText(/Shortlist paused/).waitFor();
+          assert.equal(await p.locator('table').count(),0);
+          interrupt(false);
+          await button('Refresh').click();
+          await p.getByLabel('Shortlist period').waitFor();
+          await p.locator('table').waitFor();
+          assert.equal(await p.getByText(/Shortlist paused/).count(),0);
+          interrupt('history');
+          await button('Refresh').click();
+          await p.getByText(/Shortlist paused/).waitFor();
           for(const view of ['Due or overdue','New, no contact','Contacted','In queue','Buyer research','Quotes to review']){
             await p.getByRole('button',{name:new RegExp('^'+view)}).click();
             await p.getByText(view+' paused.',{exact:false}).waitFor();

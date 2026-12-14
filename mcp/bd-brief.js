@@ -1,6 +1,6 @@
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  companySourceId,
+  rankOpportunities,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -51,29 +51,14 @@ export function taskProjectContext({projects, lastImport, source}, siteIds) {
 
 // Rank only after applying contact and discovery checks, before taking examples.
 // One result per job even if multiple rules match. No cross-request preferences.
-function shortlist(candidates, priorities, packages, limit) {
-  if (!packages && priorities.some(rule => rule.trade || rule.main_contract_stage)) return null;
-  const matches = [];
-  for (const p of [...candidates].sort(newestFirst)) {
-    const facts = {
-      main_contractor_id: contractorId(p),
-      client_id: companySourceId(p.ClientId),
-      location: p.LaId,
-      main_contract_stage: p.Package?.stage?.toLowerCase(),
-      trade: p.Package?.trade,
-    };
-    const index = priorities.findIndex(rule => Object.entries(rule).every(([field,value]) =>
-      typeof facts[field] === 'string' && facts[field].trim().toLowerCase() === value.toLowerCase()));
-    if (index === -1) continue;
-    matches.push({
+function shortlist(matches, limit) {
+  if (!matches) return null;
+  return {
+    total:matches.length, examples:matches.slice(0,limit).map(({project:p, rule, matched_on}) => ({
       site_id: p.Id.replace(/^site/i,''), project:p.Name, location:p.LaId,
       contractor:p.MainContractor, client:p.Client, first_seen_at:p.FirstSeenAt,
-      rule:index+1, matched_on:Object.fromEntries(Object.keys(priorities[index]).map(key=>[key,facts[key]])),
-    });
-  }
-  matches.sort((a,b)=>a.rule-b.rule);
-  return {
-    total:matches.length, examples:matches.slice(0,limit),
+      rule, matched_on,
+    })),
     guidance:'Subset of new_without_contact for research only. Show matched fields and check ownership, contact history and external tasks before proposing a next step. Not proof of a relationship or permission to contact.',
   };
 }
@@ -94,7 +79,7 @@ export function bdBrief(feed, {new_since, limit, priorities}) {
   });
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
   const candidates = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
-  const ranked = priorities && shortlist(candidates, priorities, packages, limit);
+  const ranked = priorities && shortlist(rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   return {

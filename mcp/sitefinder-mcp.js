@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { bdBrief, taskProjectContext } from './bd-brief.js';
 import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst } from '../workspace-discovery.js';
 import {
-  companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
+  companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern,
   buyerResearch, contractorHistory, discoveryTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -355,6 +355,9 @@ export function createSiteFinderMcpServer(options = {}) {
     try {
       if (expected_workspace_id) checkWorkspace(expected_workspace_id);
       const detail = await client.getProject(site_id);
+      if (client.workspace && (!conversationReference(detail.Id) ||
+          conversationReference(detail.Id) !== conversationReference(site_id)))
+        throw Error('Project reference mismatch. Refresh before continuing.');
       const manager = clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' '));
       return textResult({
         site_id: siteNumber(site_id),
@@ -368,6 +371,11 @@ export function createSiteFinderMcpServer(options = {}) {
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
+          conversation_lookup: {
+            reference:conversationReference(detail.Id),
+            thread_verified:false,
+            guidance:'Manual search only. Confirm the mailbox, job and bidder. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
+          },
           ...contactSummary(detail),
           ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,

@@ -1,0 +1,71 @@
+# SiteFinder | Phase 1 build brief
+14 December 2026 · Proposed engineering handover · Not a deployment or permission to connect accounts
+
+**Outcome:** A contractor returning after a month can spot the right work, find who buys it, see whether anyone is already handling it and open the right conversation. A BD user can do that in the project register or through Claude/ChatGPT without maintaining two pipelines.
+
+The private Win Work decision paper stays outside the repo. Use [construction workflows](CONSTRUCTION-WORKFLOWS.md) for cross-contractor acceptance cases. Do not hardcode its accounts, territories, trade, software, inboxes or follow-up order. This brief supersedes the mini-CRM direction for Phase 1. Keep the table and drawers, not a second CRM.
+
+## Scope and ownership
+
+| Owner | What to build or use |
+|---|---|
+| SiteFinder | Sourced project register, change history, buyer and trade-package research, contractor portfolio, prioritisation, review state, verified links and exceptions. |
+| CRM adapter (Attio first) | Companies, people, relationships, pursuits, opportunities, owners, calls, promises and tasks stay in the CRM. Prefer existing native views, fields and workflows. |
+| Mail client (Gmail or Microsoft 365 Outlook) | Personal inbox, existing thread, drafts, attachments and human sends. Link out, don't ingest entire mailboxes. |
+| Research providers | LinkedIn/Sales Navigator for role checks and changes; Apollo for candidate discovery; selected enrichment provider for missing work details. Check whether Lemlist already tries Lusha before ordering a second lookup. |
+| Campaign provider (Lemlist first) | Approved cold campaigns, delivery, replies, stops, bounces and opt-outs. Do not add an independent SiteFinder sender. |
+| Contractor's tender process | Tender records, documents, estimating, pricing review and submission. Keep original packs and prices in authorised locations. |
+| User's agent | Assemble authorised, linked facts using MCP. Distinguish commitments from suggestions; do not become the writer of every action. |
+
+## Build in this order
+
+1. **Map the workspace.** Configure source rights, region and time zone, trades, target accounts, roles, priority rules, CRM and permitted channels. Validate tenant, user and provider workspace. No shared credentials. CRM and inbox optional. Show connected, unavailable, access denied and not configured separately. Reconcile legacy sender and CRM links before writes.
+2. **Find and prioritise.** Reuse the light/dark register with company, area, first seen, published date where supplied, main stage, trade window, contact history and owner filters. Newest first by first seen; keep changed existing sites distinct. Offer since last explicit review, yesterday and custom date ranges. Never call incomplete history “untouched”. Review suggestions in a separate ranked list with match reasons.
+3. **Research the missing role.** Start from a site, an existing account without a site, or a new target company. Identify who is likely to buy each package. Compare CRM, approved historic sources and project evidence. Distinguish employment, site involvement and purchasing authority. Show prior findings, age, conflicts, exclusions, provider and maximum cost before paid lookup. Approve field changes separately; protect manually verified values.
+4. **Open the conversation.** Build the link-only mail handoff below first. Show owner, last shared outcome, next commitment and evidence time. Flag bounced addresses, leavers, disputes and colleagues already handling the conversation. No competing tasks or sends.
+5. **Promote deliberately.** Match first; only approved qualified work enters CRM. A source listing is not a tender. Reuse one project with separate tenders for different bidders or scopes. Route genuine enquiries through the existing intake owner. Check for a previous tender and folder before creation. An addendum is not another deal. Never share one bidder's quotation with another.
+6. **Prove the loop.** Verify controlled cross-provider events before automating anything. Keep campaign proposal, creation, audience, enrolment and launch as separate permissions. Use one activity writer and one follow-up owner. Block repeat chasing on reply, objection, unclear ownership or unresolved provider state.
+
+## Email handoff: first usable version
+
+Example project drawer and agent card, using fictional data:
+
+> Riverside Works · Commercial package · Main award not confirmed
+>
+> Account owner handling · Re-tender expected mid-January · Callback agreed for end of January
+>
+> **Open CRM deal** · **Open original email** · **Open tender folder**
+>
+> Hold: do not chase before the agreed callback. No new task required.
+
+| Control | Required behaviour |
+|---|---|
+| Open CRM | Open the exact authorised Project, Deal, Person or Company. Preserve the user's own CRM permissions. No search by a person's name alone. |
+| Open original email | Only show a verified, authorised link for the correct account and tender. Gmail: a trusted thread permalink where available. Microsoft: the message's Outlook web link. Do not assume that Attio sync supplies these URLs. Never manufacture a thread URL from a subject, email address or CRM ID. |
+| No link or no access | Open the CRM timeline or offer a safe copyable project reference to search in the user's own mailbox. Label missing, private or ambiguous history explicitly. No silent switch to a different account. Never expose another user's private link. |
+| New email | Separate from reply. For an eligible reviewed recipient offer Copy address, Copy draft and optional **Compose in default mail app** using an encoded mailto link with recipient only. It may open another client. Always show expected sender and require the user to check From. Never insert pricing, attachments or confidential notes into URLs. |
+| Reply | Open the original thread and let the person review recipients, quoted history, sender and attachments there. Do not create a fresh message and label it a reply. |
+| Contact hold | Reading authorised records remains possible. Suppress new outreach and draft suggestions while a hold applies. SiteFinder cannot enforce restrictions inside an external mail app. Never treat clicking a link as sent, contacted or task completed. |
+
+No SiteFinder mailbox OAuth is required for the basic link-only flow. Existing CRM/mail integrations are separately authorised. Only return scoped, validated HTTPS provider links from trusted records; hide private URLs from shared exports and logs. If no trusted permalink exists, ship the fallback instead.
+
+### Personal mail, shared intake and campaigns
+
+- **Individual users:** prefer [Attio's existing Gmail and Microsoft 365 sync](https://attio.com/help/reference/email-calendar/email-and-calendar-syncing) and [sharing controls](https://attio.com/help/reference/email-calendar/sharing-emails). Check automatic contact and company creation before connecting. Share an authorised outcome, not private correspondence. For Microsoft 365 only Inbox and Sent folders sync; do not infer an empty history from a moved message.
+- **Shared tender intake:** discover whether the tender address is a user mailbox, alias, group, forwarded address or shared mailbox. Record the owning process and sender authority separately. Microsoft 365 shared inboxes cannot sync directly to Attio. Keep the existing intake process and link its confirmed Deal and document folder. Manual handoff is an acceptable fallback; do not enable blanket forwarding. If automation proves necessary, separately evaluate [delegated Microsoft Graph shared-folder access](https://learn.microsoft.com/en-us/graph/outlook-share-messages-folders). Use the same single-intake rule for Google Groups and aliases. Do not assume a new mailbox is required.
+- **Campaign mail:** [Lemlist connects to Google and Microsoft](https://help.lemlist.com/en/articles/4536030-connect-your-email-provider-to-lemlist). Use a separately approved campaign sender. No parallel sequence for the same person. Reconcile replies, opt-outs and bounces across routes and verify stop behaviour before expanding.
+- **Later only:** real mailbox draft creation, reading bodies, watches, attachments or sending require a separate decision. [Gmail metadata](https://developers.google.com/workspace/gmail/api/auth/scopes) excludes bodies; Gmail compose also permits sending. [Outlook draft creation](https://learn.microsoft.com/en-us/graph/api/user-post-messages?view=graph-rest-1.0) uses Mail.ReadWrite, not a requirement to grant Mail.Send. Never turn CRM promotion into send approval. [Gmail thread reference](https://developers.google.com/apps-script/reference/gmail/gmail-thread) and [Microsoft message webLink](https://learn.microsoft.com/en-us/graph/api/resources/message?view=graph-rest-1.0) describe possible link sources, not existing SiteFinder integrations.
+
+## Pilot acceptance and release boundary
+
+| Test | Pass condition |
+|---|---|
+| Two contractors, same buyer, different policies | Changing workspace drops cached cards, links and preferences. No cross-workspace record, owner or thread disclosed. |
+| One Google user and one Microsoft user | Each opens the intended authorised conversation or sees the labelled fallback. Test multiple signed-in accounts, access revoked and missing thread. No email sent by SiteFinder. |
+| Shared intake, forwarded copy and revised pack | One existing tender and folder reused; ambiguous cases require a human. No duplicate message activity or follow-up. |
+| No CRM or no mail connected | Discovery and sourced project review still work. Unavailable CRM history is not evidence of no contact. |
+| Callback promised or award contradicted | Requested callback wins over default timing. Flag a conflicting stage; never automatically close or promote. |
+| Candidate already known, opted out, bounced or queued | No duplicate reveal, duplicate enrolment or alternative route around a hold. |
+| Agent versus register | Same scoped evidence, freshness and hold reasons; no unsolicited writes. Replayed events do not duplicate actions. |
+
+Current baseline inspected at local revision **a2cd839**: read-only SiteFinder MCP and shortlist exist. Workspace Gmail test pairing is metadata-oriented, separate from the legacy Gmail sender. No Microsoft Graph mail connector found. The handoff UI and live provider tests above are planned, not verified. Keep Phase 0 release gates, real-data approval, provider consent, external spend and commercial rights checks independent. No legacy automation changes under this brief.

@@ -67,10 +67,12 @@ export function ProjectGrid({
   open,
   company,
   mode,
+  priorities,
   packages,
   caughtUp = false,
 }: {
   caughtUp?: boolean;
+  priorities?: Map<string, number>;
   mode: "register" | "due" | "prospects" | "quotes" | "buyers";
   packages?: Map<string, PackagePreview>;
   data: Project[];
@@ -105,6 +107,7 @@ export function ProjectGrid({
             >
               <span>{title(row.original)}</span>
             </button>
+            {priorities && <small className="blue">Priority #{priorities.get(row.original.Id)}</small>}
             {row.original.Contact?.label === "Do not contact" && (
               <small className="bad">Do not contact</small>
             )}
@@ -350,7 +353,7 @@ export function ProjectGrid({
         cell: () => <ChevronRight className="mx-auto muted" size={15} />,
       },
     ],
-    [today, open, company, related, mode, packages],
+    [today, open, company, related, mode, packages, priorities],
   );
   const table = useReactTable({
     columns,
@@ -411,7 +414,7 @@ export function ProjectGrid({
               "finish",
               "open",
             ],
-      sorting: timed
+      sorting: priorities ? [] : timed
         ? [{ id: "next", desc: false }]
         : [{ id: "seen", desc: true }],
       pagination: { pageIndex: 0, pageSize: 25 },

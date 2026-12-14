@@ -1,6 +1,48 @@
 # Phase 0 · rebuild proceeding · production on hold
 
-## Current goal · 13 December 2026
+## Current goal · 14 December 2026
+
+Finish Phase 0 against the [security gates](PHASE-0-SECURITY.md#remaining-release-gates),
+then deliver the [Phase 1 build brief](PHASE-1-BUILD-BRIEF.md). Keep
+independent implementation moving while awaiting release approvals.
+Recheck CI at the exact head and both contractor selections on the pinned
+staging revision, including the [shared buyer test and cleanup](../scripts/security/hosted/README.md#shared-buyer-history--two-fictional-contractors).
+Separate engineering evidence from production authorisation. Request
+approval for push/deployment, external accounts, real data, new costs
+and production actions. No real outreach or onboarding.
+
+## 14 December 2026 · candidate for synthetic staging only
+
+**Decision: production HOLD.** At the time of the check, PR #25's four
+green checks and the Render staging health response were for f7964a2,
+not this candidate. No hosted changes in this step.
+
+Local Node 22 verification (from the repository root):
+
+- `npm test`: 207 passed. `SF_STANDARD_UI=1 npm run build:workspace`
+  passed with a bundle-size warning.
+- `bash scripts/security/hosted/ci.sh`: tenant/role restrictions,
+  revocation and six modified fixture cleanup refusals passed.
+- `bash scripts/security/hosted/offline.sh`: synthetic database recovery,
+  exclusions, interruption, rollback and worker queue passed. The disposable
+  cluster was removed. Not a real-data restore.
+- `node scripts/security/hosted/local-expiry.mjs --shared-buyers` with
+  local Chromium: eight read-only agent tools, API, review filters and
+  ranked shortlist for both admins and the viewer in both workspaces.
+  Alder held 43, Birch held 44, and the opposite site was eligible.
+  Manual reference only; no mailbox opened. Restored two projects, zero
+  leads, no remaining sessions or enabled workers.
+- `node scripts/security/hosted/local-expiry.mjs --workspace`:
+  four selections passed, including hidden shortlist with incomplete
+  contact history, refresh, notes and research. No sessions or enabled workers.
+
+Next: approved PR push, exact-head CI, staging deploy, normal walkthrough
+and separate guarded shared-buyer install, walkthrough and verified cleanup.
+Do not reuse these local results as hosted evidence. Historical ownership,
+masked restoration, production ledger, runtime and rollback decisions remain
+separate. No provider consent, migration, campaign or live-data access here.
+
+## Earlier scope · 13 December 2026
 
 **Updated by Greg, 13 December.** Continue Phase 0 security and the rebuild
 in parallel. The [CCS agreement review](COMMERCIAL-LAUNCH.md) is a commercial

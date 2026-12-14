@@ -91,6 +91,8 @@ export async function checkBuyerSearch(t, feed, request) {
     assert.doesNotMatch(JSON.stringify([detail, reply]), forbidden);
     const item = JSON.parse(reply.result.content[0].text);
     assert.equal(item.workspace_id,expected_workspace_id);
+    assert.equal(item.conversation_lookup.reference,'CCS '+id);
+    assert.equal(item.conversation_lookup.thread_verified,false);
     const listed = feed.projects.find((p) => p.Id === id);
     assert.deepEqual(detail.Contact, listed.Contact);
     const match = listedRows.find(row => row.site_id === id);

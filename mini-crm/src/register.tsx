@@ -20,6 +20,7 @@ import {
   Moon,
   Sun,
   Table2,
+  ListOrdered,
   SlidersHorizontal,
 } from "lucide-react";
 import {
@@ -65,6 +66,7 @@ import { Directory } from "./directory";
 import { Research } from "./research";
 import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
+import { Shortlist } from "./shortlist";
 import { ProjectDrawer } from "./project-drawer";
 import {
   buyerActions,
@@ -285,6 +287,7 @@ export function Register({
 // hides all records, but does not discard the user's place in the list.
 const sections = [
   ["Projects", HardHat],
+  ["Shortlist", ListOrdered],
   ["Companies", Building2],
   ["People", Users],
   ["Research", Search],
@@ -952,7 +955,9 @@ function Board({
         <header>
           <SidebarTrigger aria-label="Toggle navigation" />
           <div className="page">
-            {section === "Connections" ? (
+            {section === "Shortlist" ? (
+              <ListOrdered size={17} className="blue" />
+            ) : section === "Connections" ? (
               <Plug size={17} className="blue" />
             ) : section === "Research" ? (
               <Search size={17} className="blue" />
@@ -1053,6 +1058,12 @@ function Board({
               review={team.review}
               preview={preview}
             />
+          ) : section === "Shortlist" ? (
+            <>
+              <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} />
+              <Shortlist projects={projects} cutoff={cutoff} today={today} query={query}
+                pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
+            </>
           ) : section !== "Projects" ? (
             <Directory
               key={section}

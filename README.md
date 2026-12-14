@@ -16,6 +16,21 @@ applies before production deployment, migration or changes to scheduled jobs.
 Development continues with synthetic workspaces. The [commercial launch
 checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 
+### New business shortlist
+
+See the [Phase 1 brief](docs/PHASE-1-BUILD-BRIEF.md) for ownership and release boundaries.
+Select **Shortlist** for new projects with no SiteFinder contact logged.
+Start from your review point or the last seven UK calendar days. Add
+priorities by exact CCS company IDs, location, stage or trade. A project
+matches its first qualifying priority; each group starts newest first.
+Search narrows these results. These are temporary choices, not saved
+preferences: refreshing or leaving the view resets them. Supply the same
+criteria explicitly to your agent. The shortlist never moves your review point.
+
+When no verified link exists, the drawer and workspace `get_project` give
+the same CCS reference for manual correspondence lookup. Confirm mailbox,
+project and bidder before relying on a match. No inbox access or send.
+
 ### BD manager via an agent (workspace candidate)
 
 For Claude or ChatGPT, use steps 1 and 4 for standalone discovery. Steps

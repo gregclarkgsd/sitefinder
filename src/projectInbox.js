@@ -223,6 +223,44 @@ export function contractorId(project) {
   return companySourceId(project.MainContractorId);
 }
 
+// Never construct a thread URL or use the source's contact fields as
+// mailbox identity. This reference is for manual search, not a match.
+export function conversationReference(id) {
+  const number = typeof id === 'string' && /^(?:site)?([1-9]\d{0,63})$/i.exec(id);
+  return number ? 'CCS ' + number[1] : null;
+}
+
+// Same ordered research selection in the project register and the agent.
+// Callers supply one authorised feed. Never rank incomplete history as fresh.
+export function rankOpportunities(projects, priorities, period, cutoff, today) {
+  const coverage = registerCoverage(projects);
+  if (coverage.missingDiscovery || coverage.missingHistory ||
+      (period === 'review' && !Number.isFinite(Date.parse(cutoff)))) return null;
+  if (priorities.some(rule => rule.trade || rule.main_contract_stage) &&
+      projects.some(p => p.Package === undefined)) return null;
+  const [start,end] = inboxRange({period},today);
+  const matches = [];
+  for (const project of projects) {
+    if (!matchesContact(project,'new_uncontacted')) continue;
+    const day = londonDay(project.FirstSeenAt);
+    if (period === 'review' ? !discoveredAfter(project,cutoff) : !start || day < start || day > end) continue;
+    const facts = {
+      main_contractor_id: contractorId(project),
+      client_id: companySourceId(project.ClientId),
+      location: project.LaId,
+      main_contract_stage: project.Package?.stage?.toLowerCase(),
+      trade: project.Package?.trade,
+    };
+    const index = priorities.findIndex(rule => Object.keys(rule).length &&
+      Object.entries(rule).every(([field,value]) => typeof facts[field] === 'string' &&
+        typeof value === 'string' && value.trim() && facts[field].trim().toLowerCase() === value.trim().toLowerCase()));
+    if (priorities.length && index === -1) continue;
+    const matched_on = Object.fromEntries(Object.keys(priorities[index] ?? {}).map(key => [key,facts[key]]));
+    matches.push({project, rule:index+1, matched_on});
+  }
+  return matches.sort((a,b) => a.rule-b.rule || newestFirst(a.project,b.project));
+}
+
 // A detail read may have overtaken the list even within a single import.
 // Unchecked sites intentionally omit dates; they have their own draft hold.
 export function projectChanges(listed, detail) {
