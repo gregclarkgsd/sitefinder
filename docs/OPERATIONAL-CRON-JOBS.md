@@ -4,10 +4,10 @@ Cron jobs and their credentials are installed by hand on the production
 project, never by a migration. A local or branch `supabase db reset` must not
 schedule anything that calls production, sends email or writes to a CRM.
 
-This page records what production has, so the repository is an honest mirror.
-**Do not run any of these commands without explicit approval.**
+These dated observations cannot establish the current state.
+**Live inspection and any change each require separate approval.**
 
-## Current production jobs (read 25 Oct 2026, `cron.job`)
+## Historical production jobs (read 25 Oct 2026, `cron.job`)
 
 | jobid | jobname | schedule (UTC) | active | calls | auth |
 | --- | --- | --- | --- | --- | --- |
@@ -25,6 +25,43 @@ files are kept as no-ops (`select 1;`) so the migration ledgers line up:
 | `20260816175256_schedule_initial_outreach` | `process-scheduled-initial-outreach` (`10 8-17 * * 1-5`), `process-outreach-followups-hourly` (`25 8-17 * * 1-5`) | neither |
 
 The outreach jobs were unscheduled out of band after those migrations ran.
+
+## Read-only operations review
+
+The 13 December readback recorded the same two active daily jobs. The
+[historical Edge inventory](PHASE-0-RELEASE.md#what-is-actually-deployed)
+included ten functions. The candidate omits the scheduled initial sender
+because its old approval path is unsafe for this cutover. Its omission
+cannot disable an already deployed handler or an external scheduler.
+
+1. Run `node --test supabase-config.test.js` locally. The check expects
+   nine explicit routes, each with its own gateway flag and regular
+   `index.ts`. Review any change to the supported TOML format, including
+   alternate entry points, before accepting a new baseline.
+2. Only with scoped live read approval, independently verify the target
+   and capture complete function metadata before and after the inspection.
+   Use [compareEdgeInventory](../scripts/security/edge-inventory.mjs)
+   in memory with two arrays of records containing only `slug`, integer
+   `version`, boolean `verify_jwt` and `status`. Compare against the
+   ten historical entries, including the omitted route. Keep both sets of
+   findings. Never pass source code, credentials or full service responses.
+3. The [scheduler review](../scripts/security/job-status.sql) is one
+   read-only statement for the approved target. It reads no commands,
+   usernames or return messages. Stop if it errors, reports incomplete
+   visibility, lacks confirmed UTC and launch settings, has a total other
+   than two, counts an unexpected active job, or reports anything other
+   than `scheduler_succeeded` for both slots. A slot is due at the start
+   of its scheduled UTC minute. A delayed, unfinished, missing or repeated
+   run requires review. Never trigger a job to clear a finding.
+4. Even a match cannot establish current code, credential scopes,
+   account ownership, scheduler targets, external schedulers or the result
+   of a downstream request. Reconcile those separately. No operational
+   result grants permission to deploy, modify jobs, rotate keys or send.
+
+For a local check, `node scripts/security/rehearse-schedule.mjs` requires
+PostgreSQL 17 tools. It uses temporary plain tables, a private socket and
+a fictional reader with access only to the selected columns. Both the
+job settings and run records are simulated. It installs no scheduler.
 
 ## Candidate only
 
