@@ -103,6 +103,40 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   done
   echo 'PASS: private export denied to anon, authenticated and service_role'
   export_rows=("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql")
+  # These changes leave the masked data and source column grants intact.
+  # The check must also catch roles outside the application role list.
+  "${history_db[@]}" -c 'create role fixture_extra nologin'
+  for drift in membership delegate column option; do
+    case "$drift" in
+      membership) change='grant fixture_extra to sf_history_reader'
+                  undo='revoke fixture_extra from sf_history_reader' ;;
+      delegate) change='grant sf_mask_owner to fixture_extra'
+                undo='revoke sf_mask_owner from fixture_extra' ;;
+      column) change='grant select(item) on history_export.masked to fixture_extra'
+              undo='revoke select(item) on history_export.masked from fixture_extra' ;;
+      option) change='grant usage on schema history_export to sf_history_reader with grant option'
+              undo='revoke grant option for usage on schema history_export from sf_history_reader' ;;
+    esac
+    "${history_db[@]}" -c "$change"
+    if failure=$("${export_rows[@]}" 2>&1); then
+      echo "Unexpected history access accepted: $drift" >&2; exit 1
+    fi
+    [[ "$failure" == *'Unexpected private history access'* && "$failure" != *'"token"'* ]] || exit 1
+    "${history_db[@]}" -c "$undo"
+    echo "PASS: export rejected $drift before output"
+  done
+  "${restore[@]}" -c 'grant usage on schema history_hold to fixture_extra;
+    grant select on history_hold.records to fixture_extra'
+  for login in review audit; do
+    if failure=$("${restore[@]}" -At -U "sf_history_$login" -v sealed=0 -v empty=1 \
+      -f "$stage/$login-history.sql" </dev/null 2>&1); then
+      echo "Unexpected target grant accepted by $login" >&2; exit 1
+    fi
+    [[ "$failure" == *'Unexpected private history access'* ]] || exit 1
+    echo "PASS: $login rejected an extra archive grant before intake"
+  done
+  "${restore[@]}" -c 'revoke select on history_hold.records from fixture_extra;
+    revoke usage on schema history_hold from fixture_extra'
   "${history_db[@]}" -c 'grant execute on function history_export.reviewed_recovery_schema() to authenticated'
   if failure=$("${export_rows[@]}" 2>&1); then
     echo 'Unreviewed schema check grant allowed an export' >&2; exit 1
@@ -173,6 +207,18 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   done
   createdb sf_archive
   node "$stage/history-contract.js"
+  # A successful dump and receipt comparison do not cover changes to
+  # the restored copy's grants. Test the auditor on the sealed copy too.
+  archive=(psql -XqAt -v ON_ERROR_STOP=1 -d sf_archive)
+  "${archive[@]}" -c 'grant select(token) on history_hold.records to fixture_extra'
+  if failure=$("${archive[@]}" -U sf_history_audit -v sealed=1 -v empty=1 \
+    -f "$stage/audit-history.sql" 2>&1); then
+    echo 'Sealed audit ignored a column grant on the restored archive' >&2; exit 1
+  fi
+  [[ "$failure" == *'Unexpected private history access'* ]] || exit 1
+  "${archive[@]}" -c 'revoke select(token) on history_hold.records from fixture_extra'
+  "${archive[@]}" -U sf_history_audit -1 -v history_closed=true -f "$stage/history-access.sql"
+  echo 'PASS: sealed archive rejected an additional column grant and rechecked original access'
   # Separate owner-run aggregate preflight, not a privilege of the export login.
   key_counts=("${history_db[@]}" -c 'set role sf_mask_owner' -f scripts/security/ccs-reference-counts.sql)
   [[ "$("${key_counts[@]}")" == '2000|1996|3|2|0|2000' ]] || {
@@ -206,6 +252,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     revoke select on history_export.masked from sf_history_reader;
     revoke execute on function history_export.reviewed_recovery_schema() from sf_history_reader;
     revoke usage on schema history_export from sf_history_reader'
+  "${history_db[@]}" -1 -v history_closed=true -f "$stage/history-access.sql"
   [[ "$("${history_db[@]}" -c "select not exists(select from pg_stat_activity
     where usename='sf_history_reader') and not has_database_privilege('sf_history_reader','sf_history','connect')
     and not has_schema_privilege('sf_history_reader','history_export','usage,create')

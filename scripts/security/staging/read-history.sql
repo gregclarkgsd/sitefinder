@@ -71,6 +71,8 @@ do $$ begin
     where actual.unrestricted or actual.field is null or expected.field is null
   ) then raise exception 'Unreviewed history column permissions'; end if;
 end $$;
+\set history_closed false
+\ir history-access.sql
 -- The only output on invalid source input is one error item, never a batch.
 select item from history_export.masked;
 rollback;

@@ -11,6 +11,8 @@ do $$ begin
     or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
     then raise exception 'Not an isolated review connection'; end if;
 end $$;
+\set history_closed false
+\ir history-access.sql
 
 create temporary table held (like history_hold.shape including all) on commit drop;
 \copy pg_temp.held from pstdin with (format csv)

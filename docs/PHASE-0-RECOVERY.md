@@ -10,6 +10,33 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Check who can read the recovery files · 15 December 2026
+
+In the offline exercise, the original reader returned all 11,184 fictional
+rows and the receipt after an unreviewed role membership was added. It
+also did so with an additional column grant on the export view. The
+empty target passed audit with extra schema and table grants. These
+examples demonstrate missed permission changes. They do not establish
+that another user retrieved data.
+
+The [access check](../scripts/security/staging/history-access.sql) now
+checks membership in either direction for the four dedicated roles.
+It compares grants on the private schema, relations and functions with
+the permissions required at that step, including delegation rights.
+Column grants are forbidden in the two private schemas. The separate
+source column permissions remain necessary for the masking role.
+
+Run `bash scripts/security/hosted/offline.sh` on the isolated PostgreSQL
+17 fixture. Expect rejection before export, intake and audit on permission
+changes. Check again while sealing, after disabling the reader, and on
+the separately restored copy. An extra column grant on that copy must
+stop the audit even with the previous receipt intact.
+
+These are point-in-time checks by the controlled client. They assume
+the trusted fixture administrator, no concurrent grant changes and the
+disposable cluster's role inventory. They do not cover production
+permissions, replace account review or authorise a live transfer.
+
 ### Bounced email in the private archive · 15 December 2026
 
 An earlier send receipt can coexist with a later delivery problem.

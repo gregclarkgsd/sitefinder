@@ -24,6 +24,8 @@ do $$ begin
           and has_any_column_privilege(r.oid,c.oid,'select')))
   ) then raise exception 'Unexpected history permissions'; end if;
 end $$;
+\set history_closed :sealed
+\ir history-access.sql
 \if :sealed
   do $$ begin
     if exists(select from pg_roles where rolname='sf_history_review' and rolcanlogin)
