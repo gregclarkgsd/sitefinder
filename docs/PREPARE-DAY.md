@@ -247,12 +247,43 @@ on the task. To review a submission, also include its board ID on the
 invitation and its independently confirmed `submission` with `quote_id`
 and `revision_id` on the task. Omit unverified links.
 
+Set `call_fields` in the private workspace configuration passed to
+`prepareDay` to limit retrieval for the selected operator. For example,
+an estimating team can share submission dates without sharing a price.
+
+```js
+const config = {
+  ...verifiedScope,
+  call_fields: {person: 'identity', submission: 'dates'},
+};
+const day = await prepareDay(agent, config, checkedTasks);
+```
+
+| Source | Skip lookup | Limited request | Request if authorised |
+| --- | --- | --- | --- |
+| Person | `none` | `identity` | `with_number` |
+| Submission | `none` | `dates` | `with_price` |
+
+With these limits the reader receives `read(kind, requestedFields)`.
+Both choices are required. A skipped source receives no call. The
+source must enforce its current permissions and the requested limit
+before returning any fields. The card rejects a broader response.
+Existing callers without this setting still use `read(kind)` and rely
+on source permissions. No setting grants access. Rebuild the briefing
+if the workspace, operator or limits change.
+
 After a fresh workspace, task capture and role check, the synchronous
 reader supplies a permission-filtered buyer record and, where applicable,
 a separate submission record. See the [example](../prepare-day.test.js)
 and [field requirements](../src/callCard.js). Use a direct, verified
-number or null. Never substitute the site office number. Include the
-original decimal amount and currency. A receipt must identify this buyer
+number or null for an unverified number. For identity only, omit
+`direct_number` entirely and return `direct_number_access: 'withheld'`.
+Never substitute the site office number. For dates only, omit `amount`
+and `currency` and return `price_access: 'withheld'`. Keep the matching
+revision and scope, submission date and any verified receipt. The
+presenter can use `submission_dates` even when `price` is null. For a
+permitted price, retain the original decimal and currency.
+A receipt must identify this buyer
 and this submitted revision. Keep it separate from delivery status,
 the main contract and the outcome of the package.
 
@@ -260,7 +291,8 @@ The trusted synchronous presenter receives permitted fields only for
 that review. Render them privately and return true on success. Keep them
 out of MCP requests, model history, shared exports and logs. Clear the
 display on access change or at the earliest expiry of any contributing
-record, including the task snapshot. Fail closed on an account switch.
+record, including the task snapshot. The presenter receives that
+deadline in `valid_until`. Fail closed on an account switch.
 The returned status carries no direct number, price or source identifiers.
 
 The task retains buyer-wide holds, agreed callback, dated calls, separate

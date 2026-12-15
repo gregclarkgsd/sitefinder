@@ -1261,3 +1261,107 @@ test('a linked promise blocks an earlier task date without copying a callback to
     assert.deepEqual(card.timing,{basis,day:basis==='check_callback'?null:basis==='callback'?a.day:task.due,contact_authorised:false});
   }
 });
+
+test('authorised dates support a private review even when the amount and phone are withheld',async t=>{
+  const {agent,requests}=await fixture(t);
+  const {amount,currency,...dates}=quote;
+  const {direct_number,...identity}=person;
+  const preferences={...scope,quote_review:{workspace_id:alder,calendar_days:7}};
+  const day=await prepareDay(agent,preferences,{...checked,
+    tasks:[{...priced,due:null,conversation_owner:ownerEvidence(priced)}]});
+  const buyer={...identity,direct_number_access:'withheld',valid_until:'2026-11-11T09:40:00Z'};
+  const bid={...dates,price_access:'withheld',valid_until:'2026-11-11T09:30:00Z'};
+  for (const acknowledged_at of [null,at]){
+    let card;
+    const result=await day.reviewCall(0,k=>k==='person'?buyer:{...bid,acknowledged_at},c=>{card=c;return true});
+    assert.deepEqual(result,{state:'review',person:'verified',
+      submission:acknowledged_at?'receipt_confirmed':'submission_only',contact_authorised:false});
+    assert.equal(card.valid_until,bid.valid_until);
+    assert.equal(card.price,null);
+    assert.equal(card.price_access,'withheld');
+    assert.equal(card.buyer.direct_number_access,'withheld');
+    assert.equal(card.buyer.direct_number,null);
+    assert.equal(card.buyer.company,person.company);
+    assert.deepEqual(card.submission_dates,{submitted_at:quote.submitted_at,acknowledged_at});
+    assert.deepEqual(card.timing,{basis:'internal_review',day:'2026-11-09',contact_authorised:false});
+    assert.doesNotMatch(JSON.stringify(card),/442079460103|17849|GBP|"amount"|"currency"/);
+    assert.doesNotMatch(JSON.stringify([day,requests,result]),/withheld|Example Buyer|09:30:00|2026-11-02T08|private-board/);
+  }
+  for (const [contact,submission,until] of [[buyer,quote,buyer.valid_until],
+    [person,{...quote,valid_until:'2026-11-11T11:00:00Z'},checked.valid_until],
+    [{...buyer,valid_until:'2026-11-11T09:30:00.000003Z'},
+      {...bid,valid_until:'2026-11-11T09:30:00.000002Z'},'2026-11-11T09:30:00.000002Z']]) {
+    let card;
+    await day.reviewCall(0,k=>k==='person'?contact:submission,c=>{card=c;return true});
+    assert.equal(card.valid_until,until);
+  }
+});
+
+test('a withheld marker never licenses a value, a missing grant or another revision',async t=>{
+  const {agent}=await fixture(t);
+  const day=await prepareDay(agent,scope,{...checked,tasks:[priced]});
+  const {amount,currency,...dates}=quote;
+  const {direct_number,...identity}=person;
+  const buyer={...identity,direct_number_access:'withheld'};
+  const bid={...dates,price_access:'withheld'};
+  for (const patch of [{amount},{currency},{amount,currency},{authorised:false},{revision_id:'other'},
+      {workspace_id:birch},{operator_id:'other'},{bidder_id:'other'},{board_id:'other'},
+      {price_access:'allowed'},{valid_until:now},{acknowledged_at:'2026-10-01T01:00:00Z'}]) {
+    let card;
+    const receipt=await day.reviewCall(0,k=>k==='person'?buyer:{...bid,...patch},c=>{card=c;return true});
+    assert.equal(receipt.submission,'unavailable');
+    assert.equal(card.price,null);
+    assert.equal(card.submission_dates,null);
+    assert.equal(card.price_access,undefined);
+    assert.equal(card.buyer.name,identity.name);
+  }
+  for (const patch of [{direct_number},{direct_number:null},{direct_number_access:'allowed'},
+      {person_id:'wrong'},{authorised:false},{role:'admin'},{valid_until:now}]){
+    let card;
+    const receipt=await day.reviewCall(0,k=>k==='person'?{...buyer,...patch}:bid,c=>{card=c;return true});
+    assert.equal(receipt.person,'unavailable');
+    assert.equal(receipt.submission,'receipt_confirmed');
+    assert.equal(card.buyer,null);
+    assert.equal(card.buyer_projects,null);
+    assert.equal(card.price,null);
+  }
+});
+
+test('private caller limits narrow or skip each source before retrieval and reject broader results',async t=>{
+  const {agent,requests}=await fixture(t);
+  const {amount,currency,...dates}=quote;
+  const {direct_number,...identity}=person;
+  const snapshot={...checked,tasks:[priced]};
+  for (const call_fields of [null,{}, {person:'identity'}, {person:'all',submission:'dates'},
+      {person:'none',submission:'none',allow:true}]) {
+    await assert.rejects(prepareDay(agent,{...scope,call_fields},snapshot),/Cannot verify/);
+  }
+  assert.equal(requests.length,0);
+  for (const buyer of ['none','identity','with_number']){
+    for (const bid of ['none','dates','with_price']){
+      const config={...scope,call_fields:{person:buyer,submission:bid}};
+      const day=await prepareDay(agent,config,snapshot);
+      config.call_fields={person:'with_number',submission:'with_price'};
+      const reads=[];
+      let card;
+      const receipt=await day.reviewCall(0,(kind,fields)=>{
+        reads.push([kind,fields]);
+        return kind==='person' ? fields==='identity' ? {...identity,direct_number_access:'withheld'} : person :
+          fields==='dates' ? {...dates,price_access:'withheld'} : quote;
+      },c=>{card=c;return true});
+      assert.deepEqual(reads,[['person',buyer],['submission',bid]].filter(pair=>pair[1]!=='none'));
+      assert.equal(receipt.contact_authorised,false);
+      assert.equal(!!card,reads.length>0);
+      assert.equal(!!card?.buyer,buyer!=='none');
+      assert.equal(!!card?.buyer?.direct_number,buyer==='with_number');
+      assert.equal(!!card?.submission_dates,bid!=='none');
+      assert.equal(!!card?.price,bid==='with_price');
+      assert.doesNotMatch(JSON.stringify([requests,day,receipt]),/with_price|with_number|call_fields|Example Buyer|17849|442079460103/);
+    }
+  }
+  const day=await prepareDay(agent,{...scope,call_fields:{person:'identity',submission:'dates'}},snapshot);
+  let presented=false;
+  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,()=>{presented=true;return true});
+  assert.equal(presented,false);
+  assert.deepEqual(receipt,{state:'unavailable',contact_authorised:false});
+});

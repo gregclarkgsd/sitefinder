@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { reviewCallCard } from "../../src/callCard.js";
 import { quoteReview } from "../../src/quoteReview.js";
@@ -8,7 +8,10 @@ import { dealEvidence } from "../../src/dealEvidence.js";
 import { displayDate } from "./projects";
 
 type Card = {
-  buyer: { name: string; job_title: string; direct_number: string | null; company: string; verified_at: string } | null;
+  buyer: { name: string; job_title: string; direct_number: string | null; direct_number_access?: "withheld"; company: string; verified_at: string } | null;
+  valid_until: string;
+  submission_dates: { submitted_at: string; acknowledged_at: string | null } | null;
+  price_access?: "withheld";
   price: { amount: string; currency: string; submitted_at: string; acknowledged_at: string | null } | null;
 };
 
@@ -103,7 +106,7 @@ function Timing({alder,card}:{alder:boolean;card:Card}) {
   const callback=alder?{window:"Late January"}:{day:"2027-01-27"};
   const due=alder?"2026-12-17":null;
   const policy={workspace_id:workspace,calendar_days:alder?14:7};
-  const timing=quoteReview({workspace,policy,callback,due,held:true,submittedAt:card.price?.submitted_at});
+  const timing=quoteReview({workspace,policy,callback,due,held:true,submittedAt:card.submission_dates?.submitted_at});
   return (
     <div className="border-t pt-2 space-y-1">
       <strong>Agreed callback · {timing.day ? displayDate(timing.day) : callback.window}</strong>
@@ -121,6 +124,21 @@ function Timing({alder,card}:{alder:boolean;card:Card}) {
 export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
   const [card,setCard] = useState<Card | null>(null);
   const [failed,setFailed] = useState(false);
+  const [example,setExample] = useState("full");
+  // The fictional field permission ends before the folder example.
+  const [until] = useState(()=>Math.min(expires,Date.now()+5*60000));
+  useEffect(()=>{
+    if (!card) return;
+    const end=Date.parse(card.valid_until);
+    const clear=()=>{setCard(null);setFailed(true)};
+    const check=()=>{if (Date.now()>=end) clear()};
+    const timer=window.setTimeout(clear,Math.max(0,end-Date.now()));
+    document.addEventListener("visibilitychange",check);
+    return ()=>{
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",check);
+    };
+  },[card]);
   function show() {
     const team = alder ? "alder" : "birch";
     const scope = {
@@ -131,19 +149,34 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
     };
     const version = {quote_id:"birch-return",revision_id:"two"};
     const grant = {...scope,authorised:true,checked_at:new Date().toISOString(),valid_until:new Date(expires).toISOString()};
-    const result = reviewCallCard({...scope,submission:alder?null:version}, (kind:string) =>
+    const call_fields={
+      person:example==="full" ? "with_number" : "identity",
+      submission:alder || example==="buyer" ? "none" : example==="full" ? "with_price" : "dates",
+    };
+    const result = reviewCallCard({...scope,submission:alder?null:version,call_fields}, (kind:string,fields:string) =>
       kind==="person" ? {
-        ...grant, name:alder?"Robin Lee":"Alex Bell", job_title:alder?"Estimator":"Project QS",
+        ...grant, valid_until:new Date(until).toISOString(),
+        name:alder?"Robin Lee":"Alex Bell", job_title:alder?"Estimator":"Project QS",
         company:alder?"Phoenix Projects":"Dales Build", verified_at:"2026-12-09T12:00:00Z",
-        direct_number:alder?null:"+442079460103",
+        ...(fields==="with_number" ? {direct_number:alder?null:"+442079460103"} : {direct_number_access:"withheld"}),
       } : {
-        ...grant,...version, amount:"18450.00", currency:"GBP",
+        ...grant,...version,
+        ...(fields==="with_price" ? {amount:"18450.00", currency:"GBP"} : {price_access:"withheld"}),
         submitted_at:"2026-12-08T09:20:00Z", acknowledged_at:"2026-12-10T14:00:00Z",
-      }, (details:Card) => { setCard(details); return true });
+      }, (details:Card) => { setCard(details); return true },()=>Date.now()<until);
     setFailed(result.state!=="review");
   }
   return (
     <div className="space-y-2">
+      {!alder && <label className="grid gap-1">
+        Fictional call card access
+        <select className="field w-full min-w-0" value={example}
+          onChange={e=>{setCard(null);setFailed(false);setExample(e.target.value)}}>
+          <option value="full">Buyer and full quote</option>
+          <option value="limited">Buyer and submission dates</option>
+          <option value="buyer">Buyer details only</option>
+        </select>
+      </label>}
       <Button variant="outline" size="sm" aria-expanded={!!card}
         onClick={() => card ? setCard(null) : show()}>
         {card?"Hide call card":"Review call card"}
@@ -156,17 +189,18 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
           {card.buyer && (
             <div>
               <p>{card.buyer.name} · {card.buyer.job_title} · {card.buyer.company}</p>
-              <p>Direct number · {card.buyer.direct_number ?? "Unverified"}</p>
+              <p>Direct number · {card.buyer.direct_number_access ? "Private" : card.buyer.direct_number ?? "Unverified"}</p>
               <small>Buyer record checked {displayDate(card.buyer.verified_at)}</small>
             </div>
           )}
-          {card.price ? (
+          {card.submission_dates ? (
             <>
-              <p>Revision 2 · {card.price.currency} {card.price.amount} · Submitted {displayDate(card.price.submitted_at)}</p>
-              {card.price.acknowledged_at && <p>Receipt confirmed {displayDate(card.price.acknowledged_at)} · Package outcome unknown</p>}
+              <p>Revision 2 · {card.price ? card.price.currency+" "+card.price.amount : "Price private"} · Submitted {displayDate(card.submission_dates.submitted_at)}</p>
+              {card.submission_dates.acknowledged_at && <p>Receipt confirmed {displayDate(card.submission_dates.acknowledged_at)} · Package outcome unknown</p>}
               <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>
             </>
-          ) : <p>No verified submission. Check the reply and the estimator’s return deadline.</p>}
+          ) : <p>{alder ? "No verified submission. Check the reply and the estimator’s return deadline."
+            : "Submission details unavailable. Confirm the return and receipt with estimating."}</p>}
           <Timing alder={alder} card={card}/>
           {card.buyer && <History alder={alder}/>}
         </section>

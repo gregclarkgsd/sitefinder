@@ -15,25 +15,45 @@ const scope = z.strictObject({
   site_id:z.string().regex(/^[1-9]\d{0,63}$/),
   ...invitation.omit({mailbox:true}).shape,
 });
-const selected = scope.extend({submission:submission.nullable()});
-const grant = scope.extend({checked_at:instant,valid_until:instant,authorised:z.literal(true)});
-const contact = grant.extend({
-  name:text, job_title:text, company:text, verified_at:instant,
-  direct_number:z.string().regex(/^\+[1-9]\d{6,14}$/).nullable(),
+// Private caller limits apply before consulting either source. They are a
+// maximum request, never a grant, and never travel through the agent tools.
+export const callFields=z.strictObject({
+  person:z.enum(['none','identity','with_number']),
+  submission:z.enum(['none','dates','with_price']),
 });
-const quote = grant.extend({
+const selected = scope.extend({submission:submission.nullable(),call_fields:callFields.optional()});
+const grant = scope.extend({checked_at:instant,valid_until:instant,authorised:z.literal(true)});
+// Permission-filtered providers can return a narrower record. Never accept
+// a withheld marker alongside the field it is supposed to exclude.
+const identity = grant.extend({
+  name:text, job_title:text, company:text, verified_at:instant,
+});
+const contact = z.union([
+  identity.extend({direct_number:z.string().regex(/^\+[1-9]\d{6,14}$/).nullable()}),
+  identity.extend({direct_number_access:z.literal('withheld')}),
+]);
+const dates = grant.extend({
   ...submission.shape,
-  // Retain the decimal from estimating. No floating point arithmetic or FX.
-  amount:z.string().regex(/^(0|[1-9]\d{0,14})(\.\d{1,4})?$/),
-  currency:z.string().regex(/^[A-Z]{3}$/),
   submitted_at:instant, acknowledged_at:instant.nullable(),
 });
+const quote = z.union([
+  // Retain the decimal from estimating. No floating point arithmetic or FX.
+  dates.extend({
+    amount:z.string().regex(/^(0|[1-9]\d{0,14})(\.\d{1,4})?$/),
+    currency:z.string().regex(/^[A-Z]{3}$/),
+  }),
+  dates.extend({price_access:z.literal('withheld')}),
+]);
 
 function field(read,kind,schema,target) {
+  const request=target.call_fields?.[kind];
+  if (request==='none') return null;
   try {
-    const result=schema.safeParse(read(kind));
+    const result=schema.safeParse(request ? read(kind,request) : read(kind));
     if (!result.success) return null;
     const row=result.data;
+    if ((request==='identity' && row.direct_number_access!=='withheld') ||
+        (request==='dates' && row.price_access!=='withheld')) return null;
     if (Object.keys(scope.shape).some(k=>row[k]!==target[k])) return null;
     return row;
   } catch {
@@ -48,27 +68,37 @@ export function reviewCallCard(expected,read,present,active=()=>true) {
   const unavailable={state:'unavailable',contact_authorised:false};
   if (!parsed.success || typeof present!=='function') return unavailable;
   const target=parsed.data;
+  const allowed=()=>{
+    try { return active()===true; } catch { return false; }
+  };
+  if (!allowed()) return unavailable;
   const person=field(read,'person',contact,target);
+  if (!allowed()) return unavailable;
   const bid=target.submission && target.board_id ? field(read,'submission',quote,target) : null;
   const now=new Date().toISOString();
   const fresh=row=>row && compareStamp(row.checked_at,now)<=0 && compareStamp(now,row.valid_until)<0;
   const buyer=fresh(person) && compareStamp(person.verified_at,person.checked_at)<=0 ?
     {name:person.name,job_title:person.job_title,company:person.company,
-      direct_number:person.direct_number,verified_at:person.verified_at} : null;
+      direct_number:person.direct_number ?? null,verified_at:person.verified_at,
+      ...(person.direct_number_access && {direct_number_access:person.direct_number_access})} : null;
   const valid=fresh(bid) && bid.quote_id===target.submission.quote_id &&
     bid.revision_id===target.submission.revision_id && compareStamp(bid.submitted_at,bid.checked_at)<=0 &&
     (!bid.acknowledged_at || (compareStamp(bid.submitted_at,bid.acknowledged_at)<=0 &&
       compareStamp(bid.acknowledged_at,bid.checked_at)<=0));
-  const price=valid ? {amount:bid.amount,currency:bid.currency,submitted_at:bid.submitted_at,
-    acknowledged_at:bid.acknowledged_at} : null;
+  const submissionDates=valid ? {submitted_at:bid.submitted_at,acknowledged_at:bid.acknowledged_at} : null;
+  const price=valid && !bid.price_access ? {amount:bid.amount,currency:bid.currency,...submissionDates} : null;
   const status={
     state:'review',contact_authorised:false,
     person:buyer?'verified':'unavailable',
-    submission:price ? (price.acknowledged_at?'receipt_confirmed':'submission_only') : 'unavailable',
+    submission:valid ? (bid.acknowledged_at?'receipt_confirmed':'submission_only') : 'unavailable',
   };
-  if (!buyer && !price) return unavailable;
+  if (!buyer && !valid) return unavailable;
+  const valid_until=buyer && (!valid || compareStamp(person.valid_until,bid.valid_until)<=0)
+    ? person.valid_until : bid.valid_until;
   try {
-    if (active()===true && present({...status,buyer,price})===true) return status;
+    if (allowed() && compareStamp(new Date().toISOString(),valid_until)<0 &&
+        present({...status,buyer,price,valid_until,submission_dates:submissionDates,
+          ...(valid && bid.price_access && {price_access:bid.price_access})})===true) return status;
   } catch {
     // Never return a source error or partial card.
   }

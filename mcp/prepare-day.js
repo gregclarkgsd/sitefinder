@@ -7,7 +7,7 @@ import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder, sourceCoverage } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
-import { reviewCallCard, submission } from '../src/callCard.js';
+import { callFields, reviewCallCard, submission } from '../src/callCard.js';
 import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
@@ -28,6 +28,7 @@ const config = z.strictObject({
   order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
   quote_review:quoteReviewPolicy.optional(),
   missed_call_review:missedCallPolicy.optional(),
+  call_fields:callFields.optional(),
 });
 const preferences = z.strictObject({
   expected_workspace_id:z.guid().optional(),
@@ -468,13 +469,15 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       // Omit site-level pricing and company histories from a private bid card.
       const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
       const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
-        person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
+        person_id:row.person_id,submission:row.submission ?? null,call_fields:scope.call_fields},
+        (...args)=>expired() ? null : read(...args),
         details=>present({...details,
+          valid_until:compareStamp(details.valid_until,input.valid_until)<0 ? details.valid_until : input.valid_until,
           ...restrictions(),
           buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
           timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
             submissionExpected:!!row.submission,
-            workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
+            workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.submission_dates?.submitted_at,
             callback:entry.agreed_callback,due:entry.due,
             held:!details.buyer || entry.holds.length>0 || indices.length>1 ||
               [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
