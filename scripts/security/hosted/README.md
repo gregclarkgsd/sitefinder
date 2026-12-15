@@ -103,6 +103,27 @@ old → new → old. Reject interrupted and mixed-version reads, old daily
 digests and stale shortlist pages. Verify a new session can restart.
 This does not rehearse database, UI or hosting changes.
 
+For an offline export with an independent bare repository, use a
+private scratch index and supply the recovered repository and source
+paths explicitly. First verify the Git history, trusted head, unpacked
+files and dependencies. The verifier reads the two server revisions
+from Git. Uncommitted server changes are outside the exercise.
+
+```sh
+cd "$recovered_source"
+export GIT_DIR="$recovered_repository" GIT_WORK_TREE="$PWD"
+export GIT_INDEX_FILE="$new_private_directory/check.index"
+test ! -e "$GIT_INDEX_FILE" &&
+  test "$(git rev-parse HEAD)" = "$verified_revision" &&
+  git read-tree HEAD &&
+  git diff --exit-code HEAD -- &&
+  node scripts/security/hosted/release-session.mjs --rollback
+```
+
+Use absolute paths in a dedicated shell. The verifier resolves the
+repository before the application loads its isolated settings. The
+application receives no Git path or credentials from this check.
+
 ## Personal register views · disposable fixture only
 
 The isolated `--workspace` runner loads [local-register-views.sql](local-register-views.sql)

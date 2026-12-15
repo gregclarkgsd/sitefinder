@@ -8,7 +8,18 @@ import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 import {previous} from './rollback-agent.mjs';
 
 const root=new URL('../../../',import.meta.url);
-const git=(...args)=>execFileSync('git',args,{cwd:fileURLToPath(root),encoding:'utf8'});
+// The loopback launcher replaces process.env while importing each server.
+// A restored source directory can have its repository and index outside
+// that directory. Keep their location in the verifier, never in the app.
+const cwd=fileURLToPath(root);
+const gitDir=execFileSync('git',['rev-parse','--absolute-git-dir'],{cwd,encoding:'utf8'}).trimEnd();
+const gitEnv={
+  PATH:process.env.PATH,GIT_DIR:gitDir,GIT_WORK_TREE:cwd,
+  GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0',
+  GIT_ALLOW_PROTOCOL:'file',GIT_NO_REPLACE_OBJECTS:'1',GIT_OPTIONAL_LOCKS:'0',
+  ...(process.env.GIT_INDEX_FILE && {GIT_INDEX_FILE:process.env.GIT_INDEX_FILE}),
+};
+const git=(...args)=>execFileSync('git',args,{cwd,env:gitEnv,encoding:'utf8'});
 export {previous};
 export const candidate=git('rev-parse','HEAD').trim();
 git('merge-base','--is-ancestor',previous,candidate);
