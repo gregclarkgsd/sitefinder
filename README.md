@@ -22,10 +22,13 @@ See the [Phase 1 brief](docs/PHASE-1-BUILD-BRIEF.md) for ownership and release b
 Select **Shortlist** for new projects with no SiteFinder contact logged.
 Start from your review point or the last seven UK calendar days. Add
 priorities by exact CCS company IDs, location, stage or trade. A project
-matches its first qualifying priority; each group starts newest first.
-Search narrows these results. These are temporary choices, not saved
-preferences: refreshing or leaving the view resets them. After adding a
-priority, clear free-text search and expand **Use these priorities with my agent**.
+matches its first qualifying priority. Each group starts newest first.
+Use **Save view** to keep the time window and ordered priorities while you
+browse other sections of this workspace. Returning to Shortlist recalculates
+the results. Search text stays separate. The view lives in memory and clears
+on refresh, workspace or role change, loss of access or sign-out.
+After adding a priority, clear free-text search and expand
+**Use these priorities with my agent**.
 Review the workspace ID, period, ordered criteria and any staging revision
 before copying to an authorised agent. Verify the workspace and revision
 first (below). Use the JSON as arguments for `get_bd_brief`, not as a

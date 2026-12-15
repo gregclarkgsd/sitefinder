@@ -20,7 +20,10 @@ type Rule = Partial<
     string
   >
 >;
+export type ShortlistView = { period: string; rules: Rule[] };
 type Props = {
+  savedView: ShortlistView | null;
+  saveView: (view: ShortlistView | null) => void;
   team?: Team;
   projects: Project[];
   cutoff?: string | null;
@@ -98,6 +101,8 @@ function AgentSettings({ settings }: { settings: string }) {
 }
 
 export function Shortlist({
+  savedView,
+  saveView,
   team,
   projects,
   cutoff,
@@ -109,8 +114,9 @@ export function Shortlist({
   company,
   related,
 }: Props) {
-  const [period, setPeriod] = useState(cutoff ? "review" : "7");
-  const [rules, setRules] = useState<Rule[]>([]);
+  const defaultPeriod = cutoff ? "review" : "7";
+  const [period, setPeriod] = useState(savedView?.period ?? defaultPeriod);
+  const [rules, setRules] = useState<Rule[]>(savedView?.rules ?? []);
   const [choice, setChoice] = useState<Rule>({});
   const options = useMemo(() => optionsFor(projects), [projects]);
   const fields = Object.keys(options) as (keyof Rule)[];
@@ -140,9 +146,12 @@ export function Shortlist({
     }
     return { rows, reasons };
   }, [ranked, query]);
-  const valid =
-    fields.some((k) => choice[k]) &&
-    !rules.some((r) => fields.every((k) => r[k] === choice[k]));
+  const choosing = fields.some((k) => choice[k]);
+  const sameRule = (a: Rule, b: Rule) => fields.every((k) => a[k] === b[k]);
+  const saved = savedView?.period === period &&
+    savedView.rules.length === rules.length &&
+    rules.every((rule, i) => sameRule(rule, savedView.rules[i]));
+  const valid = choosing && !rules.some((rule) => sameRule(rule, choice));
   const packages = projects.every((p) => p.Package !== undefined);
   const settings = shortlistArguments(team, period, rules);
   return (
@@ -183,11 +192,47 @@ export function Shortlist({
         className="border rounded-lg p-3 mb-4 text-sm space-y-3"
         aria-label="Research priorities"
       >
-        <strong>What should come first?</strong>
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="mr-auto">What should come first?</strong>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending || !ranked || choosing || saved}
+            onClick={() => saveView({ period, rules })}
+          >
+            {savedView ? "Update view" : "Save view"}
+          </Button>
+          {savedView && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending || (saved && !choosing)}
+                onClick={() => {
+                  setPeriod(savedView.period);
+                  setRules(savedView.rules);
+                  setChoice({});
+                }}
+              >
+                Restore view
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  saveView(null);
+                  setPeriod(defaultPeriod);
+                  setRules([]);
+                  setChoice({});
+                }}
+              >
+                Clear saved view
+              </Button>
+            </>
+          )}
+        </div>
         <p className="muted">
-          Combine criteria in a priority. Only matching jobs appear, newest
-          first within each priority. Company numbers are CCS IDs. Settings
-          apply to this view only.
+          Only matching jobs appear, newest first within each priority. Company numbers are CCS IDs.
         </p>
         <div className="flex gap-2 flex-wrap items-center">
           {fields.map((k) => (
@@ -275,6 +320,12 @@ export function Shortlist({
             </Button>
           </div>
         ))}
+        <p className="muted text-xs" role="status">
+          {choosing ? "Add the priority or reset its fields before saving." :
+            saved ? "View saved for this workspace." : savedView ? "Unsaved changes." : "Save the period and priorities for this workspace."}{" "}
+          Refreshing, leaving the tab or switching workspaces clears the saved view.
+          {query.trim() && " Search text is excluded."}
+        </p>
         {settings && ranked && !pending && (
           query.trim() ? <p>Clear search to share the same priorities with your agent.</p>
             : <AgentSettings key={JSON.stringify(settings)} settings={JSON.stringify(settings, null, 2)} />

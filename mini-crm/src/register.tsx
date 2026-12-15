@@ -68,7 +68,7 @@ import { Directory } from "./directory";
 import { Research } from "./research";
 import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
-import { Shortlist } from "./shortlist";
+import { Shortlist, type ShortlistView } from "./shortlist";
 import { ProjectDrawer } from "./project-drawer";
 import {
   buyerActions,
@@ -693,6 +693,9 @@ function Board({
     setTradeStart,
     clear,
   } = filters;
+  // This board unmounts when the selection, access or role changes.
+  // Keep only the chosen criteria while navigating its sections.
+  const [savedShortlist, saveShortlist] = useState<ShortlistView | null>(null);
   const [chosen, choose] = useState<Project | null>(null);
   const open = useCallback(
     (project: Project | null) => {
@@ -1098,6 +1101,7 @@ function Board({
             <>
               <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} reviewCounts={null} />
               <Shortlist team={preview ? undefined : team} projects={projects} cutoff={cutoff} today={today} query={query}
+                savedView={savedShortlist} saveView={saveShortlist}
                 pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
             </>
           ) : section !== "Projects" ? (

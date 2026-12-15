@@ -32,6 +32,20 @@ The other shows **Check other job**. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
+**Shortlist → Save view** remembers one period and its ordered priorities
+while you navigate this workspace. Choose a period, add priorities, save,
+open Companies and return to Shortlist. Results are recalculated. The view
+excludes search text, draft criteria, project rows and links. **Restore view**
+undoes edits, **Update view** replaces the saved settings and **Clear saved
+view** resets priorities and period to their defaults. These controls work
+for viewers too. They never advance the personal review or change team data.
+
+Settings live in this open register only. Refreshing the register, leaving
+the tab when it suspends the register, switching workspace, a role change,
+loss of access or signing out clears them. No browser storage or provider
+connection is used. In the signed-in app, the agent settings still use the
+current applied priorities and period, even if edits are unsaved.
+
 **Companies → Check project buyers** opens checked, open jobs that need
 buyer verification for that company in its selected role. In the demo,
 choose Alder Finishes → Companies → Greenbank Build → Check project buyers.
