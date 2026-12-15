@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Telescope } from "lucide-react";
+import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Settings2, Telescope } from "lucide-react";
+import { TeamSettings, type AdminSetup } from "./team-settings";
 import { Button } from "@/components/ui/button";
 import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
@@ -24,6 +25,7 @@ type Props = {
   today: string;
   profile?: MorningProfile;
   focus?: TeamFocus;
+  settings?: AdminSetup;
   personal: Section[] | null;
   choose: (value: Section[] | null) => void;
   saved: ShortlistView | null;
@@ -51,7 +53,7 @@ const sources = {
 type Row = { project: Project; evidence: string; overdue?: boolean; focusResult?: Fit };
 type Due = { project: Project; review: { day: string; reasons: { day: string; label: string }[] } };
 
-function BriefRows({ rows, open, today, previewPackage }: Pick<Props,"open"|"today"|"previewPackage"> & {rows:Row[]}) {
+function BriefRows({ rows, open, today, previewPackage, sample }: Pick<Props,"open"|"today"|"previewPackage"> & {rows:Row[]; sample?:boolean}) {
   const [more, expand] = useState(false);
   return (
     <>
@@ -60,7 +62,7 @@ function BriefRows({ rows, open, today, previewPackage }: Pick<Props,"open"|"tod
         const assigned = assignmentStatus(p);
         const comparison = p.Contact?.quoteReview && (p.Package ? quoteAward(p.Package) : previewPackage?.(p)?.comparison);
         return (
-          <button key={p.Id} type="button" onClick={() => open(p)}
+          <button key={p.Id} type="button" disabled={sample} onClick={() => open(p)}
             className="w-full text-left grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t px-3 py-2 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
             <span className="min-w-0 break-words">
               <b className="font-semibold">{title(p)}</b>
@@ -79,7 +81,7 @@ function BriefRows({ rows, open, today, previewPackage }: Pick<Props,"open"|"tod
               {p.Contact?.queued && p.Contact.group !== "queued" && " · In queue"}
               <span className={"block " + (["other","verify"].includes(assigned) ? "amber" : "muted")}>{assignmentLabels[assigned]}</span>
             </span>
-            <ChevronRight aria-hidden size={15} className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto muted" />
+            {!sample && <ChevronRight aria-hidden size={15} className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto muted" />}
           </button>
         );
       })}
@@ -118,10 +120,33 @@ function Firms({ group, company }: {group:NonNullable<ReturnType<typeof morningC
   );
 }
 
-export function MorningBrief({ projects, today, profile, focus, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit }: Props) {
+export function MorningBrief(props: Props) {
+  const {settings,projects,focus,profile,saved,cutoff,today,capture,pending}=props;
+  const [editing,edit]=useState(false);
+  const period=saved?.period ?? (cutoff ? "review" : "7");
+  const eligible=useMemo(()=>editing && settings && !pending
+    ? rankOpportunities(projects,saved?.rules ?? [],period,cutoff,today)?.map(row=>row.project) ?? null
+    : null,[editing,settings,projects,saved,period,cutoff,today,pending]);
+  if (settings && editing && !pending) {
+    return <TeamSettings settings={settings} current={{focus:focus ?? null,morning:profile ?? null}}
+      {...{projects,eligible,cutoff,today,capture}} close={()=>edit(false)}
+      period={(saved?"Saved shortlist · ":"") + periodName(period)}>
+      {draft=><Brief {...props} sample personal={null} focus={draft.focus ?? undefined} profile={draft.morning ?? undefined}/>}
+    </TeamSettings>;
+  }
+  return <Brief {...props} setup={settings && !pending ? ()=>edit(true) : undefined}/>;
+}
+
+function periodName(period:string) {
+  return period==="review" ? "Since my review" : period==="last_week" ? "Last week"
+    : period==="yesterday" ? "Yesterday" : "Last " + period + " days";
+}
+
+function Brief({ projects, today, profile, focus, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit, setup, sample }: Props & {setup?:()=>void; sample?:boolean}) {
   const [selection, selectFit] = useState("all");
+  const [temporaryOrder, tryOrder] = useState<Section[]|null>(null);
   const selected = focus ? selection : "all";
-  const order = personal ?? profile?.order;
+  const order = (sample ? temporaryOrder : personal) ?? profile?.order;
   const period = saved?.period ?? (cutoff ? "review" : "7");
   const summary = useMemo(() => {
     const checks = morningChecks(projects, today);
@@ -157,8 +182,7 @@ export function MorningBrief({ projects, today, profile, focus, personal, choose
       ? discovery : discovery.filter(row => row.focusResult?.fit === selected);
     return { matches, firms: morningCompanies(projects, matches?.map(row => row.project)) };
   }, [projects, discovery, selected]);
-  const periodLabel = period === "review" ? "Since my review" : period === "last_week" ? "Last week"
-    : period === "yesterday" ? "Yesterday" : "Last " + period + " days";
+  const periodLabel = periodName(period);
   const links = { tasks: "Daily review", tenders: "Quotes to review", discovery: "Shortlist" } as const;
   const intros = {
     tasks: sources[profile?.task_source ?? "unknown"],
@@ -172,23 +196,26 @@ export function MorningBrief({ projects, today, profile, focus, personal, choose
         <h1><CalendarDays size={16} />{displayDate(today)}</h1>
         <div className="actions">
           <select className="field min-w-0 max-w-full" aria-label="Morning order" value={order?.join(",") ?? ""}
-            onChange={e => choose(orders.find(o => o.join(",") === e.target.value) ?? null)}>
+            disabled={sample && !!profile}
+            onChange={e => (sample ? tryOrder : choose)(orders.find(o => o.join(",") === e.target.value) ?? null)}>
             <option value="" disabled>Choose your order</option>
             {orders.map(o => <option key={o.join(",")} value={o.join(",")}>{o.map(k=>names[k]).join(" → ")}</option>)}
           </select>
-          <Button onClick={reload}><RefreshCw /> Refresh</Button>
+          {setup && <Button variant="outline" onClick={setup}><Settings2/> Team settings</Button>}
+          {!sample && <Button onClick={reload}><RefreshCw /> Refresh</Button>}
         </div>
       </div>
       <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 py-3 text-xs muted">
-        {personal ? <>Personal order until refresh <Button size="xs" variant="outline" onClick={()=>choose(null)}>{profile ? "Use team order" : "Clear order"}</Button></>
+        {sample ? (profile ? "Proposed order · Preview only" : "No proposed team order. Choose an order to see a preview.") :
+          personal ? <>Personal order until refresh <Button size="xs" variant="outline" onClick={()=>choose(null)}>{profile ? "Use team order" : "Clear order"}</Button></>
           : profile ? "Team order" : "Choose a morning order for this workspace."}
         <span className={day(capture)!==today ? "amber" : ""}>{day(capture) ? "Source captured " + displayDate(capture) : "No confirmed import"}</span>
       </div>
       {!pending && <>
         {focus && <TeamFocusPanel focus={focus} />}
         <div className="flex flex-wrap gap-2 items-center pb-3">
-          <Button size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
-          {summary.changes!==null && <Button size="sm" variant="outline" onClick={()=>visit("Updated since my review")}>Changed since review · {summary.changes}</Button>}
+          <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
+          {summary.changes!==null && <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Updated since my review")}>Changed since review · {summary.changes}</Button>}
           {cutoff && summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
           <span className="muted text-xs">Internal review only. A team action due with a quote appears once under Tenders.</span>
         </div>
@@ -202,7 +229,7 @@ export function MorningBrief({ projects, today, profile, focus, personal, choose
                   <Icon size={16} className="blue" />
                   <h2 className="font-semibold">{index+1}. {names[key]}</h2>
                   <span className="text-xs muted">{rows ? rows.length + (rows.length===1 ? " site" : " sites") : "Unavailable"}</span>
-                  <Button variant="link" size="xs" className="ml-auto" onClick={() => visit(links[key])}>{links[key]} <ChevronRight /></Button>
+                  {!sample && <Button variant="link" size="xs" className="ml-auto" onClick={() => visit(links[key])}>{links[key]} <ChevronRight /></Button>}
                 </div>
                 <p className="text-xs muted mt-1">{intros[key]}</p>
                 {key === "discovery" && focus && discovery && (
@@ -225,8 +252,8 @@ export function MorningBrief({ projects, today, profile, focus, personal, choose
                   {key==="tasks" ? "No separate SiteFinder actions due." : key==="tenders" ? "No due or undated reviews in the available records."
                     : selected !== "all" ? "No projects in this group. Select all eligible sites to see the full list."
                     : "No eligible projects in this window."}
-                </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} />}
-              {key==="discovery" && firms && <Firms key={"firms-" + selected} group={firms} company={company} />}
+                </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}
+              {!sample && key==="discovery" && firms && <Firms key={"firms-" + selected} group={firms} company={company} />}
             </section>
           );
         })}

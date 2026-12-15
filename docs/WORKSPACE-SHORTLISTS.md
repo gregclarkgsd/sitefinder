@@ -151,3 +151,36 @@ including both `task_context_digest` and `discovery_digest` after the
 first search page. For an existing company, use the configured trade
 label in `list_contractors` under `company_check.trade`. This reports
 matching findings without disclosing names or source job titles.
+
+## Preview team changes
+
+In **Morning brief → Team settings**, a workspace administrator can set
+up or replace the morning order, task source and focus. Choose a value
+from this workspace or enter it manually. Use CCS identifiers for
+contractors. Do not enter secrets, personal notes or contact details.
+The comparison uses the administrator's selected new-work window and
+shortlist. Expand the change count to see which projects moved group.
+Previewing a brief leaves existing obligations, personal order and
+published settings intact. Leaving the page clears the draft.
+
+**Prepare proposal** rechecks administrator access, the selected team,
+current settings, import, review state, project list and UK day. It shows
+JSON for private operator review. The offline demo supports preview only.
+No save, email, connector, database change or deployment occurs.
+
+An authorised operator can inspect a proposal against an independently
+selected database origin, workspace and current configuration on disk.
+
+```sh
+node scripts/review-team-settings.mjs https://first.test 20000000-0000-4000-8000-000000000001 current.json proposal.json
+```
+
+Supply the whole current shortlist configuration as current.json. Use
+`--empty` in its place only when there is no configuration at all. Output
+is the proposed entry for **one** workspace, retaining its named views.
+A null result means removal of the last settings for this team. Keep
+other entries intact. Never replace the whole configuration with this
+output. A different selection or stale version requires fresh review.
+The fingerprint detects changes and provides no proof of identity or
+authority. Verify the requesting administrator independently and obtain
+separate release approval before any application.

@@ -24,14 +24,27 @@ function zone(value) {
   } catch { return false; }
 }
 
-export function validFocus(value) {
-  return exact(value,fields) && sources.includes(value.crm) && sources.includes(value.mail) &&
-    zone(value.time_zone) && distinct(value.locations,100) && distinct(value.project_types,40,sourceProjectType,s=>s) &&
-    distinct(value.contractor_ids,100,id=>typeof id==='string' && /^[1-9]\d{0,63}$/.test(id)) &&
-    distinct(value.packages,20,p=>exact(p,['trade','roles']) && label(p.trade) &&
-      distinct(p.roles,20) && p.roles.length>0,p=>normal(p.trade)) &&
-    [value.locations,value.project_types,value.contractor_ids,value.packages].some(list=>list.length);
+export function focusIssues(value) {
+  if (!exact(value,fields)) return ['Check the team focus fields.'];
+  const issues=[];
+  if (!sources.includes(value.crm) || !sources.includes(value.mail)) issues.push('Check the CRM and mail selections.');
+  if (!zone(value.time_zone)) issues.push('Choose the team time zone.');
+  if (!distinct(value.locations,100)) issues.push('Use up to 100 distinct locations with a name on every line.');
+  if (!distinct(value.project_types,40,sourceProjectType,s=>s))
+    issues.push('Use up to 40 distinct project types. Start with a letter and leave out “unknown”.');
+  if (!distinct(value.contractor_ids,100,id=>typeof id==='string' && /^[1-9]\d{0,63}$/.test(id)))
+    issues.push('Use up to 100 distinct CCS contractor IDs with no leading zeros.');
+  if (!distinct(value.packages,20,p=>exact(p,['trade','roles']) && label(p.trade),p=>normal(p.trade)))
+    issues.push('Give each trade a unique name. Use up to 20 trades.');
+  else value.packages.forEach((p,i)=>{
+    if (!distinct(p.roles,20) || !p.roles.length)
+      issues.push('Trade '+(i+1)+' needs 1 to 20 distinct job titles.');
+  });
+  if (!issues.length && ![value.locations,value.project_types,value.contractor_ids,value.packages].some(list=>list.length))
+    issues.push('Add at least one criterion or remove team focus.');
+  return issues;
 }
+export const validFocus = value => focusIssues(value).length===0;
 
 export function targetTrades(title,focus) {
   return focus.packages.filter(pack=>pack.roles.some(role=>normal(title)===normal(role))).map(pack=>pack.trade);
@@ -57,4 +70,16 @@ export function focusFor(project,focus) {
     missing,different,trade:pack?.trade ?? null,roles:pack ? [...pack.roles] : [],
     site_role_match:pack && role ? pack.roles.some(title=>normal(title)===role) : null,
   };
+}
+
+// Object key order is incidental. Array order, including the order of
+// shortlist rules, is part of the reviewed settings. No other team is hashed.
+export function canonical(value) {
+  if (Array.isArray(value)) {
+    if (Object.keys(value).length !== value.length) throw Error();
+    return Array.from(value,canonical);
+  }
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+  return value;
 }

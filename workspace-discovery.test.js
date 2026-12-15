@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
+import { settingsVersion } from './workspace-views.js';
 import { morningChecks } from './src/morning.js';
 import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
@@ -701,7 +702,17 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(res.status,status,JSON.stringify(args));
       return res.json();
     };
-    assert.deepEqual((await api({})).shortlistProfile,views[i]);
+    const fingerprint=settingsVersion('http://127.0.0.1:57981',id,views[i]);
+    for (const access of ['viewer','member','admin']) {
+      role=access;
+      const feed=await api({});
+      assert.deepEqual(feed.shortlistProfile,views[i]);
+      assert.equal(feed.settingsVersion,access==='admin'?fingerprint:undefined);
+      const response=await request('http://127.0.0.1:'+server.address().port+'/api/workspace/access',
+        {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).settingsVersion,feed.settingsVersion);
+    }
     const getProject=async number=>{
       const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects/'+number,
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});

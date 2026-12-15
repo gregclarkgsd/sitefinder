@@ -1,9 +1,10 @@
 // Deployment-managed, team-visible criteria only. No projects, saved results,
 // CRM fields, credentials or per-user data. No default across workspaces.
+import { createHash } from 'node:crypto';
 import { z } from 'zod/v4';
 import { discoveryPeriods, priorityRules } from './workspace-discovery.js';
 import { validMorning } from './src/morning.js';
-import { validFocus } from './src/teamFocus.js';
+import { validFocus, canonical } from './src/teamFocus.js';
 
 const uniqueRules = list => {
   const signatures = list.map(rule=>JSON.stringify(Object.keys(rule).sort().map(field=>[
@@ -50,4 +51,55 @@ export function checkedViews(profile, workspace) {
   if (!parsed.success || parsed.data.workspace_id!==workspace)
     throw Error('Cannot verify shortlist workspace. Refresh before continuing.');
   return parsed.data.views;
+}
+
+// A change detector only. The operator verifies membership and authority
+// separately and supplies the trusted database and workspace selection.
+export function settingsVersion(origin, workspaceId, currentEntry) {
+  try {
+    const url = new URL(origin);
+    if (!['http:','https:'].includes(url.protocol) || url.origin !== origin ||
+        !z.uuid().safeParse(workspaceId).success || workspaceId !== workspaceId.toLowerCase()) throw Error();
+    const current = currentEntry === undefined ? null : selection.parse(currentEntry);
+    if (current && current.workspace_id !== workspaceId) throw Error();
+    const tuple = JSON.stringify([origin,workspaceId,canonical(current)]);
+    return createHash('sha256').update(tuple).digest('hex');
+  } catch {
+    throw Error('Cannot verify the database, workspace or current team settings.');
+  }
+}
+
+const proposalSchema = z.strictObject({
+  workspace_id:z.uuid(),
+  base_version:z.string().regex(/^[a-f0-9]{64}$/),
+  morning:z.custom(validMorning).nullable(),
+  focus:z.custom(validFocus).nullable(),
+});
+
+// Propose a replacement for just the selected entry. Both edited fields
+// must be explicit. Null clears one setting, never the existing named views.
+export function reviewTeamProposal(raw, origin, workspaceId, proposal) {
+  let current, proposed, next;
+  try {
+    if (raw !== undefined && typeof raw !== 'string') throw Error();
+    current = loadWorkspaceViews(raw,origin)(workspaceId);
+    proposed = proposalSchema.parse(structuredClone(proposal));
+    if (proposed.workspace_id !== workspaceId) throw Error();
+    const views = current?.views ?? [];
+    if (views.length || proposed.morning || proposed.focus) {
+      next = selection.parse({
+        workspace_id:workspaceId, views,
+        ...(proposed.morning && {morning:proposed.morning}),
+        ...(proposed.focus && {focus:proposed.focus}),
+      });
+    }
+  } catch {
+    throw Error('Cannot verify this team settings proposal. Check the selection and criteria.');
+  }
+  const version = settingsVersion(origin,workspaceId,current);
+  if (version !== proposed.base_version)
+    throw Error('Team settings changed or the selection differs. Refresh before reviewing.');
+  if (version === settingsVersion(origin,workspaceId,next))
+    throw Error('This proposal makes no change to the selected team settings.');
+  return next ?? null;
 }

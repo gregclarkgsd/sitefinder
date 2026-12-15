@@ -143,3 +143,18 @@ test('the register passes only its own validated morning plan and clears it on a
     stop();
   }
 });
+
+test('a team settings change without an import invalidates the administrator preview',async()=>{
+  const env=browser(), id='Alder',updates=[];
+  let version='a'.repeat(64);
+  const stop=watchRegister({...env,id,requireRole:true,reset:()=>{},show:()=>{},onUpdate:value=>updates.push(value),
+    read:async()=>Response.json({workspace:id,role:'admin',projects:[],settingsVersion:version})});
+  await flush();
+  await env.tick(30_000);
+  assert.deepEqual(updates,[]);
+  version='b'.repeat(64);
+  await env.tick(30_000);
+  assert.deepEqual(updates,[true]);
+  stop();
+  assert.equal(env.timers.size,0);
+});

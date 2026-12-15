@@ -296,6 +296,29 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(await p.locator('main').innerText(),t?/Alder/:/Birch/);
           await order.selectOption('tenders,tasks,discovery');
           assert.equal(await p.locator('h2').first().innerText(),'1. Tenders');
+          mark('team settings '+i+':'+t);
+          if (i===2) assert.equal(await button('Team settings').count(),0);
+          else {
+            await button('Team settings').click();
+            assert.ok(await button('Preview team brief').isDisabled());
+            await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
+            await button('Preview team brief').click();
+            assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
+            await button('Prepare proposal').click();
+            const proposal=JSON.parse(await p.getByLabel('Settings proposal').inputValue());
+            assert.deepEqual(Object.keys(proposal).sort(),['base_version','focus','morning','workspace_id']);
+            assert.equal(proposal.workspace_id,'20000000-0000-4000-8000-00000000000'+(t+1));
+            assert.match(proposal.base_version,/^[0-9a-f]{64}$/);
+            assert.deepEqual(proposal.morning,{order:['tasks','discovery','tenders'],task_source:t?'not_configured':'external'});
+            assert.deepEqual(proposal.focus.locations,[t?'East':'North']);
+            await button('Discard changes').click();
+            assert.equal(await order.inputValue(),'tenders,tasks,discovery');
+            await button('Team settings').click();
+            assert.equal(await p.getByLabel('Team morning order',{exact:true}).inputValue(),
+              t?'discovery,tenders,tasks':'tasks,tenders,discovery');
+            await button('Close settings').click();
+          }
+          console.log('PASS administrator proposal boundary',i,t);
           await button('Projects').click();
           await button(names[t]).waitFor();
           console.log('PASS morning brief',i,t);

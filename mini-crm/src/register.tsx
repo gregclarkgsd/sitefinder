@@ -448,6 +448,7 @@ function Selected({
   const [teamViews, setTeamViews] = useState<TeamView[]>();
   const [morning, setMorning] = useState<MorningProfile>();
   const [focus, setFocus] = useState<TeamFocus>();
+  const [settingsVersion, setSettingsVersion] = useState<string>();
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
@@ -540,6 +541,7 @@ function Selected({
         views?: TeamView[],
         plan?: MorningProfile,
         teamFocus?: TeamFocus,
+        version?: string,
       ) => {
         if (lastRole.current && lastRole.current !== currentRole)
           notifyRoleChange(true);
@@ -548,6 +550,7 @@ function Selected({
         setTeamViews(views);
         setMorning(plan);
         setFocus(teamFocus);
+        setSettingsVersion(version);
         setReceipt(lastImport);
         show(rows);
       },
@@ -558,6 +561,7 @@ function Selected({
         setTeamViews(undefined);
         setMorning(undefined);
         setFocus(undefined);
+        setSettingsVersion(undefined);
         setReceipt(undefined);
         show(null);
         if (error && !retry) clearFilters();
@@ -610,6 +614,7 @@ function Selected({
           teamViews,
           morning,
           focus,
+          settingsVersion,
           receipt,
           team,
           read,
@@ -659,6 +664,7 @@ function Board({
   teamViews,
   morning,
   focus,
+  settingsVersion,
   receipt,
   filters,
   connection,
@@ -681,6 +687,7 @@ function Board({
   teamViews?: TeamView[];
   morning?: MorningProfile;
   focus?: TeamFocus;
+  settingsVersion?: string;
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -1145,6 +1152,7 @@ function Board({
           )}
           {section === "Morning brief" ? (
             <MorningBrief focus={focus} profile={morning} personal={personalOrder} choose={setPersonalOrder}
+              settings={role==="admin" ? {team,read,version:settingsVersion,offline:!!preview} : undefined}
               company={company} previewPackage={preview ? team.previewPackage : undefined}
               projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}
               pending={pendingUpdate} open={open} reload={reload}
