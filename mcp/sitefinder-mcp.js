@@ -242,7 +242,7 @@ export function createSiteFinderMcpServer(options = {}) {
       ...briefingScope,
       task_context_digest: taskSnapshot,
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
-      priorities: priorityRules.optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, exact supplied project type, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
+      priorities: priorityRules.optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. If the user chooses a workspace_shortlists entry, repeat its new_since and priorities. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, exact supplied project type, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
       shortlist_cursor: z.strictObject({
         offset:z.number().int().positive(),
         digest:z.string().regex(/^[a-f0-9]{64}$/),

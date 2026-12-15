@@ -68,7 +68,7 @@ import { Directory } from "./directory";
 import { Research } from "./research";
 import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
-import { Shortlist, type ShortlistView } from "./shortlist";
+import { Shortlist, type TeamView, type ShortlistView } from "./shortlist";
 import { ProjectDrawer } from "./project-drawer";
 import {
   buyerActions,
@@ -436,6 +436,7 @@ function Selected({
   const [role, setRole] = useState("");
   const [roleChanged, notifyRoleChange] = useState(false);
   const lastRole = useRef("");
+  const [teamViews, setTeamViews] = useState<TeamView[]>();
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
@@ -525,11 +526,13 @@ function Selected({
         rows: Project[],
         lastImport: ImportReceipt | undefined,
         currentRole: string,
+        views?: TeamView[],
       ) => {
         if (lastRole.current && lastRole.current !== currentRole)
           notifyRoleChange(true);
         lastRole.current = currentRole;
         setRole(currentRole);
+        setTeamViews(views);
         setReceipt(lastImport);
         show(rows);
       },
@@ -537,6 +540,7 @@ function Selected({
       reset: (error: boolean, retry: boolean) => {
         drawerOpen.current = false;
         setPendingUpdate(false);
+        setTeamViews(undefined);
         setReceipt(undefined);
         show(null);
         if (error && !retry) clearFilters();
@@ -586,6 +590,7 @@ function Selected({
         dismissNotice={() => notifyRoleChange(false)}
         {...{
           projects,
+          teamViews,
           receipt,
           team,
           read,
@@ -632,6 +637,7 @@ function Board({
   role,
   roleChanged,
   dismissNotice,
+  teamViews,
   receipt,
   filters,
   connection,
@@ -651,6 +657,7 @@ function Board({
   role: string;
   roleChanged: boolean;
   dismissNotice: () => void;
+  teamViews?: TeamView[];
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -1125,7 +1132,7 @@ function Board({
           ) : section === "Shortlist" ? (
             <>
               <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} reviewCounts={null} />
-              <Shortlist team={preview ? undefined : team} projects={projects} cutoff={cutoff} today={today} query={query}
+              <Shortlist teamViews={teamViews} team={preview ? undefined : team} projects={projects} cutoff={cutoff} today={today} query={query}
                 savedView={savedShortlist} saveView={saveShortlist}
                 pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
             </>

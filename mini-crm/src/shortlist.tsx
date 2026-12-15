@@ -22,7 +22,9 @@ type Rule = Partial<
   >
 >;
 export type ShortlistView = { period: string; rules: Rule[] };
+export type TeamView = { name: string; new_since: string; priorities: Rule[] };
 type Props = {
+  teamViews?: TeamView[];
   savedView: ShortlistView | null;
   saveView: (view: ShortlistView | null) => void;
   team?: Team;
@@ -106,6 +108,7 @@ function AgentSettings({ settings }: { settings: string }) {
 }
 
 export function Shortlist({
+  teamViews,
   savedView,
   saveView,
   team,
@@ -156,6 +159,9 @@ export function Shortlist({
   const saved = savedView?.period === period &&
     savedView.rules.length === rules.length &&
     rules.every((rule, i) => sameRule(rule, savedView.rules[i]));
+  const matchingView = teamViews?.find((view) =>
+    view.new_since === period && view.priorities.length === rules.length &&
+    rules.every((rule, i) => sameRule(rule, view.priorities[i])));
   const valid = choosing && !rules.some((rule) => sameRule(rule, choice));
   const packages = projects.every((p) => p.Package !== undefined);
   const settings = shortlistArguments(team, period, rules);
@@ -199,6 +205,23 @@ export function Shortlist({
       >
         <div className="flex flex-wrap items-center gap-2">
           <strong className="mr-auto">What should come first?</strong>
+          {teamViews?.length ? (
+            <select className="field max-w-full sm:max-w-48" aria-label="Use team shortlist"
+              value={matchingView?.name ?? ""} disabled={pending || choosing}
+              onChange={(event) => {
+                const view = teamViews.find((v) => v.name === event.target.value);
+                if (!view || (view.new_since === "review" && !cutoff)) return;
+                setPeriod(view.new_since);
+                setRules(view.priorities);
+              }}>
+              <option value="" disabled>Use team shortlist…</option>
+              {teamViews.map((view) => (
+                <option key={view.name} value={view.name} disabled={view.new_since === "review" && !cutoff}>
+                  {view.name}{view.new_since === "review" && !cutoff ? " · needs review point" : ""}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <Button
             variant="outline"
             size="sm"

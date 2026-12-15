@@ -32,6 +32,7 @@ export async function loadProjectFeed(response) {
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
   return {projects:data.projects,stale:data.stale===true,
     ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),
+    ...(data.shortlistProfile !== undefined ? {shortlistProfile:data.shortlistProfile} : {}),
     ...(data.lastImport ? {lastImport:data.lastImport} : {})};
 }
 

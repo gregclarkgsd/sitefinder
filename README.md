@@ -23,6 +23,7 @@ Select **Shortlist** for new projects with no SiteFinder contact logged.
 Start from your review point or the last seven UK calendar days. Add
 priorities by exact CCS company IDs, location, project type, stage or trade. A project
 matches its first qualifying priority. Each group starts newest first.
+When configured, choose a [shared team shortlist](docs/WORKSPACE-SHORTLISTS.md).
 Use **Save view** to keep the time window and ordered priorities while you
 browse other sections of this workspace. Returning to Shortlist recalculates
 the results. Search text stays separate. The view lives in memory and clears

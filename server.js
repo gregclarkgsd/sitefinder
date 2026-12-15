@@ -39,6 +39,7 @@ import { buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earlie
   matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
+import { loadWorkspaceViews } from './workspace-views.js';
 const useWorkspaces = workspaceMode(process.env.SITEFINDER_ACCESS_MODE);
 const historyEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_HISTORY==='enabled';
 const receiptsEnabled=useWorkspaces && process.env.SITEFINDER_WORKSPACE_IMPORTS==='enabled';
@@ -58,6 +59,7 @@ let markerRefresh = null;
 let scheduleCache = { at: 0, data: new Map(), lastAttemptAt: 0, lastError: null };
 let scheduleRefresh = null;
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
+const workspaceViews=loadWorkspaceViews(useWorkspaces ? process.env.SITEFINDER_SHORTLIST_VIEWS : undefined,supabaseUrl);
 const historyOptions = { syntheticOverlay: supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   || supabaseUrl === 'http://127.0.0.1:57981' };
 const connections = useWorkspaces && loadConnections(supabaseUrl);
@@ -700,7 +702,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
-      ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage} : {}),
+      ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage,
+        shortlistProfile:workspaceViews(req.workspace.id)} : {}),
       stale: req.workspace ? null : markerStatus() !== 'ready' || (authClient != null && scheduleStatus() !== 'ready'),
       total: filtered.length, projects: filtered,
     });

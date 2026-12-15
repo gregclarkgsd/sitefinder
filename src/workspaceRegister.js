@@ -73,12 +73,14 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
     let response;
     try {
       response=await read(id,'projects',signal);
-      const {projects,lastImport,workspace,role}=await loadProjectFeed(response);
+      const {projects,lastImport,workspace,role,shortlistProfile}=await loadProjectFeed(response);
       if(signal.aborted)return;
       if(requireRole && (workspace!==id || !validRole(role)))throw Error();
       attempts=0;
       page.clearTimeout(timer);
-      show(projects,lastImport,role);
+      if (shortlistProfile !== undefined && (shortlistProfile?.workspace_id!==id ||
+          !Array.isArray(shortlistProfile.views))) throw Error();
+      show(projects,lastImport,role,shortlistProfile?.views);
       schedule(signal,role,lastImport);
     } catch {
       unavailable(signal,retryable(response));

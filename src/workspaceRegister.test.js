@@ -96,3 +96,16 @@ for(const id of ['Alder','Birch']) {
     }
   });
 }
+
+test('a mismatched shortlist profile cannot render even when the register identity matches',async()=>{
+  const env=browser();
+  let shown=false,denied=false;
+  const stop=watchRegister({...env,id:'Alder',requireRole:true,
+    reset:failed=>{denied=failed},show:()=>{shown=true},
+    read:async()=>Response.json({workspace:'Alder',role:'viewer',projects:[],
+      shortlistProfile:{workspace_id:'Birch',views:[]}})});
+  await flush();
+  assert.equal(shown,false);
+  assert.equal(denied,true);
+  stop();
+});

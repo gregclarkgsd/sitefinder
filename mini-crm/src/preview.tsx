@@ -275,6 +275,14 @@ function previewReader(role: "admin" | "viewer"): Read {
         projects,
         workspace: id,
         role,
+        shortlistProfile: {
+          workspace_id: id,
+          views: [
+            { name: id === "alder" ? "Residential finishes" : "Industrial roofs",
+              new_since: "30", priorities: [{ project_type: id === "alder" ? "Residential" : "Industrial" }] },
+            { name: "Local arrivals", new_since: "review", priorities: [{ location: id === "alder" ? "Southwark" : "Leeds" }] },
+          ],
+        },
         lastImport: {
           ...(admin
             ? { reviewedThrough: reviews.get(id) ?? date(-4) + "T02:02:00Z" }

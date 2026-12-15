@@ -349,6 +349,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
+  const views=teams.map((workspace_id,i)=>({workspace_id,views:[{
+    name:i?'Early works':'Finishes',new_since:'30',priorities:[{project_type:i?'Health & care':'Education'}],
+  }]}));
+  process.env.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:process.env.VITE_SUPABASE_URL,workspaces:views});
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam, conflict;
   let changeReview=false, reviewed=cutoff;
   const reviewWrites=[];
@@ -520,6 +524,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.deepEqual(forwarded.splice(0),[id]);
     const viaHttp=JSON.parse(replyBrief.content[0].text);
     assert.equal(viaHttp.workspace_id,id);
+    assert.deepEqual(viaHttp.workspace_shortlists,views[i].views);
     assert.equal(viaHttp.buyer_checks.search_projects.expected_workspace_id,id);
     assert.equal(viaHttp.new_without_contact.examples[0].project,team+(i?1:2));
     assert.deepEqual(viaHttp.buyer_checks.examples.map(p=>p.project),[team+'2',team+'0',team+'3']);
@@ -571,6 +576,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(res.status,status,JSON.stringify(args));
       return res.json();
     };
+    assert.deepEqual((await api({})).shortlistProfile,views[i]);
     const getProject=async number=>{
       const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects/'+number,
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});

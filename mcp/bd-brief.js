@@ -1,3 +1,4 @@
+import { checkedViews } from '../workspace-views.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -149,6 +150,7 @@ export function dailyReviewDigest(feed, today, rows) {
 export function discoverySnapshot(feed,today) {
   const hash=createHash('sha256').update(JSON.stringify([
     'discovery-v1',feed.workspace,feed.stagingRevision,today,feed.lastImport,
+    ...(feed.shortlistProfile ? [feed.shortlistProfile] : []),
   ]));
   for(const project of feed.projects) hash.update(JSON.stringify(project));
   return filters=>hash.copy().update(JSON.stringify(Object.entries(filters)
@@ -166,6 +168,7 @@ export function checkTaskSnapshot(version,expected) {
 
 export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest}) {
   const {projects, lastImport} = feed;
+  const views=checkedViews(feed.shortlistProfile,feed.workspace);
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
   const period = new_since ?? (lastImport?.reviewedThrough ? 'review' : '7');
@@ -188,13 +191,14 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
   const ranked = priorities && shortlist(
     rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
-    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision]);
+    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,...(views ? [views] : [])]);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     task_context_digest:digest,
+    ...(views && {workspace_shortlists:views}),
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
       ...(period==='review' && unavailable ? [unavailable] : []),
