@@ -5,13 +5,14 @@ import { morningChecks, morningCompanies, reviewSection, sourceCoverage } from '
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  assignmentHold, assignmentStatus, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
+  assignmentHold, assignmentStatus, awardResearch, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
   buyerResearch, compareQuotes, contractorId, contractorProjectIndex, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 export function sourceSummary(project) {
-  return {tracking_assignee:assignmentStatus(project),
+  const research=awardResearch(project);
+  return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
     assignment_hold:assignmentHold(project) ?? null,
     tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
     publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};

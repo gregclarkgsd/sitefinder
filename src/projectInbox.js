@@ -59,6 +59,28 @@ export function contractorNameKey(value) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g,' ').toLowerCase() : '';
 }
 
+// The listed contractor's ID and job history must never follow a different
+// award name. Research the recorded name without attributing the package.
+export function awardResearch(project) {
+  const item=project.Package;
+  if (item?.stage!=='Live' || !checkedConversationReference(project) ||
+      !contractorNameKey(item.stage_source) || !contractorNameKey(item.awarded_to)) return null;
+  const company=item.awarded_to.trim();
+  if (company.length>240 || /[\u0000-\u001f\u007f]/.test(company)) return null;
+  const winner=contractorNameKey(company);
+  const relation=value=>!contractorNameKey(value) ? 'unknown' :
+    contractorNameKey(value)===winner ? 'same_name' : 'different_name';
+  const listed=relation(project.MainContractor);
+  const priced=item.quote_status==='Returned' || item.quote_status==='Pricing'
+    ? relation(item.priced_for) : 'unknown';
+  if (listed==='same_name' && priced!=='different_name') return null;
+  return {
+    company_check:{company},listed_contractor:listed,pricing_company:priced,
+    basis:'Recorded main award name only. Verify the company, package availability and buyer separately.',
+    contact_authorised:false,lookup_authorised:false,
+  };
+}
+
 export function quoteAward(item) {
   if (item?.quote_status === 'Pricing') return 'pricing';
   const recipient = contractorNameKey(item?.priced_for);

@@ -324,6 +324,27 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
     assert.deepEqual(checks.examples.map(row=>row.site_id),t?["42"]:[]);
     const quotes=await standaloneSearch(checks.search_projects);
     assert.deepEqual(quotes.projects.map(row=>row.site_id),t?["42"]:[]);
+    if(version) {
+      const candidate=version==="candidate";
+      const target=tasks.results[0].award_research;
+      assert.equal(!!target,candidate && t===1);
+      assert.deepEqual(project.award_research,target);
+      if(t){
+        assert.deepEqual(checks.examples[0].award_research,target);
+        assert.deepEqual(quotes.projects[0].award_research,target);
+      }
+      if(target){
+        assert.deepEqual(target.company_check,{company:"Fenbrook Build"});
+        assert.equal(target.pricing_company,"different_name");
+        const reply=await call("list_contractors",{...args,award_site_id:"42",company_check:target.company_check});
+        assert.equal(reply.award_company,"Fenbrook Build");
+        assert.equal(reply.task_context_digest,brief.task_context_digest);
+        assert.equal(reply.contact_authorised,false);
+        assert.equal(reply.lookup_authorised,false);
+        assert.equal(reply.company_check.state,"unmatched");
+      }
+      console.log('PASS main award research',version,role,names[t]);
+    }
     const list=await standaloneSearch(brief.review.search_projects);
     const site_id=String(43+t);
     assert.deepEqual(list.projects.map(row=>row.site_id),buyers?[site_id]:[]);

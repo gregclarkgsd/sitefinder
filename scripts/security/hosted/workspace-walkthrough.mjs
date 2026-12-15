@@ -261,7 +261,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
                 assert.doesNotMatch(await drawer.innerText(),change==='client'?/Example Client/:/2099/);
               }
               if(change==='opt-out') await drawer.getByText('Do not contact',{exact:true}).waitFor();
-              if(change==='award') await drawer.getByText('Buyer research · Recheck buyer').waitFor();
+              if(change==='award') {
+                await drawer.getByText('Buyer research · Recheck buyer').waitFor();
+                assert.equal(await drawer.getByRole('region',{name:'Main award research'}).count(),0);
+                console.log('PASS award change requires refresh before company research',i,t);
+              }
               if(change==='quote') await drawer.getByText(/Pricing for Example Build/).waitFor();
               if(change==='contractor'){
                 await drawer.getByText(/Site contact hidden/).waitFor();
@@ -793,11 +797,23 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
                 decision:n===2?'rejected':'pending',kind:'website',confidence:0.75,
                 comparison:'missing_from_both',emailStatus:'public_email_found',foundAt:'2026-01-02',
               }));
+              if(t) results.push({...results[0],id:'award1',name:'Award Reviewer',company:'Fenbrook Build',domain:'winner.test'});
               await route.fulfill({json:{canReview:false,results}});
-            },{times:1});
+            },{times:t?2:1});
+            const winner=drawer.getByRole('region',{name:'Main award research'});
+            assert.equal(await winner.count(),t);
+            if (t) {
+              await winner.getByRole('button',{name:'Check buyers at award company'}).click();
+              await winner.getByText('Award Reviewer · Buyer',{exact:true}).waitFor();
+              assert.doesNotMatch(await winner.innerText(),/Local Reviewer/);
+              assert.match(await winner.innerText(),/Keep the original quote with Hillmere Projects/);
+              await winner.getByRole('button',{name:'Hide award research'}).click();
+            }
             await button('Review potential buyers').click();
             const chooseDomain=drawer.getByRole('combobox',{name:'Company domain'});
             await chooseDomain.waitFor();
+            assert.doesNotMatch(await drawer.innerText(),/Award Reviewer/);
+            console.log('PASS award company and listed company kept separate',i,t);
             assert.doesNotMatch(await drawer.innerText(),/Local Reviewer/);
             await chooseDomain.selectOption('first.test');
             await drawer.getByText('Local Reviewer '+t+'-0 · Buyer',{exact:true}).click();

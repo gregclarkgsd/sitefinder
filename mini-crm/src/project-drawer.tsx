@@ -9,7 +9,7 @@ import { PursuitReview } from "./pursuit-review";
 import { ChannelReview, type TeamFocus } from "./team-focus";
 import { sameSettings } from "../../src/teamProposal.js";
 import {
-  assignmentLabels, assignmentStatus, buyerResearch, callPreparation, checkedConversationReference,
+  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, checkedConversationReference,
   companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
@@ -364,7 +364,8 @@ export function ProjectDrawer({
   const [section, selectSection] = useState("");
   const alert = contactCheck(p, !!refresh, !!detail && !failed);
   const canReview = !!reference && !failed && !!focus?.qualification;
-  const canResearch = !!p.MainContractor && !!detail && !refresh && !failed;
+  const awardTarget = reference && !failed ? awardResearch(p) : null;
+  const canResearch = (!!p.MainContractor || !!awardTarget) && !!detail && !refresh && !failed;
   // Keep the sections mounted so a jump never drops an unsaved note or a
   // private comparison. Focus stays inside this drawer, even on mobile.
   function jump() {
@@ -539,10 +540,23 @@ export function ProjectDrawer({
         <div data-part="notes" tabIndex={-1} className="scroll-mt-20">
           <TeamNote team={team} project={p.Id} read={read} />
         </div>
-        {canResearch && p.MainContractor && (
+        {canResearch && (
           <div data-part="buyers" tabIndex={-1} className="scroll-mt-20">
-            <CompanyResearch team={team} read={read} company={p.MainContractor}
-              project={p} crmConfigured={focus?.crm !== "not_configured"} />
+            {awardTarget && <section aria-label="Main award research" className="mt-4 rounded-lg border p-3 text-sm">
+              <b className="break-words">Main award · {awardTarget.company_check.company}</b>
+              <p className="muted break-words">{p.Package?.stage_source}</p>
+              <p className="mt-2">Confirm the main award and who buys this package. The package outcome needs separate evidence.</p>
+              {awardTarget.pricing_company==="different_name" &&
+                <p className="mt-1 amber break-words">Keep the original {p.Package?.quote_status==="Returned"?"quote":"pricing"} with {p.Package?.priced_for}.
+                  Keep each bidder’s details confidential.</p>}
+              <CompanyResearch key={awardTarget.company_check.company} team={team} read={read}
+                company={awardTarget.company_check.company} project={p} award crmConfigured={focus?.crm !== "not_configured"} />
+            </section>}
+            {p.MainContractor && awardTarget?.listed_contractor!=="same_name" && <>
+              {awardTarget && <p className="mt-4 break-words text-sm">CCS listing · {p.MainContractor}</p>}
+              <CompanyResearch team={team} read={read} company={p.MainContractor}
+                project={p} crmConfigured={focus?.crm !== "not_configured"} />
+            </>}
           </div>
         )}
         {canReview && focus && (

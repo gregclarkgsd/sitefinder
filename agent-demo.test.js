@@ -83,8 +83,24 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.deepEqual(brief.workspace_focus.channels,rules);
       const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
       assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
-      if (alder) assert.equal(quotes[0].awarded_to,'Westmere Build');
-      else assert.equal(quotes[0].trade_start_quarter,'2027-Q1');
+      if (alder) {
+        const winner=quotes[0].award_research;
+        assert.equal(quotes[0].awarded_to,'Westmere Build');
+        assert.equal(winner.pricing_company,'different_name');
+        assert.equal(winner.listed_contractor,'different_name');
+        assert.deepEqual(winner.company_check,{company:'Westmere Build'});
+        const args={award_site_id:quotes[0].site_id,company_check:winner.company_check};
+        const answer=checked(await session.read('list_contractors',args));
+        assert.equal(answer.company_check.records,1);
+        assert.equal(answer.lookup_authorised,false);
+        assert.doesNotMatch(JSON.stringify(answer),/Morgan Vale|Phoenix Projects|westmere\.test/);
+        const project=checked(await session.read('get_project',{site_id:args.award_site_id}));
+        assert.deepEqual(project.award_research,winner);
+        assert.equal(project.package_evidence.priced_for,'Phoenix Projects');
+      } else {
+        assert.equal(quotes[0].trade_start_quarter,'2027-Q1');
+        assert.equal(quotes[0].award_research,undefined);
+      }
       assert.deepEqual(brief.workspace_shortlists,feed.shortlistProfile.views);
       assert.equal(brief.new_since,role==='admin'?'review':'7');
       assert.equal(brief.morning_counts.due_quotes,alder?2:1);

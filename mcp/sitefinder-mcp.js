@@ -1,6 +1,6 @@
 import { companyResearch, researchReview } from '../src/companyResearch.js';
 import { reviewSection, validMorning } from '../src/morning.js';
-import { channelReview, focusFor, validFocus } from '../src/teamFocus.js';
+import { canonical, channelReview, focusFor, validFocus } from '../src/teamFocus.js';
 import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
@@ -568,7 +568,11 @@ export function createSiteFinderMcpServer(options = {}) {
       : 'Rank main contractors by their number of active SiteFinder projects.',
     inputSchema: z.strictObject({
       query: z.string().trim().max(200).optional().describe('Optional contractor-name search'),
-      ...(client.workspace ? {company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.')} : {}),
+      ...(client.workspace ? {
+        company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.'),
+        award_site_id:z.string().regex(/^[1-9]\d{0,63}$/).optional().describe('For award_research, repeat the site number with company_check and task_context_digest from the same workspace brief or search.'),
+        task_context_digest:taskSnapshot,
+      } : {}),
       ...optionalWorkspace,
       limit: z.number().int().min(1).max(100).default(25),
     }),
@@ -578,20 +582,38 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check }) => {
+  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,award_site_id,task_context_digest }) => {
     try {
+      if ((award_site_id || task_context_digest) && !(award_site_id && task_context_digest && company_check))
+        throw Error('Use the site, company check and register snapshot together for award research.');
       if (company_check) {
         if (!client.workspace || query!==undefined || !expected_workspace_id)
           throw Error('Choose a verified workspace and use company_check separately.');
         checkWorkspace(expected_workspace_id);
         checkRevision(expected_revision,true);
+        async function confirmAward() {
+          const feed=await readRegister(expected_workspace_id,expected_revision,true);
+          const context=taskProjectContext(feed,[award_site_id],task_context_digest);
+          const target=context.results[0]?.award_research;
+          if (!target || target.company_check.company!==company_check.company)
+            throw Error('Main award does not match. Refresh the project and verify the company.');
+          return feed.shortlistProfile?.focus;
+        }
+        if (award_site_id) await confirmAward();
         let data;
         try { data=coverageRows.safeParse(await client.researchCoverage()); }
         catch { throw Error('Company research unavailable. Recheck workspace access.'); }
         checkRevision(expected_revision,true);
         if (!data.success) throw Error('Company research unavailable. Check the recorded findings.');
         checkWorkspace(data.data.workspace_id);
+        if (award_site_id) {
+          const focus=await confirmAward();
+          if (JSON.stringify(canonical(focus))!==JSON.stringify(canonical(data.data.workspace_focus)))
+            throw Error('Workspace settings changed. Refresh before researching this award.');
+        }
         return result({workspace_id:data.data.workspace_id,
+          ...(award_site_id && {award_site_id,task_context_digest,award_company:company_check.company,
+            contact_authorised:false,lookup_authorised:false}),
           company_check:companyCoverage(data.data.results,company_check,data.data.workspace_focus)});
       }
       const feed = await readRegister(expected_workspace_id,expected_revision);

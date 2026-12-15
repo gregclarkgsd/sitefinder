@@ -183,6 +183,7 @@ export function Research({
 }
 
 type CompanyProps = {
+  award?: boolean;
   team: string;
   read: Read;
   company: string;
@@ -199,7 +200,8 @@ export function CompanyResearch(props: CompanyProps) {
         onClick={() => toggle((v) => !v)}
       >
         <Search size={15} />
-        {expanded ? "Hide company research" : "Review potential buyers"}
+        {props.award ? (expanded ? "Hide award research" : "Check buyers at award company")
+          : (expanded ? "Hide company research" : "Review potential buyers")}
       </Button>
       {expanded && (
         <BuyerList

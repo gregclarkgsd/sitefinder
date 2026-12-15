@@ -103,6 +103,34 @@ Measure time to an owned next step, overdue submissions, unresolved handovers,
 duplicate chases and conversion by scope. Compare within a workspace, not
 across unrelated trades. Do not count multiple bidders as separate project wins.
 
+## Researching a different main contractor
+
+If the main award differs from the CCS listing or the firm you priced
+for, open **Buyer research** in the project drawer. Check the source of
+the award and use **Check buyers at award company**. The results come
+from existing research in this workspace. Confirm the domain if the name
+is ambiguous. Verify employment, involvement on this job and authority
+to buy this package separately.
+
+Keep the quote, correspondence and listed contractor's other projects
+with the original company. A new main contractor does not settle the
+trade package. Confirm any change with estimating and check existing
+relationships, replies and holds before considering another approach.
+
+For a workspace agent, read the row's `award_research` in the brief,
+task context or project search. Pass its `company_check` to
+`list_contractors` with `award_site_id` set to that row's canonical site
+number. Include the original `task_context_digest`, workspace ID and
+revision when present. A workspace SDK session reuses the current digest.
+The server checks the register before and after the research read.
+Discard results and refresh if the evidence changes. These counts cover
+findings only. No candidate identity, provider lookup, CRM change or
+permission to contact is returned.
+
+Try **Old Library** in the fictional Alder workspace. Phoenix Projects
+received the decorating price. Westmere Build appears on the main
+award. The recorded staff listing does not verify who buys decorating.
+
 ## Checking several tender returns on one project
 
 Open the project and choose **Compare tenders**. Use only records you

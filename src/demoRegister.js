@@ -45,7 +45,7 @@ function datesFrom(now) {
 export function demoResearch(id, now = Date.now()) {
   const sites = sitesFor(id);
   const date = datesFrom(now);
-  return ["pending", "investigate", "approved", "rejected"].map(
+  const findings=["pending", "investigate", "approved", "rejected"].map(
     (decision, i) => ({
       id: String(i),
       decision,
@@ -72,6 +72,12 @@ export function demoResearch(id, now = Date.now()) {
       foundAt: date(-i - 1),
     }),
   );
+  if (id==="alder") findings.push({
+    ...findings[1], id:"4",company:"Westmere Build",domain:"westmere.test",source:"https://westmere.test/team",
+    name:"Morgan Vale",title:"Quantity surveyor",foundAt:date(-3),
+    excerpt:"Fictional staff listing. Check involvement at Old Library and responsibility for decorating.",
+  });
+  return findings;
 }
 
 export function demoRegister(id, role, now = Date.now()) {
