@@ -14,7 +14,7 @@ const users=['Alder admin','Birch admin','Shared viewer'];
 const header='x-fixture-session';
 
 export function bridge(node,accounts,mode='--browser'){
-  assert.ok(['--browser','--workspace'].includes(mode));
+  assert.ok(['--browser','--workspace','--stage-browser'].includes(mode));
   assert.match(node,/^sfexpiry[a-f0-9]{16}-node$/);
   const child=spawn('docker',['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',mode],{
     env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','ignore']

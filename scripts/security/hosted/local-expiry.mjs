@@ -19,8 +19,10 @@ const rollback=process.argv[2]==='--rollback-agent';
 const agentOnly=rollback||process.argv[2]==='--shared-buyers-agent';
 const replyEvidence=process.argv[2]==='--reply-evidence';
 const buyers=agentOnly||replyEvidence||process.argv[2]==='--shared-buyers';
-const workspaceApp=buyers||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+const stageBrowser=process.argv[2]==='--staging-browser';
+const staging=stageBrowser||process.argv[2]==='--staging-profiles';
+const workspaceApp=staging||buyers||process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -38,6 +40,7 @@ function run(args,input,extra={},cmd='docker'){
     const diagnostic=(result.stderr||'')+(result.stdout||'');
     const hint=diagnostic.match(/ERROR:\s+(?:relation|column|function|schema|role|type) "[\w. ]+" does not exist|permission denied for \w+ \w+|Cannot find (?:module|package) '[\w@./-]+'|Expected isolated staging baseline|no such image|connection refused|invalid mount config|Review staging identity state|already exists/i);
     if(hint)console.error(hint[0]);
+    if(staging && phase.startsWith('isolated '))console.error(diagnostic.match(/Stopped at [a-z.-]+(?:\.m?js)?[:0-9, -]*/)?.[0]??'Fixture setup failed');
     if(phase==='expiry'||phase==='subscription recovery')console.error(diagnostic.split('\n').filter(l=>/^(CHECK |Unexpected response |Stopped at )/.test(l)).join('\n'));
     throw Error('Local command failed');
   }
@@ -93,6 +96,7 @@ try {
     'server.js','mcp/sitefinder-mcp.js','mcp/bd-brief.js','mcp/workspace-session.js','credential-utils.js','workspace-discovery.js','workspace-views.js','src/morning.js','src/teamFocus.js','src/pursuitReview.js',
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js','workspace-files.js',
     'deploy/supabase/functions/staging-private-file/handler.js'];
+  if(staging) files.push('deploy/staging.mjs','deploy/staging-environment.mjs','deploy/staging-profiles.mjs','mini-crm/dist');
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
     ...files.flatMap(f=>['--mount','type=bind,source='+root+f+',target=/fixture/'+f+',readonly'])],
     ['-e','setInterval(()=>{},60000)']);
@@ -174,7 +178,8 @@ try {
   if(!browser){
     sql(fixture('register-history.sql')+'\n'+fixture('package-evidence.sql')+'\n'+fixture('workspace-note.sql'));
   }
-  if(workspaceApp){
+  if(staging)sql(fixture('register-catchup.sql'));
+  if(workspaceApp && !staging){
     // This disposable overlay, never the hosted seed, has a named person
     // for the same project number in each contractor's register.
     sql(`update public.ccs_projects set detail_data=detail_data || jsonb_build_object(
@@ -252,6 +257,27 @@ try {
         console.log('CHECK both completed histories retained; new worker bindings for reverse outage');
       }
     }
+  }else if(staging){
+    phase='isolated research setup';
+    const step=(mode,input)=>run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',mode],
+      JSON.stringify(input));
+    step('--seed-research',accounts);
+    sql(fixture('close.sql'));
+    const baseline=()=>sql(`select count(*) from auth.sessions; select count(*) from public.research_workers where expires_at>now(); select count(*) from public.research_runs where status='completed';`);
+    if(baseline()!=='0\n0\n2')throw Error();
+    if(stageBrowser){
+      phase='isolated staging browser';
+      const {isolatedBrowser}=await import('./isolated-browser.mjs');
+      await isolatedBrowser(node,accounts.slice(0,3));
+      if(baseline()!=='0\n0\n2')throw Error();
+    }else for(const mode of ['--stage-default','--stage-profiles']){
+      phase='isolated launcher '+mode;
+      console.log('CHECK',phase);
+      const output=step(mode,accounts.slice(0,3));
+      for(const line of output.split('\n'))if(line.startsWith('PASS '))console.log('ISOLATED',line);
+      if(baseline()!=='0\n0\n2')throw Error();
+      console.log('PASS isolated launcher',mode,'unchanged runs, no sessions or workers');
+    }
   }else if(workspaceApp){
     if(rollback){
       phase='agent rollback';
@@ -287,7 +313,7 @@ try {
     sql(fixture('shared-buyers.sql').replace('install constant boolean := true;', 'install constant boolean := false;'));
     if(sql('select count(*) from public.ccs_projects; select count(*) from public.outreach_leads;')!=='2\n0')throw Error();
     console.log('PASS restored two original projects and zero email rows');
-  }else sql(fixture('close.sql'));
+  }else if(!staging)sql(fixture('close.sql'));
   if(sql('select count(*) from auth.sessions; select count(*) from public.research_workers where expires_at>now();')!=='0\n0')
     throw Error();
   console.log('PASS no remaining sessions or enabled workers');

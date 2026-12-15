@@ -124,7 +124,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
   function authOrigin(){return switchMode?'https://ezkqrrufvstfvbtrdjao.supabase.co':project}
 }
 
-export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,catchup=false,buyers=false,updates=false}){
+export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,profiles=false,catchup=false,buyers=false,updates=false}){
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
@@ -150,6 +150,25 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
       for(const t of i===2?[0,1]:[i]){
         mark('load '+i+':'+t);
         await button(teams[t]).click();
+        if(profiles){
+          mark('staging team profile '+i+':'+t);
+          await button('Morning brief').click();
+          assert.equal(await p.getByLabel('Morning order',{exact:true}).inputValue(),
+            t?'discovery,tenders,tasks':'tasks,tenders,discovery');
+          await p.getByText('Team focus',{exact:true}).click();
+          const focus=await p.locator('details').filter({hasText:'Team focus'}).innerText();
+          assert.match(focus,t?/Roofing · Buyer, Project manager/:/Decorating · Commercial manager, Estimator/);
+          assert.match(focus,t?/CRM · Not configured.*Mail · Not configured/:/CRM · External.*Mail · External/);
+          assert.match(focus,t?/Reviewer · Account owner/:/Reviewer · Commercial team/);
+          assert.doesNotMatch(focus,t?/Decorating|private minimum/:/Roofing|Watch only/);
+          assert.equal(await button('Team settings').count(),i===2?0:1);
+          await p.locator('nav').getByRole('button',{name:'Shortlist',exact:true}).click();
+          const picker=p.getByLabel('Use team shortlist');
+          assert.match(await picker.innerText(),t?/Roof packages/:/Finishing work/);
+          assert.doesNotMatch(await picker.innerText(),t?/Finishing work/:/Roof packages/);
+          await button('Projects').click();
+          console.log('PASS isolated team preferences',i,t);
+        }
         if(buyers){
           mark('shared buyer drawer '+i+':'+t);
           const yard = id => ['Alder','Birch'][t]+' Yard '+id;
@@ -695,7 +714,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await prep.getByText(t ? /different bidder/ : /another tender round/).waitFor();
           assert.doesNotMatch(await prep.locator('details').innerText(),/Alder|Birch|Fenbrook|Hillmere|@/);
           assert.equal((await prep.innerText()).includes('bidder'),t===1);
-          if (origin===app) {
+          if (origin===app || profiles) {
             mark('private opportunity fit '+i+':'+t);
             const nav=drawer.getByRole('navigation',{name:'Project sections'});
             const jump=async part=>{
@@ -722,6 +741,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.equal(await review.getByLabel('What did you receive?').inputValue(),'unknown');
             await button('Close fit check').click();
             console.log('PASS workspace qualification choices and reset',i,t);
+          }
+          if (origin===app) {
             mark('private tender comparison '+i+':'+t);
             await button('Compare tenders').click();
             const comparison=drawer.getByRole('region',{name:'Tender comparison'});

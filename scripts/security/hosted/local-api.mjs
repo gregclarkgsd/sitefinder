@@ -8,9 +8,9 @@ export async function startApi(ref,key,setup,workspaceUI=false,history=false) {
 }
 
 // Run the read-only register against the two hosted fixtures, never a Render URL.
-export function startCandidate(ref,key,revision) {
+export function startCandidate(ref,key,revision,profiles=false) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw Error('Expected candidate SHA');
-  return listen(stageURL(ref),key,undefined,true,true,true,revision);
+  return listen(stageURL(ref),key,undefined,true,true,true,revision,profiles);
 }
 
 // No hosted project selector, privileged credentials or file bridge.
@@ -35,7 +35,7 @@ export async function loadRoutes(settings) {
   }
 }
 
-async function listen(url,key,setup,files,workspaceUI=false,history=false,revision) {
+async function listen(url,key,setup,files,workspaceUI=false,history=false,revision,profiles=false) {
   let server;
   // Use the same route stack as production, bound to loopback only.
   try {
@@ -54,6 +54,13 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
       SITEFINDER_STAGING_REVISION:revision,SITEFINDER_WORKSPACE_IMPORTS:'enabled',
       SITEFINDER_STAGING_CATCHUP:'read-only'
     });
+    if(profiles){
+      const {profileVersion,stagingProfiles}=await import('../../../deploy/staging-profiles.mjs');
+      const preset=stagingProfiles();
+      if(!revision || preset.origin!==url)throw Error('Unexpected staging profile target');
+      settings.SITEFINDER_STAGING_PROFILES=profileVersion;
+      settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify(preset);
+    }
     if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
     if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
     if(history && !files && url==='http://127.0.0.1:57981') {

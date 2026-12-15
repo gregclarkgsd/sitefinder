@@ -31,7 +31,34 @@ try {
   const client=(accessToken,realtime)=>createClient('http://127.0.0.1:57981',key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
-  if(['--shared-buyers','--reply-evidence'].includes(process.argv[2])){
+  if(process.argv[2]==='--seed-research'){
+    const {research}=await import('./surfaces.mjs');
+    api=await startExpiryApi(key,true);
+    const logins=accounts.map(()=>client());
+    const tokens=[];
+    try{
+      for(const [index,db] of logins.entries()){
+        const {data,error}=await db.auth.signInWithPassword(accounts[index]);
+        if(error||!data.session)throw Error();
+        tokens.push(data.session.access_token);
+      }
+      const request=async(i,team,path,status,body)=>{
+        const headers={Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':team,'Content-Type':'application/json'};
+        const res=await fetch(api.base+path,{method:body?'POST':'GET',headers,body:JSON.stringify(body),redirect:'error'});
+        if(res.status!==status)throw Error();
+        const data=await res.json();
+        return status<400?data:null;
+      };
+      const teams=[1,2].map(n=>'20000000-0000-4000-8000-00000000000'+n);
+      await research(tokens.map(token=>client(async()=>token)),teams,request,()=>{});
+    }finally{
+      for(const db of logins)if((await db.auth.signOut({scope:'local'})).error)throw Error();
+    }
+  }else if(['--stage-default','--stage-profiles','--stage-browser'].includes(process.argv[2])){
+    const {isolatedRelease}=await import('./isolated-release.mjs');
+    await isolatedRelease(accounts,'a'.repeat(40),process.argv[2]!=='--stage-default',
+      process.argv[2]==='--stage-browser'?lines:null);
+  }else if(['--shared-buyers','--reply-evidence'].includes(process.argv[2])){
     const version=process.argv[3];
     const routes=version==='previous'||version==='restored' ? await import('../../../previous/scripts/security/hosted/local-api.mjs')
       : version==='candidate' ? await import('../../../candidate/scripts/security/hosted/local-api.mjs') : null;
@@ -78,7 +105,7 @@ try {
     await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
   }
 } catch(error) {
-  const location=error.stack?.match(/(?:shared-buyers|surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
+  const location=error.stack?.match(/(?:isolated-release|render|profile-checks|shared-buyers|surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
   const missing=error.code==='ERR_MODULE_NOT_FOUND'
     ? error.message.match(/Cannot find module '\/fixture\/([a-z0-9_./-]+)'/i)?.[1] : null;
   console.error('Stopped at',missing ? 'missing fixture module '+missing : location||'local runner');

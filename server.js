@@ -82,6 +82,8 @@ const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
   ? process.env.SITEFINDER_STAGING_REVISION : undefined;
+const stagingProfiles = stagingRevision && process.env.SITEFINDER_STAGING_PROFILES==='synthetic-v1'
+  ? 'synthetic-v1' : undefined;
 const packageEnabled = Boolean(stagingRevision) || (useWorkspaces && supabaseUrl === 'http://127.0.0.1:57981'
   && process.env.SITEFINDER_SYNTHETIC_PACKAGES === 'enabled');
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,stagingRevision);
@@ -1011,6 +1013,7 @@ if (useWorkspaces) {
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,
       syntheticFile:Boolean(fileReader), stagingRevision, stagingCatchup,
+      stagingProfiles,
       temporaryConnections:Boolean(pairingForGoogle || attioPairing)}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));
     workspace.use('/assets', express.static(path.join(bundle,'assets'),{cacheControl:false,index:false}));

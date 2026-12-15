@@ -17,7 +17,7 @@ const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionIn
 const clients=[];
 let server;
 let step='configuration';
-async function verify({ref,key,accounts,reconnect=false,removedIndex=0,checkRevision}) {
+async function verify({ref,key,accounts,reconnect=false,removedIndex=0,profiles=false,checkRevision}) {
   assert.ok(removedIndex===0 || (removedIndex===1 && reconnect));
   const url=stageURL(ref);
   assert.match(key,/^sb_publishable_[A-Za-z0-9_-]+$/);
@@ -163,7 +163,7 @@ async function verify({ref,key,accounts,reconnect=false,removedIndex=0,checkRevi
   if(reconnect){
     const {duringOutage}=await import('./viewer-outage.mjs');
     await duringOutage({url,base,viewer:accounts[2],removedIndex,exercise,mark:label=>{step=label},
-      checkRevision,key,viewerToken:tokens[2]});
+      checkRevision,profiles,key,viewerToken:tokens[2]});
   }else await exercise();
   console.log('PASS membership removed while a verified fixture was in flight');
   console.log('PASS active viewer subscription revocation and reconnection');

@@ -60,6 +60,8 @@ export async function checkBuyerSearch(t, feed, request, revision) {
   const identity = await call("get_workspace_context",{});
   assert.equal(identity.workspace_id,feed.workspace);
   assert.equal(identity.role,feed.role);
+  assert.deepEqual(identity.workspace_focus,feed.shortlistProfile?.focus);
+  assert.deepEqual(identity.workspace_morning,feed.shortlistProfile?.morning);
   const expected_workspace_id=identity.workspace_id;
   assert.equal(identity.staging_revision,revision);
   const scope={expected_workspace_id,expected_revision:revision};
@@ -172,12 +174,12 @@ export async function agentConversation(base, token, team, t, role, version, rev
 }
 
 // Never accept a caller-selected remote destination for a staging bearer.
-export async function stagingConversation(token,team,t,role,revision) {
+export async function stagingConversation(token,team,t,role,revision,profiles=false) {
   assert.match(revision,/^[a-f0-9]{40}$/);
-  return conversation("https://sitefinder-workspace-staging.onrender.com",token,team,t,role,undefined,revision,false);
+  return conversation("https://sitefinder-workspace-staging.onrender.com",token,team,t,role,undefined,revision,false,profiles);
 }
 
-async function conversation(base,token,team,t,role,version,revision,buyers) {
+async function conversation(base,token,team,t,role,version,revision,buyers,profiles=false) {
   const agent=new Client({name:"synthetic-bd",version:"1"});
   const endpoint=new URL("/mcp",base);
   const transport=new StreamableHTTPClientTransport(endpoint,{
@@ -228,6 +230,25 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     const brief=await call("get_bd_brief",args);
     assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
     assert.equal(brief.task_context_digest,tasks.task_context_digest);
+    if(!buyers){
+      const {stagingProfiles}=await import('../../../deploy/staging-profiles.mjs');
+      const expected=profiles?stagingProfiles().workspaces[t]:undefined;
+      if(expected)assert.equal(expected.workspace_id,team);
+      for(const view of [identity,brief]){
+        assert.deepEqual(view.workspace_morning,expected?.morning);
+        assert.deepEqual(view.workspace_focus,expected?.focus);
+      }
+      assert.deepEqual(brief.workspace_shortlists,expected?.views);
+      const checks=tasks.results[0].qualification_checks;
+      if(!profiles)assert.equal(checks,undefined);
+      else {
+        assert.deepEqual(Object.keys(checks).sort(),['fit','history','package','site']);
+        assert.equal(checks.fit,'match');
+        assert.equal(checks.package,!t);
+        assert.equal(checks.site,tasks.results[0].site_status==='open');
+        assert.equal(checks.history,true);
+      }
+    }
     async function standaloneSearch(params) {
       const page=await call("search_projects",params);
       assert.equal(page.task_context_digest,brief.task_context_digest);

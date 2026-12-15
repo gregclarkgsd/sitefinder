@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { stageURL } from "./prepare.mjs";
 import { agentConversation, stagingConversation, checkBuyerHistory, checkBuyerSearch } from "./shared-buyers.mjs";
+import {checkProfile,checkTaskRows,matchesProfileMode} from "./profile-checks.mjs";
 import { londonDay } from "../../../src/projectInbox.js";
 
 export const base = "https://sitefinder-workspace-staging.onrender.com";
@@ -110,10 +111,15 @@ export function verifyTarget(options) {
   return verifyService(options, get);
 }
 
-async function verifyService({ url, key, revision, files = false }, get) {
+export async function verifyService({ url, key, revision, files = false, profiles=false }, get) {
   assert.equal(url, staging);
   assert.match(revision, /^[a-f0-9]{40}$/);
-  const status = await (await get("/health")).json();
+  const read = async path => {
+    const response=await get(path);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const status = await read("/health");
   assert.deepEqual(status, {
     ok: true,
     mode: "workspace",
@@ -121,9 +127,10 @@ async function verifyService({ url, key, revision, files = false }, get) {
     markerCacheStatus: "disabled",
     stagingRevision: revision,
   });
-  const config = await (await get("/workspace/config")).json();
+  const config = await read("/workspace/config");
   assert.ok(
-    config.url === staging &&
+    matchesProfileMode(config,profiles) && config.url === staging &&
+      (!profiles || (files === true && config.stagingCatchup === true)) &&
       config.key === key &&
       config.stagingRevision === revision &&
       config.syntheticFile === files &&
@@ -137,10 +144,10 @@ export function visit(options) {
   return exercise(options, get, "Render");
 }
 
-export async function visitCandidate({ ref, key, accounts, teams, revision, buyers=false, updates=false }) {
+export async function visitCandidate({ ref, key, accounts, teams, revision, profiles=false, buyers=false, updates=false }) {
   const { startCandidate } = await import("./local-api.mjs");
-  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true, buyers,updates};
-  const local = await startCandidate(ref, key, revision);
+  const options = {url:stageURL(ref), key, accounts, teams, revision, files:true, catchup:true, profiles,buyers,updates};
+  const local = await startCandidate(ref, key, revision, profiles);
   try {
     assert.match(local.base, /^http:\/\/127\.0\.0\.1:\d+$/);
     const read = readerFor(local.base);
@@ -165,6 +172,7 @@ async function exercise({
   files = false,
   expiry = false,
   sdk = false,
+  profiles = false,
   buyers = false,
   updates = false,
   revision,
@@ -172,7 +180,7 @@ async function exercise({
   assert.equal(url, staging);
   assert.equal(accounts.length, 3);
   const verify = async () =>
-    assert.equal(await verifyTarget({ url, key, revision, files }), true);
+    assert.equal(await verifyTarget({ url, key, revision, files, profiles }), true);
   if (expiry) {
     assert.ok(files && catchup);
     await verify();
@@ -236,6 +244,7 @@ async function exercise({
     const headers = { Authorization: "Bearer " + session.access_token };
     const request = async (t, path, status = 200, body = rpc) => {
       const h = { ...headers };
+      if(path.startsWith('/api/')) h['X-SiteFinder-Revision']=revision;
       if (t !== null) h["X-SiteFinder-Workspace"] = teams[t];
       const mcp = path === "/mcp";
       if (mcp)
@@ -247,6 +256,7 @@ async function exercise({
         headers: h,
         ...(mcp ? { method: "POST", body } : {}),
       });
+      if(path.startsWith('/api/'))assert.equal(response.headers.get('x-sitefinder-revision'),revision);
       assert.ok([status].flat().includes(response.status));
       if (status !== 200) {
         assert.doesNotMatch(
@@ -353,6 +363,8 @@ async function exercise({
       const feed = await request(t, "/api/projects");
       assert.equal(feed.workspace, teams[t]);
       assert.equal(feed.role, i === 2 ? "viewer" : "admin");
+      const access = await request(t, "/api/workspace/access");
+      const profile=checkProfile(feed,access,t,profiles);
       if (buyers) {
         if (candidateBase) await agentConversation(candidateBase,session.access_token,teams[t],t,feed.role,undefined,revision);
         await checkBuyerSearch(t, feed, request,revision);
@@ -367,12 +379,12 @@ async function exercise({
         assert.equal(receipt.added, changed ? 0 : 1);
         assert.equal(receipt.changed, changed ? 1 : 0);
         assert.equal(receipt.importedAt, changed ? feed.projects[0].LastChangedAt : feed.projects[0].FirstSeenAt);
-        const access = await request(t, "/api/workspace/access");
         assert.equal(access.capturedAt, receipt.capturedAt);
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const identity = await request(t, "/mcp", 200, identityRpc);
         assert.deepEqual(JSON.parse(identity.result.content[0].text), {
           workspace_id:teams[t], role:feed.role, staging_revision:revision,
+          ...(profile && {workspace_morning:profile.morning,workspace_focus:profile.focus}),
           workspace_name:t ? "Birch Roofing (synthetic)" : "Alder Finishes (synthetic)",
         });
         for(const wrong of [briefRpc(1-t),taskRpc(1-t)]) {
@@ -473,9 +485,7 @@ async function exercise({
         assert.match(preparation.team_questions[0],t ? /different bidder/ : /another tender round/);
         assert.doesNotMatch(preparation.team_questions.join(' '),/Alder|Birch|Fenbrook|Hillmere|@/);
         assert.equal(preparation.checks.some(reason=>reason.includes('bidder')),t===1);
-        assert.deepEqual(context.results, [brief.buyer_checks.examples[0],
-          {matched:false,site_id:"999999"},brief.buyer_checks.examples[0]]
-          .map(row => ({matched:true,...row})));
+        checkTaskRows(feed,brief,context);
         assert.equal(context.results[0].priced_for, t ? "Hillmere Projects" : null);
         assert.equal(context.results[0].awarded_to, t ? "Fenbrook Build" : null);
         const query = JSON.parse(rpc);
@@ -665,7 +675,7 @@ async function exercise({
         assert.ok(!candidateBase && catchup && files && !buyers && !updates && target==="Render");
         for(const t of i===2?[0,1]:[i]){
           await verify();
-          await stagingConversation(actor.current.access_token,teams[t],t,i===2?"viewer":"admin",revision);
+          await stagingConversation(actor.current.access_token,teams[t],t,i===2?"viewer":"admin",revision,profiles);
         }
       } else await probe(i, actor.current, true);
     } finally {

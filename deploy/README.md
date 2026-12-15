@@ -8,6 +8,24 @@ First deployment 13 December 2026, 00:53 UTC. Free Frankfurt service,
 manual deploy, not managed by Blueprint. **Do not create another service.**
 Read the health revision, not the latest branch tip, to identify the release.
 
+## Fictional team profiles
+
+This candidate leaves profiles off by default. A separately approved
+staging change can select `SITEFINDER_STAGING_PROFILES=synthetic-v1`.
+The launcher rejects other values, ignores ambient shortlist configuration
+and loads [two fixed examples](staging-profiles.mjs). Alder starts with
+tasks and uses an external CRM workflow. Birch starts with discovery and
+works without a CRM or mailbox. Neither connects a provider.
+
+Check the revision and the optional `stagingProfiles` version in
+`/workspace/config`. Criteria are available only after workspace selection.
+Use the [profile verification steps](../scripts/security/hosted/README.md#fictional-team-verification)
+for the chosen version. To return to the default, remove the setting in
+an approved configuration change and verify its absence after redeployment.
+Changing the setting or deploying a previous build requires release approval.
+
+## Earlier deployments
+
 13 December 2026, verified at 12:13 UTC: [manual deploy](https://dashboard.render.com/web/srv-dceuool6e07s73aue8a0/deploys/dep-dcf8da6tlv9c73cntk60)
 of ace4abb8d8a14a01f69dbf44ccef3f3518399dc6. Both admins and both viewer
 selections passed the signed-in walkthrough. Workspace history, catch-up

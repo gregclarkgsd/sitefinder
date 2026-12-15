@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
+import {matchesProfileMode} from './profile-checks.mjs';
 import {base as renderOrigin,verifyTarget} from './render.mjs';
 
-export async function duringOutage({url,base:local,viewer,removedIndex,exercise,mark,checkRevision,key,viewerToken}) {
+export async function duringOutage({url,base:local,viewer,removedIndex,exercise,mark,checkRevision,profiles=false,key,viewerToken}) {
   assert.match(local,/^http:\/\/127\.0\.0\.1:\d+$/);
   const base=checkRevision?renderOrigin:local;
-  const pin=async()=>assert.equal(await verifyTarget({url,key,revision:checkRevision,files:true}),true);
+  const pin=async()=>assert.equal(await verifyTarget({url,key,revision:checkRevision,files:true,profiles}),true);
   if(checkRevision)await pin();
   mark('viewer browser startup');
   const {chromium}=createRequire(import.meta.url)('playwright');
@@ -71,7 +72,7 @@ export async function duringOutage({url,base:local,viewer,removedIndex,exercise,
       if(checkRevision && origin===base && get && pathname==='/workspace/config'){
         return route.fetch({maxRedirects:0}).then(async response=>{
           const c=await response.json();
-          if(!response.ok() || c.url!==url || c.key!==key || c.stagingRevision!==checkRevision ||
+          if(!response.ok() || !matchesProfileMode(c,profiles) || c.url!==url || c.key!==key || c.stagingRevision!==checkRevision ||
               !c.stagingCatchup || !c.syntheticFile || c.temporaryConnections!==false)return route.abort();
           return route.fulfill({response});
         }).catch(()=>route.abort());

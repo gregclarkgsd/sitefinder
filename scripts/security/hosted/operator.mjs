@@ -3,6 +3,7 @@ import {execFileSync,fork} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
 import {stageURL} from './prepare.mjs';
+import {profileArgs} from './profile-checks.mjs';
 import {fileBarrier} from './file-barrier.mjs';
 const ref='ezkqrrufvstfvbtrdjao';
 const url=stageURL(ref);
@@ -13,29 +14,30 @@ const cli=(...args)=>JSON.parse(execFileSync('supabase',['projects',...args,'-o'
 const insist=ok=>{if(!ok) throw Error('Unexpected staging state')};
 let step='preflight';
 async function launch(mode){
-  const history=process.argv[3]==='--history';
-  const direction=process.argv[3];
+  const {argv,profiles}=profileArgs(process.argv);
+  const history=argv[3]==='--history';
+  const direction=argv[3];
   const check=mode==='check' && ['--reconnect','--reconnect-birch'].includes(direction);
-  const reconnect=check && [4,5].includes(process.argv.length);
+  const reconnect=check && [4,5].includes(argv.length);
   const removedIndex=reconnect && direction==='--reconnect-birch' ? 1 : 0;
-  const deployedCheck=reconnect && process.argv.length===5;
-  const checkRevision=deployedCheck?process.argv[4]:undefined;
+  const deployedCheck=reconnect && argv.length===5;
+  const checkRevision=deployedCheck?argv[4]:undefined;
   if(deployedCheck)insist(/^[a-f0-9]{40}$/.test(checkRevision));
   const viewer=mode==='viewer';
   const browserOnRender=mode==='render-ui';
   const pairing=mode==='pairing-fixture';
-  const cleanup=mode==='recover-browser' && process.argv.length===4 && roles.slice(0,3).includes(direction);
-  const candidateBuyers=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--shared-buyers';
-  const candidateUpdates=mode==='candidate' && process.argv.length===5 && process.argv[4]==='--updates';
+  const cleanup=mode==='recover-browser' && argv.length===4 && roles.slice(0,3).includes(direction);
+  const candidateBuyers=mode==='candidate' && argv.length===5 && argv[4]==='--shared-buyers';
+  const candidateUpdates=mode==='candidate' && argv.length===5 && argv[4]==='--updates';
   const candidate=mode==='candidate';
   if(candidate){
     const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-    insist((process.argv.length===4 || candidateBuyers || candidateUpdates) && /^[a-f0-9]{40}$/.test(direction));
+    insist((argv.length===4 || candidateBuyers || candidateUpdates) && /^[a-f0-9]{40}$/.test(direction));
     insist(git('rev-parse','HEAD')===direction && !git('status','--porcelain','-uall'));
   }
   const rendered=mode==='render' || viewer || browserOnRender;
-  const revision=rendered && process.argv[3];
-  const flags=process.argv.slice(4);
+  const revision=rendered && argv[3];
+  const flags=argv.slice(4);
   const requireCatchup=flags.includes('--catchup');
   const files=flags.includes('--files');
   const expiry=flags.includes('--expiry');
@@ -48,7 +50,7 @@ async function launch(mode){
     flags.length===Number(requireCatchup)+Number(files)+Number(expiry)+Number(buyers)+Number(updates))
     || (viewer && files && flags.length===1);
   insist(rendered ? validFlags && /^[a-f0-9]{40}$/.test(revision) :
-    process.argv.length===3 || cleanup || candidate || reconnect || (mode==='workspace' && history && process.argv.length===4));
+    argv.length===3 || cleanup || candidate || reconnect || (mode==='workspace' && history && argv.length===4));
   insist(cleanup || ['prepare','check','browser','workspace','render','render-ui','viewer','pairing-fixture','candidate'].includes(mode));
   const useBrowser=mode==='workspace' || browserOnRender || reconnect || candidateBuyers || candidateUpdates;
   if(useBrowser || pairing){
@@ -126,13 +128,13 @@ async function launch(mode){
   if(deployedCheck){
     step='Render isolation target';
     const {verifyTarget}=await import('./render.mjs');
-    insist(await verifyTarget({url,key,revision:checkRevision,files:true}));
+    insist(await verifyTarget({url,key,revision:checkRevision,files:true,profiles}));
   }
   let deployed,catchup=false;
   if(rendered){
     step='Render revision and configuration';
     deployed=await import('./render.mjs');
-    catchup=await deployed.verifyTarget({url,key,revision,files});
+    catchup=await deployed.verifyTarget({url,key,revision,files,profiles});
     if(requireCatchup)insist(catchup);
     if(viewer){
       step='private viewer setup';
@@ -153,7 +155,7 @@ async function launch(mode){
   }
   if(rendered){
     step='Render walkthrough';
-    await deployed.visit({url,key,accounts,teams,catchup,files,expiry,revision,buyers,updates,sdk});
+    await deployed.visit({url,key,accounts,teams,catchup,files,profiles,expiry,revision,buyers,updates,sdk});
     if(!browserOnRender) return;
   }
   step='isolated verifier';
@@ -190,8 +192,8 @@ async function launch(mode){
     if(barrier)await barrier(reply,send);
     else send(reply);
   });
-  const input=candidate ? {ref,key,accounts,teams,revision:direction,buyers:candidateBuyers,updates:candidateUpdates} :
-    {ref,key,accounts,history,catchup,files,buyers,updates,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
+  const input=candidate ? {ref,key,accounts,teams,profiles,revision:direction,buyers:candidateBuyers,updates:candidateUpdates} :
+    {ref,key,accounts,history,catchup,files,profiles,buyers,updates,reconnect,removedIndex,checkRevision,renderRevision:browserOnRender?revision:undefined};
   child.stdin.end(JSON.stringify(input)+'\n');
   child.on('exit',code=>{process.exitCode=code??1});
 }

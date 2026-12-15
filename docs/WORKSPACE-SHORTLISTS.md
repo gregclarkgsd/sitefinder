@@ -68,7 +68,9 @@ Use up to eight distinct names per team and ten distinct rules per view.
 Every member of that workspace, including viewers, can read the criteria.
 Use only agreed team-visible source values. Never insert personal data,
 tokens or customer correspondence. Invalid profiles stop startup. This is
-operator-managed configuration. The staging launcher does not enable it.
+operator-managed configuration. The staging launcher ignores this input.
+Its separate, optional [fictional team profiles](../deploy/README.md#fictional-team-profiles)
+contain only reviewed examples for Alder and Birch.
 No hosting change, database migration or user settings write is included.
 
 ## Morning brief

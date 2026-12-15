@@ -4,6 +4,27 @@ From the repository root, Node 22. No project link, production snapshot,
 provider connection, invitations, scheduled work or website deployment.
 Never run the hosted steps in CI or against a project with real users.
 
+## Fictional team verification
+
+For a local rehearsal, build the standard workspace first. With the
+existing local Docker images, run `node scripts/security/hosted/local-expiry.mjs --staging-profiles`
+to exercise the launcher, API and agent client with profiles off and on.
+Use `--staging-browser` instead for the four signed-in browser selections
+with profiles on. The latter needs Playwright and a local Chromium browser.
+These modes use disposable authentication, local database fixtures and
+simulated file bytes. The revision is a placeholder. Neither verifies a
+hosted deployment or natural expiry.
+
+Only with separate approval for the specific hosted operation, append
+`--profiles` last to its existing operator arguments when expecting
+`synthetic-v1`. Supported operations include a pinned candidate, combined
+Render UI walkthrough with catch-up and files, Render SDK with both flags,
+viewer setup with files and revision-pinned reconnect checks. A candidate
+still uses hosted accounts. This option selects the fixed profiles for a
+local candidate or checks the expected mode on Render. It cannot configure
+Render. Omit the option for default settings. Use the corresponding
+revision's verifier when restoring an earlier release.
+
 **14 December, 00:02 UTC.** Synthetic staging only:
 [synthetic_finite_worker_dates](finite-worker-dates.sql), version
 20261214000223 applied and validated. Do not replay. Both existing workers
