@@ -379,7 +379,7 @@ async function enrichedMarkers() {
 async function registerReceipt(workspace) {
   const receipt=await lastImport(workspace);
   if (receipt && (personalReviews || stagingCatchup) && ['admin','member'].includes(workspace.role))
-    receipt.reviewedThrough=await reviewedThrough(workspace);
+    receipt.reviewedThrough=await reviewedThrough(workspace,receipt.importedAt);
   return receipt;
 }
 

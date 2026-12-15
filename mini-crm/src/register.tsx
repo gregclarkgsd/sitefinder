@@ -62,6 +62,7 @@ import {
   quoteAwardLabels,
   quoteTiming,
   siteCheckNeeded,
+  validReviewPoint,
   newDiscovery,
   needsImportCheck,
   projectSearchText,
@@ -998,7 +999,7 @@ function Board({
   const packageOrder = filters.sorting?.some(rule => rule.id === "award" || rule.id === "packageStart");
   const filtersPaused = Boolean((comparison || tradeStart || awardFilter || packageOrder) && (!hasPackages || !packages));
   const checksPaused = filtersPaused || Boolean(companyChecks && !hasPackages);
-  const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
+  const canCompare = validReviewPoint(cutoff,today) && !coverage.missingDiscovery;
   const canCheckChanges = canCompare && !coverage.missingChanges;
   const changeDatesReady = !coverage.missingDiscovery && !coverage.missingChanges;
   const reviewUnavailable = datedUpdates ? invalidWindow || !changeDatesReady : updates ? !canCheckChanges :

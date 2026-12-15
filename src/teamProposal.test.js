@@ -75,7 +75,7 @@ function fixture(empty=false) {
   const version=settingsVersion(origin,id,entry);
   const capture='2026-12-12T00:00:00Z', cutoff='2026-12-10T00:00:00Z';
   const feed={workspace:id,role:'admin',projects,shortlistProfile:entry,settingsVersion:version,
-    lastImport:{capturedAt:capture,reviewedThrough:cutoff}};
+    lastImport:{capturedAt:capture,importedAt:capture,reviewedThrough:cutoff}};
   const controller=new AbortController();
   const args={current,draft,id,projects,version,capture,cutoff,today:londonDay(Date.now()),signal:controller.signal,
     read:async (team,route,signal)=>{
@@ -141,7 +141,7 @@ test('invalid criteria, unchanged settings in a different key order and extra fi
 test('no proposal survives changed access, scope, settings, register, review or day',async()=>{
   for(const changed of [{role:'member'},{role:'viewer'},{workspace:'different'},{settingsVersion:'c'.repeat(64)},
     {settingsVersion:null},{stale:true},{projects:projects.slice(1)},{lastImport:null},
-    {lastImport:{capturedAt:fixture().args.capture,reviewedThrough:null}},
+    {lastImport:{capturedAt:fixture().args.capture,importedAt:fixture().args.capture,reviewedThrough:null}},
     {shortlistProfile:{workspace_id:id,views:[],morning}},{shortlistProfile:{workspace_id:'other',focus,morning}}]) {
     const {args,feed}=fixture();
     Object.assign(feed,changed);

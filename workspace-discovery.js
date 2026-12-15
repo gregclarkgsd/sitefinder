@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { needsImportCheck } from './src/projectInbox.js';
+import { needsImportCheck, validReviewPoint } from './src/projectInbox.js';
 import { sourceProjectType } from './src/teamFocus.js';
 import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter, updatedDuring, validPriorityScoring } from './src/projectInbox.js';
 
@@ -79,7 +79,7 @@ export function discoveryIssue({tracking_assignee,new_since,updated_since,contac
   if (new_since !== 'review' && !updated_since) return;
   if (updated_since && coverage.missingChanges)
     return 'Change dates are incomplete. Cannot confirm updates since review.';
-  if (!Number.isFinite(Date.parse(receipt?.reviewedThrough)))
+  if (!validReviewPoint(receipt?.reviewedThrough,today))
     return 'No personal review available in this workspace. Choose a date range.';
   if (coverage.missingDiscovery)
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';

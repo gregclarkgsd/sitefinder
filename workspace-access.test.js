@@ -4,9 +4,10 @@ import { buyerRole, buyerResearch, matchesContact, matchesPackage, matchesQuote,
 import test from 'node:test';
 import express from 'express';
 import {stableResearchTaskId} from './research-agent-ingest.js';
-import { workspaceMode, workspaceProjects, workspaceDetail } from './workspace-access.js';
+import { lastImport, reviewedThrough, workspaceMode, workspaceProjects, workspaceDetail } from './workspace-access.js';
 import { createSiteFinderClient, createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { openWorkspaceSession } from './mcp/workspace-session.js';
+import { loadProjectFeed } from './src/projectSession.js';
 import { taskProjectContext } from './mcp/bd-brief.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -319,6 +320,58 @@ test('site finish is a checked calendar quarter, not a package or review date', 
   for (const choice of ['unknown','2027-Q1']) assert.ok(!matchesSiteFinish({...site,SiteClosed:true},choice));
 });
 
+test('import and review receipts require real timestamps in database order, including microseconds',async t=>{
+  t.mock.method(Date,'now',()=>Date.parse('2026-03-02T12:00:00Z'));
+  const first='2026-03-01T00:00:00.123455Z';
+  const last='2026-03-01T00:00:00.123456Z';
+  const after='2026-03-01T00:00:00.123457Z';
+  const same='2026-03-01T01:00:00.123456+01:00';
+  for (const id of [a,b]) {
+    const batch={tenant_id:id,captured_at:first,imported_at:last,baseline:false,accepted:1,new_projects:1,changed_projects:0};
+    const review={tenant_id:id,user_id:userId,workspace_imports:{imported_at:first}};
+    const db={from:name=>({
+      select(){return this},eq(){return this},order(){return this},limit(){return this},
+      maybeSingle:async()=>({data:name==='workspace_imports'?batch:review}),
+    })};
+    const workspace={id,db,userId};
+    assert.equal((await lastImport(workspace)).importedAt,last);
+    for(const value of [first,same]){
+      review.workspace_imports.imported_at=value;
+      assert.equal(await reviewedThrough(workspace,last),value);
+    }
+    for(const value of [after,'2026-02-29T00:00:00Z','2026-02-28','2026-01-01T12:00:00','2025',true]){
+      batch.captured_at=value;
+      await assert.rejects(lastImport(workspace),/Invalid import/);
+      review.workspace_imports.imported_at=value;
+      await assert.rejects(reviewedThrough(workspace,last),/Invalid review/);
+    }
+    batch.captured_at='2026-02-28T23:59:59Z';
+    batch.imported_at='2026-02-29T01:00:00Z';
+    await assert.rejects(lastImport(workspace),/Invalid import/);
+  }
+});
+
+test('both clients reject a malformed import or review before showing the register',async t=>{
+  const stamp='2024-02-29T00:00:00.123456Z';
+  const later='2024-02-29T00:00:00.123457Z';
+  const receipt={capturedAt:stamp,importedAt:stamp,reviewedThrough:'2024-02-29T01:00:00.123456+01:00'};
+  const feed={workspace:a,projects:[],lastImport:receipt};
+  const reply=()=>Response.json(feed);
+  t.mock.method(globalThis,'fetch',async()=>reply());
+  const client=createSiteFinderClient('https://example.test','fictional',a);
+  for (const read of [client.listProjects,()=>loadProjectFeed(reply())]){
+    feed.lastImport=receipt;
+    assert.deepEqual((await read()).lastImport,receipt);
+    for (const patch of [{capturedAt:later},{reviewedThrough:later},{reviewedThrough:'2023-02-29T12:00:00Z'},
+      {importedAt:'2024-02-30T12:00:00Z'},{importedAt:undefined}]){
+      feed.lastImport={...receipt,...patch};
+      await assert.rejects(read(),/import or review/);
+    }
+    feed.lastImport=null;
+    assert.deepEqual((await read()).projects,[]);
+  }
+});
+
 test('the register and agent agree on checked contacts and closed sites in both workspaces', async t=>{
   for(const [id,person] of [[a,'Alder'],[b,'Birch']]){
     const stamp='2026-01-01T08:00:00Z';
@@ -385,6 +438,7 @@ test('the register and agent agree on checked contacts and closed sites in both 
     receipt=undefined;
     for(const [enabled,at,closed] of [
       [false,stamp,false],[true,null,false],[true,'invalid',false],
+      [true,'2026-02-29T08:00:00Z',false],[true,'2026-01-01T08:00:00',false],
       [true,'2999-01-01T00:00:00Z',false],[true,stamp,null],[true,stamp,true],
     ]){
       checks=enabled;

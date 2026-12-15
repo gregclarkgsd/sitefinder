@@ -183,6 +183,16 @@ export function compareStamp(a,b) {
   const delta=Date.parse(a)-Date.parse(b);
   return delta===0 ? tail(a)-tail(b) : delta;
 }
+// Database receipts identify a precise instant. A calendar day alone is
+// allowed only in local comparisons, never as proof of an import or review.
+export function validImportTimes({capturedAt,importedAt,reviewedThrough},now=Date.now()) {
+  return recordedAt(capturedAt,now) && recordedAt(importedAt,now) &&
+    compareStamp(capturedAt,importedAt)<=0 && (reviewedThrough==null ||
+      (recordedAt(reviewedThrough,now) && compareStamp(reviewedThrough,importedAt)<=0));
+}
+export function validReviewPoint(cutoff,today=londonDay(Date.now())) {
+  return (!!siteDate(cutoff) || recordedAt(cutoff,Date.now())) && londonDay(cutoff)<=today;
+}
 export function discoveredAfter(project, cutoff) {
   return newDiscovery(project) && !!cutoff && compareStamp(project.FirstSeenAt,cutoff)>0;
 }
@@ -568,7 +578,7 @@ export function priorityMatch(facts,priorities) {
 export function rankOpportunities(projects, priorities, period, cutoff, today) {
   const coverage = registerCoverage(projects);
   if (!validPriorityScoring(priorities) || coverage.missingDiscovery || coverage.missingHistory ||
-      (period === 'review' && !Number.isFinite(Date.parse(cutoff)))) return null;
+      (period === 'review' && !validReviewPoint(cutoff,today))) return null;
   if (priorities.some(rule => rule.trade || rule.main_contract_stage) &&
       projects.some(p => p.Package === undefined)) return null;
   const [start,end] = inboxRange({period},today);
@@ -707,9 +717,9 @@ export function missingSiteContact(project) {
   return project.SiteClosed !== true && !project.SiteContact?.name;
 }
 export function siteCheckNeeded(project) {
-  return project.SiteClosed !== true &&
-    (project.SiteClosed !== false || !londonDay(project.SiteDetailsCheckedAt) ||
-      Date.parse(project.SiteDetailsCheckedAt)>Date.now());
+  if (project.SiteClosed!==false) return project.SiteClosed!==true;
+  const stamp=project.SiteDetailsCheckedAt;
+  return siteDate(stamp) ? Date.parse(stamp)>Date.now() : !recordedAt(stamp,Date.now());
 }
 export function inboxRange({period,since,until}, today) {
   const ago = n => new Date(Date.parse(today)-n*86400000).toISOString().slice(0,10);

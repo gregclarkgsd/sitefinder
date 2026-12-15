@@ -1,4 +1,5 @@
 import { checkedSchedule } from './legacyFeed.js';
+import { validImportTimes } from './projectInbox.js';
 
 // Preview data is never a fallback for cloud records. Do not import old,
 // unscoped browser keys: they can contain private notes from a prior login.
@@ -32,6 +33,8 @@ export async function loadProjectFeed(response) {
   if (!response.ok) throw new Error('Unable to load projects. Check your access and retry.');
   const data=await response.json();
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
+  if (data.workspace!==undefined && data.lastImport!=null && !validImportTimes(data.lastImport))
+    throw new Error('Cannot verify the workspace import or review. Refresh the register.');
   return {projects:data.projects,stale:data.stale===true,
     ...(data.workspace===undefined && 'scheduleComparison' in data ? {scheduleComparison:checkedSchedule(data)} : {}),
     ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),

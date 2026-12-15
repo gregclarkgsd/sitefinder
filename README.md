@@ -314,6 +314,16 @@ hold, jobs with a named owner and projects outside your shortlist.
 Without a personal review it uses the last 30 UK calendar days. Opening
 either list leaves your review point and saved shortlist unchanged.
 
+If the register cannot verify the import or your personal review, refresh
+before comparing projects. The source capture and any saved review must
+be no later than the latest import. The register compares exact times
+including database microseconds. A missing review is normal for a new
+user. An invalid review cannot start a fresh 30-day window.
+
+If a site check has an invalid date, the workspace withholds the site
+contact and phone number. Check the site details again before using the
+listing for buyer research. Other projects remain available.
+
 In `get_bd_brief`, use `catch_up.arrivals` and `catch_up.changes`.
 Each provides a total and `search_projects` arguments for the same
 workspace and snapshot. A missing section or null count means unavailable.

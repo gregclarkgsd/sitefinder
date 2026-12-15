@@ -87,6 +87,21 @@ test('a short discovery period keeps the full personal backlog after a month awa
   assert.equal(read(cutoff).catch_up.arrivals.total,3);
 });
 
+test('a broken review cannot manufacture an empty shortlist or a trusted buyer',t=>{
+  t.mock.method(Date,'now',()=>Date.parse('2026-03-03T09:00:00Z'));
+  const project={Id:'42',SiteClosed:false,FirstSeenAt:'2026-03-02T08:00:00Z',SiteDetailsCheckedAt:'2026-03-02T09:00:00Z',
+    DiscoveredAfterBaseline:true,Contact:{group:'none',label:'No contact logged'},SiteContact:{name:'Test',role:'Buyer'}};
+  const today='2026-03-03';
+  for(const value of ['2026-02-29T00:00:00Z','2026-02-31','2026-03-03T09:00:01Z','2026-03-02T09:00:00','2026']){
+    const damaged={...project,SiteDetailsCheckedAt:value};
+    assert.equal(inbox.buyerResearch(damaged),null);
+    assert.equal(inbox.matchesContact(damaged,'new_uncontacted'),false);
+    assert.equal(rankOpportunities([project],[],'review',value,today),null);
+    assert.throws(()=>bdBrief({projects:[project],lastImport:{reviewedThrough:value}},{limit:1}),/review/i);
+  }
+  assert.equal(rankOpportunities([project],[],'review','2026-02-28',today).length,1);
+});
+
 test('changed sites use UK calendar boundaries across the spring clock change without a review',t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-03-29T23:05:00Z')});
   const projects=['2026-03-22T23:59:59Z','2026-03-23T00:00:00Z','2026-03-29T22:59:59Z',
@@ -1136,6 +1151,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(reviewWrites.splice(0),expected===204?[{tenant_id:id,captured_at:now}]:[]);
     };
     await markReview(409,cutoff);
+    for (reviewed of ['2026-02-29T00:00:00Z','2026-07-03T09:00:00.000001Z']) {
+      await api({new_since:'review'},502);
+      await markReview(502);
+      assert.ok((await httpBrief(id,200)).isError);
+      assert.deepEqual(forwarded.splice(0),[id]);
+    }
+    reviewed=cutoff;
     missingDate=true;
     await markReview(422);
     const discoveryGaps=await api({import_check:'discovery'});

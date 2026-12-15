@@ -1,7 +1,7 @@
 import {
   checkedConversationReference, contractorId, dailyReviewRows, matchesQuote,
   compareQuotes, portfolioActivity, registerCoverage, discoveredAfter, inboxRange,
-  londonDay, newDiscovery, recordedAt, siteDate, updatedAfter, updatedDuring,
+  londonDay, newDiscovery, validReviewPoint, siteDate, updatedAfter, updatedDuring,
 } from './projectInbox.js';
 
 // This names the team's intended task source. It says nothing about today's
@@ -12,8 +12,7 @@ export const morningSections = ['tasks', 'tenders', 'discovery'];
 // shorter window. Keep unavailable dates distinct from an empty result.
 export function registerCatchUp(projects,today,cutoff,coverage=registerCoverage(projects)) {
   if (coverage.missingDiscovery || !siteDate(today)) return null;
-  if (cutoff!=null && (!siteDate(cutoff) && !recordedAt(cutoff,Date.now()) ||
-      londonDay(cutoff)>today)) return null;
+  if (cutoff!=null && !validReviewPoint(cutoff,today)) return null;
   const period=cutoff ? 'review' : '30';
   const [from]=inboxRange({period},today);
   let arrivals=0, changes=0;

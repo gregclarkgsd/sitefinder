@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { contractorNameKey, workspaceSitePattern } from './src/projectInbox.js';
+import { compareStamp, contractorNameKey, recordedAt, validImportTimes, workspaceSitePattern } from './src/projectInbox.js';
 import { sourceMarkerFacts } from './workspace-discovery.js';
 import { ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 
@@ -66,8 +66,7 @@ export async function lastImport({db,id}) {
     .eq('tenant_id',id).order('captured_at',{ascending:false}).limit(1).maybeSingle();
   if (error) throw Error('Cannot verify import');
   if (!r) return null;
-  const captured=Date.parse(r.captured_at), imported=Date.parse(r.imported_at);
-  if (r.tenant_id!==id || !(captured<=imported && imported<=Date.now()) ||
+  if (r.tenant_id!==id || !validImportTimes({capturedAt:r.captured_at,importedAt:r.imported_at}) ||
       typeof r.baseline!=='boolean' || r.accepted<1 ||
       ![r.accepted,r.new_projects,r.changed_projects].every(n=>Number.isSafeInteger(n)&&n>=0) ||
       r.new_projects+r.changed_projects>r.accepted) throw Error('Invalid import receipt');
@@ -77,7 +76,7 @@ export async function lastImport({db,id}) {
 
 // The source capture identifies the batch. FirstSeenAt is recorded by the
 // database during import, so compare it to the saved *import* time instead.
-export async function reviewedThrough({db,id,userId}) {
+export async function reviewedThrough({db,id,userId},importedAt) {
   const {data,error}=await db.from('workspace_register_reviews')
     .select('tenant_id,user_id,workspace_imports!inner(imported_at)')
     .eq('tenant_id',id).eq('user_id',userId)
@@ -85,7 +84,8 @@ export async function reviewedThrough({db,id,userId}) {
   if (error) throw Error('Review unavailable');
   if (!data) return null;
   const stamp=data.workspace_imports?.imported_at;
-  if (data.user_id!==userId || data.tenant_id!==id || !(Date.parse(stamp)<=Date.now()))
+  if (data.user_id!==userId || data.tenant_id!==id || !recordedAt(stamp,Date.now()) ||
+      !recordedAt(importedAt,Date.now()) || compareStamp(stamp,importedAt)>0)
     throw Error('Invalid review receipt');
   return stamp;
 }
@@ -103,23 +103,16 @@ function siteEvidence(row, includeChecks, detailClosed, receipt) {
   const stamp = row.detail_last_checked_at;
   if (typeof row.site_closed !== 'boolean' ||
       (detailClosed != null && detailClosed !== row.site_closed) ||
-      typeof stamp !== 'string' || !(Date.parse(stamp) <= Date.now()))
+      !recordedAt(stamp,Date.now()))
     return {SiteDetailsCheckedAt:null};
   // undefined: history without the import overlay. null: the overlay is
   // enabled but no successful import is known. A newer marker batch is
   // not a fresh check of retained details, nor proof a job has closed.
-  if (receipt === null || (receipt && beforeCapture(stamp, receipt.capturedAt)))
+  if (receipt === null || (receipt && !(compareStamp(stamp,receipt.capturedAt)>=0)))
     return {SiteDetailsCheckedAt:null, PreviousSiteCheckAt:stamp};
   return {SiteDetailsCheckedAt:stamp};
 }
 
-function beforeCapture(stamp, capture) {
-  const delta = Date.parse(stamp) - Date.parse(capture);
-  if (delta !== 0) return !(delta > 0);
-  // PostgreSQL timestamps carry microseconds; Date.parse drops the last three.
-  const tail = s => (s.match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6);
-  return tail(stamp) < tail(capture);
-}
 const numericFields = new Set(['Latitude','Longitude','ClientId','MainContractorId']);
 function published(record, fields) {
   const result = {};

@@ -1,6 +1,6 @@
 import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
-import { importChecks } from '../src/projectInbox.js';
+import { importChecks, validImportTimes } from '../src/projectInbox.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
 import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
@@ -150,6 +150,8 @@ export function createSiteFinderClient(
       if (stopped || (current!==null && (typeof current!=='string' || !/^[a-f0-9]{40}$/.test(current))) ||
           (revision!==undefined && revision!==current)) stop();
       revision=current;
+      if (pathname==='/api/projects' && data.lastImport!=null && !validImportTimes(data.lastImport))
+        throw Error('Cannot verify the workspace import or review. Refresh the register.');
     }
     return data;
   }
