@@ -37,7 +37,8 @@ function hold({ project: p, detail, today, pendingUpdate, focus }: Context) {
     p.Contact?.group !== "none" ||
     p.Contact.contacted ||
     p.Contact.last ||
-    p.Contact.next
+    p.Contact.next ||
+    p.Contact.additionalAction
   )
     return "First contact on hold.";
   const reason = assignmentHold(p) || packageHold(p);

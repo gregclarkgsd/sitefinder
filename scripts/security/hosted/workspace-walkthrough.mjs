@@ -17,6 +17,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
   const pipe=bridge(node,accounts,'--workspace');
   let phase='start',outage=false;
+  const reviewTime=Date.now();
   const pinned='a'.repeat(40);
   let switchMode='', badPin=false, switched=0;
   try{
@@ -79,6 +80,15 @@ export async function walkWorkspace(node,accounts,buyers=false){
           const feed=JSON.parse(result.body);
           for(const project of feed.projects)delete project.Contact;
           result.body=JSON.stringify(feed);
+        }
+        if(outage==='actions' && (path==='/api/projects' || path==='/api/projects/42') && result.status===200){
+          const resultData=JSON.parse(result.body);
+          for(const job of resultData.projects ?? [resultData])job.Contact={
+            group:'contacted',label:'Email sent',
+            next:{label:'Review follow-up',at:new Date(reviewTime-2*86400000).toISOString()},
+            additionalAction:{label:'Team action',at:new Date(reviewTime-86400000).toISOString()},
+          };
+          result.body=JSON.stringify(resultData);
         }
         if((outage==='older-job'||outage==='unknown-update') && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
@@ -665,6 +675,22 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await stage.inputValue(),'');
           assert.equal(await start.inputValue(),'');
           if(origin===app && !buyers){
+            mark('overlapping actions '+i+':'+t);
+            interrupt('actions');
+            await button('Refresh').click();
+            await button(names[t]).waitFor();
+            await p.getByRole('button',{name:/^Daily review/}).click();
+            await p.locator('tbody').getByText('Review follow-up').first().waitFor();
+            assert.equal(await p.locator('tbody tr').count(),1);
+            assert.match(await p.locator('tbody').innerText(),/Review follow-up.*Overdue.*Team action.*Overdue/s);
+            assert.equal(await button(names[1-t]).count(),0);
+            await button(names[t]).click();
+            await p.getByRole('dialog').getByText('Also scheduled',{exact:true}).waitFor();
+            assert.match(await p.getByRole('dialog').innerText(),/Next action.*Review follow-up.*Also scheduled.*Team action/is);
+            assert.equal(await button('Preview package enquiry').count(),0);
+            await p.keyboard.press('Escape');
+            await p.getByRole('button',{name:/^All projects/}).click();
+            console.log('PASS two internal actions, one project',i,t);
             mark('change window '+i+':'+t);
             interrupt('older-job');
             await button('Refresh').click();

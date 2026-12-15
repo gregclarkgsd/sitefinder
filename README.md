@@ -282,7 +282,21 @@ total, up to five examples by default (`limit`: 1–10) and arguments for
 `search_projects` to continue on the individual worklists. Lists overlap;
 never add the totals. Use **Daily review** in the register or `daily_review`
 in the brief for a distinct count of projects with dated actions or quotes
-due. One site can have both reasons. When the brief includes
+due. A project can have a quote review, a team deadline and an email
+follow-up review on the same row. The register and brief show the earliest
+eligible email review for that project. The earlier action is in
+`sitefinder_review` (`next_action` in search), with a second date in
+`additional_action` when both apply. Team deadlines take priority on a tie.
+Only the reasons due by the London day belong on today's list. A later
+date is still visible in the drawer.
+
+A confirmed reply on the same project and buyer address at or after a
+send cancels that email review even when recorded on a separate lead.
+An unrelated bidder's reply leaves the review in place. Conflicting
+project links and invalid tracking dates require review. These checks
+govern the internal list only. They never send mail or change a sequence.
+
+When the brief includes
 `daily_review.search_projects`, pass those arguments unchanged to
 `search_projects` with a `limit` and `offset`. Advance by the returned count
 and stop at the total. Keep the verified workspace, London day and

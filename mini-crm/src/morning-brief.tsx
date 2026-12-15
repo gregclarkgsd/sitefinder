@@ -229,7 +229,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
             onClick={()=>visit(period==="review" ? "Updated since my review" : "Updated projects",period)}>
             {period==="review" ? "Changed since review" : "Updated · "+periodLabel} · {summary.changes}</Button>}
           {summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
-          <span className="muted text-xs">Internal review only. A team action due with a quote appears once under Tenders.</span>
+          <span className="muted text-xs">Internal review only. When a quote is due, all checks for that project appear together under Tenders.</span>
         </div>
         {order?.map((key,index) => {
           const rows = key === "discovery" ? matches : summary.rows[key];

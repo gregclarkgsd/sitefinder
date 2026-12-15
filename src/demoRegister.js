@@ -128,7 +128,8 @@ export function demoRegister(id, role, now = Date.now()) {
     };
     if (i === 5 || i === 11) return {
       group: "contacted", label: "Email sent", last: sent(),
-      next: { at: date(0), label: "Review follow-up" },
+      next: { at: date(i===5 ? -1 : 0), label: "Review follow-up" },
+      additionalAction:{at:date(i===5 ? 0 : 3),label:"Team action"},
     };
     return { group: "none", label: "No contact logged" };
   }

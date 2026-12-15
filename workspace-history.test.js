@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachProjectHistory } from './workspace-history.js';
-import { taskProjectContext } from './mcp/bd-brief.js';
+import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { assignmentStatus, assignmentHold, matchesContact, registerCoverage, buyerResearch, packageHold, projectInbox, contactIndex } from './src/projectInbox.js';
 
 const past = '2025-01-01T12:00:00Z';
@@ -63,6 +63,83 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': an earlier email review keeps the team deadline on the same daily card',async()=>{
+    const sent={id:'first',status:'sent',recipient_email:address,gmail_message_id:'receipt',gmail_thread_id:'thread',
+      sent_at:past,follow_up_step:0,follow_up_enabled:true,next_follow_up_at:'2025-01-02T08:00:00.000001Z'};
+    for(const [at,labels] of [
+      ['2025-01-03T12:00:00Z',['Review follow-up','Team action']],
+      ['2025-01-02T08:00:00.000002Z',['Review follow-up','Team action']],
+      [sent.next_follow_up_at,['Team action','Review follow-up']],
+      ['2025-01-02T08:00:00.000000Z',['Team action','Review follow-up']],
+    ]){
+      const projects=await register(team,{leads:[sent],tracking:[{stage:'contacted',next_action_at:at}]});
+      const feed={projects,workspace:team};
+      const day=bdBrief(feed,{limit:5});
+      assert.equal(day.daily_review.total,1);
+      assert.equal(day.morning_counts.team_actions,1);
+      const [card]=day.daily_review.examples;
+      assert.deepEqual(card.reasons.map(r=>r.label),labels);
+      assert.equal(card.sitefinder_review.label,labels[0]);
+      assert.equal(card.additional_action.label,labels[1]);
+      assert.equal(taskProjectContext(feed,['42']).results[0].additional_action.at,card.additional_action.at);
+      assert.doesNotMatch(JSON.stringify(day),/buyer@example|receipt|thread-id/);
+    }
+  });
+
+  test(team+': a reply on a separate lead for the same buyer stops the email review only',async()=>{
+    const sent={id:'first',status:'sent',recipient_email:address,gmail_message_id:'receipt',gmail_thread_id:'thread',
+      sent_at:past,follow_up_step:0,follow_up_enabled:true,next_follow_up_at:'2025-01-02T08:00:00Z'};
+    const replyAt='2025-01-01T14:00:00Z';
+    const reply={channel:'email',direction:'inbound',status:'received',occurred_at:replyAt,
+      outreach_lead_id:'second',sender_email:' BUYER@example.test '};
+    const second={id:'second',recipient_email:address,status:'sent',sent_at:past,gmail_message_id:'separate'};
+    for(const input of [
+      {leads:[sent,second],calls:[reply]},
+      {leads:[sent,second],calls:[{...reply,sender_email:null}]},
+      {leads:[sent,{...second,status:'replied',last_reply_at:replyAt}]},
+      {leads:[sent,second],calls:[{...reply,occurred_at:past}]},
+    ]){
+      const [job]=await register(team,input);
+      assert.equal(job.Contact.last.label,'Reply received');
+      assert.equal(job.Contact.next,undefined);
+      const [assigned]=await register(team,{...input,tracking:[{stage:'contacted',next_action_at:future}]});
+      assert.deepEqual(assigned.Contact.next,{label:'Team action',at:future});
+      assert.equal(assigned.Contact.additionalAction,undefined);
+    }
+    for(const input of [
+      {leads:[sent,{...second,recipient_email:'rival@example.test'}],calls:[{...reply,sender_email:'rival@example.test'}]},
+      {leads:[sent,second],calls:[{...reply,occurred_at:'2025-01-01T11:59:59.999999Z'}]},
+    ]){
+      const [job]=await register(team,input);
+      assert.equal(job.Contact.next.label,'Review follow-up');
+    }
+  });
+
+  test(team+': a reply linked to another project flags both references',async()=>{
+    const leads=[{id:'first',recipient_email:'separate@example.test',status:'sent',gmail_message_id:'receipt',
+      gmail_thread_id:'thread',sent_at:past,follow_up_enabled:true,follow_up_step:0,next_follow_up_at:future}];
+    const calls=[{project_id:'43',channel:'email',direction:'inbound',status:'received',occurred_at:past,
+      outreach_lead_id:'first',sender_email:'separate@example.test'}];
+    const tracking=[{project_id:'43',stage:'contacted',next_action_at:future}];
+    const projects=await register(team,{leads,calls,tracking});
+    for(const job of projects){
+      assert.equal(job.Contact.referenceConflict,true);
+      assert.equal(job.Contact.label,'Check project reference');
+      assert.equal(job.Contact.next,undefined);
+      assert.equal(job.Contact.additionalAction,undefined);
+    }
+    assert.doesNotMatch(JSON.stringify(projects),/separate@example|receipt|thread/);
+  });
+
+  test(team+': incomplete team deadline cannot appear as an untouched job',async()=>{
+    for(const next_action_at of ['2026-02-29T00:00:00Z','2026','invalid']){
+      const [job]=await register(team,{tracking:[{stage:'new',next_action_at}]});
+      assert.equal(job.Contact.label,'Check history');
+      assert.equal(matchesContact(job,'new_uncontacted'),false);
+      assert.equal(job.Contact.next,undefined);
+    }
+  });
+
   test(team+': unresolved reply references never suggest another chase or another job',async()=>{
     const sent={id:'a',status:'sent',recipient_email:address,sent_at:past,gmail_message_id:'receipt',
       gmail_thread_id:'thread',next_follow_up_at:future,follow_up_enabled:true,follow_up_step:0};

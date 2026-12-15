@@ -32,6 +32,7 @@ import {
   buyerResearch,
   contractorId,
   dailyReview,
+  projectActions,
   discoveryTime,
   changeTime,
   latestChangeFirst,
@@ -338,18 +339,21 @@ export function ProjectGrid({
           }
           const event = row.original.Contact?.[key];
           if (key === "next" && event) {
-            const date = day(event.at);
-            const overdue = date && date < today;
-            const due = date === today;
-            return (
-              <div>
-                {event.label}
-                <small className={overdue ? "bad" : due ? "amber" : ""}>
-                  {overdue ? "Overdue · " : due ? "Today · " : ""}
-                  {displayDate(event.at)}
-                </small>
-              </div>
-            );
+            const actions=projectActions(row.original);
+            return actions.length ? actions.map(action=>{
+              const date = day(action.at);
+              const overdue = date && date < today;
+              const due = date === today;
+              return (
+                <div key={action.label}>
+                  {action.label}
+                  <small className={overdue ? "bad" : due ? "amber" : ""}>
+                    {overdue ? "Overdue · " : due ? "Today · " : ""}
+                    {displayDate(action.at)}
+                  </small>
+                </div>
+              );
+            }) : "—";
           }
           return event ? (
             <span title={event.label}>{displayDate(event.at)}</span>

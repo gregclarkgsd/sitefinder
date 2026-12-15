@@ -117,9 +117,14 @@ export function compareQuotes(a, b) {
 }
 
 // Team actions and follow-up reviews are internal work, not consent to send.
+export function projectActions(project) {
+  const record=project.Contact;
+  if (!record?.next || record.group==='review' || record.referenceConflict || missingContactHistory(project)) return [];
+  return record.additionalAction ? [record.next,record.additionalAction] : [record.next];
+}
 export function actionDueBy(project, day) {
   const record = project.Contact;
-  if (!record || record.group === 'review' || record.label === 'History unavailable') return false;
+  if (!record || record.group === 'review' || record.referenceConflict || record.label === 'History unavailable') return false;
   const value = record.next?.at;
   const due = siteDate(value) || londonDay(contactTime(value));
   return Boolean(due && due <= day);
@@ -134,12 +139,14 @@ export function earliestAction(a,b) {
 // reviewing internally. Never substitute a team action for a quote date.
 export function dailyReview(project, today) {
   if (missingContactHistory(project)) return null;
-  const {next, quoteReview} = project.Contact;
+  const {quoteReview} = project.Contact;
   const reasons = [];
   if (matchesQuote(project, 'due', today))
     reasons.push({label:'Quote review', day:londonDay(quoteReview.at)});
-  if (actionDueBy(project, today))
-    reasons.push({label:next.label, day:siteDate(next.at) || londonDay(next.at)});
+  for (const action of projectActions(project)) {
+    const day=siteDate(action.at) || londonDay(contactTime(action.at));
+    if (day && day<=today) reasons.push({label:action.label,day});
+  }
   if (!reasons.length) return null;
   reasons.sort((a,b) => a.day.localeCompare(b.day));
   return {day:reasons[0].day, reasons};
@@ -231,7 +238,8 @@ export function matchesContact(p, filter) {
   if (filter === 'queued') return record?.group === 'queued' || record?.queued === true;
   if (filter === 'review') return !record || record.group === 'review';
   if (filter === 'new_uncontacted') return newDiscovery(p) && !assignmentHold(p) && !packageHold(p) && record?.group === 'none' &&
-    !record.queued && !record.contacted && !record.last && !record.next && researchEligible(p);
+    record.label==='No contact logged' && !record.referenceConflict && !record.queued && !record.contacted &&
+    !record.last && !record.next && !record.additionalAction && researchEligible(p);
   return false;
 }
 
@@ -714,7 +722,7 @@ export function followUpForReview(lead, now) {
   return !unresolvedDispatch(lead) && !unresolvedReply(lead)
     && ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
     && lead.follow_up_enabled === true && [0,1].includes(lead.follow_up_step)
-    && present(lead.gmail_thread_id) && due > Date.parse(lead.sent_at)
+    && present(lead.gmail_thread_id) && Number.isFinite(due) && compareStamp(lead.next_follow_up_at,lead.sent_at)>0
     && (lead.status !== 'followup_due' || due <= now)
     && lead.last_reply_at == null && lead.last_bounce_at == null && lead.last_unsubscribe_at == null;
 }
@@ -727,7 +735,7 @@ export function needsHistoryReview(lead, now) {
       ((lead.status === 'followup_due' || lead.next_follow_up_at != null) && !followUpForReview(lead, now));
   }
   if (lead.status === 'replied') return !pairedSend(lead, now) || !recordedAt(lead.last_reply_at, now)
-    || Date.parse(lead.last_reply_at) < Date.parse(lead.sent_at);
+    || compareStamp(lead.last_reply_at,lead.sent_at)<0;
   return lead.sent_at != null || lead.gmail_message_id != null || lead.gmail_thread_id != null ||
     lead.last_reply_at != null || lead.next_follow_up_at != null;
 }
@@ -795,7 +803,9 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     checkSite:history[Id]?.checkSite,
     closed:SiteClosed===true || history[Id]?.site_closed===true,
     disposition:history[Id]?.outreach_disposition,
-    review:!!tracking[Id] && !['new','reviewing','contacted'].includes(tracking[Id].stage),
+    review:!!tracking[Id] && (!['new','reviewing','contacted'].includes(tracking[Id].stage) ||
+      (tracking[Id].next_action_at != null && !siteDate(tracking[Id].next_action_at) &&
+        !Number.isFinite(contactTime(tracking[Id].next_action_at)))),
   }]));
   for (const lead of leads) {
     const r=records.get(lead.project_id);

@@ -472,6 +472,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam, conflict;
   let changeReview=false, reviewed=cutoff, withAssignments=false;
   const reviewWrites=[];
+  let extraReviewTeam;
   let missingDate=false, empty=false;
   let badJoin=false, researchRoleChange=false, ambiguousDomain=false;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
@@ -577,6 +578,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
           assert.equal(q.get('select'),'tenant_id,id');
           return rows((conflict===flag || conflict==='local') && unresolvedTeam===tenant_id?[{id:'older'}]:[]);
         }
+        if(extraReviewTeam===tenant_id)return rows([{
+          id:'extra',project_id:'site44',recipient_email:'private-other@example.test',status:'sent',
+          sent_at:'2026-06-30T09:00:00Z',gmail_message_id:'private-message',gmail_thread_id:'private-thread',
+          follow_up_enabled:true,follow_up_step:0,next_follow_up_at:'2026-07-02T11:00:00Z',
+        }]);
         if(unresolvedTeam)return rows([{
           id:'older',project_id:conflict==='local'?'site42':'inactive',recipient_email:'Buyer@example.test',status:'sent',
           sent_at:'2026-06-01T12:00:00Z',gmail_message_id:'private-receipt',
@@ -1105,6 +1111,27 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     }
     const first=JSON.parse((await search({action_due_by:'2026-07-03',limit:1})).content[0].text);
     assert.equal(first.projects[0].site_id,'45');
+    extraReviewTeam=id;
+    const overlap=await brief({limit:5});
+    const entry=overlap.daily_review.examples.find(p=>p.site_id==='44');
+    assert.equal(overlap.daily_review.total,2);
+    assert.deepEqual(entry.reasons,[
+      {day:'2026-07-02',label:'Review follow-up'},{day:'2026-07-03',label:'Team action'},
+    ]);
+    const joint=(await api({daily_review:'2026-07-03'})).projects.find(p=>p.Id==='site44');
+    assert.deepEqual(joint.DailyReview,{day:entry.day,reasons:entry.reasons});
+    assert.deepEqual(joint.Contact.additionalAction,{label:'Team action',at:'2026-07-03T22:59:59Z'});
+    const extraPage=await search({...overlap.daily_review.search_projects,offset:1,limit:1});
+    assert.ok(!extraPage.isError,extraPage.content[0].text);
+    const extra=JSON.parse(extraPage.content[0].text).projects[0];
+    assert.equal(extra.site_id,'44');
+    assert.deepEqual(extra.next_action,entry.sitefinder_review);
+    assert.deepEqual(extra.additional_action,entry.additional_action);
+    assert.deepEqual(extra.additional_action,joint.Contact.additionalAction);
+    assert.deepEqual(extra.daily_review,joint.DailyReview);
+    assert.doesNotMatch(extraPage.content[0].text,/private-other|private-thread|private-message/);
+    assert.ok((await search({...daily,offset:1,limit:1})).isError);
+    extraReviewTeam=undefined;
     withTasks=false;
     const stale=await search({...daily,offset:1,limit:1});
     assert.ok(stale.isError);

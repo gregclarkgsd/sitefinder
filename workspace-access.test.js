@@ -441,6 +441,8 @@ test('package evidence requires the selected tenant and project; never trust CCS
   assert.ok(!matchesPackage(result,'tender'));
   const project={FirstSeenAt:'2026-01-01',DiscoveredAfterBaseline:true,SiteClosed:false,
     SiteDetailsCheckedAt:'2026-01-01',Contact:{group:'none'}};
+  assert.ok(!matchesContact(project,'new_uncontacted'));
+  project.Contact.label='No contact logged';
   assert.ok(matchesContact(project,'new_uncontacted'));
   assert.ok(!matchesContact({...project,...result},'new_uncontacted'));
 });

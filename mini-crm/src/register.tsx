@@ -44,6 +44,7 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   actionDueBy,
+  projectActions,
   assignmentLabels,
   assignmentStatus,
   dailyReview,
@@ -1030,6 +1031,9 @@ function Board({
   const filtered = buyers ? buyerLists[buyerFilter]
     : view === "Quotes to review" && quoteFilter ? quoteLists[quoteFilter]
     : worklists.get(contactFilter) ?? selection;
+  const actionDates = view === "Due or overdue"
+    ? filtered.flatMap(projectActions).map(action => day(action.at))
+    : [];
   return (
     <>
       <Sidebar>
@@ -1682,7 +1686,7 @@ function Board({
                 </>
               ) : view === "Daily review" ? (
                 <p className="my-3 text-sm muted">
-                  One row per project with a team action or quote review due.
+                  One row per project with a team action, follow-up or quote review due.
                   Internal checks only. Check ownership, holds and agreed callbacks
                   in your team records before contacting anyone.
                 </p>
@@ -1691,26 +1695,17 @@ function Board({
                   hasHydrated
                   stats={[
                     {
-                      label: "Overdue",
+                      label: "Overdue actions",
                       icon: CalendarClock,
                       value: hasContacts
-                        ? String(
-                            filtered.filter(
-                              (p) =>
-                                (day(p.Contact?.next?.at) ?? today) < today,
-                            ).length,
-                          )
+                        ? String(actionDates.filter(date => date && date < today).length)
                         : "—",
                     },
                     {
-                      label: "Due today",
+                      label: "Actions due today",
                       icon: CalendarCheck,
                       value: hasContacts
-                        ? String(
-                            filtered.filter(
-                              (p) => day(p.Contact?.next?.at) === today,
-                            ).length,
-                          )
+                        ? String(actionDates.filter(date => date === today).length)
                         : "—",
                     },
                     {

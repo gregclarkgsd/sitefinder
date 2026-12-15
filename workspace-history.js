@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { contactIndex, followUpForReview, pairedSend, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
+import { compareStamp, contactIndex, followUpForReview, pairedSend, recordedAt, siteCheckNeeded } from "./src/projectInbox.js";
 
 // This comparison can only veto a match. Keep exact IDs for every lookup.
 // A previous site can be inactive, or the only evidence may be a child row.
@@ -82,10 +82,10 @@ export async function attachProjectHistory({ db, id, userId }, projects, { synth
     ),
     rows("outreach_suppressions", "id,email"),
   ]);
+  const byId = new Map(leads.map(lead => [lead.id,lead]));
   if (leads.length) {
     // Only read the presence of provider evidence, never its contents.
     // The original synthetic staging overlay lacks these columns and table.
-    const byId = new Map(leads.map(lead => [lead.id, lead]));
     async function flags(predicate) {
       try {
         return await rows("outreach_leads", "id", "id", predicate);
@@ -130,8 +130,17 @@ export async function attachProjectHistory({ db, id, userId }, projects, { synth
     suppressions,
     ready: true,
   }, now);
-  const activity = projectActivity({ tracking:Object.values(stages), leads, communications }, now);
+  const activity = projectActivity({ tracking:Object.values(stages), leads, communications }, now, byId);
   const disputed = disputedReferences(sites, tracking, leads, communications);
+  // A communication pointing to a lead on a different job cannot establish
+  // which job owns the conversation. Pause both until the link is corrected.
+  for (const row of communications) {
+    const linked=byId.get(row.outreach_lead_id);
+    if (linked && linked.project_id!==row.project_id) {
+      disputed.add(row.project_id);
+      disputed.add(linked.project_id);
+    }
+  }
   for (const project of projects) {
     let status = contacts.get(project.Id);
     if (disputed.has(project.Id)) {
@@ -174,30 +183,36 @@ export async function attachProjectHistory({ db, id, userId }, projects, { synth
         : {}),
       last: record?.last,
       next: status.group === "review" ? undefined : record?.next,
+      ...(status.group !== "review" && record?.additionalAction ? {additionalAction:record.additionalAction} : {}),
     };
   }
 }
 
 // Only return timestamps and fixed labels. Never put subjects, addresses,
 // internal action text, provider keys or thread identifiers in the feed.
-export function projectActivity({ tracking, leads, communications }, now = Date.now()) {
+export function projectActivity({ tracking, leads, communications }, now = Date.now(),
+    byLead = new Map(leads.map(lead=>[lead.id,lead]))) {
   const records = new Map();
-  const replied = new Set();
+  // An address can veto a second chase on this job. Never export it,
+  // transfer a reply to a different bidder or infer an award from it.
+  const replied = new Set(), unlinked = new Set(), byRecipient = new Map();
+  const address = value => typeof value==='string' ? value.trim().toLowerCase() : '';
+  function noteReply(id,value,at) {
+    const key=address(value);
+    if (!key || !recordedAt(at,now)) return;
+    if (!byRecipient.has(id)) byRecipient.set(id,new Map());
+    const recipients=byRecipient.get(id);
+    if (!recipients.has(key) || compareStamp(at,recipients.get(key))>0) recipients.set(key,at);
+  }
   const record = (id) => {
     if (!records.has(id)) records.set(id, {});
     return records.get(id);
   };
   function event(id, at, label) {
     if (!recordedAt(at, now)) return;
-    const time = Date.parse(at);
     const r = record(id);
-    if (!r.last || time > Date.parse(r.last.at)) r.last = { at, label };
-  }
-  function due(id, at, label) {
-    if (!Number.isFinite(Date.parse(at))) return;
-    const r = record(id);
-    if (!r.next || Date.parse(at) < Date.parse(r.next.at))
-      r.next = { at, label };
+    const order=r.last && compareStamp(at,r.last.at);
+    if (!r.last || order>0 || (order===0 && label==='Reply received')) r.last = { at, label };
   }
   for (const c of communications) {
     if (c.channel === "phone" && c.status === "logged")
@@ -209,24 +224,47 @@ export function projectActivity({ tracking, leads, communications }, now = Date.
       c.direction === "inbound" &&
       ["received", "replied"].includes(c.status)
     ) {
-      replied.add(c.outreach_lead_id || c.project_id);
+      const linked=byLead.get(c.outreach_lead_id);
+      if (!c.outreach_lead_id || !linked || linked.project_id!==c.project_id)
+        unlinked.add(c.project_id);
+      if (c.outreach_lead_id) replied.add(c.outreach_lead_id);
+      if (linked?.project_id===c.project_id) noteReply(c.project_id,linked.recipient_email,c.occurred_at);
+      noteReply(c.project_id,c.sender_email,c.occurred_at);
       event(c.project_id, c.occurred_at, "Reply received");
     }
   }
   for (const lead of leads) {
     if (pairedSend(lead, now)) event(lead.project_id, lead.sent_at, "Email sent");
     event(lead.project_id, lead.last_reply_at, "Reply received");
+    noteReply(lead.project_id,lead.recipient_email,lead.last_reply_at);
   }
-  for (const row of tracking)
-    due(row.project_id, row.next_action_at, "Team action");
+  // A team deadline and the earliest applicable email review can coexist.
+  // Keep the two dates distinct even when they fall on the same day.
+  for (const row of tracking) {
+    if (Number.isFinite(Date.parse(row.next_action_at)))
+      record(row.project_id).next = {at:row.next_action_at,label:"Team action"};
+  }
+  const followUps=new Map();
   for (const lead of leads) {
+    const reply=byRecipient.get(lead.project_id)?.get(address(lead.recipient_email));
     if (
       followUpForReview(lead, now) &&
       !replied.has(lead.id) &&
-      !replied.has(lead.project_id)
+      !unlinked.has(lead.project_id) &&
+      (!reply || compareStamp(reply,lead.sent_at)<0)
     ) {
-      due(lead.project_id, lead.next_follow_up_at, "Review follow-up");
+      const previous=followUps.get(lead.project_id);
+      if (!previous || compareStamp(lead.next_follow_up_at,previous)<0)
+        followUps.set(lead.project_id,lead.next_follow_up_at);
     }
+  }
+  for (const [id,at] of followUps) {
+    const r=record(id), followUp={at,label:"Review follow-up"};
+    if (!r.next) r.next=followUp;
+    else if (compareStamp(at,r.next.at)<0) {
+      r.additionalAction=r.next;
+      r.next=followUp;
+    } else r.additionalAction=followUp;
   }
   return records;
 }

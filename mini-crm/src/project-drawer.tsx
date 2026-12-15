@@ -11,7 +11,7 @@ import { ChannelReview, type TeamFocus } from "./team-focus";
 import { sameSettings } from "../../src/teamProposal.js";
 import {
   assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, checkedConversationReference,
-  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteCheckNeeded, siteDate,
+  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
   buyerActions,
@@ -435,8 +435,8 @@ export function ProjectDrawer({
           <p className="font-semibold">{assignmentLabels[assignmentStatus(p)]} · SiteFinder</p>
           <p>{!p.Contact || p.Contact.referenceConflict ? "Check project history" :
             p.Contact.label === "Do not contact" ? "Keep the contact block in place." : p.Contact.label}</p>
-          {p.Contact?.next && p.Contact.group !== "review" && !p.Contact.referenceConflict &&
-            <p>Team action · {displayDate(p.Contact.next.at)}</p>}
+          {projectActions(p).map(action=>
+            <p key={action.label}>{action.label} · {displayDate(action.at)}</p>)}
         </div>}
         </div>
         {packageReview && <div data-part="package" tabIndex={-1} className="scroll-mt-20">{packageReview.panel}</div>}
@@ -648,14 +648,14 @@ export function ProjectDrawer({
                 </dd>
               </div>
             )}
-            {p.Contact.next && (
-              <div>
-                <dt>Next action</dt>
+            {projectActions(p).map((action,index)=>(
+              <div key={action.label}>
+                <dt>{index===0 ? "Next action" : "Also scheduled"}</dt>
                 <dd>
-                  {p.Contact.next.label} · {displayDate(p.Contact.next.at)}
+                  {action.label} · {displayDate(action.at)}
                 </dd>
               </div>
-            )}
+            ))}
           </dl>
         )}
         {related && relatedVerified && (

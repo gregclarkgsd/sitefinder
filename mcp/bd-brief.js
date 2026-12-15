@@ -32,6 +32,7 @@ function summary(p, today) {
     trade_start_quarter: p.Package?.trade_start_quarter ?? null,
     contact: p.Contact.label, last_contact: p.Contact.last ?? null,
     sitefinder_review: matchesContact(p,'review') ? null : p.Contact.next ?? null,
+    ...(!matchesContact(p,'review') && p.Contact.additionalAction && {additional_action:p.Contact.additionalAction}),
     queued: matchesContact(p, 'queued'), needs_review: matchesContact(p, 'review'),
     site_check_needed: siteCheckNeeded(p), package_hold: packageHold(p) ?? null,
     buyer_check: p.Package === undefined ? null : buyerResearch(p),

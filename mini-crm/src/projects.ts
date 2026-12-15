@@ -93,6 +93,7 @@ export type Project = {
     quoteReview?: { at: string | null; source?: "package" };
     last?: { at: string; label: string };
     next?: { at: string; label: string };
+    additionalAction?: { at: string; label: string };
   };
   Id: string;
   Name: string;

@@ -48,6 +48,7 @@ function contactSummary(project) {
       ? null : matchesContact(project,'queued'),
     last_contact: project.Contact?.last ?? null,
     next_action: review ? null : project.Contact?.next ?? null,
+    ...(!review && project.Contact?.additionalAction && {additional_action:project.Contact.additionalAction}),
   };
 }
 

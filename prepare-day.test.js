@@ -261,6 +261,10 @@ test('validate every scored row even when the first page belongs entirely to exi
     (page,row)=>{delete row.score},
     (page,row)=>{delete row.contributions},
     (page,row)=>{delete row.ranking_facts},
+    (page,row)=>{row.additional_action={label:'Team action',at}},
+    (page,row)=>{row.sitefinder_review={label:'Review follow-up',at}},
+    (page,row)=>{row.assignment_hold='Check another account'},
+    (page,row)=>{row.contact='Check other job'},
     (page,row)=>{row.ranking_facts.extra='discard'},
     (page,row)=>{row.ranking_facts.location=123},
     (page,row)=>{row.location='East'},
@@ -277,6 +281,23 @@ test('validate every scored row even when the first page belongs entirely to exi
   ]) {
     const corrupt=changeShortlist(agent,page=>change(page,page.examples[0]));
     await assert.rejects(prepareDay(corrupt,scope,checked,{limit:1,priorities:scored}),/Discard/);
+  }
+});
+
+test('the first research page requires explicit history and no competing action',async t=>{
+  const {agent}=await fixture(t);
+  for(const patch of [{contact:undefined},{contact:'Check history'},{needs_review:undefined},
+    {queued:true},{last_contact:{at}},{sitefinder_review:{at}},{additional_action:{at}}]){
+    const corrupt={async callTool(request){
+      const response=await agent.callTool(request);
+      if(request.name==='get_bd_brief'){
+        const brief=JSON.parse(response.content[0].text);
+        Object.assign(brief.new_without_contact.examples[0],patch);
+        response.content[0].text=JSON.stringify(brief);
+      }
+      return response;
+    }};
+    await assert.rejects(prepareDay(corrupt,scope,checked,{limit:1}),/Discard/);
   }
 });
 
@@ -461,7 +482,8 @@ test('missing order, invalid settings, source mismatch and a plan change during 
 test('the morning SDK splits a shared page without repeating undated quotes with due actions',async t=>{
   const {agent,projects}=await fixture(t,birch,undefined,local);
   const action={at:'2026-11-10',label:'Team action'};
-  projects[0].Contact={group:'contacted',label:'Call logged',next:action,quoteReview:{}};
+  const later={label:'Review follow-up',at:'2026-11-18'};
+  projects[0].Contact={group:'contacted',label:'Call logged',next:action,additionalAction:later,quoteReview:{}};
   projects[2].Contact={group:'contacted',label:'Call logged',quoteReview:{}};
   projects[3].Contact={group:'contacted',label:'Call logged',next:action,quoteReview:{at:'2026-11-09'}};
   const settings={workspace_id:birch,role:'viewer'};
@@ -480,6 +502,8 @@ test('the morning SDK splits a shared page without repeating undated quotes with
   assert.deepEqual(tenders.due.examples.map(p=>p.site_id),['45']);
   assert.equal(tasks.sitefinder.total,1);
   assert.deepEqual(tasks.sitefinder.examples.map(p=>p.site_id),['42']);
+  assert.deepEqual(tasks.sitefinder.examples[0].additional_action,later);
+  assert.deepEqual(tasks.sitefinder.examples[0].reasons,[{day:action.at,label:action.label}]);
   assert.deepEqual(review.daily_review.examples.map(p=>[p.site_id,p.morning_section]),
     [['45','tenders'],['42','tasks']]);
   const page=await day.nextDailyPage();
@@ -489,10 +513,43 @@ test('the morning SDK splits a shared page without repeating undated quotes with
   assert.equal(day.contact_authorised,false);
 });
 
+test('a second SDK page keeps both due reasons and rejects omissions or altered dates',async t=>{
+  const {agent,projects}=await fixture(t,birch,undefined,local);
+  const first={label:'Review follow-up',at:'2026-11-11T08:00:00Z'};
+  const second={label:'Team action',at:'2026-11-11T09:00:00Z'};
+  projects[1].Contact.quoteReview.at='2026-11-09';
+  projects[0].Contact={group:'contacted',label:'Email sent',next:first,additionalAction:second};
+  const read=client=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},{limit:1});
+  const page=await (await read(agent)).nextDailyPage();
+  const [job]=page.examples;
+  assert.deepEqual(job.sitefinder_review,first);
+  assert.deepEqual(job.additional_action,second);
+  assert.deepEqual(job.reasons.map(r=>r.label),[first.label,second.label]);
+  for (const tamper of [
+    p=>p.daily_review.reasons.pop(),
+    p=>{p.additional_action.at='2026-11-12'},
+    p=>{p.additional_action.label=first.label},
+    p=>{p.additional_action.email='private@example.test'},
+  ]){
+    const day=await read({async callTool(request){
+      const reply=await agent.callTool(request);
+      if(request.name==='search_projects' && request.arguments.daily_review){
+        const data=JSON.parse(reply.content[0].text);
+        tamper(data.projects[0]);
+        reply.content[0].text=JSON.stringify(data);
+      }
+      return reply;
+    }});
+    await assert.rejects(day.nextDailyPage(),/Discard/);
+  }
+});
+
 test('misrouted held quotes and inconsistent morning totals invalidate the cards',async t=>{
   const {agent}=await fixture(t,alder,undefined,external);
   for(const tamper of [
     brief=>{brief.daily_review.examples[0].morning_section='tasks'},
+    brief=>{brief.daily_review.examples[0].sitefinder_review={at,label:'Review follow-up'}},
+    brief=>{brief.daily_review.examples[0].quote_review_day='2026-11-12'},
     brief=>{brief.morning_counts.team_actions++},
     brief=>{brief.morning_counts.undated_quotes++},
   ]) {

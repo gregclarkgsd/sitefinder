@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {compareStamp, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
+import {compareStamp, dailyReview, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
 import {priorityRules} from '../workspace-discovery.js';
@@ -146,6 +146,19 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           typeof row.contact !== 'string' || !row.contact ||
           row.reasons.some(reason => !siteDate(reason?.day) || reason.day < row.day ||
             reason.day > list.filters.daily_review || typeof reason.label !== 'string' || !reason.label)) stop();
+      // Rebuild the due list from the disclosed dates on every page. Do not
+      // accept a missing obligation, a future reason or a held email review.
+      const {sitefinder_review:next,additional_action:second,quote_review_day:quote}=row;
+      for (const item of [next,second]) {
+        if (item!=null && (row.needs_review || !['Team action','Review follow-up'].includes(item.label) ||
+            !isDeepStrictEqual(item,{label:item.label,at:item.at}) ||
+            (!siteDate(item.at) && !recordedAt(item.at,Infinity)))) stop();
+      }
+      if (second!=null && (!next || next.label===second.label || compareStamp(next.at,second.at)>0)) stop();
+      if (quote!=null && !siteDate(quote)) stop();
+      const expected=dailyReview({Contact:{label:row.contact,next,additionalAction:second,
+        quoteReview:quote ? {at:quote} : undefined}},list.filters.daily_review);
+      if (!isDeepStrictEqual(expected,{day:row.day,reasons:row.reasons})) stop();
       if (row.morning_section!==undefined && row.morning_section!==reviewSection(row)) stop();
       if (list.other?.has(id)) stop();
       list.seen.add(id);
@@ -168,8 +181,11 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   function reviewRow(p) {
     return {
       site_id:p?.site_id,project:p?.project_name,contact:p?.project_contact_history,
+      sitefinder_review:p?.next_action ?? null,
+      ...(p?.additional_action && {additional_action:p.additional_action}),
       tracking_assignee:p?.tracking_assignee,tracking_updated_at:p?.tracking_updated_at,
       assignment_hold:p?.assignment_hold,quote_timing:p?.quote_review?.timing ?? null,
+      quote_review_day:p?.quote_review?.team_date ?? null,
       needs_review:p?.needs_review,queued:p?.outreach_pending,package_hold:p?.package_hold,
     };
   }
@@ -251,9 +267,17 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         task_coverage: !linked ? 'not_checked' : unresolved ? 'unresolved_links' : 'supplied_tasks_only',
         unresolved_tasks: linked ? unresolved : null,
       };
-      const compare = (list, seen) => {
+      const compare = (list, seen, ranked=false) => {
         if (!list) return list;
         if (!Array.isArray(list.examples)) stop();
+        // Ranked rows carry a compact set of facts. Reject any conflicting
+        // action or hold before splitting out tasks, including page one.
+        if (list.examples.some(row=>!row || row.assignment_hold!=null || row.additional_action!=null ||
+            row.sitefinder_review!=null || row.last_contact!=null || row.package_hold!=null ||
+            row.next_action!=null || row.needs_review || row.queued ||
+            ((!ranked || row.contact!==undefined) && row.contact!=='No contact logged') ||
+            (!ranked && (row.queued!==false || row.needs_review!==false ||
+              row.last_contact!==null || row.sitefinder_review!==null || row.package_hold!==null)))) stop();
         // Totals and continuation arguments belong to the unfiltered register.
         const {examples,total,...rest} = list;
         return {...rest,register_total:total,...separate(examples,slots,seen)};
@@ -321,7 +345,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           const {score,first_seen_at}=page.examples.at(-1);
           list.last={score,first_seen_at};
         }
-        ranked = compare(page,list.seen);
+        ranked = compare(page,list.seen,true);
         const next = page.next_cursor;
         if (list.seen.size === list.total) {
           if (next !== null) stop();
@@ -368,9 +392,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (stopped) stop();
       if (!page) return null;
       const {seen,total,slots,coverage} = list;
-      if (page.projects.some(row => row?.contact_logged !== false || row.needs_review !== false ||
+      if (page.projects.some(row => row?.project_contact_history!=='No contact logged' ||
+            row.contact_logged !== false || row.needs_review !== false || row.assignment_hold!=null ||
             row.outreach_pending !== false || row.package_hold !== null ||
-            row.last_contact !== null || row.next_action !== null)) stop();
+            row.last_contact !== null || row.next_action !== null || row.additional_action!=null)) stop();
       const result = separate(page.projects,slots,seen);
       list.reading = false;
       return {...coverage,...result,register_total:total,offset:page.offset,next_offset:seen.size < total ? seen.size : null};
