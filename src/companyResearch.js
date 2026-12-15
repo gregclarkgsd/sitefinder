@@ -43,8 +43,12 @@ export function findingDay(value, now=Date.now()) {
 // Use all matching findings, including decisions hidden by text, role or
 // status filters. Never let a recent rejection refresh older evidence.
 /** @param {{state:string,rows:{title:string|null,decision:string,foundAt:string|null}[]}} scope
- * @param {string[]} roles */
-export function companyTitleChecks(scope,roles,now=Date.now()) {
+ * @param {string[]} roles
+ * @param {number} [now]
+ * @param {string} [since] */
+export function companyTitleChecks(scope,roles,now=Date.now(),since) {
+  if (since!==undefined && (!siteDate(since) || since>londonDay(now)))
+    throw Error('Choose a finding date up to today in London.');
   if (!['matched','unmatched'].includes(scope.state)) return null;
   return roles.map(title=>{
     const rows=scope.rows.filter(row=>normal(row.title)===normal(title));
@@ -53,22 +57,29 @@ export function companyTitleChecks(scope,roles,now=Date.now()) {
     const rejected=rows.length-retained.length;
     const approved=retained.filter(row=>row.decision==='approved').length;
     const to_review=retained.length-approved;
-    return {title,approved,to_review,rejected,undated:retained.length-days.length,
+    const undated=retained.length-days.length;
+    const before=since ? days.filter(day=>day<since).length : 0;
+    return {title,approved,to_review,rejected,undated,
+      ...(since ? {date_check:retained.length ? {before,since:days.length-before,undated} : null} : {}),
       latest_found_day:days.at(-1) ?? null,
       state:!rows.length ? 'no_finding' : !retained.length ? 'rejected_only' :
         to_review ? 'review_required' : 'reviewed'};
   });
 }
 
-// One trade at a time, in the team's order. Only return configured labels
-// and fixed states. Never resolve a domain conflict using the visible rows.
-export function teamResearch(rows,companies,pack,now=Date.now()) {
+// Compare finding dates independently of review status. Count records,
+// never infer a count of distinct people or a period of validity.
+/** @param {string} [since] */
+export function teamResearch(rows,companies,pack,now=Date.now(),since) {
   return {
     trade:pack.trade,titles:[...pack.roles],
+    ...(since!==undefined ? {research_since:since} : {}),
     companies:companies.map(company=>{
       const scope=companyResearch(rows,company,'');
-      const checks=companyTitleChecks(scope,pack.roles,now);
-      return {company,state:scope.state,title_states:checks
+      const checks=companyTitleChecks(scope,pack.roles,now,since);
+      return {company,state:scope.state,
+        ...(since!==undefined ? {date_checks:checks?.map(check=>check.date_check) ?? null} : {}),
+        title_states:checks
         ? checks.map(check=>check.state==='reviewed' && check.undated ? 'check_date' : check.state)
         : null};
     }),

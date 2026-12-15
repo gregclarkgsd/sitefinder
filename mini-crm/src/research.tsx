@@ -27,7 +27,7 @@ import { LookupDecision } from "./lookup-decision";
 import { BuyerEvidence } from "./buyer-evidence";
 import { heading } from "./project-grid";
 import { companyResearch, companyTitleChecks, findingDay, researchReview, researchSignals, teamResearch } from "../../src/companyResearch.js";
-import { buyerRole, londonDay } from "../../src/projectInbox.js";
+import { buyerRole, londonDay, siteDate } from "../../src/projectInbox.js";
 import {
   displayDate,
   type Project,
@@ -391,7 +391,8 @@ function LookupReview({ scope, role, context }: {
   );
 }
 
-function TitleChecks({scope,pack,open}:{
+function TitleChecks({scope,pack,open,since}:{
+  since?:string;
   scope:ReturnType<typeof companyResearch<Candidate>>;
   pack:TeamFocus["packages"][number];
   open:(candidate:Candidate)=>void;
@@ -402,6 +403,7 @@ function TitleChecks({scope,pack,open}:{
     <section aria-label="Company target titles" className="border-t pt-3 space-y-2 text-xs">
       <strong className="break-words">{pack.trade} · Target titles</strong>
       <p className="muted">Includes findings hidden by table filters. Check current employment and buying authority separately.</p>
+      {since && <p>Comparing findings against {displayDate(since)}. Open a title to check individual dates.</p>}
       <ul className="divide-y">
         {checks.map(check=>{
           const matches=scope.rows.filter(row=>row.decision!=="rejected" &&
@@ -423,12 +425,19 @@ function TitleChecks({scope,pack,open}:{
                 {!!check.undated && " · "+check.undated+" with dates to check"}
               </summary>
               <div className="mt-1 max-h-44 overflow-auto">
-                {matches.map(row=><Button key={row.id} variant="ghost" size="sm"
+                {matches.map(row=>{
+                  const day=findingDay(row.foundAt);
+                  const older=day && since && day<since;
+                  return <Button key={row.id} variant="ghost" size="sm"
                   aria-label={"Review finding for "+row.name}
                   className="flex w-full h-auto justify-between whitespace-normal text-left"
                   onClick={()=>open(row)}>
-                  <span className="min-w-0 break-words">{row.name}</span>{decision(row)}
-                </Button>)}
+                  <span className="min-w-0 break-words">{row.name}
+                    <span className={"block text-xs "+(!day || older?"amber":"muted")}>
+                      {day ? (older?"Earlier · ":"Found ")+displayDate(day) : "Check finding date"}
+                    </span>
+                  </span>{decision(row)}
+                </Button>})}
               </div>
             </details>}
           </li>;
@@ -439,8 +448,9 @@ function TitleChecks({scope,pack,open}:{
 }
 
 function CompanyCheck({
-  target, change, rows, scope, visible, role, initialTrade, context, packages, open,
+  target, change, rows, scope, visible, role, initialTrade, context, packages, open, since,
 }: {
+  since?:string;
   packages:TeamFocus["packages"];
   open:(candidate:Candidate)=>void;
   context: LookupContext;
@@ -547,7 +557,7 @@ function CompanyCheck({
       </div>
       {!["empty","ambiguous"].includes(scope.state) && !context.pendingUpdate && (
         selectedPackage ? <TitleChecks key={JSON.stringify([target,selectedPackage.trade])}
-          scope={scope} pack={selectedPackage} open={open}/> :
+          scope={scope} pack={selectedPackage} open={open} since={since}/> :
         !trade.trim() && packages.length>0 && <div className="flex flex-wrap gap-2 items-center text-xs">
           <span>Check the team’s target titles</span>
           {packages.map(pack=><Button key={pack.trade} variant="outline" size="sm"
@@ -568,15 +578,18 @@ const researchStates:Record<string,string>={
   no_finding:"No exact title",reviewed:"Reviewed",
 };
 
-function TeamResearch({focus,rows,select}:{
+type DateCheck={before:number;since:number;undated:number};
+function TeamResearch({focus,rows,select,date,setDate,since}:{
+  date:string;setDate:(date:string)=>void;since?:string;
   focus:TeamFocus;rows:Candidate[];select:(company:string,trade:string)=>void;
 }) {
   const [expanded,toggle]=useState(false);
   const [trade,choose]=useState("");
   const pack=focus.packages.find(p=>p.trade===trade) ?? focus.packages[0];
   const names=focus.research_companies;
-  const overview=useMemo(()=>expanded && names?.length && pack ? teamResearch(rows,names,pack) : null,
-    [expanded,rows,names,pack]);
+  const today=londonDay(Date.now());
+  const overview=useMemo(()=>expanded && names?.length && pack ? teamResearch(rows,names,pack,Date.now(),since) : null,
+    [expanded,rows,names,pack,since,today]);
   if(!names?.length || !pack) return null;
   return <section className="rounded-lg border my-3 text-sm">
     <button type="button" className="flex w-full gap-2 items-center text-left p-3 font-semibold"
@@ -594,9 +607,19 @@ function TeamResearch({focus,rows,select}:{
       <p className="muted text-xs break-words">Target titles · {pack.roles.join(" · ")}</p>
       <p className="muted text-xs">Includes findings hidden by table filters. Check the company, current employer
         and buying authority before acting. A missing title doesn’t rule out earlier research.</p>
+      <div className="flex flex-wrap gap-2 items-end">
+        <label className="grid gap-1 text-xs min-w-0">Compare findings since
+          <input type="date" className="field min-w-0" value={date} max={today}
+            onChange={event=>setDate(event.target.value)}/>
+        </label>
+        {date && <Button size="sm" variant="ghost" onClick={()=>setDate("")}>Clear comparison</Button>}
+      </div>
+      {date && !since && <p role="alert" className="amber text-xs">Choose a date up to today in London to compare findings.</p>}
+      {since && <p className="text-xs muted">“Since” includes {displayDate(since)}. Counts exclude rejected findings.
+        Each date tells you when a record was found. It can’t confirm a person’s current role.</p>}
       <ul className="divide-y max-h-96 overflow-auto">
-        {overview.companies.map(({company,state,title_states}:{
-          company:string;state:string;title_states:string[]|null;
+        {overview.companies.map(({company,state,title_states,date_checks}:{
+          company:string;state:string;title_states:string[]|null;date_checks?:(DateCheck|null)[]|null;
         })=><li key={company}>
           <button type="button" aria-label={"Check research for "+company}
             className="w-full text-left py-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center hover:bg-muted"
@@ -611,6 +634,12 @@ function TeamResearch({focus,rows,select}:{
                     className={"text-xs "+(code==="rejected_only" || code==="check_date"?"amber":"muted")}>
                     <b>{label}</b> · {titles.join(" · ")}</span>;
                 })}
+              {date_checks?.map((counts,i)=>counts && <span key={i} className="text-xs">
+                <b>{pack.roles[i]}</b> · {counts.since} since
+                <span className={counts.before || counts.undated?"amber":"muted"}>
+                  {" · "}{counts.before} earlier · {counts.undated} undated
+                </span>
+              </span>)}
             </span>
             <ChevronRight size={16} aria-hidden className="muted"/>
           </button>
@@ -651,6 +680,8 @@ function Results({
   const [target, check] = useState<Target | null>(null);
   const [targetRevision,resetTarget]=useState(0);
   const [companyTrade,setCompanyTrade]=useState("");
+  const [comparisonDate,setComparisonDate]=useState("");
+  const since=siteDate(comparisonDate) && comparisonDate<=londonDay(Date.now()) ? comparisonDate : undefined;
   const scope = useMemo(
     () => target && companyResearch(rows, target.company, target.domain),
     [rows, target],
@@ -791,14 +822,15 @@ function Results({
       {pack && (
         <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
       )}
-      {!pendingUpdate && focus && <TeamResearch focus={focus} rows={rows} select={(company,trade)=>{
+      {!pendingUpdate && focus && <TeamResearch focus={focus} rows={rows}
+        date={comparisonDate} setDate={setComparisonDate} since={since} select={(company,trade)=>{
         setCompanyTrade(trade);
         check({company,domain:""});
         resetTarget(n=>n+1);
       }}/>}
       {target && scope && (
         <CompanyCheck key={JSON.stringify([trade,targetRevision])} target={target} change={check} rows={rows} scope={scope} visible={data}
-          role={role} initialTrade={companyTrade || trade} packages={focus?.packages ?? []} open={open} context={{projects,crmConfigured,pendingUpdate}} />
+          role={role} initialTrade={companyTrade || trade} packages={focus?.packages ?? []} open={open} since={since} context={{projects,crmConfigured,pendingUpdate}} />
       )}
       {scope?.state==="matched" && data.length<scope.rows.length && (
         <p className="mb-2 text-sm font-medium" role="status">

@@ -1584,6 +1584,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await showOverview.click();
           assert.ok((await comparison.innerText()).includes('To review · '+(t?'Project manager':'Estimator')));
           assert.ok(!(await comparison.innerText()).includes('Fixture Buyer'));
+          const sinceInput=comparison.getByLabel('Compare findings since');
+          await sinceInput.fill('2026-01-02');
+          await comparison.getByText(/1 since · 0 earlier · 0 undated/).waitFor();
+          await sinceInput.fill('2026-01-03');
+          await comparison.getByText(/0 since · 1 earlier · 0 undated/).waitFor();
           await showOverview.click();
           await button('Fixture Buyer '+t).click();
           const candidate=p.getByRole('dialog');
@@ -1605,6 +1610,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(await titles.innerText(),t?/Project manager/:/Estimator/);
           assert.match(await titles.innerText(),/1 to review/);
           await titles.getByText(/Review findings/).click();
+          await titles.getByText('Earlier · 2 Jan 2026',{exact:true}).waitFor();
+          console.log('PASS dated company overview and earlier finding',i,t);
           await titles.getByRole('button',{name:'Review finding for Fixture Buyer '+t}).click();
           await candidate.waitFor();
           await p.keyboard.press('Escape');

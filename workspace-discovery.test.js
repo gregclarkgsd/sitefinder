@@ -909,8 +909,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const trade=views[i].focus.packages[0].trade;
     const overview=(patch={})=>httpTool(id,200,{name:'list_contractors',
       arguments:{expected_workspace_id:id,research_trade:trade,...patch}});
-    const teamReview=async()=>{
-      const response=await overview();
+    const teamReview=async(patch)=>{
+      const response=await overview(patch);
       assert.ok(!response.isError,response.content[0].text);
       assert.doesNotMatch(response.content[0].text,/secret|first\.test|private|candidate1|https?:/);
       return JSON.parse(response.content[0].text).team_research;
@@ -919,7 +919,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       {company:'Fictional Supplies',state:'matched',title_states:[i?'rejected_only':'review_required']},
       {company:'Independent Works',state:'unmatched',title_states:['no_finding']},
     ]);
+    const dated=await teamReview({research_since:'2026-07-03'});
+    assert.equal(dated.research_since,'2026-07-03');
+    assert.deepEqual(dated.companies.map(row=>row.date_checks),[[i?null:{before:0,since:1,undated:0}],[null]]);
     for (const patch of [{query:''},{portfolio_role:'client'},{company_check:criteria},{limit:1},
+      {research_since:'2026-02-29'},{research_since:'2099-01-01'},{research_since:'2025-01-01',research_trade:undefined},
       {research_trade:'Unconfigured'},{expected_workspace_id:undefined},{expected_workspace_id:teams[1-i]}])
       assert.ok((await overview(patch)).isError);
     const targeted=await coverage({...criteria,trade});

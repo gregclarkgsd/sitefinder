@@ -110,12 +110,23 @@ your team's research list for one trade. Select a company to inspect
 its recorded findings. The overview includes results hidden by table
 filters. A company with several domains requires an identity check.
 
+Use **Compare findings since** to count findings separately for each
+target title. The chosen London day is included. Earlier records stay
+visible even if another person has a newer finding. Undated includes
+missing, invalid and future dates. Rejections are excluded from these
+counts. Open a company and expand **Review findings** to see each date.
+This is a count of records. A person can appear more than once.
+
 An agent can use `list_contractors` with `research_trade` set to one
 exact package trade from the verified workspace context. Include the
 workspace ID and release where applicable. Omit the other filters and
 leave the default limit. Require `team_research` with every configured
 company in order. Each company's `title_states` follows the order of
-`titles`. Ambiguous names have no breakdown. Use `company_check` to
+`titles`. Optionally supply `research_since` as YYYY-MM-DD with the trade.
+Require the same date in the response and read `date_checks` in title
+order. Each entry counts `before`, `since` and `undated`, or is null if
+there are no retained findings. Ambiguous names have no breakdown.
+Use `company_check` to
 inspect one match in more detail. A reviewed finding covers a source
 decision only. Verify dates, employment and buyer responsibilities,
 and check existing records before proposing a lookup.

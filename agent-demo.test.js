@@ -129,6 +129,9 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       ]);
       assert.deepEqual(overview.titles,identity.workspace_focus.packages[0].roles);
       assert.equal(overview.lookup_authorised,false);
+      const dated=checked(await session.read('list_contractors',{research_trade,research_since:'2020-01-01'})).team_research;
+      assert.equal(dated.research_since,'2020-01-01');
+      assert.deepEqual(dated.companies.map(r=>r.date_checks),[[null,{before:0,since:1,undated:0}],[null,null]]);
       assert.doesNotMatch(JSON.stringify(overview),/Casey|Alex Vale|Sam Vale|\.test|https?:/);
       const titleReview=checked(await session.read('list_contractors',{company_check:{
         company:names[0],trade:alder?'Decorating':'Roofing'}})).company_check;

@@ -34,6 +34,49 @@ test('team research compares every configured company in order independently for
   }
 });
 
+test('trade review counts each retained finding on the chosen UK day, including missing dates',()=>{
+  const rows=[
+    ['approved','2026-07-01T22:59:59Z'],['pending','2026-07-01T23:00:00Z'],
+    ['approved','2026-12-15'],['approved',null],['investigate','2026-12-16'],
+    ['rejected','2026-07-02'],['rejected',null],
+  ].map(([decision,foundAt])=>({company:'Works',domain:'one.test',title:'Buyer',decision,foundAt}));
+  rows.push(...['one','two'].map(domain=>({...rows[0],company:'Multiple',domain})));
+  const compare=since=>teamResearch(rows,['Works','Unknown','Multiple'],focus.packages[0],now,since);
+  const report=compare('2026-07-02');
+  assert.equal(report.research_since,'2026-07-02');
+  assert.deepEqual(report.companies.map(r=>r.date_checks),[
+    [{before:1,since:2,undated:2},null],[null,null],null,
+  ]);
+  assert.deepEqual(report.companies[0].title_states,['review_required','no_finding']);
+  for (const since of ['','2026-02-29','2026-12-16',null]) assert.throws(()=>compare(since));
+});
+
+test('a private session rejects an ignored date, changed cutoff or inconsistent finding counts',async()=>{
+  const workspace_id='20000000-0000-4000-8000-000000000001';
+  const args={research_trade:'Roofing',research_since:'2025-01-01'};
+  const row={company:'Works',state:'matched',title_states:['check_date','no_finding']};
+  const counts={before:0,since:1,undated:1};
+  const read=async(research_since,date_checks)=>{
+    const session=await openWorkspaceSession({callTool:async({name})=>{
+      const data=name==='get_workspace_context'?{workspace_focus:{...focus,research_companies:['Works']}}:
+        {team_research:{trade:'Roofing',titles:focus.packages[0].roles,research_since,
+          companies:[{...row,date_checks}],
+          current_crm:'not_checked',lookup_authorised:false,contact_authorised:false}};
+      return {content:[{type:'text',text:JSON.stringify({workspace_id,...data})}]};
+    }},workspace_id);
+    return session.read('list_contractors',args);
+  };
+  const valid=[counts,null];
+  const result=await read(args.research_since,valid);
+  assert.deepEqual(result.team_research.companies[0].date_checks,valid);
+  await assert.rejects(read(),/Discard the briefing/);
+  await assert.rejects(read('2024-12-31',valid),/Discard the briefing/);
+  for(const dates of [undefined,null,[],[counts],[counts,counts],[null,null]])
+    await assert.rejects(read(args.research_since,dates),/Discard the briefing/);
+  for(const patch of [{undated:0},{before:-1},{since:1.5},{person:'Private'}])
+    await assert.rejects(read(args.research_since,[{...counts,...patch},null]),/Discard the briefing/);
+});
+
 test('team overview refuses changed targets, missing rows and decisions outside its scope',async()=>{
   const workspace_id='20000000-0000-4000-8000-000000000001';
   const row={company:'Works',state:'matched',title_states:['no_finding','review_required']};

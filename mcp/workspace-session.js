@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {findingDay} from '../src/companyResearch.js';
 import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
 import {assignmentHold, changeReview, compareStamp, dailyReview, inboxRange, packageHold, priorityMatch, recordedAt, siteDate, tenderBidderCheck,
   updatedAfter, updatedDuring, workspaceSitePattern} from '../src/projectInbox.js';
@@ -28,6 +29,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (stopped) stop();
     const award=name==='list_contractors' && args.award_site_id!==undefined;
     const portfolio=name==='list_contractors' && args.portfolio_role!==undefined;
+    const since=name==='list_contractors' ? args.research_since : undefined;
+    if (since!==undefined && (!args.research_trade || !siteDate(since) || findingDay(since)!==since)) stop();
     const briefing=award || portfolio || name==='get_project' || name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
     if (briefing && snapshot !== undefined) {
       if (!snapshot || (args.task_context_digest !== undefined && args.task_context_digest !== snapshot)) stop();
@@ -58,9 +61,22 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           !Array.isArray(states) || states.length!==pack.roles.length ||
           states.some(state=>!['no_finding','rejected_only','reviewed','check_date','review_required'].includes(state)
             || (row.state==='unmatched' && state!=='no_finding'))) stop();
-        return {company:researchCompanies[i],state:row.state,title_states:states};
+        const summary={company:researchCompanies[i],state:row.state,title_states:states};
+        if (since===undefined) return summary;
+        const dates=row.date_checks;
+        if (states===null) return {...summary,date_checks:null};
+        if (!Array.isArray(dates) || dates.length!==states.length) stop();
+        return {...summary,date_checks:states.map((state,index)=>{
+          if (state==='no_finding' || state==='rejected_only') return null;
+          const entry=dates[index];
+          if (!entry || ![entry.before,entry.since,entry.undated].every(n=>Number.isSafeInteger(n) && n>=0)
+            || !(entry.before || entry.since || entry.undated)
+            || (state==='check_date' && !entry.undated) || (state==='reviewed' && entry.undated)) stop();
+          return {before:entry.before,since:entry.since,undated:entry.undated};
+        })};
       });
       if (!isDeepStrictEqual(overview,{trade:pack.trade,titles:pack.roles,companies,
+          ...(since!==undefined ? {research_since:since} : {}),
           current_crm:'not_checked',lookup_authorised:false,contact_authorised:false})) stop();
     }
     if (name==='list_contractors' && args.company_check?.trade!==undefined) {

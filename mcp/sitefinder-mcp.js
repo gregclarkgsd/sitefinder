@@ -1,4 +1,4 @@
-import { companyResearch, companyTitleChecks, researchReview, teamResearch } from '../src/companyResearch.js';
+import { companyResearch, companyTitleChecks, findingDay, researchReview, teamResearch } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
 import { importChecks, projectChanges, validImportTimes } from '../src/projectInbox.js';
 import { identityFacts, portfolioMembers, portfolioPage } from './company-portfolios.js';
@@ -630,6 +630,7 @@ export function createSiteFinderMcpServer(options = {}) {
         portfolio_cursor:z.strictObject({offset:z.number().int().positive(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional()
           .describe('Repeat next_cursor with the original role, query, workspace, revision and task_context_digest. Stop at null.'),
         company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.'),
+        research_since:z.string().regex(/^[1-9]\d{3}-\d\d-\d\d$/).optional().describe('With research_trade only. Inclusive London finding date up to today. date_checks counts non-rejected findings before, since or undated per title. Null means no retained findings or unresolved company. Dates do not prove current employment.'),
         research_trade:z.string().trim().min(1).max(80).optional().describe('Use one exact workspace package trade alone to compare all team research companies, even without projects. Read team_research.title_states on each company in titles order. Ambiguous means verify the domain first. Reviewed findings do not establish current employment, buying authority or permission to contact.'),
         award_site_id:z.string().regex(/^[1-9]\d{0,63}$/).optional().describe('For award_research, repeat the site number with company_check and task_context_digest from the same workspace brief or search.'),
         task_context_digest:taskSnapshot,
@@ -643,8 +644,10 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,research_trade,award_site_id,task_context_digest,portfolio_role,portfolio_cursor }) => {
+  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,research_trade,research_since,award_site_id,task_context_digest,portfolio_role,portfolio_cursor }) => {
     try {
+      if (research_since!==undefined && (!research_trade || findingDay(research_since)!==research_since))
+        throw Error('Choose a research trade and a valid finding date up to today in London.');
       if (research_trade && (company_check || portfolio_role || portfolio_cursor || task_context_digest || award_site_id))
         throw Error('Use research_trade on its own with the verified workspace.');
       if (portfolio_role || portfolio_cursor) {
@@ -685,7 +688,7 @@ export function createSiteFinderMcpServer(options = {}) {
             throw Error('Check the configured trade, company list and result limit. No partial overview available.');
           const rows=results.map(row=>({company:row.company,domain:row.domain,title:configuredTitle(row,focus),
             decision:row.decision,foundAt:row.foundAt}));
-          return result({workspace_id:data.data.workspace_id,team_research:teamResearch(rows,names,pack)});
+          return result({workspace_id:data.data.workspace_id,team_research:teamResearch(rows,names,pack,Date.now(),research_since)});
         }
         if (award_site_id) {
           const focus=await confirmAward();
