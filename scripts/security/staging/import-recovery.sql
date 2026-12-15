@@ -36,6 +36,106 @@ set session authorization sf_birch_import;
 \ir import-login.sql
 reset session authorization;
 
+-- A valid replacement can preserve both total and active counts. A delta
+-- does not contain all historical sites and cannot correct this silently.
+savepoint swapped_key;
+update public.ccs_projects set project_id='site99'
+  where tenant_id='20000000-0000-4000-8000-000000000001' and project_id='site43';
+set session authorization sf_alder_import;
+do $$ begin
+  begin
+    perform sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+      now()-interval '1 hour','[{"Id":"1","Name":"Would overwrite","LaId":"sample"},
+        {"Id":"44","Name":"Would add","LaId":"sample"}]');
+    raise exception 'Same-count catalogue substitution was accepted';
+  exception when insufficient_privilege then
+    if sqlerrm<>'Stored project references require reconciliation' then raise; end if;
+  end;
+end $$;
+reset session authorization;
+do $$ begin
+  if (select count(*) from public.ccs_projects where is_active)<>4
+    or not exists(select from public.ccs_projects where project_id='site99')
+    or exists(select from public.ccs_projects where project_name like 'Would %')
+    or (select count(*) from public.workspace_imports)<>6
+    or exists(select from sitefinder_authz.ccs_licences where refreshed_at<>now()-interval '1 day')
+    then raise exception 'Rejected delta changed the catalogue or receipt'; end if;
+end $$;
+set session authorization sf_birch_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_random_uuid(),
+  now()-interval '1 hour','[{"Id":"44","Name":"Other team","LaId":"sample"}]');
+reset session authorization;
+rollback to swapped_key;
+\echo 'PASS same-count site substitution blocked, prior receipt retained and other workspace unaffected'
+
+-- The latest batch can be smaller than the retained register. Make sure
+-- a lost older key is detected even if this delta would recreate it.
+savepoint missing_older;
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '3 hours','[{"Id":"1","Name":"Updated","LaId":"sample"}]');
+reset session authorization;
+do $$ begin
+  if exists(select from sitefinder_authz.ccs_licences
+      where catalogue_digest is distinct from sha256(convert_to(tenant_id::text||':'||last_batch::text||
+        case importer when 'sf_alder_import' then ':site1,site43' else ':site1,site42' end,'UTF8')))
+    or exists(select from unnest(array['anon','authenticated','service_role','sf_alder_import','sf_birch_import']) r
+      where has_column_privilege(r,'sitefinder_authz.ccs_licences','catalogue_digest','select,update'))
+    then raise exception 'Incorrect or exposed catalogue digest'; end if;
+end $$;
+delete from public.ccs_projects where project_id='site43';
+set session authorization sf_alder_import;
+do $$ begin
+  begin
+    perform sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+      now()-interval '2 hours','[{"Id":"43","Name":"Recreated","LaId":"sample"}]');
+    raise exception 'Missing older project silently recreated';
+  exception when insufficient_privilege then
+    if sqlerrm<>'Stored project references require reconciliation' then raise; end if;
+  end;
+end $$;
+reset session authorization;
+do $$ begin
+  if exists(select from public.ccs_projects where project_id='site43')
+    or (select count(*) from public.workspace_imports)<>7
+    then raise exception 'Rejected recovery advanced the import'; end if;
+end $$;
+rollback to missing_older;
+\echo 'PASS private catalogue digest covers omitted prior publications and refuses silent recreation'
+
+-- Simulate an extra write after the planned rows have been selected.
+-- This invoker-only trigger exists within this fixture savepoint only.
+savepoint extra_write;
+create function sitefinder_authz.fixture_extra_site() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  insert into public.ccs_projects(tenant_id,project_id,project_name,local_authority,payload_hash,discovered_after_baseline)
+    values(new.tenant_id,'site98','Unplanned',new.local_authority,'fixture',true);
+  raise notice 'Simulated additional catalogue row';
+  return new;
+end $$;
+create trigger fixture_extra_site after insert on public.ccs_projects
+  for each row when (new.project_id='site44') execute function sitefinder_authz.fixture_extra_site();
+set session authorization sf_alder_import;
+do $$ begin
+  begin
+    perform sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+      now()-interval '1 hour','[{"Id":"44","Name":"Planned","LaId":"sample"}]');
+    raise exception 'Extra project accepted alongside planned row';
+  exception when insufficient_privilege then
+    if sqlerrm<>'Stored project references require reconciliation' then raise; end if;
+  end;
+end $$;
+reset session authorization;
+do $$ begin
+  if exists(select from public.ccs_projects where project_id in ('site44','site98'))
+    or (select count(*) from public.workspace_imports)<>6
+    or exists(select from sitefinder_authz.ccs_licences where refreshed_at<>now()-interval '1 day')
+    then raise exception 'Unexpected project or receipt survived failed publication'; end if;
+end $$;
+rollback to extra_write;
+\echo 'PASS unplanned write and planned publication both rolled back before receipt'
+
 -- A rename followed by an identical import keeps the original reason.
 do $$ begin
   if (select count(*) from public.ccs_projects where project_id='site1'

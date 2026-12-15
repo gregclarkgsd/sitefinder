@@ -27,6 +27,10 @@ create table sitefinder_authz.ccs_licences (
   reviewed_hold_digest bytea check (octet_length(reviewed_hold_digest)=32),
   last_batch uuid,
   refreshed_at timestamptz,
+  -- Private continuity check over the exact stored keys in this licence.
+  -- Keep inactive history in scope and never expose this to the register.
+  catalogue_digest bytea check (octet_length(catalogue_digest)=32),
+  check ((last_batch is null)=(catalogue_digest is null)),
   check ((last_batch is null)=(refreshed_at is null))
 );
 alter table sitefinder_authz.ccs_licences enable row level security;
@@ -44,7 +48,7 @@ do $$ begin
     then raise exception 'Expected isolated catalogue writer'; end if;
 end $$;
 grant usage on schema sitefinder_authz to sf_catalogue_writer;
-grant select, update(last_batch,refreshed_at) on sitefinder_authz.ccs_licences to sf_catalogue_writer;
+grant select, update(last_batch,refreshed_at,catalogue_digest) on sitefinder_authz.ccs_licences to sf_catalogue_writer;
 create policy own_licence on sitefinder_authz.ccs_licences to sf_catalogue_writer
   using(importer=session_user and enabled and expires_at>statement_timestamp())
   with check(importer=session_user and enabled and expires_at>statement_timestamp());
@@ -137,6 +141,10 @@ declare
   total int;
   withheld int;
   reconciled boolean;
+  prior_keys text[];
+  new_keys text[];
+  actual_keys text[];
+  expected_keys text[];
 begin
   select * into licence from sitefinder_authz.ccs_licences
     where tenant_id=workspace and importer=session_user for update;
@@ -197,6 +205,16 @@ begin
   if exists(select from jsonb_array_elements(markers) m
     group by regexp_replace(m->>'Id','^site','') having count(*)>1)
     then raise exception 'Duplicate CCS project'; end if;
+  -- The licence lock serialises this workspace's imports. Reconcile the
+  -- entire visible history, even when the delta contains just one job.
+  -- The constrained site key alphabet excludes the delimiters below.
+  select coalesce(array_agg(project_id order by project_id collate "C"),'{}')
+    into prior_keys from public.ccs_projects where tenant_id=workspace;
+  if (licence.last_batch is null and cardinality(prior_keys)<>0) or
+    (licence.last_batch is not null and licence.catalogue_digest is distinct from
+      sha256(convert_to(workspace::text||':'||licence.last_batch::text||':'||
+        array_to_string(prior_keys,','),'UTF8')))
+    then raise exception 'Stored project references require reconciliation' using errcode='42501'; end if;
   with holds as materialized (
     select site_number from sitefinder_authz.ccs_history_holds where tenant_id=workspace
   ), projected as (
@@ -299,15 +317,26 @@ begin
     (select count(*) from projected)-(select count(*) from eligible),
     (select sha256(convert_to(workspace::text||':'||coalesce(
       string_agg(site_number,',' order by site_number collate "C"),''),'UTF8')) from holds)
-      =licence.reviewed_hold_digest
-    into total,added,changed,withheld,reconciled
+      =licence.reviewed_hold_digest,
+    array(select key from aligned where fresh)
+    into total,added,changed,withheld,reconciled,new_keys
     from written join aligned on key=project_id;
   if reconciled is not true then
     raise exception 'Source history review required' using errcode='42501';
   end if;
   if total=0 or total+withheld<>jsonb_array_length(markers) or licence.expires_at<=clock_timestamp() then
     raise exception 'CCS batch not accepted'; end if;
-  update sitefinder_authz.ccs_licences set last_batch=batch,refreshed_at=captured_at
+  -- Predict membership from the prior set and accepted new keys, then
+  -- independently reread storage before advancing either receipt.
+  select array_agg(k order by k collate "C") into expected_keys
+    from unnest(prior_keys||new_keys) k;
+  select array_agg(project_id order by project_id collate "C") into actual_keys
+    from public.ccs_projects where tenant_id=workspace;
+  if actual_keys is distinct from expected_keys
+    then raise exception 'Stored project references require reconciliation' using errcode='42501'; end if;
+  update sitefinder_authz.ccs_licences set last_batch=batch,refreshed_at=captured_at,
+    catalogue_digest=sha256(convert_to(workspace::text||':'||batch::text||':'||
+      array_to_string(expected_keys,','),'UTF8'))
     where tenant_id=workspace;
   if not found then raise exception 'CCS binding changed'; end if;
   insert into public.workspace_imports(tenant_id,batch_id,captured_at,imported_at,

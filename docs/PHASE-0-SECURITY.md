@@ -190,6 +190,32 @@ it does not remove earlier publications. Stop imports and reconcile existing
 rows and ownership separately before changing the reviewed list. No live
 history transfer, automatic creation of holds or hosted rollout.
 
+## 15 December · Stored project references in the isolated importer
+
+The [offline importer](../scripts/tenancy/import-ccs.sql) records a private
+SHA-256 digest on each licence. The UTF-8 input is the workspace UUID,
+a colon, the batch UUID, another colon and the comma-separated stored
+project keys in C order. Preserve the exact stored spelling. Include
+inactive sites and previous publications omitted from the current batch.
+The first import expects no existing projects visible to that licence.
+
+Before the next batch the importer checks the previous digest under the
+workspace licence lock. Before issuing a receipt it also rereads the
+stored references and compares them with the original set plus the new
+eligible references. The [two-login rehearsal](../scripts/security/staging/import-recovery.sql)
+checks a same-count substitution, missing older site, additional write
+during import, access to the digest and an inactive site's return.
+
+On a mismatch, stop and reconcile the stored history, restored references
+and authorised territory with the operator. A change in the visible
+territory can also change the set. Never recompute approval from an
+unverified restore. The digest covers keys visible under the licence.
+It cannot prove upstream completeness, earlier ownership, unchanged
+project details or that every active job reached a user's screen.
+It is checked at import time. No digest is published to workspace users.
+This schema is for a blank offline overlay. An existing installation
+would need separate review and a verified starting point.
+
 ## 15 December · Optional marker facts in the local importer
 
 The isolated PostgreSQL 17 UTF-8 [catalogue command](../scripts/tenancy/import-ccs.sql)
