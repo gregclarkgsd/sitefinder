@@ -1138,6 +1138,7 @@ function Board({
           )}
           {section === "Morning brief" ? (
             <MorningBrief profile={morning} personal={personalOrder} choose={setPersonalOrder}
+              company={company} previewPackage={preview ? team.previewPackage : undefined}
               projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}
               pending={pendingUpdate} open={open} reload={reload}
               visit={target => {

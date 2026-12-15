@@ -74,3 +74,16 @@ separate task system, `not_configured` for no configured CRM task source
 or `unknown` when undecided. This describes team practice. It cannot
 establish today's access or authorise reading the source. Without a team
 order the user chooses their own. See [agent use](PREPARE-DAY.md).
+
+Under New work, expand **Contractors to check**. The list uses exact
+CCS main contractor IDs in priority order. Each firm opens the whole
+matching portfolio in this workspace. A missing ID or conflicting name
+requires an identity check. Logged contact and pricing totals describe
+activity on projects. Verify the actual recipient on the source record.
+
+In the agent brief, `morning_companies` shows the first matching firms
+up to the requested example limit. Use `search_all_projects` on an
+example to read the full register for that ID with the same briefing
+snapshot. The counts precede local comparison with external tasks. Use
+them for research without creating extra calls or assuming an existing
+relationship. A null list means the ranked selection could not be verified.

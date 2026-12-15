@@ -56,6 +56,14 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
     });
     if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
     if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
+    if(history && !files && url==='http://127.0.0.1:57981') {
+      settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:url,workspaces:[
+        {workspace_id:'20000000-0000-4000-8000-000000000001',views:[],
+          morning:{order:['tasks','tenders','discovery'],task_source:'external'}},
+        {workspace_id:'20000000-0000-4000-8000-000000000002',views:[],
+          morning:{order:['discovery','tenders','tasks'],task_source:'not_configured'}},
+      ]});
+    }
     const app=await loadRoutes(settings);
     const base='http://127.0.0.1:'+port;
     const wrapper=express();

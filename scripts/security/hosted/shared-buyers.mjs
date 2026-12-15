@@ -235,6 +235,19 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     }
     if(version){
       // Verify the server changed, not just the script or the revision label.
+      const plan=version!=="candidate" ? undefined : t
+        ? {order:["discovery","tenders","tasks"],task_source:"not_configured"}
+        : {order:["tasks","tenders","discovery"],task_source:"external"};
+      assert.deepEqual(identity.workspace_morning,plan);
+      assert.deepEqual(brief.workspace_morning,plan);
+      if(plan){
+        assert.equal(brief.morning_counts.external_tasks,null);
+        assert.equal(brief.morning_counts.team_actions,t);
+        assert.equal(brief.morning_counts.undated_quotes,0);
+        assert.equal(brief.morning_undated.total,0);
+        assert.deepEqual(brief.daily_review.examples.map(p=>p.morning_section),t?["tasks"]:[]);
+        console.log("PASS configured morning order and distinct review counts",role,names[t]);
+      }
       assert.equal(Object.hasOwn(tasks.results[0],"project_type"),version==="candidate");
       const daily=brief.daily_review.search_projects;
       assert.equal(brief.daily_review.total,t);

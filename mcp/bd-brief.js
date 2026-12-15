@@ -1,5 +1,5 @@
 import { checkedViews } from '../workspace-views.js';
-import { morningChecks, reviewSection } from '../src/morning.js';
+import { morningChecks, morningCompanies, reviewSection } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -194,13 +194,15 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const changes = {updated_since:'review'};
   const unavailable = discoveryIssue(changes,lastImport,coverage);
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
+  const ordered = priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
   const ranked = priorities && shortlist(
-    rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
+    ordered,limit,shortlist_cursor,
     [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,...(views ? [views] : []),...(morning ? [morning] : [])]);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
   const checks = morningChecks(projects,today,daily);
+  const firms=morningCompanies(projects,priorities ? ordered?.map(r=>r.project) : candidates.sort(newestFirst));
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     task_context_digest:digest,
@@ -213,6 +215,13 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'Follow workspace_morning.order when configured. Route daily_review by morning_section and add only morning_undated to tenders. Each site appears once. Research counts include sites already linked to external tasks. Check external tasks, the tender board and ownership separately.',
     },
     morning_undated:list({quote_review:'undated_without_action'},checks.undated,compareQuotes),
+    morning_companies:firms ? {
+      total:firms.companies.length, unmatched_sites:firms.unresolved,
+      examples:firms.companies.slice(0,limit).map(({facts})=>({
+        ...facts, search_all_projects:{...searchScope(feed,digest),main_contractor_id:facts.main_contractor_id},
+      })),
+      guidance:'First firms in the chosen project order. Totals include projects with existing tasks. These are portfolio checks only. Contact or pricing on a listed job does not establish who was contacted or priced. Resolve any identity conflict before relying on a company match.',
+    } : null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
       ...(period==='review' && unavailable ? [unavailable] : []),

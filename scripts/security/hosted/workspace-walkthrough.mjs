@@ -270,6 +270,23 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const table=await p.locator('tbody').innerText();
           assert.ok(table.includes(people[t]) && table.includes('Surveyor'));
           assert.ok(!table.includes(people[1-t]));
+          mark('morning brief '+i+':'+t);
+          await button('Morning brief').click();
+          const order=p.getByRole('combobox',{name:'Morning order'});
+          assert.equal(await order.inputValue(),t?'discovery,tenders,tasks':'tasks,tenders,discovery');
+          const tasks=p.getByRole('region',{name:'Tasks',exact:true});
+          assert.match(await tasks.innerText(),t?/No CRM task source configured/:/external task list/);
+          if(t){
+            assert.match(await tasks.innerText(),/Birch Hall.*Quote review date missing/s);
+            assert.match(await tasks.innerText(),/Different award name/);
+            assert.doesNotMatch(await p.getByRole('region',{name:'Tenders',exact:true}).innerText(),/Birch Hall/);
+          }
+          assert.doesNotMatch(await p.locator('main').innerText(),t?/Alder/:/Birch/);
+          await order.selectOption('tenders,tasks,discovery');
+          assert.equal(await p.locator('h2').first().innerText(),'1. Tenders');
+          await button('Projects').click();
+          await button(names[t]).waitFor();
+          console.log('PASS morning brief',i,t);
         }
         if(origin===app || (renderRevision && catchup)){
           mark('daily review '+i+':'+t);

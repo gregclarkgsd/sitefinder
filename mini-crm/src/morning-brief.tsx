@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Telescope } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { morningChecks } from "../../src/morning.js";
+import { morningChecks, morningCompanies } from "../../src/morning.js";
 import {
   assignmentLabels, assignmentStatus, matchesContact, quoteTiming,
-  rankOpportunities, registerCoverage, updatedAfter,
+  quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter,
 } from "../../src/projectInbox.js";
-import { day, displayDate, title, type Project } from "./projects";
+import { day, displayDate, title, type Project, type Team } from "./projects";
 import type { ShortlistView } from "./shortlist";
 
 type Section = "tasks" | "tenders" | "discovery";
@@ -27,6 +27,8 @@ type Props = {
   pending: boolean;
   reload: () => void;
   open: (project: Project) => void;
+  company: (project: Project) => void;
+  previewPackage?: Team["previewPackage"];
   visit: (target: Destination) => void;
 };
 const names = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
@@ -44,13 +46,14 @@ const sources = {
 type Row = { project: Project; evidence: string; overdue?: boolean };
 type Due = { project: Project; review: { day: string; reasons: { day: string; label: string }[] } };
 
-function BriefRows({ rows, open, today }: { rows: Row[]; open: Props["open"]; today: string }) {
+function BriefRows({ rows, open, today, previewPackage }: Pick<Props,"open"|"today"|"previewPackage"> & {rows:Row[]}) {
   const [more, expand] = useState(false);
   return (
     <>
       {rows.slice(0, more ? rows.length : 5).map(({project:p, evidence, overdue}) => {
         const held = matchesContact(p, "review");
         const assigned = assignmentStatus(p);
+        const comparison = p.Contact?.quoteReview && (p.Package ? quoteAward(p.Package) : previewPackage?.(p)?.comparison);
         return (
           <button key={p.Id} type="button" onClick={() => open(p)}
             className="w-full text-left grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t px-3 py-2 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
@@ -60,6 +63,9 @@ function BriefRows({ rows, open, today }: { rows: Row[]; open: Props["open"]; to
             </span>
             <span className={"col-start-1 md:col-start-auto text-xs break-words " + (overdue ? "amber" : "")}>
               {overdue && <b>Overdue · </b>}{evidence}
+              {comparison && <span className={"block " + (comparison==="different" ? "amber font-semibold" : "muted")}>
+                {comparison==="pricing" ? "Still pricing" : (p.Package?.quote_status==="Returned" || ["different","same","pending"].includes(comparison) ? "Price returned · " : "") + quoteAwardLabels[comparison]}
+              </span>}
               {quoteTiming(p, today) === "No date" && <b className="block">Quote review date missing</b>}
             </span>
             <span className="col-start-1 md:col-start-auto text-xs">
@@ -80,7 +86,33 @@ function BriefRows({ rows, open, today }: { rows: Row[]; open: Props["open"]; to
   );
 }
 
-export function MorningBrief({ projects, today, profile, personal, choose, saved, cutoff, capture, pending, reload, open, visit }: Props) {
+function Firms({ group, company }: {group:NonNullable<ReturnType<typeof morningCompanies>>; company:Props["company"]}) {
+  if (!group.companies.length && !group.unresolved) return null;
+  return (
+    <details className="border-t text-xs px-3 py-2">
+      <summary className="font-semibold cursor-pointer">Contractors to check · {group.companies.length}
+        {group.unresolved > 0 && " · Missing verified details on " + group.unresolved + " sites"}
+      </summary>
+      <p className="muted my-2">Based on the matching projects above. Activity on a job may involve another company. Verify the conversation owner and quote recipient.</p>
+      {group.companies.map(({project,facts:f}) => {
+        const line = <span className="break-words">
+          <b>{f.contractor || "Check contractor identity"}</b> · CCS {f.main_contractor_id} · {f.matched_projects} matching of {f.active_projects} listed
+          {!f.check_identity && (
+            <span className="block muted">Contact logged on {f.jobs_with_contact} · Needs review on {f.jobs_needing_review}
+              {f.jobs_with_returned_price == null ? " · Pricing unknown" : " · Price returned on " + f.jobs_with_returned_price + " · Pricing " + f.jobs_still_pricing}
+            </span>
+          )}
+        </span>;
+        return f.check_identity
+          ? <p className="py-2 amber" key={f.main_contractor_id}>{line}</p>
+          : <button className="w-full text-left flex items-center justify-between border-t py-2 hover:bg-muted/60"
+              key={f.main_contractor_id} onClick={()=>company(project)}>{line}<ChevronRight size={15}/></button>;
+      })}
+    </details>
+  );
+}
+
+export function MorningBrief({ projects, today, profile, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit }: Props) {
   const order = personal ?? profile?.order;
   const period = saved?.period ?? (cutoff ? "review" : "7");
   const summary = useMemo(() => {
@@ -102,7 +134,7 @@ export function MorningBrief({ projects, today, profile, personal, choose, saved
           field.replaceAll("_", " ") + " " + value).join(" · ") : "First seen " + displayDate(project.FirstSeenAt),
       })) : null,
     };
-    return { rows, coverage,
+    return { rows, coverage, firms:morningCompanies(projects,ranked?.map(r=>r.project)),
       holds: projects.filter(p => matchesContact(p,"review")).length,
       changes: cutoff && !coverage.missingDiscovery && !coverage.missingChanges
         ? projects.filter(p => updatedAfter(p,cutoff)).length : null,
@@ -160,7 +192,8 @@ export function MorningBrief({ projects, today, profile, personal, choose, saved
               {!rows ? <p className="border-t p-3 text-xs amber">{summary.coverage.missingHistory ? "Team history unavailable. Refresh to recheck." : "Check discovery dates and package coverage before ranking."}</p>
                 : !rows.length ? <p className="border-t p-3 text-xs muted">
                   {key==="tasks" ? "No separate SiteFinder actions due." : key==="tenders" ? "No due or undated reviews in the available records." : "No eligible projects in this window."}
-                </p> : <BriefRows rows={rows} open={open} today={today} />}
+                </p> : <BriefRows rows={rows} open={open} today={today} previewPackage={previewPackage} />}
+              {key==="discovery" && summary.firms && <Firms group={summary.firms} company={company} />}
             </section>
           );
         })}

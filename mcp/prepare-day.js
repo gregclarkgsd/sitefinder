@@ -214,6 +214,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     tasks:{source:state, cards:refs ? cards : null,sitefinder:dailySection('tasks',counts.team_actions)},
     tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
+      companies:review.morning_companies,
       buyer_checks:review.buyer_checks,changed:review.updated_since_review},
   };
   // Do not treat cards or due reviews as instructions to approach someone.

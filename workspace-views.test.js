@@ -72,3 +72,39 @@ test('morning plans may stand alone and are bound to one workspace with no infer
     assert.throws(()=>checkedViews({...entry,morning},id),reject);
   }
 });
+
+test('morning company context follows exact IDs and priority order and keeps other bidders private',t=>{
+  const now='2026-11-11T09:00:00Z';
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
+  function row(Id,MainContractorId,LaId){
+    return {Id,MainContractorId,MainContractor:'Sample Build',LaId,FirstSeenAt:now,DiscoveredAfterBaseline:true,
+      SiteClosed:false,SiteDetailsCheckedAt:now,Contact:{group:'none',label:'No contact logged'},Package:null};
+  }
+  const projects=[row('42',1,'North'),row('43',2,'West'),row('44',1,'West'),row('45',null,'West'),
+    {...row('46',1,'South'),Contact:{group:'contacted',label:'Call logged'},
+      Package:{quote_status:'Returned',priced_for:'Private recipient'}}];
+  const feed={workspace:id,projects,lastImport:{capturedAt:now}};
+  const priorities=[{location:'West'},{location:'North'}];
+  const read=()=>bdBrief(feed,{priorities,limit:5});
+  const result=read(), firms=result.morning_companies;
+  assert.equal(firms.unmatched_sites,1);
+  assert.equal(firms.total,2);
+  assert.deepEqual(firms.examples.map(f=>[f.main_contractor_id,f.matched_projects,f.active_projects,f.jobs_with_contact,
+    f.jobs_with_returned_price]),[['2',1,1,0,0],['1',2,3,1,1]]);
+  assert.deepEqual(firms.examples[1].search_all_projects,{expected_workspace_id:id,
+    task_context_digest:result.task_context_digest,main_contractor_id:'1'});
+  assert.doesNotMatch(JSON.stringify(firms),/Private recipient/);
+  projects[4].MainContractor='Disputed firm';
+  const conflict=read().morning_companies.examples[1];
+  assert.equal(conflict.check_identity,true);
+  assert.equal(conflict.contractor,null);
+  assert.equal(conflict.jobs_with_contact,undefined);
+  assert.throws(()=>bdBrief(feed,{priorities,limit:5,task_context_digest:result.task_context_digest}),/changed/);
+  projects[4].Package=undefined;
+  assert.equal(bdBrief(feed,{priorities:[{trade:'Steel'}],limit:2}).morning_companies,null);
+  const otherFeed={...feed,workspace:other,projects:[row('42',1,'North')]};
+  const single=bdBrief(otherFeed,{limit:5}).morning_companies.examples[0];
+  assert.equal(single.active_projects,1);
+  assert.equal(single.jobs_with_returned_price,0);
+  assert.equal(single.search_all_projects.expected_workspace_id,other);
+});

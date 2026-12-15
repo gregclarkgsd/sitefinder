@@ -1,4 +1,7 @@
-import { dailyReviewRows, matchesQuote, compareQuotes, registerCoverage } from './projectInbox.js';
+import {
+  checkedConversationReference, contractorId, dailyReviewRows, matchesQuote,
+  compareQuotes, portfolioActivity, registerCoverage,
+} from './projectInbox.js';
 
 // This names the team's intended task source. It says nothing about today's
 // access, the current operator or the contents of any external task list.
@@ -27,4 +30,34 @@ export function morningChecks(projects, today, daily = dailyReviewRows(projects,
   }
   const undated = projects.filter(p=>matchesQuote(p,'undated_without_action',today)).sort(compareQuotes);
   return {tasks,tenders,undated};
+}
+
+// Preserve the user's project ordering. Match only by the main contractor's
+// source ID within one selected register. A name alone cannot join companies.
+export function morningCompanies(projects, matches) {
+  if (!matches || registerCoverage(projects).missingHistory) return null;
+  const groups = new Map();
+  let unresolved = 0;
+  for (const project of matches) {
+    const id = contractorId(project);
+    if (!id || id.length>64 || !checkedConversationReference(project) ||
+        typeof project.MainContractor!=='string' || !project.MainContractor.trim()) {
+      unresolved++;
+      continue;
+    }
+    if (!groups.has(id)) groups.set(id,{project,count:0,portfolio:[]});
+    groups.get(id).count++;
+  }
+  for (const project of projects) groups.get(contractorId(project))?.portfolio.push(project);
+  const companies = Array.from(groups,([id,{project,count,portfolio}])=>{
+    const name=project.MainContractor.trim();
+    const conflict=portfolio.some(p=>typeof p.MainContractor!=='string' ||
+      p.MainContractor.trim().toLowerCase()!==name.toLowerCase() || !checkedConversationReference(p));
+    return { project, facts:{
+      main_contractor_id:id, contractor:conflict ? null : name, check_identity:conflict,
+      matched_projects:count, active_projects:portfolio.length,
+      ...(conflict ? {} : portfolioActivity(portfolio)),
+    }};
+  });
+  return {companies,unresolved};
 }
