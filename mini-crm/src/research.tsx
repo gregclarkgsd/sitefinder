@@ -22,9 +22,11 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
+import { companyResearch } from "../../src/companyResearch.js";
 import { buyerRole } from "../../src/projectInbox.js";
 import {
   displayDate,
+  day,
   type Read,
   type Review,
   type Decision,
@@ -153,6 +155,7 @@ export function Research({
     );
   return (
     <Results
+      key={team.id}
       workspace={team.name}
       rows={rows}
       query={query}
@@ -242,6 +245,109 @@ function BuyerList({ team, read, company }: CompanyProps) {
   );
 }
 
+type Target = { company: string; domain: string };
+
+function CompanyCheck({
+  target, change, rows, scope, visible,
+}: {
+  target: Target;
+  change: (target: Target) => void;
+  rows: Candidate[];
+  scope: ReturnType<typeof companyResearch<Candidate>>;
+  visible: Candidate[];
+}) {
+  const [trade, setTrade] = useState("");
+  const [relationship, setRelationship] = useState("unknown");
+  function changeDomain(domain: string) {
+    setRelationship("unknown");
+    change({ ...target, domain });
+  }
+  const names = useMemo(
+    () => [...new Set(rows.map((r) => r.company).filter(Boolean))].sort(),
+    [rows],
+  );
+  const latest = visible.reduce((last, row) => {
+    const date = day(row.foundAt);
+    return date && date > last ? date : last;
+  }, "");
+  return (
+    <section aria-label="Company check" className="mt-3 rounded-xl border bg-muted/30 p-3 space-y-3 text-sm">
+      <div className="flex flex-wrap gap-x-3 items-center">
+        <b className="flex items-center gap-2"><Building2 size={16} className="blue" />Company check</b>
+        <span className="muted text-xs">No project needed. Uses recorded results only. Draft clears when you leave.</span>
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <label className="grid gap-1 min-w-0">
+          Exact company name
+          <input className="field min-w-0 w-full" value={target.company}
+            autoComplete="off" maxLength={240} list="research-companies"
+            placeholder="Choose or enter a name"
+            onChange={(e) => {
+              setRelationship("unknown");
+              change({ company: e.target.value, domain: "" });
+            }} />
+          <datalist id="research-companies">
+            {names.map((name) => <option key={name} value={name} />)}
+          </datalist>
+        </label>
+        <label className="grid gap-1 min-w-0">
+          Domain
+          <input className="field min-w-0 w-full" value={target.domain}
+            disabled={!target.company.trim()} autoComplete="off" spellCheck={false}
+            maxLength={253} placeholder={scope.state === "ambiguous" ? "Choose below" : "Optional"}
+            onChange={(e) => changeDomain(e.target.value)} />
+        </label>
+        <label className="grid gap-1 min-w-0">
+          Trade package
+          <input className="field min-w-0 w-full" value={trade} placeholder="e.g. Flooring"
+            autoComplete="off" maxLength={100} onChange={(e) => setTrade(e.target.value)} />
+        </label>
+        <label className="grid gap-1 min-w-0">
+          Our relationship
+          <select className="field min-w-0 w-full" value={relationship}
+            onChange={(e) => setRelationship(e.target.value)}>
+            <option value="unknown">Unknown</option>
+            <option value="existing">Working together</option>
+            <option value="past">Worked together</option>
+            <option value="target">New target</option>
+          </select>
+        </label>
+      </div>
+      <div role="status" className="space-y-2">
+        {scope.state === "empty" ? (
+          <p>Enter a company to check recorded candidates. Use Buying role to narrow titles.</p>
+        ) : scope.state === "ambiguous" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <b>Records disagree on the domain. Choose one to narrow the list.</b>
+            {scope.domains.map((domain) => (
+              <Button variant="outline" size="sm" className="max-w-full whitespace-normal break-all h-auto"
+                key={domain} onClick={() => changeDomain(domain)}>{domain}</Button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <p className="font-semibold">
+              {scope.state === "unmatched"
+                ? "No recorded candidates match those details. Prior research is unknown."
+                : !visible.length
+                  ? "Recorded candidates match the company. Check the other filters or search."
+                  : (target.domain.trim() ? "Name and domain match only." : "Name match only.") +
+                    (latest ? " Latest matching record from " + displayDate(latest) + "." : "")}
+            </p>
+            <p className="border-l-2 border-primary pl-3 break-words">
+              {relationship === "existing" ? "Who manages this account?"
+                : relationship === "past" ? "Who handled the last job?"
+                : relationship === "target" ? "Which team handles new suppliers?"
+                : "Who already knows this company?"}{" "}
+              Which upcoming jobs need {trade.trim() || "this package"}, and who chooses the supplier?
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Results({
   workspace,
   rows,
@@ -260,9 +366,15 @@ function Results({
   const [status, filter] = useState("");
   const [role, setRole] = useState("");
   const [selected, open] = useState<Candidate | null>(null);
+  const [target, check] = useState<Target | null>(null);
+  const scope = useMemo(
+    () => target && companyResearch(rows, target.company, target.domain),
+    [rows, target],
+  );
+  const blocked = scope?.state === "ambiguous" || scope?.state === "empty";
   const data = useMemo(
     () =>
-      rows.filter(
+      (scope?.rows ?? rows).filter(
         (r) =>
           (!status || r.decision === status) &&
           (!role || buyerRole(r.title) === role) &&
@@ -271,7 +383,7 @@ function Results({
             .toLowerCase()
             .includes(query.toLowerCase().trim()),
       ),
-    [status, role, query, rows],
+    [status, role, query, rows, scope],
   );
   const columns: ColumnDef<Candidate>[] = [
     {
@@ -331,13 +443,13 @@ function Results({
     getPaginationRowModel: getPaginationRowModel(),
   });
   const count = (s: string) =>
-    String(rows.filter((r) => r.decision === s).length);
+    String(data.filter((r) => r.decision === s).length);
   return (
     <>
       <div className="toolbar">
         <h1>
           <Search size={16} />
-          Research results<span>· {data.length}</span>
+          Research results{!blocked && <span>· {data.length}</span>}
         </h1>
         <div className="actions">
           <select
@@ -364,23 +476,30 @@ function Results({
               </option>
             ))}
           </select>
+          <Button variant="outline" aria-expanded={!!target}
+            onClick={() => check(target ? null : { company: "", domain: "" })}>
+            <Building2 />{target ? "Clear company check" : "Check a company"}
+          </Button>
           <Button onClick={refresh}>Refresh</Button>
         </div>
       </div>
-      <Stats
+      {target && scope && (
+        <CompanyCheck target={target} change={check} rows={rows} scope={scope} visible={data} />
+      )}
+      {!blocked && <Stats
         hasHydrated
         stats={[
-          { label: "Candidates", value: String(rows.length), icon: UserRound },
+          { label: "Candidates", value: String(data.length), icon: UserRound },
           { label: "Awaiting review", value: count("pending"), icon: Clock },
           { label: "Investigate", value: count("investigate"), icon: Eye },
           { label: "Approved", value: count("approved"), icon: CheckCircle2 },
         ]}
-      />
-      <p className="muted mb-3">
-        Company research only. Approval does not confirm a project assignment or
-        authorise outreach.
+      />}
+      <p className="muted my-3">
+        Confirm current employment, project involvement and buying authority separately.
+        Research approval does not authorise outreach.
       </p>
-      <div className="register">
+      {!blocked && <div className="register">
         <DataTable
           table={table}
           label="Research"
@@ -393,7 +512,7 @@ function Results({
             </p>
           }
         />
-      </div>
+      </div>}
       {table.getPageCount() > 1 && (
         <div className="flex items-center justify-end gap-3 mt-3 text-xs">
           <Button
