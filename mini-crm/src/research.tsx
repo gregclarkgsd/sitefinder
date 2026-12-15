@@ -292,6 +292,11 @@ function Results({
       ),
     },
     {
+      accessorKey: "decision",
+      header: heading<Candidate>("Decision", ClipboardCheck),
+      cell: ({ row }) => decision(row.original),
+    },
+    {
       accessorKey: "title",
       header: heading<Candidate>("Job title", BriefcaseBusiness),
     },
@@ -300,11 +305,6 @@ function Results({
       header: heading<Candidate>("Company", Building2),
     },
     { accessorKey: "domain", header: heading<Candidate>("Domain", Globe) },
-    {
-      accessorKey: "decision",
-      header: heading<Candidate>("Decision", ClipboardCheck),
-      cell: ({ row }) => decision(row.original),
-    },
     {
       accessorKey: "foundAt",
       header: heading<Candidate>("Found", CalendarClock),

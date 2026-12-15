@@ -1031,7 +1031,7 @@ function Board({
                 className="pl-9 h-8"
                 type="search"
                 aria-label={"Search " + section.toLowerCase()}
-                placeholder={"Search " + section.toLowerCase() + "…"}
+                placeholder="Search…"
                 value={query}
                 onChange={(e) => search(e.target.value)}
               />
