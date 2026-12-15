@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { attemptReview, teamCallDay } from "../../src/attemptReview.js";
+import { attemptReview, teamCallDay, followUpAdvice } from "../../src/attemptReview.js";
 import { siteDate } from "../../src/projectInbox.js";
 import { displayDate } from "./projects";
 import { ChannelReview, type TeamFocus } from "./team-focus";
@@ -25,6 +25,7 @@ function Calculator({focus}:Context) {
   const [review,setReview]=useState("");
   const [email,setEmail]=useState(false);
   const [status,setStatus]=useState("");
+  const advice=Object.hasOwn(followUpAdvice,status) ? followUpAdvice[status as keyof typeof followUpAdvice] : null;
   const today=teamCallDay(new Date().toISOString(),focus.time_zone);
   const attempts=positive(count);
   const rule={retry_days:positive(retry),
@@ -61,12 +62,15 @@ function Calculator({focus}:Context) {
           <option value="">Checks outstanding</option>
           <option value="promise">Agreed callback or window</option>
           <option value="task">Existing task or deadline</option>
+          <option value="compare_follow_ups">Several tasks for one invitation</option>
+          <option value="reconcile_callbacks">Conflicting callback dates</option>
+          <option value="verify_follow_up_scope">Unclear which bid a task covers</option>
           <option value="hold">Reply, team activity, hold or uncertainty</option>
           <option value="clear">All checked and clear</option>
         </select>
       </label>
       <div role="status" className="rounded-md bg-muted p-2">
-        {status==="promise" ? "Keep the callback. Confirm any vague date with the owner and preserve the existing task."
+        {advice ? advice : status==="promise" ? "Keep the callback. Confirm any vague date with the owner and preserve the existing task."
           : status==="task" ? "Keep the existing task and check its due date. Avoid a second reminder."
           : status==="hold" ? "Pause and check restrictions and recent activity with the owner."
           : !canReview("phone") ? "Call review on hold. Check the team’s phone rules before planning a retry."

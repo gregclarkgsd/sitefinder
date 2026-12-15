@@ -1204,3 +1204,60 @@ test('missed-call rules and coverage must match the task before any workspace re
   await assert.rejects(prepareDay(agent,scope,{...checked,call_records:[attempt,{...attempt,direction:'incoming'}]}),/Discard/);
   assert.deepEqual(requests,[]);
 });
+
+test('reconcile exact follow-ups without selecting a competing promise or combining other invitations',async t=>{
+  const {agent,requests}=await fixture(t);
+  const another=(id,changes={})=>({...priced,task_id:'private-'+id,site_id:'site42',...changes});
+  const first={...priced,callback:{day:'2027-01-27'}};
+  const other={...invite,bidder_id:'private-rival'};
+  const tasks=[
+    first,another('different-bidder',{invitation:other}),
+    another('next',{owner_id:'private-colleague',callback:{window:'late January'}}),
+    another('another-round',{invitation:{...invite,invitation_id:'private-round'}}),
+    another('different-board',{invitation:{...invite,board_id:'private-board-2'}}),
+    another('another-package',{invitation:{...invite,package_id:'private-trade'}}),
+    another('second-task',{invitation:other}),
+    another('other-site',{site_id:'44'}),another('other-person',{person_id:'private-another'}),
+    another('unlinked',{invitation:{...invite,board_id:null}}),
+    another('unmatched',{site_id:'999'}),another('same-unmatched',{site_id:'999'}),
+  ];
+  const day=await prepareDay(agent,scope,{...checked,tasks});
+  const [group,independent]=day.sections[1].cards;
+  const checks=g=>g.to_check.filter(item=>/follow_up|reconcile_callbacks/.test(item.reason));
+  assert.deepEqual(checks(group).map(item=>[item.reason,item.task_indices]),[
+    ['reconcile_callbacks',[0,2]],['compare_follow_ups',[1,6]],['verify_follow_up_scope',[9]],
+  ]);
+  assert.deepEqual(checks(independent),[]);
+  assert.ok(group.holds.includes('colleague_handling'));
+  assert.deepEqual(group.tasks[0].agreed_callback,first.callback);
+  assert.deepEqual(group.tasks[2].agreed_callback,{window:'late January'});
+  assert.deepEqual(group.tasks.map(r=>r.task_index),[0,1,2,3,4,5,6,7,9,10,11]);
+  assert.doesNotMatch(JSON.stringify([group,requests]),/private-|bidder-a|invitation-a|package-a|quote-a/);
+  group.to_check.length=0;
+  group.tasks[0].agreed_callback.day='2026-01-01';
+  let card;
+  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+  assert.deepEqual(card.timing,{basis:'check_callback',day:null,contact_authorised:false});
+  assert.deepEqual(card.task.agreed_callback,{day:'2027-01-27'});
+  assert.deepEqual(checks(card.task)[0].task_indices,[0,2]);
+  assert.doesNotMatch(JSON.stringify([receipt,requests]),/private-|2027-01|late January/);
+});
+
+test('a linked promise blocks an earlier task date without copying a callback to another task',async t=>{
+  const {agent}=await fixture(t);
+  const date={day:'2027-01-27'};
+  for (const [a,b,basis] of [[null,date,'check_callback'],[date,date,'callback'],[date,null,'callback'],
+    [date,{day:'2027-01-28'},'check_callback'],[null,null,'existing_task']]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[
+      {...priced,conversation_owner:ownerEvidence(priced),callback:a},
+      {...priced,task_id:'second',callback:b,due:null},
+    ]});
+    const group=day.sections[1].cards[0];
+    assert.ok(group.holds.includes(a && b && a.day!==b.day?'reconcile_callbacks':'compare_follow_ups'));
+    let card;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.deepEqual(card.task.agreed_callback,a);
+    assert.equal(card.task.due,task.due);
+    assert.deepEqual(card.timing,{basis,day:basis==='check_callback'?null:basis==='callback'?a.day:task.due,contact_authorised:false});
+  }
+});

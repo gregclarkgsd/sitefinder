@@ -13,7 +13,7 @@ import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { dealEvidence } from '../src/dealEvidence.js';
-import { taskChecks } from './task-checks.js';
+import { taskChecks, followUpReviews } from './task-checks.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -368,12 +368,21 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,
         activity,disputed,deals.get(row.task_id));
       group.tasks.push(entry);
-      group.holds = [...new Set([...group.holds,...entry.reasons])];
     }
   }
   const privateTasks=new Map();
   for (const group of cards) {
-    group.to_check=taskChecks(group.tasks);
+    const followUps=followUpReviews(group.tasks,rows,tasks.cards);
+    group.to_check=taskChecks(group.tasks,followUps);
+    group.holds=[...new Set(group.to_check.map(item=>item.reason))];
+    const checkCallback=new Set();
+    for (const {reason,task_indices} of followUps) {
+      if (reason==='verify_follow_up_scope') continue;
+      const promised=task_indices.some(i=>rows[i].callback);
+      for (const i of task_indices) {
+        if (reason==='reconcile_callbacks' || (promised && !rows[i].callback)) checkCallback.add(i);
+      }
+    }
     const privateChecks=structuredClone(group.to_check);
     const indices=group.tasks.map(entry=>entry.task_index);
     // Copy the minimum project data before returning the mutable morning
@@ -388,6 +397,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     for (const entry of group.tasks) {
       privateTasks.set(entry.task_index,{
         entry:{...structuredClone({...entry,holds:group.holds}),to_check:privateChecks},indices,linked,
+        checkCallback:checkCallback.has(entry.task_index),
       });
     }
   }
@@ -452,7 +462,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       const {row,card,target}=await selectedTask(index);
       if (!row.invitation || !row.person_id) return {state:'unavailable',contact_authorised:false};
       const {bidder_id,package_id,invitation_id,board_id}=row.invitation;
-      const {entry,indices,linked}=privateTasks.get(index);
+      const {entry,indices,linked,checkCallback}=privateTasks.get(index);
       const {site_id,project,location,contractor,stage,awarded_to}=card.project;
       // A site's listed contractor and its portfolio need not be the bidder.
       // Omit site-level pricing and company histories from a private bid card.
@@ -462,7 +472,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         details=>present({...details,
           ...restrictions(),
           buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
-          timing:callTiming({
+          timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
             submissionExpected:!!row.submission,
             workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
             callback:entry.agreed_callback,due:entry.due,

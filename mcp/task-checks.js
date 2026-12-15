@@ -1,3 +1,5 @@
+import {followUpAdvice} from '../src/attemptReview.js';
+
 // Internal verification only. Preserve the order in which the source tasks
 // first raised each concern. Never include people, deal IDs or task titles.
 const checks={
@@ -32,16 +34,56 @@ const checks={
   await_handover:'Check acceptance with the proposed new owner before following up.',
   conversation_with_colleague:'Ask the conversation owner to confirm who will follow up.',
   check_conversation_owner:'Verify who owns this conversation in the team record.',
+  ...followUpAdvice,
 };
 
-export function taskChecks(tasks) {
+// Called for one verified person at a time. A site alone cannot establish
+// that two tasks cover the same invitation. Never return the private keys.
+export function followUpReviews(tasks,rows,cards) {
+  if (tasks.length<2) return [];
+  const sites=new Map();
+  for (const task of tasks) {
+    const index=task.task_index;
+    const {matched,site_id}=cards[index];
+    if (!matched) continue;
+    if (!sites.has(site_id)) sites.set(site_id,{work:new Map(),unlinked:[],count:0});
+    const site=sites.get(site_id);
+    site.count++;
+    const scope=rows[index].invitation;
+    if (!scope?.board_id) {
+      site.unlinked.push(task);
+      continue;
+    }
+    const key=JSON.stringify([scope.board_id,scope.bidder_id,scope.package_id,scope.invitation_id]);
+    if (!site.work.has(key)) site.work.set(key,[]);
+    site.work.get(key).push(task);
+  }
+  const result=[];
+  function review(group,reason) {
+    for (const entry of group) entry.reasons.push(reason);
+    result.push({reason,task_indices:group.map(t=>t.task_index),verification:checks[reason]});
+  }
+  for (const {work,unlinked,count} of sites.values()) {
+    if (count>1 && unlinked.length) review(unlinked,'verify_follow_up_scope');
+    for (const group of work.values()) {
+      if (group.length<2) continue;
+      const promises=new Set(group.filter(t=>t.agreed_callback).map(t=>JSON.stringify(t.agreed_callback)));
+      review(group,promises.size>1?'reconcile_callbacks':'compare_follow_ups');
+    }
+  }
+  return result.sort((a,b)=>a.task_indices[0]-b.task_indices[0]);
+}
+
+export function taskChecks(tasks,followUps=[]) {
   const grouped=new Map();
+  const scoped=new Set(followUps.map(check=>check.reason));
   for (const {task_index,reasons} of tasks) {
     for (const reason of reasons) {
+      if (scoped.has(reason)) continue;
       if (!grouped.has(reason)) grouped.set(reason,{reason,task_indices:[],
         verification:checks[reason] ?? 'Ask the team to verify this hold in the source record.'});
       grouped.get(reason).task_indices.push(task_index);
     }
   }
-  return [...grouped.values()];
+  return [...grouped.values(),...followUps];
 }

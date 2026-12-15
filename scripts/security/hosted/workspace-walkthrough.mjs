@@ -410,6 +410,13 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const timing=tasks.getByRole('status');
           assert.match(await timing.innerText(),t?/Team review · 7 Feb 2026/:/Team review · 21 Feb 2026/);
           assert.equal((await timing.innerText()).includes('email'),!t);
+          for (const [state,expected] of [['compare_follow_ups',/one next step/],
+            ['reconcile_callbacks',/original promises/],['verify_follow_up_scope',/separate bids/]]) {
+            await commitments.selectOption(state);
+            assert.match(await timing.innerText(),expected);
+            assert.doesNotMatch(await timing.innerText(),/Feb|email/);
+          }
+          console.log('PASS overlapping tasks and conflicting callbacks suppress retry advice',i,t);
           await commitments.selectOption('hold');
           assert.doesNotMatch(await timing.innerText(),/Feb|email/);
           await button('Close missed call check').click();

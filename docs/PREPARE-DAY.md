@@ -268,6 +268,19 @@ historical activity and opposing award evidence. Related task indices
 identify other tasks for that verified person. The site listing is
 separate and its bidder match is unverified.
 
+Check `to_check` for overlapping tasks before adding a reminder. Within
+one buyer and matched site, compare tasks only for the same board,
+bidder, package and invitation round. Each matching group retains its
+own task positions, even if two groups need the same check. Missing
+links need verification. Preserve separate work and every original task.
+
+If promises differ, the call card returns `check_callback` without a
+suggested date. It does the same for a task with no promise when another
+task for that invitation has one. Keep the original deadlines visible and
+confirm the next step with the conversation owner. The manual equivalent
+is **Morning brief → Review unanswered calls → Owner, replies and
+commitments**. Neither path updates the task list.
+
 The private presenter also receives `buyer_projects` when buyer access
 and the tender board are verified. These are other sites with open tasks
 linked to the same person, board and bidder in this snapshot. Each site

@@ -1,6 +1,13 @@
 import { siteDate } from './projectInbox.js';
 import { channelNeedsReview, reviewRoute } from './teamFocus.js';
 
+// Shared by the manual review and private task checks. No source values.
+export const followUpAdvice=Object.freeze({
+  compare_follow_ups:'Check the purpose and owner of each task for this invitation. Agree one next step before adding a reminder.',
+  reconcile_callbacks:'Confirm the agreed callback with the conversation owner. Keep the original promises on each task until then.',
+  verify_follow_up_scope:'Check the site, board, bidder, package and invitation round. Keep separate bids apart while you check for overlapping tasks.',
+});
+
 export function addDays(first,days) {
   // Add calendar days to the supplied date, including over DST changes.
   const date=new Date(first);
