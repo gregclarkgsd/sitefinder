@@ -32,10 +32,36 @@ export function validQualification(rule,crm) {
     ['account_owner','commercial','manager'].includes(rule.reviewer);
 }
 
+// Team restrictions can only require review or block a channel. They
+// never establish an account, grant, sender, owner or recipient consent.
+export const channelKeys = Object.freeze(['phone','personal_email','campaign']);
+export const channelChoices = Object.freeze(['unknown','disabled','owner_review','manager_review']);
+export function validChannels(value) {
+  return exact(value,channelKeys) && channelKeys.every(key=>channelChoices.includes(value[key]));
+}
+export function reviewRoute(channels,key) {
+  if (!validChannels(channels) || !channelKeys.includes(key)) return 'unknown';
+  return channels[key];
+}
+export function channelNeedsReview(channels,key) {
+  return ['owner_review','manager_review'].includes(reviewRoute(channels,key));
+}
+export function channelReview(channels) {
+  if (channels===undefined) return {};
+  if (!validChannels(channels)) throw Error('Check the selected team contact rules.');
+  return {channel_review:{...channels,contact_authorised:false}};
+}
+
 export function focusIssues(value) {
   const hasRule=value!=null && Object.hasOwn(value,'qualification');
-  if (!exact(value,hasRule?[...fields,'qualification']:fields)) return ['Check the team focus fields.'];
+  const hasChannels=value!=null && Object.hasOwn(value,'channels');
+  const keys=[...fields];
+  if (hasRule) keys.push('qualification');
+  if (hasChannels) keys.push('channels');
+  if (!exact(value,keys)) return ['Check the team focus fields.'];
   const issues=[];
+  if (hasChannels && !validChannels(value.channels))
+    issues.push('Choose a review rule for calls, personal email and campaigns.');
   if (hasRule && !validQualification(value.qualification,value.crm))
     issues.push('Choose all three qualification checks. Existing leads require an external CRM.');
   if (!sources.includes(value.crm) || !sources.includes(value.mail)) issues.push('Check the CRM and mail selections.');

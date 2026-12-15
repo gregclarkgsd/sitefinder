@@ -765,7 +765,8 @@ app.get('/api/projects/:id', requireSiteFinderAuth, async (req, res) => {
         return res.status(503).json({error:'Import changed during read. Refresh the register.'});
       if (!(await stillSelected(req.workspace))) return res.status(403).json({error:'Workspace access changed'});
       if (!detail) return res.status(404).json({error: 'Project unavailable'});
-      return res.json({...detail,SourceUrl:sourceUrl});
+      return res.json({...detail,SourceUrl:sourceUrl,
+        contactChannels:workspaceViews(req.workspace.id)?.focus?.channels});
     }
     const response = await fetch(sourceUrl);
     if (!response.ok) throw new Error(`CCS detail feed returned ${response.status}`);

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { reviewCampaign } from "../../mcp/campaign-review.js";
+import {channelLabels, type Channels} from "./team-focus";
 
 const labels = ["Proposal","Creation","Audience","Enrolment","Launch"];
 const stages = ["proposal","creation","audience","enrolment","launch"];
@@ -13,7 +14,7 @@ const scenarios = [
 
 // Fixture lives entirely in the offline preview. Each selection supplies a
 // fresh example to the same private reader as the agent. No provider actions.
-function sample(alder:boolean,example:string) {
+function sample(alder:boolean,example:string,channels:Channels) {
   const now=Date.now();
   const at=(minutes:number)=>new Date(now+minutes*60000).toISOString();
   const proposal={
@@ -47,13 +48,13 @@ function sample(alder:boolean,example:string) {
     owner_verified:true,sender_verified:true,stops_verified:true,decisions,holds:[],
     provider_state:example==="running"?"running":"paused",
     stop_history:{...scope,...timing,events,readbacks:example==="missing"?readbacks.slice(1):readbacks},
-  });
+  },{workspace_id:proposal.workspace_id,channels});
 }
 
-export function CampaignExample({alder}:{alder:boolean}) {
+export function CampaignExample({alder,channels}:{alder:boolean;channels:Channels}) {
   const [example,choose]=useState(alder?"pending":"missing");
-  const result=sample(alder,example);
-  const stops=result.stops;
+  const result=sample(alder,example,channels);
+  const stops="stops" in result ? result.stops : null;
   if (!stops || !result.decisions) return <p role="alert">Campaign checks unavailable.</p>;
   const decisions:Record<string,string>=result.decisions;
   return (
@@ -68,6 +69,7 @@ export function CampaignExample({alder}:{alder:boolean}) {
       <div className="space-y-2" role="status">
         <strong className="bad">Contact on hold · {result.holds.includes("opt_out")?"Opt-out recorded":"Reply received"}</strong>
         <p>Campaign named “Draft” · {result.provider_state==="running"?"Running":"Paused"}</p>
+        <p>Team campaign rule · {channelLabels[channels.campaign]}</p>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {stages.map((stage,i)=><div key={stage} className="rounded-md bg-muted px-2 py-1">
             {labels[i]}<b className="block capitalize">{decisions[stage] ?? "Missing"}</b>

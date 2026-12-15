@@ -59,6 +59,12 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(detail.site_manager,feed.projects[0].SiteContact.name);
       assert.equal(detail.package_evidence.trade,alder?'Decorating':'Roofing');
       const tasks=checked(await session.read('get_task_project_context',{site_ids:['44','999','44']}));
+      const rules=alder ? {phone:'owner_review',personal_email:'manager_review',campaign:'disabled'}
+        : {phone:'manager_review',personal_email:'disabled',campaign:'unknown'};
+      assert.deepEqual(tasks.channel_review,{...rules,contact_authorised:false});
+      assert.deepEqual(detail.channel_review,tasks.channel_review);
+      assert.deepEqual(search.channel_review,tasks.channel_review);
+      assert.deepEqual((await session.taskCards(['44'])).cards[0].channel_review,tasks.channel_review);
       assert.deepEqual(tasks.results.map(p=>p.matched),[true,false,true]);
       assert.equal(tasks.results[0].tracking_assignee,alder && role==='admin'?'mine':'other');
       const firms=checked(await session.read('list_contractors'));
@@ -68,6 +74,7 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
       assert.ok(checked(await session.read('list_locations')).returned>0);
       const brief=checked(await session.read('get_bd_brief'));
+      assert.deepEqual(brief.workspace_focus.channels,rules);
       const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
       assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
       if (alder) assert.equal(quotes[0].awarded_to,'Westmere Build');
@@ -162,6 +169,22 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
       assert.match(report,/Civic Exchange.*Same award name/);
       assert.match(report,/No CRM task list configured/);
       assert.doesNotMatch(report,/Alder|Phoenix Projects|Market Yard/);
+    }
+  }
+});
+
+test('read-only sessions discard mismatched, missing or permissive rules even with the original workspace ID',async()=>{
+  const workspace_id=teams.alder;
+  const workspace_focus=demoRegister('alder','admin').shortlistProfile.focus;
+  const rules={...workspace_focus.channels,contact_authorised:false};
+  for(const name of ['search_projects','get_project','get_task_project_context']){
+    for(const channel_review of [undefined,{...rules,phone:'disabled'},{...rules,contact_authorised:true}]){
+      const session=await openWorkspaceSession({async callTool(request){
+        const extra=request.name==='get_workspace_context'?{role:'admin',workspace_focus}:{channel_review};
+        return {content:[{type:'text',text:JSON.stringify({workspace_id,...extra})}]};
+      }},workspace_id);
+      await assert.rejects(session.read(name),/Discard/);
+      await assert.rejects(session.confirmRole(),/Discard/);
     }
   }
 });

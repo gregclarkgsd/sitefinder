@@ -1121,6 +1121,10 @@ test('private missed-call review uses a single verified attempt run for this rev
       {...checked,tasks:[row,...others],call_records:records});
     let privateCard;
     const receipt=await day.reviewCall(0,key=>key==='person'?person:quote,c=>{privateCard=c;return true});
+    if(plan.focus.channels){
+      assert.deepEqual(day.channel_review,{...plan.focus.channels,contact_authorised:false});
+      assert.deepEqual(privateCard.channel_review,day.channel_review);
+    }
     assert.equal(receipt.contact_authorised,false);
     assert.equal(privateCard.timing.contact_authorised,false);
     assert.doesNotMatch(JSON.stringify([requests,day,receipt]),
@@ -1131,6 +1135,16 @@ test('private missed-call review uses a single verified attempt run for this rev
   assert.deepEqual(await inspect([archive,attempt,attempt]),one);
   const later={...one,basis:'team_review',day:'2026-12-02',attempts:2,consider_email_for_approval:true};
   assert.deepEqual(await inspect([message,attempt]),later);
+  const channels={phone:'manager_review',personal_email:'disabled',campaign:'unknown'};
+  plan.focus={...plan.focus,channels};
+  assert.deepEqual(await inspect([message,attempt]),{...later,consider_email_for_approval:false});
+  for (const phone of ['unknown','disabled']) {
+    plan.focus={...plan.focus,channels:{...channels,phone}};
+    assert.deepEqual(await inspect([attempt]),{basis:phone==='disabled'?'calls_disabled':'check_channels',
+      day:null,contact_authorised:false});
+    assert.equal((await inspect([attempt],{...openTask,due:'2026-11-15'})).basis,'existing_task');
+  }
+  plan.focus={...fit,crm:'external',mail:'external'};
   assert.deepEqual(await inspect([message,attempt],openTask,{...missed,review_days:10,consider_email:false}),
     {...later,day:'2026-11-21',consider_email_for_approval:false});
   assert.deepEqual(await inspect([{...message,at:'2026-11-02T07:59:59Z'},attempt]),one);

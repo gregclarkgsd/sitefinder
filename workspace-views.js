@@ -119,6 +119,7 @@ export function reviewTeamProposal(raw, origin, workspaceId, proposal) {
         ...(proposed.focus && {focus:proposed.focus}),
       });
     }
+    if (current?.focus?.channels && !next?.focus?.channels) throw Error();
   } catch {
     throw Error('Cannot verify this team settings proposal. Check the selection and criteria.');
   }

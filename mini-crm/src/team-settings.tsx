@@ -112,7 +112,7 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
         </Button>
       </div>
       <p className="muted text-xs">Administrator preview only. Leaving this page clears the draft. Use team criteria only and keep personal details and account keys out.</p>
-      {!preview && <SettingsFields value={draft} change={change} projects={projects}/>}
+      {!preview && <SettingsFields value={draft} change={change} projects={projects} retainChannels={!!current.focus?.channels}/>}
       {!proposal ? <ul role="alert" className="amber text-xs list-disc pl-5">
         {issues.map(issue=><li key={issue}>{issue}</li>)}
       </ul> : <Impact {...{eligible,period,current}} draft={proposal} />}

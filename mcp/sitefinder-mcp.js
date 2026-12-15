@@ -1,6 +1,6 @@
 import { companyResearch, researchReview } from '../src/companyResearch.js';
 import { reviewSection, validMorning } from '../src/morning.js';
-import { focusFor, validFocus } from '../src/teamFocus.js';
+import { channelReview, focusFor, validFocus } from '../src/teamFocus.js';
 import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
@@ -476,6 +476,7 @@ export function createSiteFinderMcpServer(options = {}) {
         source: feed.source,
         feed_updated_at: feed.updatedAt,
         ...(client.workspace ? {workspace_id:feed.workspace,task_context_digest:taskDigest,last_import:feed.lastImport ?? null,
+          ...channelReview(focus?.channels),
           workspace_coverage:{
             projects:coverage.projects,
             unknown_discovery:coverage.missingDiscovery,
@@ -534,6 +535,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
           ...sourceSummary(detail),
+          ...channelReview(detail.contactChannels),
           first_seen_at: discoveryTime(detail) === undefined ? null : detail.FirstSeenAt,
           call_preparation:callPreparation(detail),
           conversation_lookup: conversationLookup(detail),

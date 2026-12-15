@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Mail } from "lucide-react";
+import { channelNeedsReview } from "../../src/teamFocus.js";
+import { channelLabels, type TeamFocus } from "./team-focus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assignmentHold, packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
@@ -12,6 +14,7 @@ import {
 } from "./projects";
 
 type Context = {
+  focus?: TeamFocus;
   workspace: Team;
   project: Project;
   detail: Detail | null;
@@ -21,7 +24,7 @@ type Context = {
   checking: boolean;
 };
 
-function hold({ project: p, detail, today, pendingUpdate }: Context) {
+function hold({ project: p, detail, today, pendingUpdate, focus }: Context) {
   if (pendingUpdate) return "Refresh before drafting.";
   if (p.Contact?.group === "review") return "First contact on hold.";
   if (p.Contact?.group === "queued" || p.Contact?.queued)
@@ -37,6 +40,11 @@ function hold({ project: p, detail, today, pendingUpdate }: Context) {
     return "First contact on hold.";
   const reason = assignmentHold(p) || packageHold(p);
   if (reason) return reason;
+  if (focus?.channels && !channelNeedsReview(focus.channels,"personal_email"))
+    return focus.channels.personal_email==="disabled"
+      ? "Personal email is disabled for this team." : "Check team policy before drafting an email.";
+  if (focus && focus.mail!=="external")
+    return focus.mail==="not_configured" ? "No team mailbox configured." : "Check the team’s mail setup.";
   if (
     !p.DiscoveredAfterBaseline ||
     !day(p.FirstSeenAt) ||
@@ -65,6 +73,7 @@ export function packageDraft(
   project: Pick<Project, "Name" | "MainContractor" | "LaId">,
   scope: string,
   timing: boolean,
+  includeCall = true,
 ) {
   return {
     subject:
@@ -79,7 +88,8 @@ export function packageDraft(
         project.LaId +
         "?",
       timing
-        ? "When do you expect this work to start on site? Is there a good time to call before you choose a subcontractor?"
+        ? "When do you expect this work to start on site?" +
+          (includeCall ? " Is there a good time to call before you choose a subcontractor?" : "")
         : "We’d like to quote. Are you still inviting prices? If so, when are they due and when do you expect the work to start on site?",
       "Many thanks,\n" + sender,
     ].join("\n\n"),
@@ -98,8 +108,10 @@ export function PackageEnquiry(props: Context) {
   const reason = hold(props);
   if (reason) return <small className="muted">{reason}</small>;
   const scope = trade.trim();
+  const channels=props.focus?.channels;
+  const includeCall=!channels || channelNeedsReview(channels,"phone");
   const draft =
-    captured ?? packageDraft(workspace.name, project, scope, timing);
+    captured ?? packageDraft(workspace.name, project, scope, timing, includeCall);
   if (!expanded)
     return (
       <Button
@@ -120,6 +132,7 @@ export function PackageEnquiry(props: Context) {
       className="mt-3 grid gap-3 border rounded-lg p-3"
     >
       <strong>Package enquiry · Preview only</strong>
+      {channels && <p>Personal email · {channelLabels[channels.personal_email]} required before any contact.</p>}
       {!captured && (
         <label className="grid gap-1">
           What do you need to know?
@@ -129,7 +142,7 @@ export function PackageEnquiry(props: Context) {
             onChange={(event) => setTiming(event.target.value === "timing")}
           >
             <option value="pricing">Who buys it and when to quote</option>
-            <option value="timing">Start date and when to call back</option>
+            <option value="timing">{includeCall ? "Start date and when to call back" : "Start date"}</option>
           </select>
         </label>
       )}

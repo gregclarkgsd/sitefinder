@@ -35,6 +35,9 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     }
     if (stopped || data?.workspace_id !== workspaceId ||
         data.staging_revision !== expectedRevision) stop();
+    if (['get_task_project_context','get_project','search_projects'].includes(name) &&
+        !isDeepStrictEqual(data.channel_review,channelReview)) stop();
+    if (name==='get_bd_brief' && settingsKey(data)!==initialPlan) stop();
     if (briefing) {
       // Allow a single legacy read, never combine it with another snapshot.
       // Recheck after awaiting: concurrent replies may arrive in either order.
@@ -58,6 +61,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     return JSON.stringify([planKey(data.workspace_morning),canonical(focus)]);
   }
   const initialPlan=settingsKey(identity);
+  const channelReview=identity.workspace_focus?.channels ?
+    {...identity.workspace_focus.channels,contact_authorised:false} : undefined;
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
   let taskOrder, worklist;
@@ -380,6 +385,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           if (!checks || lookup?.reference !== 'CCS ' + id || lookup.thread_verified !== false ||
               !Object.hasOwn(data.other_jobs_by_site ?? {}, id)) stop();
           cards.set(id, {matched:true, site_id:id, project:row, checks,
+            ...(channelReview && {channel_review:channelReview}),
             other_jobs:data.other_jobs_by_site[id], manual_reference:lookup.reference});
         }
       }

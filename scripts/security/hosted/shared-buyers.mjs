@@ -262,6 +262,13 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
       assert.deepEqual(identity.workspace_morning,plan);
       assert.deepEqual(brief.workspace_morning,plan);
       assert.deepEqual(identity.workspace_focus,brief.workspace_focus);
+      const channels=plan ? (t ?
+        {phone:'manager_review',personal_email:'disabled',campaign:'unknown'} :
+        {phone:'owner_review',personal_email:'manager_review',campaign:'disabled'}) : undefined;
+      assert.deepEqual(brief.workspace_focus?.channels,channels);
+      for(const result of [tasks,project])
+        assert.deepEqual(result.channel_review,channels && {...channels,contact_authorised:false});
+      console.log('PASS team channel restrictions',version,role,names[t]);
       assert.equal(brief.workspace_focus?.packages[0].trade,plan ? (t?"Groundworks":"Flooring") : undefined);
       assert.equal(brief.workspace_focus?.mail,plan ? (t?"not_configured":"external") : undefined);
       assert.deepEqual(brief.workspace_focus?.qualification,!plan?undefined:t

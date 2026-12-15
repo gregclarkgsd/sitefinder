@@ -206,3 +206,19 @@ test('earliest active stop wins at microsecond precision even with multiple sour
   assert.ok(reviewAt('000201').holds.includes('send_after_stop'));
   assert.equal(reviewAt('000201').stops.affected,1);
 });
+
+test('team campaign rules remain independent of recipient stops and recorded decisions',()=>{
+  const {scope,snapshot}=fixture();
+  const team={workspace_id:teams[0],channels:{phone:'owner_review',personal_email:'disabled',campaign:'disabled'}};
+  for (const rule of ['disabled','unknown','owner_review','manager_review']){
+    team.channels.campaign=rule;
+    const status=reviewCampaign(scope,{...snapshot,holds:['opt_out']},team);
+    assert.equal(status.campaign_review,rule);
+    assert.equal(status.contact_authorised,false);
+    assert.equal(status.decisions.launch,'recorded');
+    assert.ok(status.holds.includes('opt_out') && status.holds.includes('campaign_'+rule));
+    assert.deepEqual(reviewCampaign(scope,{state:'denied'},team).holds,['denied','campaign_'+rule]);
+  }
+  assert.throws(()=>reviewCampaign(scope,snapshot,{...team,workspace_id:teams[1]}));
+  assert.throws(()=>reviewCampaign(scope,snapshot,{...team,channels:{...team.channels,campaign:'approved'}}));
+});

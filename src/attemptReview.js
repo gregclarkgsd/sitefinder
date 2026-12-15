@@ -1,4 +1,5 @@
 import { siteDate } from './projectInbox.js';
+import { channelNeedsReview, reviewRoute } from './teamFocus.js';
 
 export function addDays(first,days) {
   // Add calendar days to the supplied date, including over DST changes.
@@ -19,14 +20,19 @@ export function teamCallDay(at,zone) {
 }
 
 // Both callers supply a validated policy, a positive count and team day.
-export function attemptReview(config,count,last,mail) {
+/** @param {Record<string,string>} [channels] */
+export function attemptReview(config,count,last,mail,channels) {
   if (!siteDate(last) || ![count,config.retry_days,config.review_after,config.review_days]
     .every(n=>Number.isSafeInteger(n) && n>0) || typeof config.consider_email!=='boolean')
     return {basis:'check_policy',day:null,contact_authorised:false};
   const later=count>=config.review_after;
+  if (channels!==undefined && !channelNeedsReview(channels,'phone'))
+    return {basis:reviewRoute(channels,'phone')==='disabled'?'calls_disabled':'check_channels',
+      day:null,contact_authorised:false};
   const day=addDays(last,later ? config.review_days : config.retry_days);
   if (!day) return {basis:'check_policy',day:null,contact_authorised:false};
   return {basis:later?'team_review':'retry_review',day,attempts:count,
-    consider_email_for_approval:later && config.consider_email && mail==='external',
+    consider_email_for_approval:later && config.consider_email && mail==='external' &&
+      (channels===undefined || channelNeedsReview(channels,'personal_email')),
     contact_authorised:false};
 }

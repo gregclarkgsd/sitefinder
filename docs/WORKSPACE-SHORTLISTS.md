@@ -296,3 +296,48 @@ matches or uncertain invitation linkage requires review. A different
 bidder or documented round can have its own work. Discard failed checks.
 Recheck current evidence before any separately approved action. No CRM
 or tender board connection is bundled with this comparison.
+
+### Team contact rules
+
+An administrator can propose separate rules in **Morning brief → Team
+settings → Team focus → Add contact rules**. Preview the brief and
+review the proposal against the current workspace version. The existing
+operator process still controls application. A rule change grants no
+permission to send messages, call anyone or use a provider.
+
+This optional member of `focus` uses three required fields when present.
+
+```json
+{
+  "channels": {
+    "phone": "owner_review",
+    "personal_email": "manager_review",
+    "campaign": "disabled"
+  }
+}
+```
+
+| Value | Team instruction |
+| --- | --- |
+| `unknown` | Hold this route until the team confirms its policy. |
+| `disabled` | Do not use this route. |
+| `owner_review` | Ask the verified owner to review this route. |
+| `manager_review` | Ask a manager to review this route. |
+
+Omitting the block on an existing installation preserves its earlier
+review workflow. No permission can be inferred from missing settings.
+An administrator proposal cannot silently clear a configured block by
+removing team focus. Shortlist changes preserve all three rules.
+
+The project drawer and task calculator show the rules for the selected
+company. With a configured block, disabled or unknown email prevents a
+project enquiry preview. So does a missing or unknown mailbox setup.
+Disabled or unknown phone rules suppress retry dates and requests for
+a call in new enquiry text. The separate Test inbox exercise uses invented
+jobs solely to demonstrate queue, reply and suppression states.
+
+The agent reads `workspace_focus.channels` on identity and briefing.
+When configured, search, detail and task context include `channel_review`
+with the same three rules and `contact_authorised: false`. The session
+client rejects missing or inconsistent rules and discards the briefing.
+CRM, personal mailbox and campaign sender access remain separate checks.

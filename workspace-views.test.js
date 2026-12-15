@@ -356,3 +356,24 @@ test('the SDK preserves scoped points, ordered behaviour and a weight change inv
   assert.deepEqual(await rank(priorities),['2','1']);
   assert.deepEqual(await rank(priorities.map(({location})=>({location}))),['1','2']);
 });
+
+test('channel rules are complete per company and cannot be silently dropped or applied to another team',()=>{
+  const channels={phone:'manager_review',personal_email:'unknown',campaign:'disabled'};
+  const focus={...preferences,channels};
+  const current={...entry,morning,focus};
+  const separate={...entry,workspace_id:other,focus:preferences};
+  const config=raw(current,separate);
+  const get=loadWorkspaceViews(config,origin);
+  assert.deepEqual(get(id).focus.channels,channels);
+  assert.equal(get(other).focus.channels,undefined);
+  const proposed={...focus,channels:{...channels,phone:'disabled'}};
+  const update=draft(current,{focus:proposed});
+  assert.deepEqual(reviewTeamProposal(config,origin,id,update).focus,proposed);
+  assert.throws(()=>reviewTeamProposal(config,origin,other,update));
+  assert.throws(()=>reviewTeamProposal(raw({...current,focus:proposed}),origin,id,update));
+  for(const value of [null,preferences,{...focus,channels:null},{...focus,channels:{phone:'disabled'}},
+    {...focus,channels:{...channels,campaign:'approved'}},{...focus,channels:{...channels,send:true}}])
+    assert.throws(()=>reviewTeamProposal(config,origin,id,draft(current,{focus:value})));
+  const rename={workspace_id:id,base_version:update.base_version,shortlist:{action:'add',view:{...view,name:'Nearby'}}};
+  assert.deepEqual(reviewTeamProposal(config,origin,id,rename).focus,focus);
+});

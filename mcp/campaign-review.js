@@ -1,5 +1,6 @@
 // Caller-side evidence only. No provider client, storage, MCP tool or action.
 import { z } from 'zod/v4';
+import { validChannels } from '../src/teamFocus.js';
 import { compareStamp, instant, observed } from './evidence-time.js';
 
 const stages = ['proposal','creation','audience','enrolment','launch'];
@@ -137,11 +138,21 @@ function reviewStops(scope,input,holds,now) {
 
 // Keep each decision independent. Record holds alongside it, including when
 // all five reviews exist but the current provider state prevents further work.
-export function reviewCampaign(expected, evidence) {
+/** @param {{workspace_id:string,channels:Record<string,string>}} [team] */
+export function reviewCampaign(expected, evidence, team) {
+  // Rules come from the selected workspace, never a campaign or its sender.
+  const channel={};
+  const extra=[];
+  if (team!==undefined) {
+    check(team && team.workspace_id===expected?.workspace_id &&
+      z.guid().safeParse(team.workspace_id).success && validChannels(team.channels));
+    channel.campaign_review=team.channels.campaign;
+    extra.push('campaign_'+channel.campaign_review);
+  }
   const absent = unavailable.safeParse(evidence);
   if (absent.success) return {
     source:absent.data.state, provider_state:null, decisions:null,
-    holds:[absent.data.state], contact_authorised:false,
+    ...channel, holds:[absent.data.state,...extra], contact_authorised:false,
   };
   const selection = z.strictObject({...target,stop_scope:stopScope.optional()}).safeParse(expected);
   const data = snapshot.safeParse(evidence);
@@ -152,7 +163,7 @@ export function reviewCampaign(expected, evidence) {
   const now = Date.now(), captured = input.checked_at;
   check(observed(captured,now) && compareStamp(captured,input.valid_until)<0);
   const expired = observed(input.valid_until,now);
-  const holds = new Set(input.holds);
+  const holds = new Set([...input.holds,...extra]);
   if (expired) holds.add('stale');
   if (!['paused','draft'].includes(input.provider_state)) holds.add('check_campaign_state');
   if (!input.manual_only) holds.add('check_auto_launch');
@@ -185,6 +196,6 @@ export function reviewCampaign(expected, evidence) {
   }
   return {
     source:expired ? 'stale' : 'checked', provider_state:input.provider_state,
-    decisions, stops, holds:[...holds], contact_authorised:false,
+    ...channel, decisions, stops, holds:[...holds], contact_authorised:false,
   };
 }

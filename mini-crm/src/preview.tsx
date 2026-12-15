@@ -5,6 +5,7 @@ import { demoDetail, demoRegister, demoResearch } from "../../src/demoRegister.j
 import { previewPackage } from "./preview-package";
 import { previewCorrespondence } from "./preview-correspondence";
 import { CampaignExample } from "./preview-campaign";
+import type { Channels } from "./team-focus";
 import {
   compareFixture,
   testDomain,
@@ -26,7 +27,8 @@ const teams: Team[] = [
     ...team,
     previewPackage: previewPackage(team.id),
     previewCorrespondence: previewCorrespondence(team.id, "admin"),
-    campaignExample: <CampaignExample key={team.id} alder={team.id==="alder"} />,
+    campaignExample: <CampaignExample key={team.id} alder={team.id==="alder"}
+      channels={demoRegister(team.id,"admin").shortlistProfile.focus.channels as Channels} />,
     async markReviewed(capturedAt, signal) {
       signal.throwIfAborted();
       const { lastImport } = demoRegister(team.id, "admin");
@@ -143,7 +145,7 @@ function previewReader(role: "admin" | "viewer"): Read {
     }
     const project = feed.projects.find(p => path === "projects/" + p.Id);
     if (!project) return new Response(null, { status: 404 });
-    return Response.json(demoDetail(project));
+    return Response.json({...demoDetail(project),contactChannels:feed.shortlistProfile.focus.channels});
   };
 }
 const readers = {

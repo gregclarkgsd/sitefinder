@@ -6,7 +6,8 @@ import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
 import { TenderComparison } from "./tender-comparison";
 import { PursuitReview } from "./pursuit-review";
-import type { TeamFocus } from "./team-focus";
+import { ChannelReview, type TeamFocus } from "./team-focus";
+import { sameSettings } from "../../src/teamProposal.js";
 import {
   assignmentLabels, assignmentStatus, buyerResearch, callPreparation, checkedConversationReference,
   companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteCheckNeeded, siteDate,
@@ -333,7 +334,7 @@ export function ProjectDrawer({
         );
         if (!response.ok) throw Error();
         const data = await response.json();
-        if (data?.Id !== listed.Id) throw Error();
+        if (data?.Id !== listed.Id || !sameSettings(data.contactChannels,focus?.channels)) throw Error();
         if (!request.signal.aborted) setDetail(data);
       } catch {
         if (!request.signal.aborted) setFailed(true);
@@ -346,7 +347,7 @@ export function ProjectDrawer({
       clearTimeout(timeout);
       request.abort();
     };
-  }, [team, p.Id, read, previewRequest]);
+  }, [team, p.Id, read, previewRequest, focus]);
   const otherProjects = useMemo<Project[] | null>(() => reference && !failed
     ? contractorProjects(projects, listed) : null, [reference, failed, projects, listed]);
   // The register's aggregate can also include a disputed project reference.
@@ -585,6 +586,7 @@ export function ProjectDrawer({
           </section>
         )}
         <h3 data-part="outreach" tabIndex={-1} className="scroll-mt-20">Outreach</h3>
+        {focus?.channels && <div className="rounded-lg border p-3 my-2"><ChannelReview channels={focus.channels} /></div>}
         {p.Contact?.referenceConflict && (
           <p role="alert">
             Two project references may point to this site. Check the original
@@ -661,6 +663,7 @@ export function ProjectDrawer({
           <p className="muted">Check {focus?.crm === "external" ? "the CRM" : "your team records"} for the owner, previous contact and agreed callbacks.</p>
         )}
         <PackageEnquiry
+          focus={focus}
           recheck={recheckForPreview}
           checking={previewRequest > 0 && !detail && !failed}
           workspace={workspace}

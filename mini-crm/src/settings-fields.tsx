@@ -6,10 +6,10 @@ import { contractorId } from "../../src/projectInbox.js";
 import { sourceProjectType } from "../../src/teamFocus.js";
 import { distinct, type Project } from "./projects";
 import type { MorningProfile, TeamFocus } from "./morning-brief";
-import { qualificationFields, qualificationKeys } from "./team-focus";
+import { channelFields, channelLabels, channelNames, qualificationFields, qualificationKeys, type Channels } from "./team-focus";
 import type { EditableDraft } from "./team-settings";
 
-type Props = { value: EditableDraft; change: (next: EditableDraft) => void; projects: Project[] };
+type Props = { value: EditableDraft; change: (next: EditableDraft) => void; projects: Project[]; retainChannels: boolean };
 type Option = { value: string; label: string };
 type Source = MorningProfile["task_source"];
 const sections = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
@@ -129,7 +129,7 @@ function Choices({ label, item, options, values, change, limit, trade }: {
   );
 }
 
-export function SettingsFields({ value, change, projects }: Props) {
+export function SettingsFields({ value, change, projects, retainChannels }: Props) {
   const { morning, focus } = value;
   const qualification = focus?.qualification;
   const items = useMemo(() => choices(projects), [projects]);
@@ -195,6 +195,32 @@ export function SettingsFields({ value, change, projects }: Props) {
               <SourceField label="Mail" value={focus.mail} change={mail => update({ mail })} />
             </div>
             <p className="muted">Deadlines use the UK calendar. These preferences describe team practice and give no account access.</p>
+            <div className="border-t pt-3 space-y-2">
+              {focus.channels ? <>
+                <p className="font-medium">Contact rules</p>
+                <div className="grid gap-2 md:grid-cols-3">
+                  {channelFields.map(key => (
+                    <label key={key} className="grid gap-1 min-w-0">{channelNames[key]}
+                      <select className={field} aria-label={channelNames[key]} value={focus.channels![key]}
+                        onChange={event=>update({channels:{...focus.channels!,[key]:event.target.value as Channels[typeof key]}})}>
+                        {Object.entries(channelLabels).map(([code,label])=><option value={code} key={code}>{label}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <p className="muted">Choose who must review each channel. Hold contact while policy is unclear.
+                  Account permissions, campaign approvals and opt-outs still apply.</p>
+                {!retainChannels && <Button type="button" size="xs" variant="ghost" onClick={()=>{
+                  const {channels, ...rest}=focus;
+                  change({...value,focus:rest});
+                }}><X /> Remove draft contact rules</Button>}
+              </> : (
+                <Button type="button" size="sm" variant="outline"
+                  onClick={()=>update({channels:{phone:"unknown",personal_email:"unknown",campaign:"unknown"}})}>
+                  <Plus /> Add contact rules
+                </Button>
+              )}
+            </div>
             <div className="border-t pt-3 space-y-2">
               <p>Choose at least one target. Each empty group allows any value.</p>
               <div className="grid gap-3 md:grid-cols-3">
@@ -269,9 +295,10 @@ export function SettingsFields({ value, change, projects }: Props) {
                 </Button>
               )}
             </div>
+            {retainChannels ? <p className="muted">Keep team focus while contact rules are in place.</p> :
             <Button type="button" size="xs" variant="ghost" onClick={() => change({ ...value, focus: null })}>
               <X /> Remove team focus
-            </Button>
+            </Button>}
           </>
         ) : (
           <Button type="button" size="sm" variant="outline" onClick={() => change({ ...value, focus: {

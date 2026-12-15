@@ -375,3 +375,14 @@ A receipt reports only `review` or `unavailable` and denies contact.
 On a failed workspace read discard the entire briefing. Do not place the
 snapshot, bidder names or results in shared messages, model input or logs.
 This private helper adds no MCP tool, connector or persistence.
+
+### Team rules on private call cards
+
+When a team has [contact rules](WORKSPACE-SHORTLISTS.md#team-contact-rules),
+`prepareDay` includes `channel_review` in the day and the private call
+presenter. Keep the original callback or task on record even if the phone
+route is disabled. Confirm a suitable next step with the owner. A blocked
+phone route cannot generate a retry date. A disabled or unknown personal
+email route cannot suggest requesting email approval. Team contact rules
+remain visible to members while attempts, intervals and commercial
+amounts stay in the caller.

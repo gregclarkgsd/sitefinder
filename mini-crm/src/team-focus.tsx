@@ -1,6 +1,13 @@
 import type { focusFor } from "../../src/teamFocus.js";
 
 type Practice = "external" | "not_configured" | "unknown";
+export const channelNames = { phone: "Phone calls", personal_email: "Personal email", campaign: "Campaigns" };
+export const channelLabels = {
+  unknown: "Check team policy", disabled: "Do not use",
+  owner_review: "Owner review", manager_review: "Manager review",
+};
+export type Channels = Record<keyof typeof channelNames, keyof typeof channelLabels>;
+export const channelFields = Object.keys(channelNames) as (keyof Channels)[];
 type Qualification = {
   before_invitation: "watch" | "linked_task" | "existing_lead";
   value_rule: "none" | "private_minimum";
@@ -14,6 +21,7 @@ export type TeamFocus = {
   time_zone: string;
   crm: Practice;
   mail: Practice;
+  channels?: Channels;
   qualification?: Qualification;
 };
 export type Fit = NonNullable<ReturnType<typeof focusFor>>;
@@ -43,6 +51,26 @@ const fields: Record<string, string> = {
 };
 const describe = (keys: string[]) => keys.map(key => fields[key] ?? key).join(", ");
 
+export function ChannelReview({ channels }: { channels: Channels }) {
+  return (
+    <section aria-label="Contact rules" className="space-y-2 text-xs">
+      <b>Contact rules</b>
+      <dl className="grid gap-2 sm:grid-cols-3">
+        {channelFields.map(key => {
+          const value = channels[key];
+          return <div key={key} className="min-w-0">
+            <dt className="muted">{channelNames[key]}</dt>
+            <dd className={value==="disabled" ? "bad font-semibold" : value==="unknown" ? "amber" : "font-semibold"}>
+              {channelLabels[value]}
+            </dd>
+          </div>;
+        })}
+      </dl>
+      <p className="muted">Check ownership, replies and contact holds first. Team review gives no permission to contact anyone.</p>
+    </section>
+  );
+}
+
 export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
   const { qualification } = focus;
   return (
@@ -70,6 +98,7 @@ export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
           <p className="muted">Access and account activity are unverified here.</p>
           <p>Deadlines and date filters use the UK calendar.</p>
         </div>
+        {focus.channels && <div className="md:col-span-3 border-t pt-3"><ChannelReview channels={focus.channels} /></div>}
         {qualification && (
           <div className="md:col-span-3 space-y-1 border-t pt-3">
             <b>Qualification checks</b>

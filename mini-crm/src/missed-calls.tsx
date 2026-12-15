@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { attemptReview, teamCallDay } from "../../src/attemptReview.js";
 import { siteDate } from "../../src/projectInbox.js";
 import { displayDate } from "./projects";
-import type { TeamFocus } from "./team-focus";
+import { ChannelReview, type TeamFocus } from "./team-focus";
+import { channelNeedsReview } from "../../src/teamFocus.js";
 
 type Context = {workspace:string; focus:TeamFocus};
 
@@ -29,9 +30,11 @@ function Calculator({focus}:Context) {
   const rule={retry_days:positive(retry),
     review_after:positive(after),review_days:positive(review),consider_email:email};
   const ready=rule.retry_days && rule.review_after && rule.review_days && attempts && siteDate(last) && today && last<=today;
-  const result=ready && status==="clear" ? attemptReview(rule,attempts,last,focus.mail) : null;
+  const result=ready && status==="clear" ? attemptReview(rule,attempts,last,focus.mail,focus.channels) : null;
+  const canReview = (key:string) => !focus.channels || channelNeedsReview(focus.channels,key);
   return (
     <div className="grid gap-3 pt-2">
+      {focus.channels && <ChannelReview channels={focus.channels} />}
       <p>Check one buyer and one job against your team records. Count outgoing calls with no answer or voicemail
         since the latest conversation or revised quote. Leave out imported history and duplicates.</p>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -48,7 +51,7 @@ function Calculator({focus}:Context) {
           <Interval label="Switch after this many calls" value={after} set={setAfter}/>
           <Interval label="Team review in days" value={review} set={setReview}/>
         </div>
-        {focus.mail==="external" && <label className="flex items-start gap-2">
+        {focus.mail==="external" && canReview("phone") && canReview("personal_email") && <label className="flex items-start gap-2">
           <input type="checkbox" checked={email} onChange={e=>setEmail(e.target.checked)}/>
           Consider asking for email approval at the team review
         </label>}
@@ -66,6 +69,7 @@ function Calculator({focus}:Context) {
         {status==="promise" ? "Keep the callback. Confirm any vague date with the owner and preserve the existing task."
           : status==="task" ? "Keep the existing task and check its due date. Avoid a second reminder."
           : status==="hold" ? "Pause and check restrictions and recent activity with the owner."
+          : !canReview("phone") ? "Call review on hold. Check the team’s phone rules before planning a retry."
           : !ready ? "Use a past or current date and positive whole numbers for the calls and calendar days."
           : !status ? "Confirm ownership, current history, restrictions, other tasks and promises first."
           : result?.day ? <>

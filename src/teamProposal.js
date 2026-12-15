@@ -52,7 +52,8 @@ async function verifiedProposal({id,version,read,signal,projects,capture,cutoff,
 export async function prepareTeamProposal(args) {
   const {id,version,current,draft}=args;
   const copy=await verifiedProposal(args,
-    !teamIssues(draft).length && !teamIssues(current).length && !sameSettings(current,draft),
+    !teamIssues(draft).length && !teamIssues(current).length && !sameSettings(current,draft) &&
+      (!current.focus?.channels || !!draft.focus?.channels),
     profile=>sameSettings(profile?.morning ?? null,current.morning) && sameSettings(profile?.focus ?? null,current.focus));
   return {workspace_id:id,base_version:version,focus:copy.focus,morning:copy.morning};
 }

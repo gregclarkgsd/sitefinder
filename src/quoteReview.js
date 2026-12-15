@@ -35,7 +35,7 @@ export const missedCallPolicy=z.strictObject({
 
 // One private timing recommendation per task. The caller verifies access,
 // event identities, coverage and task scope before supplying native calls.
-export function callTiming(input,{policy,checks,calls,mail,zone}) {
+export function callTiming(input,{policy,checks,calls,mail,zone,channels}) {
   const base=quoteReview(input);
   if (policy===undefined || input.callback!==null || input.due!==null || input.held!==false) return base;
   const stop=basis=>({basis,day:null,contact_authorised:false});
@@ -61,5 +61,5 @@ export function callTiming(input,{policy,checks,calls,mail,zone}) {
   if (!count) return base;
   const day=teamCallDay(recent[0].at,zone);
   if (!day) return stop('check_time_zone');
-  return attemptReview(parsed.data,count,day,mail);
+  return attemptReview(parsed.data,count,day,mail,channels);
 }

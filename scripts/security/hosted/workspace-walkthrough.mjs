@@ -233,7 +233,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           if(origin===app){
             mark('new opt-out on open '+i+':'+t);
             await button(fresh).click();
-            await button('Preview package enquiry').waitFor();
+            if(t) {
+              await drawer.getByText('Personal email is disabled for this team.',{exact:true}).waitFor();
+              assert.equal(await button('Preview package enquiry').count(),0);
+            } else await button('Preview package enquiry').waitFor();
             assert.doesNotMatch(await prep.innerText(),/other job with its owner/);
             const summary=drawer.getByText('Other contractor projects · 1',{exact:true});
             await summary.click();
@@ -385,6 +388,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(focus,t?/Check private minimum/:/Watch only/);
           assert.doesNotMatch(focus,t?/Flooring|Europe\/London/:/Groundworks|Europe\/Dublin/);
           console.log('PASS team focus and declared tools',i,t);
+          const rules=p.getByRole('region',{name:'Contact rules',exact:true});
+          const values=await rules.locator('dd').allTextContents();
+          assert.deepEqual(values,t?['Manager review','Do not use','Check team policy']:['Owner review','Manager review','Do not use']);
           const tasks=p.getByRole('region',{name:'Tasks',exact:true});
           assert.match(await tasks.innerText(),t?/No CRM task source configured/:/external task list/);
           mark('private missed calls '+i+':'+t);
@@ -459,6 +465,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await choice('Value rule').selectOption(t?'none':'private_minimum');
             assert.ok(await button('Preview team brief').isDisabled());
             await choice('Reviewer').selectOption('commercial');
+            assert.equal(await button('Remove team focus').count(),0);
+            assert.equal(await choice('Personal email').inputValue(),t?'disabled':'manager_review');
+            await choice('Phone calls').selectOption('disabled');
             await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
             await button('Preview team brief').click();
             assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
@@ -470,6 +479,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.match(proposal.base_version,/^[0-9a-f]{64}$/);
             assert.deepEqual(proposal.morning,{order:['tasks','discovery','tenders'],task_source:t?'not_configured':'external'});
             assert.deepEqual(proposal.focus.locations,[t?'East':'North']);
+            assert.deepEqual(proposal.focus.channels,{phone:'disabled',
+              personal_email:t?'disabled':'manager_review',campaign:t?'unknown':'disabled'});
+            console.log('PASS contact rules and isolated team proposal',i,t);
             assert.deepEqual(proposal.focus.qualification,{before_invitation:'linked_task',
               value_rule:t?'none':'private_minimum',reviewer:'commercial'});
             await button('Discard changes').click();

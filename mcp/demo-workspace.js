@@ -40,7 +40,7 @@ export function demoWorkspace(team,role) {
       current();
       const project=feed.projects.find(p=>p.Id===workspaceSitePattern.exec(id)?.[1]);
       if (!project) throw Error('No such project in this fictional workspace.');
-      return demoDetail(project);
+      return {...demoDetail(project),contactChannels:focus.channels};
     },
     researchCoverage(){
       current();

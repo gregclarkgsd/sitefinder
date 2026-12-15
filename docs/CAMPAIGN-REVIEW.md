@@ -83,3 +83,19 @@ In the offline demo, choose **Admin**, a fictional team and **Connections**.
 The **Campaign review** example shows how a campaign named “Draft” can
 be running, how a launch decision can be revoked and why one unchecked
 follow-up matters. This example has no provider account or delivery control.
+
+### Team restrictions
+
+When [contact rules](WORKSPACE-SHORTLISTS.md#team-contact-rules) are set,
+pass the current selected workspace's `{workspace_id, channels}` to
+`reviewCampaign` as the third argument. Obtain both fields together from
+the authenticated identity and verify it is still current. Never take
+them from the campaign. Discard the review on a workspace mismatch.
+A missing or stale policy is no authority to proceed.
+
+The resulting `campaign_review` and corresponding hold sit alongside the
+five decisions and recipient stops. Even five recorded decisions cannot
+remove a disabled route, supply a missing owner or override a reply.
+Personal email settings do not approve a campaign sender. The older
+two-argument review can still examine historical evidence and never
+authorises contact.

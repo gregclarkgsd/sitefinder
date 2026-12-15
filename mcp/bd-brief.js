@@ -1,5 +1,5 @@
 import { checkedViews } from '../workspace-views.js';
-import { canonical, focusFor } from '../src/teamFocus.js';
+import { canonical, channelReview, focusFor } from '../src/teamFocus.js';
 import { pursuitSignal } from '../src/pursuitReview.js';
 import { morningChecks, morningCompanies, reviewSection } from '../src/morning.js';
 import { createHash } from 'node:crypto';
@@ -105,6 +105,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
   return {
     source, captured_at: lastImport?.capturedAt ?? null, task_context_digest:digest,
     capture_today: londonDay(lastImport?.capturedAt) === today,
+    ...channelReview(focus?.channels),
     guidance: 'Preserve CRM task order, owner, deadline and status. These are contextual records, not tasks or permission to contact. Unresolved means no verified match. Use a non-null main_contractor_id for a separate portfolio search, not proof of buyer identity. Confirm who is handling the conversation in shared records before chasing.',
     results,
     other_jobs_by_site: Object.fromEntries([...linked].map(id => [id,otherJobs(id)])),

@@ -335,6 +335,8 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   const session = await openWorkspaceSession(guarded,scope.workspace_id,scope.staging_revision);
   check(session.identity.role === scope.role);
   const profile=session.identity.workspace_morning;
+  const channels=session.identity.workspace_focus?.channels;
+  const restrictions=()=>channels ? {channel_review:{...channels,contact_authorised:false}} : {};
   const order=scope.order ?? profile?.order;
   check(validOrder(order));
   // Reject contradictory provider evidence before passing any task site IDs.
@@ -419,6 +421,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   // Do not treat cards or due reviews as instructions to approach someone.
   return {
     morning, sections:order.map(name=>({name,...content[name]})),
+    ...restrictions(),
     order_source:scope.order ? 'caller' : 'workspace',
     checked_at:checked ? input.checked_at : null, contact_authorised:false,
     // Private caller checks the corresponding source. Neither the source
@@ -456,6 +459,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
         person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
         details=>present({...details,
+          ...restrictions(),
           buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
           timing:callTiming({
             submissionExpected:!!row.submission,
@@ -467,6 +471,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
             policy:scope.missed_call_review, checks:row.follow_up_checks,
             calls:input.call_records ? history.get(row.task_id)?.calls ?? [] : null,
             mail:session.identity.workspace_focus?.mail,
+            channels,
             zone:session.identity.workspace_focus?.time_zone,
           }),
           task:{...structuredClone(entry),
