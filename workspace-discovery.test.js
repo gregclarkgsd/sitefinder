@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
+import { morningChecks } from './src/morning.js';
 import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
@@ -59,6 +60,46 @@ test('daily review counts sites before paging, preserves both reasons and never 
   assert.deepEqual(blocked.reasons,[{label:'Quote review',day:'2026-07-02'}]);
   assert.equal(dailyReview(later,'2026-07-02'),null);
   held.Contact.label='History unavailable';
+  assert.throws(()=>read(1),/history/i);
+});
+
+test('morning counts match the register across overlapping quotes, held sites and ranked research',t=>{
+  const at='2026-07-02T09:00:00Z', today='2026-07-02';
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(at)});
+  const next={at:'2026-07-01',label:'Team action'};
+  const due={at:today};
+  const base={SiteClosed:false,FirstSeenAt:at,SiteDetailsCheckedAt:at,DiscoveredAfterBaseline:true};
+  const projects=[
+    {next,quoteReview:due},
+    {next,quoteReview:due,group:'review',label:'Do not contact'},
+    {next,quoteReview:{}},
+    {next:{...next,at:'2026-07-05'},quoteReview:{}},
+    {group:'none',label:'No contact logged'},
+    {group:'none',label:'No contact logged'},
+  ].map((contact,i)=>({...base,Id:String(i+1),LaId:i===4?'West':'North',
+    Contact:{group:'contacted',label:'Call logged',...contact},private_note:'private-note'}));
+  const checks=morningChecks(projects,today);
+  assert.deepEqual(checks.tasks.map(row=>row.project.Id),['3']);
+  assert.deepEqual(checks.tenders.map(row=>row.project.Id),['1','2']);
+  assert.deepEqual(checks.undated.map(row=>row.Id),['4']);
+  const read=(limit,priorities)=>bdBrief({projects},{limit,priorities});
+  const brief=read(1);
+  const {guidance,...counts}=brief.morning_counts;
+  assert.deepEqual(counts,{team_actions:1,due_quotes:2,undated_quotes:1,research:2,external_tasks:null,tender_board:null});
+  assert.equal(brief.daily_review.total,counts.team_actions+counts.due_quotes);
+  assert.equal(brief.daily_review.examples.length,1);
+  assert.equal(brief.quotes_undated.total,2);
+  const daily=read(5).daily_review.examples;
+  assert.deepEqual(Object.fromEntries(daily.map(row=>[row.site_id,row.morning_section])),
+    {1:'tenders',2:'tenders',3:'tasks'});
+  const held=daily.find(row=>row.site_id==='2');
+  assert.equal(held.needs_review,true);
+  assert.equal(held.sitefinder_review,null);
+  assert.doesNotMatch(JSON.stringify(daily),/private-note/);
+  assert.equal(read(1,[{location:'West'}]).morning_counts.research,1);
+  assert.equal(read(1,[{trade:'Metalwork'}]).morning_counts.research,null);
+  projects[0].Contact.label='History unavailable';
+  assert.equal(morningChecks(projects,today),null);
   assert.throws(()=>read(1),/history/i);
 });
 
@@ -349,9 +390,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  const views=teams.map((workspace_id,i)=>({workspace_id,views:[{
-    name:i?'Early works':'Finishes',new_since:'30',priorities:[{project_type:i?'Health & care':'Education'}],
-  }]}));
+  const views=teams.map((workspace_id,i)=>({workspace_id,
+    morning:i ? {task_source:'not_configured',order:['discovery','tenders','tasks']}
+      : {task_source:'external',order:['tasks','tenders','discovery']},
+    views:[{
+      name:i?'Early works':'Finishes',new_since:'30',priorities:[{project_type:i?'Health & care':'Education'}],
+    }]}));
   process.env.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:process.env.VITE_SUPABASE_URL,workspaces:views});
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam, conflict;
   let changeReview=false, reviewed=cutoff, withAssignments=false;
@@ -509,12 +553,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'admin'});
+      {workspace_id:id,workspace_name:'Same name',role:'admin',workspace_morning:views[i].morning});
     changeRole=true;
     assert.ok((await identity(id)).isError);
     changeRole=false;
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'viewer'});
+      {workspace_id:id,workspace_name:'Same name',role:'viewer',workspace_morning:views[i].morning});
     role='admin';
     wrongIdentity=true;
     assert.ok((await identity(id)).isError);
@@ -593,6 +637,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     const viaHttp=JSON.parse(replyBrief.content[0].text);
     assert.equal(viaHttp.workspace_id,id);
     assert.deepEqual(viaHttp.workspace_shortlists,views[i].views);
+    assert.deepEqual(viaHttp.workspace_morning,views[i].morning);
+    assert.equal(viaHttp.morning_counts.external_tasks,null);
+    assert.equal(viaHttp.morning_counts.research,viaHttp.new_without_contact.total);
     assert.equal(viaHttp.buyer_checks.search_projects.expected_workspace_id,id);
     assert.equal(viaHttp.new_without_contact.examples[0].project,team+(i?1:2));
     assert.deepEqual(viaHttp.buyer_checks.examples.map(p=>p.project),[team+'2',team+'0',team+'3']);
@@ -825,6 +872,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok((await search({task_context_digest:recorded.task_context_digest,expected_workspace_id:id})).isError);
     withTasks=true;
     const morning=await brief({limit:1});
+    assert.deepEqual(morning.workspace_morning,views[i].morning);
+    const registerMorning=morningChecks((await api({})).projects,morning.london_day);
+    assert.equal(morning.morning_counts.team_actions,registerMorning.tasks.length);
+    assert.equal(morning.morning_counts.due_quotes,registerMorning.tenders.length);
+    assert.equal(morning.morning_counts.undated_quotes,registerMorning.undated.length);
+    assert.equal(morning.daily_review.examples[0].morning_section,'tasks');
     assert.equal(morning.new_since,'review');
     assert.equal(morning.reviewed_through,cutoff);
     assert.equal(morning.new_projects.total,2);
@@ -897,6 +950,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(page.total_matches,2);
     assert.equal(page.returned,1);
     assert.equal(page.projects[0].site_id,'44');
+    assert.equal(page.projects[0].morning_section,'tasks');
     const dates=await api({daily_review:daily.daily_review});
     assert.deepEqual(dates.projects.map(p=>p.Id),['site45','site44']);
     assert.deepEqual(page.projects[0].daily_review,dates.projects[1].DailyReview);

@@ -285,6 +285,9 @@ function previewReader(role: "admin" | "viewer"): Read {
         role,
         shortlistProfile: {
           workspace_id: id,
+          morning: id === "alder"
+            ? { order: ["tasks","tenders","discovery"], task_source: "external" }
+            : { order: ["discovery","tenders","tasks"], task_source: "not_configured" },
           views: [
             { name: id === "alder" ? "Residential finishes" : "Industrial roofs",
               new_since: "30", priorities: [{ project_type: id === "alder" ? "Residential" : "Industrial" }] },

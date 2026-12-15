@@ -26,9 +26,10 @@ test('operator profiles stay in the selected database and workspace or fail clos
   assert.throws(()=>profiles([{...entry,views:[view,{...view,name:'school WORK'}]}]),/configuration/);
 });
 
-test('a changed team shortlist invalidates the briefing and the ranked continuation',()=>{
+test('a changed shortlist, task source or morning order invalidates the briefing and the ranked continuation',()=>{
   const now=new Date().toISOString();
-  const feed={workspace:id,shortlistProfile:entry,projects:['1','2'].map(Id=>({
+  const morning={task_source:'external',order:['tasks','tenders','discovery']};
+  const feed={workspace:id,shortlistProfile:{...entry,morning},projects:['1','2'].map(Id=>({
     Id,FirstSeenAt:now,DiscoveredAfterBaseline:true,SiteClosed:false,SiteDetailsCheckedAt:now,
     LaId:'North',Contact:{group:'none',label:'No contact logged'},
   }))};
@@ -36,8 +37,38 @@ test('a changed team shortlist invalidates the briefing and the ranked continuat
   const result=bdBrief(feed,options);
   const cursor=result.new_business_shortlist.next_cursor;
   assert.ok(cursor);
-  const updated={...feed,shortlistProfile:{...entry,views:[{...view,name:'Updated'}]}};
-  assert.throws(()=>bdBrief(updated,{...options,shortlist_cursor:cursor}),/changed/);
-  assert.throws(()=>bdBrief(updated,{...options,task_context_digest:result.task_context_digest}),/changed/);
+  for(const patch of [{views:[{...view,name:'Updated'}]}, {morning:undefined},
+    {morning:{...morning,task_source:'not_configured'}},
+    {morning:{...morning,order:['tasks','discovery','tenders']}}]) {
+    const updated={...feed,shortlistProfile:{...feed.shortlistProfile,...patch}};
+    assert.throws(()=>bdBrief(updated,{...options,shortlist_cursor:cursor}),/changed/);
+    assert.throws(()=>bdBrief(updated,{...options,task_context_digest:result.task_context_digest}),/changed/);
+  }
   assert.throws(()=>bdBrief({...feed,workspace:other},options),/Cannot verify/);
+});
+
+test('morning plans may stand alone and are bound to one workspace with no inferred provider',()=>{
+  const external={task_source:'external',order:['tasks','tenders','discovery']};
+  const local={task_source:'not_configured',order:['discovery','tasks','tenders']};
+  const read=profiles([{...entry,morning:external},{workspace_id:other,views:[],morning:local}]);
+  for(const [workspace,morning] of [[id,external],[other,local]]) {
+    const shortlistProfile=read(workspace);
+    const brief=bdBrief({workspace,shortlistProfile,projects:[]},{limit:1});
+    assert.deepEqual(brief.workspace_morning,morning);
+    assert.deepEqual(brief.workspace_shortlists,workspace===id?[view]:[]);
+    assert.equal(brief.morning_counts.external_tasks,null);
+    assert.equal(brief.morning_counts.tender_board,null);
+    assert.throws(()=>bdBrief({workspace:workspace===id?other:id,shortlistProfile,projects:[]},
+      {limit:1}),/Cannot verify/);
+  }
+  assert.equal(profiles([entry])(id).morning,undefined);
+  assert.throws(()=>profiles([{workspace_id:id,views:[]}]),/configuration/);
+  assert.equal(profiles([{...entry,morning:{...external,task_source:'unknown'}}])(id).morning.task_source,'unknown');
+  for(const morning of [null,[],{}, {order:external.order}, {...external,task_source:'private-provider'},
+    {...external,owner:'private-user'}, {...external,order:['tasks','tasks','discovery']},
+    {...external,order:['tasks','tenders']}, {...external,order:['tasks','tenders','private-section']}]) {
+    const reject=err=>/configuration|Cannot verify/.test(err.message) && !/private-/.test(err.message);
+    assert.throws(()=>profiles([{...entry,morning}]),reject);
+    assert.throws(()=>checkedViews({...entry,morning},id),reject);
+  }
 });

@@ -109,3 +109,37 @@ test('a mismatched shortlist profile cannot render even when the register identi
   assert.equal(denied,true);
   stop();
 });
+
+test('the register passes only its own validated morning plan and clears it on an invalid refresh',async()=>{
+  for(const [id,morning] of [
+    ['Alder',{task_source:'external',order:['tasks','tenders','discovery']}],
+    ['Birch',{task_source:'not_configured',order:['discovery','tasks','tenders']}],
+  ]) {
+    const env=browser();
+    let visible=null,denied=false;
+    const profile={workspace_id:id,views:[],morning};
+    let shortlistProfile=profile;
+    const stop=watchRegister({...env,id,requireRole:true,
+      show:(projects,receipt,role,views,plan)=>{visible={projects,role,views,plan}},
+      reset:failed=>{visible=null;denied=failed},
+      read:async()=>Response.json({workspace:id,role:'member',projects:[{Id:'42'}],shortlistProfile})});
+    await flush();
+    assert.deepEqual(visible,{projects:[{Id:'42'}],role:'member',views:[],plan:morning});
+    for(const invalid of [
+      {...profile,workspace_id:id==='Alder'?'Birch':'Alder'},
+      {...profile,morning:{...morning,task_source:'private-provider'}},
+      {...profile,morning:{...morning,owner:'private-user'}},
+      {...profile,morning:{...morning,order:['tasks','tenders','tasks']}},
+    ]) {
+      env.page.dispatchEvent(new Event('pagehide'));
+      assert.equal(visible,null);
+      shortlistProfile=invalid;
+      env.page.dispatchEvent(new Event('pageshow'));
+      await flush();
+      assert.equal(visible,null);
+      assert.equal(denied,true);
+      assert.equal(env.timers.size,0);
+    }
+    stop();
+  }
+});

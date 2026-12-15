@@ -20,7 +20,7 @@ export function installRevisions(root,node,files){
   for(const [slot,commit] of Object.entries({previous,candidate})){
     // Stream just the application and its loopback adapter. No user-specified
     // revision, checkout, secrets, host extraction or persisted archive.
-    const included=slot==='previous' ? paths.filter(path=>!['workspace-views.js','src/companyResearch.js'].includes(path)) : paths;
+    const included=slot==='previous' ? paths.filter(path=>!['workspace-views.js','src/companyResearch.js','src/morning.js'].includes(path)) : paths;
     const input=git('archive','--format=tar','--prefix='+slot+'/',commit,'--',...included);
     execFileSync('docker',['cp','-',node+':/fixture/'],{input,stdio:'pipe'});
     console.log('Installed server source',slot,commit);

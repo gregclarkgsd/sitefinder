@@ -39,3 +39,38 @@ Use only agreed team-visible source values. Never insert personal data,
 tokens or customer correspondence. Invalid profiles stop startup. This is
 operator-managed configuration. The staging launcher does not enable it.
 No hosting change, database migration or user settings write is included.
+
+## Morning brief
+
+**Morning brief** shows one line per project. A team action and a quote
+due on the same site share one line under Tenders with both dates. A
+team action due on a quote with no date stays under Tasks with a reminder
+to check the quote date. The full quote register still includes both.
+External tasks and the tender board require a separate check.
+
+Use the order selector for a personal variation. It lasts for the current
+board session. Reset with **Use team order**. In **Shortlist**, choose the
+period and rules and select **Save view** to use them for New work. With
+no saved choice the brief uses the personal review point, or seven UK
+calendar days if there is no review. Opening the brief never advances it.
+
+A workspace entry in the same operator configuration may include a
+`morning` object alongside `views`. For a contractor without a CRM or
+team shortlists the entire workspace entry can be
+
+```json
+{
+  "workspace_id": "20000000-0000-4000-8000-000000000002",
+  "views": [],
+  "morning": {
+    "order": ["discovery", "tenders", "tasks"],
+    "task_source": "not_configured"
+  }
+}
+```
+
+Use each section exactly once. Choose `external` when the team uses a
+separate task system, `not_configured` for no configured CRM task source
+or `unknown` when undecided. This describes team practice. It cannot
+establish today's access or authorise reading the source. Without a team
+order the user chooses their own. See [agent use](PREPARE-DAY.md).

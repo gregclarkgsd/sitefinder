@@ -15,7 +15,7 @@ const task = {...binding,task_id:'private-task',site_id:'42',person_id:'private-
   owner_id:binding.operator_id,due:'2026-11-11',callback:null,current_calls:'checked',holds:[]};
 const checked = {...binding,state:'checked',checked_at:at,valid_until:'2026-11-11T10:00:00Z',tasks:[task]};
 
-async function fixture(t,workspace=alder,assignment){
+async function fixture(t,workspace=alder,assignment,morning){
   t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
   const requests=[];
   const projects=['42','43','44','45'].map(Id=>({
@@ -24,16 +24,18 @@ async function fixture(t,workspace=alder,assignment){
     Contact:Id==='45'?{group:'contacted',label:'Reply received'}:Id==='43'?{group:'review',label:'Do not contact',quoteReview:{at}}:{group:'none',label:'No contact logged'},
   }));
   if (assignment) projects[0].Contact.assignment=assignment;
+  const plan={identity:morning,profile:morning};
   const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,
-    identity:async()=>({workspace_id:workspace,role:'viewer'}),
-    listProjects:async()=>({workspace,projects,lastImport:{capturedAt:at}})}});
+    identity:async()=>({workspace_id:workspace,role:'viewer',workspace_morning:plan.identity}),
+    listProjects:async()=>({workspace,projects,lastImport:{capturedAt:at},
+      shortlistProfile:plan.profile && {workspace_id:workspace,views:[],morning:plan.profile}})}});
   const client=new Client({name:'day',version:'1'});
   const [left,right]=InMemoryTransport.createLinkedPair();
   t.after(async()=>{await client.close();await server.close()});
   await server.connect(right);
   await client.connect(left);
   const agent={callTool:request=>{ requests.push(request);return client.callTool(request) }};
-  return {agent,requests};
+  return {agent,requests,plan,projects};
 }
 
 test('a project assigned elsewhere holds the whole buyer card even when both CRM tasks are mine',async t=>{
@@ -241,4 +243,142 @@ test('an earlier task deadline cannot account for a later callback promise',asyn
   assert.deepEqual(card.holds,['check_callback']);
   assert.deepEqual(card.tasks[0].agreed_callback,callback);
   assert.equal(card.tasks[0].call_history.calls[0].at,at);
+});
+
+const external={order:['tasks','discovery','tenders'],task_source:'external'};
+const local={order:['discovery','tenders','tasks'],task_source:'not_configured'};
+const workspaceOrder={...binding,role:'viewer'};
+
+test('workspace order is the fallback and a caller override leaves the verified plan unchanged',async t=>{
+  const {agent,requests}=await fixture(t,alder,undefined,external);
+  for(const [settings,order,source] of [
+    [workspaceOrder,external.order,'workspace'], [scope,scope.order,'caller'],
+    [workspaceOrder,external.order,'workspace'],
+  ]) {
+    const result=await prepareDay(agent,settings,checked);
+    assert.equal(result.order_source,source);
+    assert.deepEqual(result.sections.map(s=>s.name),order);
+    assert.deepEqual(result.morning.review.workspace_morning,external);
+    assert.equal(result.sections.find(s=>s.name==='tasks').cards.length,1);
+    assert.equal(result.contact_authorised,false);
+    assert.doesNotMatch(JSON.stringify([requests,result]),/private-/);
+  }
+  const unverified=await prepareDay(agent,workspaceOrder,{state:'denied'});
+  assert.equal(unverified.sections[0].source,'denied');
+  assert.equal(unverified.sections[0].cards,null);
+  assert.equal(unverified.morning.review.morning_counts.external_tasks,null);
+});
+
+test('no CRM preserves internal checks and rejects supplied task evidence before any site lookup',async t=>{
+  const {agent,requests}=await fixture(t,birch,undefined,local);
+  const settings={workspace_id:birch,role:'viewer'};
+  const day=await prepareDay(agent,settings,{state:'not_configured'});
+  assert.deepEqual(day.sections.map(s=>s.name),local.order);
+  assert.equal(day.sections[2].cards,null);
+  assert.equal(day.morning.task_coverage,'not_checked');
+  assert.equal(day.sections[1].due.total,1);
+  assert.equal(day.sections[1].due.examples[0].contact,'Do not contact');
+  assert.doesNotMatch(JSON.stringify(day),/Alder|private-/);
+  requests.length=0;
+  await assert.rejects(prepareDay(agent,{...scope,...settings},
+    {...checked,workspace_id:birch,tasks:[{...task,workspace_id:birch}]}),/Discard/);
+  assert.deepEqual(requests,[{name:'get_workspace_context',arguments:{}}]);
+});
+
+test('missing order, invalid settings, source mismatch and a plan change during paging stop the briefing',async t=>{
+  const {agent,requests,plan}=await fixture(t);
+  await assert.rejects(prepareDay(agent,workspaceOrder,checked),/Discard/);
+  plan.identity={...external,operator_id:'private-operator'};
+  await assert.rejects(prepareDay(agent,scope,checked),/Discard/);
+  assert.deepEqual(requests.map(r=>r.name),['get_workspace_context','get_workspace_context']);
+  plan.identity=external;
+  for (const profile of [undefined,local,{...external,order:scope.order}]) {
+    plan.profile=profile;
+    await assert.rejects(prepareDay(agent,scope,{state:'unknown'}),/Discard/);
+  }
+  plan.profile=external;
+  const day=await prepareDay(agent,workspaceOrder,{state:'unknown'},{limit:1});
+  plan.identity={...external,task_source:'unknown'};
+  await assert.rejects(day.nextResearchPage(),/Discard/);
+  const count=requests.length;
+  await assert.rejects(day.nextResearchPage(),/Discard/);
+  assert.equal(requests.length,count);
+});
+
+test('the morning SDK splits a shared page without repeating undated quotes with due actions',async t=>{
+  const {agent,projects}=await fixture(t,birch,undefined,local);
+  const action={at:'2026-11-10',label:'Team action'};
+  projects[0].Contact={group:'contacted',label:'Call logged',next:action,quoteReview:{}};
+  projects[2].Contact={group:'contacted',label:'Call logged',quoteReview:{}};
+  projects[3].Contact={group:'contacted',label:'Call logged',next:action,quoteReview:{at:'2026-11-09'}};
+  const settings={workspace_id:birch,role:'viewer'};
+  const day=await prepareDay(agent,settings,{state:'not_configured'},{limit:2});
+  const [,tenders,tasks]=day.sections;
+  const {review}=day.morning;
+  assert.equal(review.quotes_undated.total,2);
+  assert.equal(review.morning_undated.total,1);
+  assert.deepEqual(tenders.undated,review.morning_undated);
+  assert.equal(tenders.undated.search_projects.quote_review,'undated_without_action');
+  assert.deepEqual(tenders.undated.examples.map(p=>p.site_id),['44']);
+  const match=await agent.callTool({name:'search_projects',arguments:tenders.undated.search_projects});
+  assert.ok(!match.isError,match.content[0].text);
+  assert.deepEqual(JSON.parse(match.content[0].text).projects.map(p=>p.site_id),['44']);
+  assert.equal(tenders.due.total,2);
+  assert.deepEqual(tenders.due.examples.map(p=>p.site_id),['45']);
+  assert.equal(tasks.sitefinder.total,1);
+  assert.deepEqual(tasks.sitefinder.examples.map(p=>p.site_id),['42']);
+  assert.deepEqual(review.daily_review.examples.map(p=>[p.site_id,p.morning_section]),
+    [['45','tenders'],['42','tasks']]);
+  const page=await day.nextDailyPage();
+  assert.equal(page.next_offset,null);
+  assert.deepEqual(page.examples.map(p=>[p.site_id,p.morning_section,p.needs_review]),
+    [['43','tenders',true]]);
+  assert.equal(day.contact_authorised,false);
+});
+
+test('misrouted held quotes and inconsistent morning totals invalidate the cards',async t=>{
+  const {agent}=await fixture(t,alder,undefined,external);
+  for(const tamper of [
+    brief=>{brief.daily_review.examples[0].morning_section='tasks'},
+    brief=>{brief.morning_counts.team_actions++},
+    brief=>{brief.morning_counts.undated_quotes++},
+  ]) {
+    const altered={async callTool(request){
+      const reply=await agent.callTool(request);
+      if(request.name==='get_bd_brief'){
+        const brief=JSON.parse(reply.content[0].text);
+        tamper(brief);
+        reply.content[0].text=JSON.stringify(brief);
+      }
+      return reply;
+    }};
+    await assert.rejects(prepareDay(altered,workspaceOrder,checked),/Discard/);
+  }
+});
+
+test('undated pages preserve holds and existing task links, and a new team action invalidates the cursor',async t=>{
+  const {agent,projects,requests}=await fixture(t,alder,undefined,external);
+  for(const p of projects) p.Contact.quoteReview={at:null};
+  projects[1].Contact.assignment={status:'other',trackingUpdatedAt:at};
+  const input={...checked,tasks:[task,{...task,task_id:'second-private-task',site_id:'43'}]};
+  const day=await prepareDay(agent,workspaceOrder,input,{limit:1});
+  const undated=day.sections.find(s=>s.name==='tenders').undated;
+  assert.equal(undated.total,4);
+  assert.equal(undated.next_offset,1);
+  assert.deepEqual(undated.examples[0].task_indices,[0]);
+  const second=await day.nextUndatedPage(1);
+  assert.equal(second.examples[0].contact,'Do not contact');
+  assert.equal(second.examples[0].needs_review,true);
+  assert.deepEqual(second.examples[0].task_indices,[1]);
+  assert.match(second.examples[0].assignment_hold,/Another account/);
+  const last=await day.nextUndatedPage();
+  assert.deepEqual(last.examples.map(r=>r.site_id),['44','45']);
+  assert.equal(last.next_offset,null);
+  assert.equal(await day.nextUndatedPage(),null);
+  assert.doesNotMatch(JSON.stringify(requests),/private-/);
+  const changed=await prepareDay(agent,workspaceOrder,{state:'denied'},{limit:1});
+  assert.equal(changed.morning.review.morning_undated.examples[0].task_indices,null);
+  projects[2].Contact.next={at,label:'Team action'};
+  await assert.rejects(changed.nextUndatedPage(),/discard/i);
+  await assert.rejects(changed.nextDailyPage(),/discard/i);
 });

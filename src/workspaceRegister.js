@@ -1,4 +1,5 @@
 import { latestRequest, loadProjectFeed } from './projectSession.js';
+import { validMorning } from './morning.js';
 
 // One lifecycle per explicit selection. Never restore a cached list or
 // drawer on reconnect, even if a previous fetch ignores its abort signal.
@@ -79,8 +80,9 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
       attempts=0;
       page.clearTimeout(timer);
       if (shortlistProfile !== undefined && (shortlistProfile?.workspace_id!==id ||
-          !Array.isArray(shortlistProfile.views))) throw Error();
-      show(projects,lastImport,role,shortlistProfile?.views);
+          !Array.isArray(shortlistProfile.views) ||
+          (shortlistProfile.morning!==undefined && !validMorning(shortlistProfile.morning)))) throw Error();
+      show(projects,lastImport,role,shortlistProfile?.views,shortlistProfile?.morning);
       schedule(signal,role,lastImport);
     } catch {
       unavailable(signal,retryable(response));

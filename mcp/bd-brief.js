@@ -1,4 +1,5 @@
 import { checkedViews } from '../workspace-views.js';
+import { morningChecks, reviewSection } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -172,6 +173,7 @@ export function checkTaskSnapshot(version,expected) {
 export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest}) {
   const {projects, lastImport} = feed;
   const views=checkedViews(feed.shortlistProfile,feed.workspace);
+  const morning=feed.shortlistProfile?.morning;
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
   const period = new_since ?? (lastImport?.reviewedThrough ? 'review' : '7');
@@ -194,14 +196,23 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
   const ranked = priorities && shortlist(
     rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today),limit,shortlist_cursor,
-    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,...(views ? [views] : [])]);
+    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,...(views ? [views] : []),...(morning ? [morning] : [])]);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
+  const checks = morningChecks(projects,today,daily);
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     task_context_digest:digest,
     ...(views && {workspace_shortlists:views}),
+    ...(morning && {workspace_morning:morning}),
+    morning_counts:{
+      team_actions:checks.tasks.length, due_quotes:checks.tenders.length, undated_quotes:checks.undated.length,
+      research:priorities ? ranked?.total ?? null : candidates.length,
+      external_tasks:null, tender_board:null,
+      guidance:'Follow workspace_morning.order when configured. Route daily_review by morning_section and add only morning_undated to tenders. Each site appears once. Research counts include sites already linked to external tasks. Check external tasks, the tender board and ownership separately.',
+    },
+    morning_undated:list({quote_review:'undated_without_action'},checks.undated,compareQuotes),
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
       ...(period==='review' && unavailable ? [unavailable] : []),
@@ -230,7 +241,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       search_projects:{...searchScope(feed,digest), daily_review:today,
         daily_review_digest:dailyReviewDigest(feed,today,daily)},
       total:daily.length,
-      examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review})),
+      examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review,morning_section:reviewSection(review)})),
       guidance:'Distinct sites from sitefinder_reviews_due and quotes_due, not extra tasks. Internal checks only. Keep contact holds and verify ownership and callbacks in team records.',
     },
     quotes_due: list({quote_review:'due'}, projects.filter(p => matchesQuote(p,'due',today)), compareQuotes),

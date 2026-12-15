@@ -1,4 +1,5 @@
 import { companyResearch, researchReview } from '../src/companyResearch.js';
+import { reviewSection, validMorning } from '../src/morning.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
@@ -250,9 +251,11 @@ export function createSiteFinderMcpServer(options = {}) {
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
   }, async () => {
     try {
-      const {workspace_id,workspace_name,role}=await client.identity();
+      const {workspace_id,workspace_name,role,workspace_morning}=await client.identity();
       checkWorkspace(workspace_id);
-      return result({workspace_id,workspace_name,role});
+      if (workspace_morning!==undefined && !validMorning(workspace_morning))
+        throw Error('Cannot verify workspace morning settings.');
+      return result({workspace_id,workspace_name,role,workspace_morning});
     } catch (error) {
       return errorResult(error);
     }
@@ -332,7 +335,7 @@ export function createSiteFinderMcpServer(options = {}) {
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
         buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named project manager, QS, estimator, commercial or purchasing role to verify, other = other named site contact, missing = no name. Never permission to contact.'),
-        quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
+        quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date. Due combines overdue and today. For morning_undated, use undated_without_action to exclude projects already due under tasks. Internal review only, never outreach.'),
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),
         action_due_by: z.string().date().optional().describe('Team or follow-up action due on or before this UK calendar date. Not authorisation to contact.'),
@@ -458,7 +461,7 @@ export function createSiteFinderMcpServer(options = {}) {
         offset,
         returned: Math.min(limit, Math.max(0, total - offset)),
         projects: daily ? daily.slice(offset, offset + limit).map(({project,review})=>({
-          ...present(project), daily_review:review,
+          ...present(project), daily_review:review, morning_section:reviewSection(review),
         })) : matches.slice(offset, offset + limit).map(present),
       });
     } catch (error) {

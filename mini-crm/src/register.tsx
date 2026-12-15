@@ -10,6 +10,7 @@ import {
   HardHat,
   Building2,
   CalendarCheck,
+  CalendarDays,
   CalendarClock,
   CalendarPlus,
   CalendarX,
@@ -68,6 +69,7 @@ import {
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
+import { MorningBrief, type MorningProfile } from "./morning-brief";
 import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
 import { Shortlist, type TeamView, type ShortlistView } from "./shortlist";
@@ -306,6 +308,7 @@ export function Register({
 // hides all records, but does not discard the user's place in the list.
 const sections = [
   ["Projects", HardHat],
+  ["Morning brief", CalendarDays],
   ["Shortlist", ListOrdered],
   ["Companies", Building2],
   ["People", Users],
@@ -443,6 +446,7 @@ function Selected({
   const [roleChanged, notifyRoleChange] = useState(false);
   const lastRole = useRef("");
   const [teamViews, setTeamViews] = useState<TeamView[]>();
+  const [morning, setMorning] = useState<MorningProfile>();
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
@@ -533,12 +537,14 @@ function Selected({
         lastImport: ImportReceipt | undefined,
         currentRole: string,
         views?: TeamView[],
+        plan?: MorningProfile,
       ) => {
         if (lastRole.current && lastRole.current !== currentRole)
           notifyRoleChange(true);
         lastRole.current = currentRole;
         setRole(currentRole);
         setTeamViews(views);
+        setMorning(plan);
         setReceipt(lastImport);
         show(rows);
       },
@@ -547,6 +553,7 @@ function Selected({
         drawerOpen.current = false;
         setPendingUpdate(false);
         setTeamViews(undefined);
+        setMorning(undefined);
         setReceipt(undefined);
         show(null);
         if (error && !retry) clearFilters();
@@ -597,6 +604,7 @@ function Selected({
         {...{
           projects,
           teamViews,
+          morning,
           receipt,
           team,
           read,
@@ -644,6 +652,7 @@ function Board({
   roleChanged,
   dismissNotice,
   teamViews,
+  morning,
   receipt,
   filters,
   connection,
@@ -664,6 +673,7 @@ function Board({
   roleChanged: boolean;
   dismissNotice: () => void;
   teamViews?: TeamView[];
+  morning?: MorningProfile;
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -717,6 +727,7 @@ function Board({
   // This board unmounts when the selection, access or role changes.
   // Keep only the chosen criteria while navigating its sections.
   const [savedShortlist, saveShortlist] = useState<ShortlistView | null>(null);
+  const [personalOrder, setPersonalOrder] = useState<MorningProfile["order"] | null>(null);
   const [chosen, choose] = useState<Project | null>(null);
   const open = useCallback(
     (project: Project | null) => {
@@ -1035,7 +1046,9 @@ function Board({
         <header>
           <SidebarTrigger aria-label="Toggle navigation" />
           <div className="page">
-            {section === "Shortlist" ? (
+            {section === "Morning brief" ? (
+              <CalendarDays size={17} className="blue" />
+            ) : section === "Shortlist" ? (
               <ListOrdered size={17} className="blue" />
             ) : section === "Connections" ? (
               <Plug size={17} className="blue" />
@@ -1063,7 +1076,7 @@ function Board({
               </div>
             </div>
           </div>
-          {section === "Connections" ? (
+          {section === "Connections" || section === "Morning brief" ? (
             <div className="ml-auto" />
           ) : (
             <div className="relative search">
@@ -1123,7 +1136,16 @@ function Board({
               </Button>
             </div>
           )}
-          {section === "Connections" ? (
+          {section === "Morning brief" ? (
+            <MorningBrief profile={morning} personal={personalOrder} choose={setPersonalOrder}
+              projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}
+              pending={pendingUpdate} open={open} reload={reload}
+              visit={target => {
+                clear();
+                if (target === "Shortlist") navigate(target);
+                else select(target);
+              }} />
+          ) : section === "Connections" ? (
             <Connections
               team={team}
               read={read}

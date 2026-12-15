@@ -79,3 +79,30 @@ person. Keep free text, recordings, phone numbers and prices in the source.
   missing callback or one predating the promise. Acknowledgement of a price
   calls for an internal outcome check. It proves neither appointment nor loss.
   This helper never schedules a task, writes a call or changes a deadline.
+
+## Matching the register's Morning brief
+
+A [workspace morning profile](WORKSPACE-SHORTLISTS.md#morning-brief)
+appears as `workspace_morning` in the verified workspace context and
+`get_bd_brief`. Check it before reading external tasks. Omit the SDK
+configuration's `order` to use that profile, or set the user's explicit
+order. Without either order the SDK stops. Provide the actual task
+coverage separately. A checked CRM list conflicts with a team configured
+without one. The SDK rejects it before asking for any task sites.
+Use the saved shortlist's period and priorities as the fourth argument
+to match a personal New work view. Browser preferences remain local.
+
+- Read the original grouped task cards separately from SiteFinder checks.
+  Use `tasks.sitefinder` and `tenders.due` for the two parts of the same
+  first daily page. Counts cover the complete feed. One part can have
+  zero examples on a page even when it has outstanding work.
+- Call `nextDailyPage()` until null. Group each example by
+  `morning_section`, preserving all dates, holds and task indices.
+- Add `tenders.undated` and call `nextUndatedPage()` until null. The raw
+  MCP equivalent is `morning_undated` and its scoped search. Do not add
+  the overlapping `quotes_undated` or `quotes_due` totals again.
+- `morning_counts.research` covers the register before comparing external
+  tasks. Use the SDK's research and already-assigned groups for review.
+
+A changed plan or workspace invalidates the session. A failed check
+requires discarding the brief, including any earlier pages.

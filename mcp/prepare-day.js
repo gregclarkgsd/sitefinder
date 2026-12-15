@@ -5,6 +5,7 @@ import { compareStamp, instant, observed } from './evidence-time.js';
 import { londonDay, siteDate, workspaceSitePattern } from '../src/projectInbox.js';
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
+import { morningSections, validOrder } from '../src/morning.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -12,11 +13,10 @@ const binding = {
   workspace_id:z.guid(), provider_workspace_id:key, operator_id:key,
 };
 const states = ['not_configured','unavailable','denied','stale','unknown'];
-const sections = ['tasks','tenders','discovery'];
 const config = z.strictObject({
   workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
-  order:z.array(z.enum(sections)).length(3).refine(order => new Set(order).size===3),
+  order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
 });
 const preferences = z.strictObject({
   expected_workspace_id:z.guid().optional(),
@@ -170,6 +170,11 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   }};
   const session = await openWorkspaceSession(guarded,scope.workspace_id,scope.staging_revision);
   check(session.identity.role === scope.role);
+  const profile=session.identity.workspace_morning;
+  const order=scope.order ?? profile?.order;
+  check(validOrder(order));
+  // Reject contradictory provider evidence before passing any task site IDs.
+  check(!(checked && profile?.task_source==='not_configured'));
   async function verified(read) {
     const result = await read();
     await session.confirmRole();
@@ -198,17 +203,26 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   }
   // Section order is a contractor preference. These are references into the
   // original review so one quote or project is never a second assigned task.
+  const counts=review.morning_counts;
+  check(counts && counts.team_actions+counts.due_quotes===review.daily_review.total &&
+    counts.due_quotes===review.quotes_due.total && counts.undated_quotes===review.morning_undated?.total);
+  const dailySection=(section,total)=>({
+    total, examples:review.daily_review.examples.filter(row=>row.morning_section===section),
+    continuation:'Route each nextDailyPage by morning_section. The first page may contain only one section.',
+  });
   const content = {
-    tasks:{source:state, cards:refs ? cards : null},
-    tenders:{due:review.quotes_due,undated:review.quotes_undated,award_checks:review.quote_award_checks},
+    tasks:{source:state, cards:refs ? cards : null,sitefinder:dailySection('tasks',counts.team_actions)},
+    tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
       buyer_checks:review.buyer_checks,changed:review.updated_since_review},
   };
   // Do not treat cards or due reviews as instructions to approach someone.
   return {
-    morning, sections:scope.order.map(name=>({name,...content[name]})),
+    morning, sections:order.map(name=>({name,...content[name]})),
+    order_source:scope.order ? 'caller' : 'workspace',
     checked_at:checked ? input.checked_at : null, contact_authorised:false,
     nextDailyPage:limit=>verified(()=>session.nextDailyPage(refs,limit)),
+    nextUndatedPage:limit=>verified(()=>session.nextUndatedPage(refs,limit)),
     nextResearchPage:limit=>verified(()=>session.nextResearchPage(refs,limit)),
     nextRankedPage:cursor=>verified(async()=>{
       check(cursor != null);

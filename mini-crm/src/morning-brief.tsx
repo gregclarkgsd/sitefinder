@@ -1,0 +1,170 @@
+import { useMemo, useState } from "react";
+import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Telescope } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { morningChecks } from "../../src/morning.js";
+import {
+  assignmentLabels, assignmentStatus, matchesContact, quoteTiming,
+  rankOpportunities, registerCoverage, updatedAfter,
+} from "../../src/projectInbox.js";
+import { day, displayDate, title, type Project } from "./projects";
+import type { ShortlistView } from "./shortlist";
+
+type Section = "tasks" | "tenders" | "discovery";
+export type MorningProfile = {
+  order: Section[];
+  task_source: "not_configured" | "external" | "unknown";
+};
+type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review";
+type Props = {
+  projects: Project[];
+  today: string;
+  profile?: MorningProfile;
+  personal: Section[] | null;
+  choose: (value: Section[] | null) => void;
+  saved: ShortlistView | null;
+  cutoff?: string | null;
+  capture?: string;
+  pending: boolean;
+  reload: () => void;
+  open: (project: Project) => void;
+  visit: (target: Destination) => void;
+};
+const names = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
+const icons = { tasks: ListChecks, tenders: Files, discovery: Telescope };
+const orders: Section[][] = [
+  ["tasks", "tenders", "discovery"], ["tasks", "discovery", "tenders"],
+  ["tenders", "tasks", "discovery"], ["tenders", "discovery", "tasks"],
+  ["discovery", "tenders", "tasks"], ["discovery", "tasks", "tenders"],
+];
+const sources = {
+  external: "Check your external task list for calls, owners and promises. It hasn't been read here.",
+  not_configured: "No CRM task source configured. Check commitments in your team records.",
+  unknown: "Task source unknown. Check where your team records commitments.",
+};
+type Row = { project: Project; evidence: string; overdue?: boolean };
+type Due = { project: Project; review: { day: string; reasons: { day: string; label: string }[] } };
+
+function BriefRows({ rows, open, today }: { rows: Row[]; open: Props["open"]; today: string }) {
+  const [more, expand] = useState(false);
+  return (
+    <>
+      {rows.slice(0, more ? rows.length : 5).map(({project:p, evidence, overdue}) => {
+        const held = matchesContact(p, "review");
+        const assigned = assignmentStatus(p);
+        return (
+          <button key={p.Id} type="button" onClick={() => open(p)}
+            className="w-full text-left grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t px-3 py-2 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+            <span className="min-w-0 break-words">
+              <b className="font-semibold">{title(p)}</b>
+              <span className="block text-xs muted">{[p.MainContractor, p.LaId].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className={"col-start-1 md:col-start-auto text-xs break-words " + (overdue ? "amber" : "")}>
+              {overdue && <b>Overdue · </b>}{evidence}
+              {quoteTiming(p, today) === "No date" && <b className="block">Quote review date missing</b>}
+            </span>
+            <span className="col-start-1 md:col-start-auto text-xs">
+              <span className={held ? "bad font-semibold" : ""}>{p.Contact?.label}</span>
+              {p.Contact?.queued && p.Contact.group !== "queued" && " · In queue"}
+              <span className={"block " + (["other","verify"].includes(assigned) ? "amber" : "muted")}>{assignmentLabels[assigned]}</span>
+            </span>
+            <ChevronRight aria-hidden size={15} className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto muted" />
+          </button>
+        );
+      })}
+      {rows.length > 5 && (
+        <Button size="sm" variant="ghost" className="m-1 blue" onClick={() => expand(!more)}>
+          {more ? "Show first five" : "Show all " + rows.length}
+        </Button>
+      )}
+    </>
+  );
+}
+
+export function MorningBrief({ projects, today, profile, personal, choose, saved, cutoff, capture, pending, reload, open, visit }: Props) {
+  const order = personal ?? profile?.order;
+  const period = saved?.period ?? (cutoff ? "review" : "7");
+  const summary = useMemo(() => {
+    const checks = morningChecks(projects, today);
+    const coverage = registerCoverage(projects);
+    const ranked = rankOpportunities(projects, saved?.rules ?? [], period, cutoff, today);
+    const due = ({ project, review }: Due): Row => ({
+      project, overdue: review.day < today,
+      evidence: review.reasons.map(r => r.label + " · " + displayDate(r.day)).join(" / "),
+    });
+    const rows: Record<Section, Row[] | null> = {
+      tasks: checks ? checks.tasks.map(due) : null,
+      tenders: checks ? [...checks.tenders.map(due), ...checks.undated.map((project: Project) => ({
+        project, evidence: "Confirm the next review with estimating",
+      }))] : null,
+      discovery: ranked ? ranked.map(({project, rule, matched_on}) => ({
+        project,
+        evidence: rule ? "Priority " + rule + " · " + Object.entries(matched_on).map(([field,value]) =>
+          field.replaceAll("_", " ") + " " + value).join(" · ") : "First seen " + displayDate(project.FirstSeenAt),
+      })) : null,
+    };
+    return { rows, coverage,
+      holds: projects.filter(p => matchesContact(p,"review")).length,
+      changes: cutoff && !coverage.missingDiscovery && !coverage.missingChanges
+        ? projects.filter(p => updatedAfter(p,cutoff)).length : null,
+      packages: projects.every(p => p.Package !== undefined),
+    };
+  }, [projects, today, saved, period, cutoff]);
+  const periodLabel = period === "review" ? "Since my review" : period === "last_week" ? "Last week"
+    : period === "yesterday" ? "Yesterday" : "Last " + period + " days";
+  const links = { tasks: "Daily review", tenders: "Quotes to review", discovery: "Shortlist" } as const;
+  const intros = {
+    tasks: sources[profile?.task_source ?? "unknown"],
+    tenders: "Check the tender board for submissions and agreed dates. " +
+      (summary.packages ? "Pricing and submitted quotes are separate." : "Only tracked reviews are available."),
+    discovery: periodLabel + (saved ? " · Your saved shortlist." : " · Newest first.") + " Check team activity before any approach.",
+  };
+  return (
+    <>
+      <div className="toolbar">
+        <h1><CalendarDays size={16} />{displayDate(today)}</h1>
+        <div className="actions">
+          <select className="field min-w-0 max-w-full" aria-label="Morning order" value={order?.join(",") ?? ""}
+            onChange={e => choose(orders.find(o => o.join(",") === e.target.value) ?? null)}>
+            <option value="" disabled>Choose your order</option>
+            {orders.map(o => <option key={o.join(",")} value={o.join(",")}>{o.map(k=>names[k]).join(" → ")}</option>)}
+          </select>
+          <Button onClick={reload}><RefreshCw /> Refresh</Button>
+        </div>
+      </div>
+      <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 py-3 text-xs muted">
+        {personal ? <>Personal order until refresh <Button size="xs" variant="outline" onClick={()=>choose(null)}>{profile ? "Use team order" : "Clear order"}</Button></>
+          : profile ? "Team order" : "Choose a morning order for this workspace."}
+        <span className={day(capture)!==today ? "amber" : ""}>{day(capture) ? "Source captured " + displayDate(capture) : "No confirmed import"}</span>
+      </div>
+      {!pending && <>
+        <div className="flex flex-wrap gap-2 items-center pb-3">
+          <Button size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
+          {summary.changes!==null && <Button size="sm" variant="outline" onClick={()=>visit("Updated since my review")}>Changed since review · {summary.changes}</Button>}
+          {cutoff && summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
+          <span className="muted text-xs">Internal review only. A team action due with a quote appears once under Tenders.</span>
+        </div>
+        {order?.map((key,index) => {
+          const rows = summary.rows[key];
+          const Icon = icons[key];
+          return (
+            <section key={key} aria-label={names[key]} className="border rounded-lg mb-3 text-sm overflow-hidden">
+              <div className="px-3 py-2 bg-muted/40">
+                <div className="flex items-center gap-2">
+                  <Icon size={16} className="blue" />
+                  <h2 className="font-semibold">{index+1}. {names[key]}</h2>
+                  <span className="text-xs muted">{rows ? rows.length + (rows.length===1 ? " site" : " sites") : "Unavailable"}</span>
+                  <Button variant="link" size="xs" className="ml-auto" onClick={() => visit(links[key])}>{links[key]} <ChevronRight /></Button>
+                </div>
+                <p className="text-xs muted mt-1">{intros[key]}</p>
+              </div>
+              {!rows ? <p className="border-t p-3 text-xs amber">{summary.coverage.missingHistory ? "Team history unavailable. Refresh to recheck." : "Check discovery dates and package coverage before ranking."}</p>
+                : !rows.length ? <p className="border-t p-3 text-xs muted">
+                  {key==="tasks" ? "No separate SiteFinder actions due." : key==="tenders" ? "No due or undated reviews in the available records." : "No eligible projects in this window."}
+                </p> : <BriefRows rows={rows} open={open} today={today} />}
+            </section>
+          );
+        })}
+      </>}
+    </>
+  );
+}

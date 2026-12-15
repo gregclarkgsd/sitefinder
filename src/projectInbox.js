@@ -42,7 +42,7 @@ export function quoteTiming(project, today = londonDay(Date.now())) {
 }
 
 const quoteBuckets = {overdue:'Overdue', today:'Today', upcoming:'Upcoming', undated:'No date'};
-export const quoteFilters = ['all', 'due', ...Object.keys(quoteBuckets)];
+export const quoteFilters = ['all', 'due', 'undated_without_action', ...Object.keys(quoteBuckets)];
 
 // Compare only a returned price with the main award. A stale CCS listing
 // can require a contractor check even when we priced the eventual winner.
@@ -79,6 +79,7 @@ export function matchesQuote(project, filter, today) {
   const timing = quoteTiming(project, today);
   if (!timing) return false;
   if (filter === 'all') return true;
+  if (filter === 'undated_without_action') return timing==='No date' && !actionDueBy(project,today);
   if (filter === 'due') return timing === 'Today' || timing === 'Overdue';
   return timing === quoteBuckets[filter];
 }

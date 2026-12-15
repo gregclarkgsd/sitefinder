@@ -494,7 +494,8 @@ if (useWorkspaces) {
       if (error || team?.id!==id || typeof team.name!=='string' || !team.name.trim())
         return res.status(503).json({error:'Workspace identity unavailable'});
       if (!await stillSelected(req.workspace)) return res.sendStatus(403);
-      res.json({workspace_id:id,workspace_name:team.name.trim(),role});
+      res.set('Cache-Control','private, no-store').json({workspace_id:id,workspace_name:team.name.trim(),role,
+        workspace_morning:workspaceViews(id)?.morning});
     } catch { res.status(503).json({error:'Workspace identity unavailable'}); }
   });
   app.get('/api/workspace/access', requireSiteFinderAuth, async (req,res) => {
