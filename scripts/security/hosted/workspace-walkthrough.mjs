@@ -1539,6 +1539,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await select('Person and employer','confirmed');
           await select('Owner and exclusions','checked');
           await select('Lookup history for this field','clear');
+          const recordField=t?'Field in team records':'Current CRM field';
+          assert.equal(await companyCheck.getByRole('combobox',{name:t?'Current CRM field':'Field in team records'}).count(),0);
+          await select(recordField,'verified');
+          await companyCheck.getByText(t?/Keep the verified value in your team records/:/Keep the verified CRM value/).waitFor();
+          await select(recordField,'conflict');
+          await companyCheck.getByText(t?/Resolve conflicting team records/:/Reconcile the conflicting CRM/).waitFor();
+          await select(recordField,'missing');
+          console.log('PASS configured record source, protected field and conflict',i,t);
           await companyCheck.getByText(/finding alone cannot establish/).waitFor();
           await companyCheck.getByText(/Check dated evidence of current employment/).waitFor();
           await select('Evidence source','employer');

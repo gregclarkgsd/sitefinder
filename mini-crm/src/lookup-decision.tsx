@@ -30,6 +30,12 @@ const reasons: Record<string,string> = {
   check_crm:"Check CRM access and current field history.",
   crm_denied:"CRM access denied. Ask the account owner to check the field.",
   crm_stale:"The CRM record is out of date. Check the current value.",
+  check_team:"Check your team’s spreadsheet, contact list or other records for this field.",
+  team_protected:"Keep the verified value in your team records. Do not overwrite it.",
+  team_known:"Review the value already in your team records before paying again.",
+  team_conflict:"Resolve conflicting team records with their owner.",
+  team_denied:"Access to team records denied. Ask the owner to check this field.",
+  team_stale:"Your team records are out of date. Check the current value.",
   previous_attempt:"Reconcile earlier attempts and charges for this field.",
   check_recorded:"Check the recorded email evidence first. A finding alone cannot establish a paid lookup.",
   check_history:"Check previous attempts across all provider accounts.",
@@ -48,7 +54,7 @@ const credits=(value:string)=>/^\d+$/.test(value) ? Number(value) : null;
 const fieldClass="field min-w-0 w-full";
 function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan & {person:Finding;field:string}) {
   const [identity,setIdentity]=useState("uncertain");
-  const [crm,setCrm]=useState("unknown");
+  const [record,setRecord]=useState("unknown");
   const [restrictions,setRestrictions]=useState("unknown");
   const [history,setHistory]=useState("unknown");
   const [cost,setCost]=useState("");
@@ -56,7 +62,8 @@ function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan &
   const prior=researchSignals(person.comparison,person.emailStatus,person.kind);
   const priorEmail=field==="email" && prior.email_evidence;
   const overlap=history==="overlap";
-  const lookup=lookupDecision({provider,maxCredits,field,crm,identity,restrictions,
+  const lookup=lookupDecision({provider,maxCredits,field,identity,restrictions,
+    ...(crmConfigured ? {crm:record} : {crm:"not_configured",team:record}),
     history:overlap ? "attempted" : history==="clear" && priorEmail ? "recorded" : history,
     overlap,credits:credits(cost),remaining:credits(balance)});
   if (person.decision==="rejected" || person.decision==="investigate")
@@ -66,8 +73,9 @@ function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan &
   return (
     <>
       <p className="break-words"><b>{person.name} · {person.title}</b><br/>
-        Recorded {displayDate(person.foundAt)} · {person.comparison.replaceAll("_"," ")}
+        Recorded {displayDate(person.foundAt)} · Prior CRM comparison · {person.comparison.replaceAll("_"," ")}
         {priorEmail && " · Email evidence on file"}</p>
+      {!crmConfigured && <p className="muted">No CRM configured. Check your own contact list or spreadsheet for this {field==="phone" ? "phone number" : "email address"}.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         <label className="grid gap-1 min-w-0">Person and employer
           <select className={fieldClass} value={identity} onChange={e=>setIdentity(e.target.value)}>
@@ -80,15 +88,14 @@ function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan &
             <option value="checked">Owner checked, no holds</option>
           </select>
         </label>
-        <label className="grid gap-1 min-w-0">Current CRM field
-          <select className={fieldClass} value={crm} onChange={e=>setCrm(e.target.value)}>
+        <label className="grid gap-1 min-w-0">{crmConfigured ? "Current CRM field" : "Field in team records"}
+          <select className={fieldClass} value={record} onChange={e=>setRecord(e.target.value)}>
             <option value="unknown">Unknown</option>
-            {crmConfigured && <option value="verified">Verified value</option>}
-            {crmConfigured && <>
+            <option value="verified">Verified value</option>
             <option value="known">Value recorded</option><option value="missing">Checked and missing</option>
             <option value="conflict">Conflicting records</option><option value="denied">Access denied</option>
-            <option value="stale">Out of date</option></>}
-            {!crmConfigured && <option value="not_configured">No CRM configured</option>}
+            <option value="stale">Out of date</option>
+            {!crmConfigured && <option value="not_configured">Team keeps no contact records</option>}
           </select>
         </label>
         <label className="grid gap-1 min-w-0">Lookup history for this field
@@ -113,8 +120,9 @@ function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan &
         <BuyerScope candidate={person} projects={projects} crmConfigured={crmConfigured} summary={buyer=>{
           const result=lookupWithBuyer(buyer,lookup);
           return (
-            <div role="status" className="rounded-md border bg-background p-3 space-y-1">
-              <b>{labels[result.state]}</b>
+            <div role="status" className="rounded-md border bg-background p-3 space-y-1 break-words">
+              <p className="text-xs muted">{person.name} · {field==="phone" ? "Direct phone" : "Work email"} · {provider==="lemlist"?"Lemlist":provider==="lusha"?"Lusha":"Apollo"}</p>
+              <b className={result.state==="hold"?"amber":undefined}>{labels[result.state]}</b>
               {result.reasons.map(reason=><p key={reason}>{reasons[reason]}</p>)}
               {result.state==="approval_required" && <p>Verify these manual entries against the source records before requesting approval.</p>}
             </div>
@@ -148,7 +156,7 @@ export function LookupDecision({rows,provider,maxCredits,projects,crmConfigured}
         </label>
         {person && <Button size="sm" variant="outline" onClick={()=>{choose("");setField("")}}>Clear person</Button>}
       </div>
-      {person && field && <Checks key={JSON.stringify([person.id,field])} {...{person,field,provider,maxCredits,projects,crmConfigured}}/>}
+      {person && field && <Checks key={JSON.stringify([person.id,field,crmConfigured])} {...{person,field,provider,maxCredits,projects,crmConfigured}}/>}
     </section>
   );
 }

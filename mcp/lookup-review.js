@@ -12,7 +12,8 @@ const target = {
   workspace_id:z.guid(), operator_id:id, company_id:id, person_id:id,
   field:z.enum(['email','phone']), ...route.shape, crm_workspace_id:id.nullable(),
 };
-const selection = z.strictObject({...target,maxCredits:units,routes:z.array(route).min(1)});
+const selection = z.strictObject({...target,maxCredits:units,routes:z.array(route).min(1),
+  team_register_id:id.nullable().optional()});
 const grant = {
   ...target, state:z.literal('checked'), authorised:z.literal(true),
   checked_at:instant, valid_until:instant,
@@ -20,10 +21,16 @@ const grant = {
 const unavailable = {
   ...target, state:z.enum(['missing','stale','denied','unavailable','unknown']),
 };
+const fieldValue=z.enum(['known','verified','missing','conflict','unknown']);
 const crm = z.discriminatedUnion('state',[
   z.strictObject(unavailable),
   z.strictObject({...target,state:z.literal('not_configured')}),
-  z.strictObject({...grant,value:z.enum(['known','verified','missing','conflict','unknown'])}),
+  z.strictObject({...grant,value:fieldValue}),
+]);
+const teamRegister = z.discriminatedUnion('state',[
+  z.strictObject({...unavailable,register_id:id}),
+  z.strictObject({...target,register_id:z.null(),state:z.literal('not_configured')}),
+  z.strictObject({...grant,register_id:id,value:fieldValue}),
 ]);
 const budget = z.discriminatedUnion('state',[
   z.strictObject(unavailable),
@@ -44,7 +51,7 @@ const snapshot = z.strictObject({
   ...grant, identity:z.enum(['confirmed','uncertain']),
   suppression:z.enum(['clear','held','unknown']),
   ownership:z.enum(['confirmed','disputed','unknown']),
-  crm, budget, histories:z.array(history),
+  crm, team_register:teamRegister.optional(), budget, histories:z.array(history),
 });
 
 function check(ok) {
@@ -69,15 +76,20 @@ export function reviewLookup(expected,evidence) {
   };
   check(observed(input.checked_at,now));
   const current=fresh(input);
-  const crmFresh=fresh(input.crm) && current;
   const budgetFresh=fresh(input.budget) && current;
   check((scope.crm_workspace_id===null)===(input.crm.state==='not_configured'));
   // Missing source evidence never means that the requested field is empty.
-  let crmState='unknown';
-  if (input.crm.state==='checked') {
-    crmState=crmFresh || input.crm.value==='conflict' ? input.crm.value : 'stale';
-  } else if (['not_configured','denied','stale'].includes(input.crm.state)) {
-    crmState=input.crm.state;
+  function fieldState(row) {
+    const valid=fresh(row) && current;
+    if (row.state==='checked') return valid || row.value==='conflict' ? row.value : 'stale';
+    return ['not_configured','denied','stale'].includes(row.state) ? row.state : 'unknown';
+  }
+  const crmState=fieldState(input.crm);
+  let teamState='unknown';
+  if (scope.team_register_id!==undefined || input.team_register!==undefined) {
+    check(crmState==='not_configured' && input.team_register &&
+      input.team_register.register_id===scope.team_register_id);
+    teamState=fieldState(input.team_register);
   }
 
   const routes=new Set(scope.routes.map(routeKey));
@@ -119,7 +131,7 @@ export function reviewLookup(expected,evidence) {
   // readback. Do not silently drop an inaccessible route from the check.
   check(routes.size===0);
   return lookupDecision({
-    provider:scope.provider, field:scope.field, crm:crmState, identity:input.identity,
+    provider:scope.provider, field:scope.field, crm:crmState, team:teamState, identity:input.identity,
     restrictions:input.suppression==='held' || input.ownership==='disputed' ? 'held' :
       current && input.suppression==='clear' && input.ownership==='confirmed' ? 'checked' : 'unknown',
     history:pending ? 'pending' : available ? 'available' : incomplete ? 'incomplete' :

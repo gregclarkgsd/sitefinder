@@ -7,10 +7,17 @@ finding and field. The selector includes findings hidden by other filters.
 A company with no recorded findings needs an identity check first.
 
 Use current records for the selected person, employer and field. Check
-ownership and exclusions, the CRM, any attempts by another provider and
+ownership and exclusions, your existing contact records, any attempts by another provider and
 the remaining balance for this account. A company match or recorded work
 email cannot establish a payment. A rejected finding stays excluded. Check
 an investigation with the owner before considering another lookup.
+
+If the team has no CRM, use **Field in team records**. Check the requested
+field in the team's contact list, spreadsheet or register. Choose **Checked
+and missing** only after reviewing that field, or **Team keeps no contact
+records** only when that is confirmed. If access is uncertain, leave the
+answer unknown. If the value exists, review it before paying again. Keep
+verified values intact and resolve conflicts with the record owner.
 
 | Result | Internal next step |
 | --- | --- |
@@ -44,6 +51,16 @@ The target consists of `workspace_id`, `operator_id`, `company_id`,
 independently. An absent CRM requires an explicit null workspace and
 a matching not_configured readback. Unknown or denied access never counts
 as an empty CRM field.
+
+For a workspace without a CRM, identify the existing contact register
+independently in the selection with `team_register_id`. The snapshot's
+`team_register` repeats the target and uses the same field evidence format
+as the CRM check, plus `register_id`. A checked value of `missing` means
+the field was checked. A source state of `missing` leaves the check open.
+If no register exists, supply an explicit null selection and a matching
+null register ID with state `not_configured`. Omitting both inputs leaves
+the check outstanding. Do not substitute team records for a configured CRM.
+Never include the actual field value in this review.
 
 - The selection adds `maxCredits` and `routes`, a complete independent
   inventory of provider and account ID pairs including the proposed one.

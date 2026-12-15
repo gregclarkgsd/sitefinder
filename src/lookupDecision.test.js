@@ -23,3 +23,16 @@ test('omitted facts and unsafe numbers cannot pass the lookup review',()=>{
     state:'approval_required',reasons:[],lookup_authorised:false,field_change_authorised:false,contact_authorised:false,
   });
 });
+
+test('manual team records protect each requested field without substituting for the CRM',()=>{
+  const manual=team=>lookupDecision({...plan,crm:'not_configured',team});
+  assert.deepEqual(manual(undefined).reasons,['check_team']);
+  assert.equal(manual('missing').state,'approval_required');
+  assert.equal(manual('not_configured').state,'approval_required');
+  assert.deepEqual(manual('verified').reasons,['team_protected']);
+  assert.deepEqual(manual('known').reasons,['team_known']);
+  assert.deepEqual(manual('conflict').reasons,['team_conflict']);
+  assert.deepEqual(lookupDecision({...plan,crm:'denied',team:'missing'}).reasons,['crm_denied']);
+  assert.equal(lookupDecision({...plan,crm:'not_configured',team:'missing',history:'recorded'}).state,'check');
+  assert.equal(lookupDecision({...plan,crm:'not_configured',team:'verified',restrictions:'held'}).state,'hold');
+});

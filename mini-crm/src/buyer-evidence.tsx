@@ -139,9 +139,9 @@ function Review({site,work,decision,holds,crm,summary}:{
         {available.some(q=>review.checks[q].state==="conflict") &&
           <p className="mt-1">Check both sources with your team before relying on either account.</p>}
       </div>
+      {summary?.(review)}
       <Observation available={available} crm={crm} add={item=>change(current=>[...current,item])}/>
       {items.length>0 && <Button size="sm" variant="ghost" onClick={()=>change(items.slice(0,-1))}>Undo last entry</Button>}
-      {summary?.(review)}
     </>
   );
 }

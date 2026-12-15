@@ -42,7 +42,7 @@ function receipt(result,state,reason) {
 }
 const reject=error=>/Discard/.test(error.message) && !/private-|20000000|@/.test(error.message);
 
-test('only a checked missing field or explicit no-CRM selection can reach approval review',()=>{
+test('a missing CRM field and a team without a CRM need different evidence',()=>{
   const {review,evidence,target}=fixture();
   receipt(review(),'approval_required');
   for (const value of ['verified','known'])
@@ -50,7 +50,7 @@ test('only a checked missing field or explicit no-CRM selection can reach approv
   receipt(review({crm:{...evidence.crm,value:'conflict'}}),'hold','crm_conflict');
   assert.throws(()=>review({crm:{...target,state:'not_configured'}}),reject);
   const other=fixture({workspace_id:teams[1],crm_workspace_id:null,field:'phone',provider:'apollo'});
-  receipt(other.review(),'approval_required');
+  receipt(other.review(),'check','check_team');
   assert.throws(()=>other.review({crm:{...other.target,state:'missing'}}),reject);
   assert.throws(()=>other.review({crm:undefined}),reject);
 });
@@ -194,7 +194,11 @@ test('only current, applicable buyer checks can progress to a separate spending 
   receipt(review({observations:[job,work]}),'check','check_involvement');
   for (const through of [null,'2025-01-02'])
     receipt(review({observations:[job,site,{...work,through}]}),'check','check_authority');
-  const other=combined({workspace_id:teams[1],crm_workspace_id:null},true).review();
+  const manual=combined({workspace_id:teams[1],crm_workspace_id:null},true);
+  receipt(manual.review(),'check','check_team');
+  manual.lookup.expected.team_register_id=null;
+  manual.lookup.evidence.team_register={...manual.lookup.target,state:'not_configured',register_id:null};
+  const other=manual.review();
   receipt(other,'approval_required');
   assert.equal(other.buyer.checks.authority.state,'out_of_scope');
 });
@@ -224,4 +228,49 @@ test('two individually valid reviews cannot combine different buyers, operators 
     assert.throws(()=>review({},fixture(patch)),reject);
   lookup.evidence.valid_until=time(-0.5);
   assert.throws(()=>review(),reject);
+});
+
+test('a contractor without a CRM checks the selected team records before another reveal',()=>{
+  const {target,evidence,expected,review,event}=fixture({workspace_id:teams[1],crm_workspace_id:null,field:'phone'});
+  receipt(review(),'check','check_team');
+  const register_id='private-team-register';
+  expected.team_register_id=register_id;
+  const record={...target,register_id,state:'checked',authorised:true,checked_at:time(-2),valid_until:time(3),value:'missing'};
+  const check=(patch={})=>review({team_register:{...record,...patch}});
+  receipt(check(),'approval_required');
+  receipt(check({value:'verified'}),'reuse','team_protected');
+  receipt(check({value:'known'}),'reuse','team_known');
+  receipt(check({value:'conflict'}),'hold','team_conflict');
+  receipt(check({value:'unknown'}),'check','check_team');
+  receipt(check({valid_until:time(-1)}),'check','team_stale');
+  receipt(check({value:'conflict',valid_until:time(-1)}),'hold','team_conflict');
+  for (const state of ['denied','stale','missing','unknown','unavailable'])
+    receipt(review({team_register:{...target,register_id,state}}),'check',
+      state==='denied'?'team_denied':state==='stale'?'team_stale':'check_team');
+  evidence.histories[0].events=[event(0,'pending')];
+  receipt(check({value:'verified'}),'hold','pending');
+  evidence.histories[0].events=[event(0,'available')];
+  receipt(check({value:'conflict'}),'hold','team_conflict');
+  receipt(check({value:'missing'}),'reuse','previous_result');
+});
+
+test('team register cannot be omitted, impersonated, or substituted for CRM access',()=>{
+  const {expected,review,target}=fixture({crm_workspace_id:null});
+  const register_id='private-team-register';
+  const record={...target,register_id,state:'checked',authorised:true,checked_at:time(-2),valid_until:time(3),value:'missing'};
+  const absent={...target,register_id:null,state:'not_configured'};
+  assert.throws(()=>review({team_register:record}),reject);
+  expected.team_register_id=register_id;
+  assert.throws(()=>review(),reject);
+  assert.throws(()=>review({team_register:absent}),reject);
+  for(const patch of [{register_id:null},{register_id:'other'},{workspace_id:teams[1]},{operator_id:'other'},
+    {company_id:'other'},{person_id:'other'},{field:'phone'},{account_id:'other'},{provider:'apollo'},
+    {crm_workspace_id:'other'},{authorised:false},{checked_at:time(1)},{raw:'private-address'}])
+    assert.throws(()=>review({team_register:{...record,...patch}}),reject);
+  expected.team_register_id=null;
+  assert.throws(()=>review({team_register:record}),reject);
+  receipt(review({team_register:absent}),'approval_required');
+  const connected=fixture();
+  connected.expected.team_register_id=null;
+  assert.throws(()=>connected.review({team_register:{...absent,crm_workspace_id:connected.target.crm_workspace_id}}),reject);
 });
