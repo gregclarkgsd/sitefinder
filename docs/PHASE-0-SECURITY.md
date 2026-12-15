@@ -642,6 +642,27 @@ bindings remained. No hosted update or password rotation.
 
 ### Checking a legacy feed difference locally
 
+The [stored import comparison](../scripts/security/import-counts.sql)
+returns counts from a single database snapshot. It requires separate
+permission on a live source. The [local exercise](../scripts/security/rehearse-import-counts.mjs)
+uses disposable PostgreSQL 17 tables with fictional data and no network
+listener. Run it with `node scripts/security/rehearse-import-counts.mjs`.
+
+1. Treat missing results, `visible=false` or a null receipt as unresolved.
+   The check looks for one completed, internally consistent run since
+   the most recent expected 02:00 UTC slot. It also checks for unfinished
+   or overlapping runs. Confirm the actual schedule separately.
+2. Compare the receipt total with both active counts. Check missing keys
+   in both directions even when totals agree. Investigate noncanonical
+   references, numeric aliases and differing dates or closure flags.
+   The join uses the original stored references and never merges aliases.
+3. Check receipt and active detail errors, unknown closures and observations
+   outside the run. An error or timing difference needs investigation.
+   A stored match alone cannot establish source publication time, the
+   contents of the later marker feed or what a signed-in user saw.
+   Compare those separately under their own access permissions. Never
+   trigger an import to settle a discrepancy.
+
 The signed-in legacy Projects screen checks the entire target list against
 the active import in both directions. The review point stays put if the
 receipt, feed, active records or active schedule disagree. A stored ID of
