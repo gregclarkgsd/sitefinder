@@ -1170,6 +1170,8 @@ function Board({
             />
           ) : section === "Research" ? (
             <Research
+              projects={projects}
+              pendingUpdate={pendingUpdate}
               focus={focus}
               team={team}
               read={read}
@@ -1189,6 +1191,7 @@ function Board({
           ) : section !== "Projects" ? (
             <Directory
               key={section}
+              crmConfigured={focus?.crm !== "not_configured"}
               pendingUpdate={pendingUpdate}
               updateDrawer={updateDrawer}
               team={team}
@@ -1771,6 +1774,7 @@ function Board({
           {chosen && (
             <ProjectDrawer
               key={chosen.Id}
+              crmConfigured={focus?.crm !== "not_configured"}
               pendingUpdate={pendingUpdate}
               project={chosen}
               projects={projects}

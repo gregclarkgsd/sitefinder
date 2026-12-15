@@ -64,7 +64,8 @@ an existing preview because the assignment can change while it is open.
 Open **Research → Check a company**. Use the exact company name and, when
 known, its official domain. Narrow the table by title and decision. A matching
 title is a clue. Confirm employment, job assignment and purchasing authority
-separately. Check existing records and prior provider lookups before any
+separately in [Check buyer evidence](docs/BUYER-EVIDENCE.md).
+Check existing records and prior provider lookups before any
 authorised enrichment. A missing candidate does not prove no lookup occurred.
 
 On a verified workspace connection, use `list_contractors` with the expected

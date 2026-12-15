@@ -129,7 +129,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
     if (origin===app) p.on('request',request=>{
-      if ((request.url()+(request.postData() ?? '')).includes('PrivateTenderFixture')) failed=true;
+      if (/Private(?:Tender|Buyer)Fixture/.test(request.url()+(request.postData() ?? ''))) failed=true;
     });
     await p.goto(origin+'/workspace/');
     const button=name=>p.getByRole('button',{name,exact:true});
@@ -646,6 +646,53 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button('Clear and close').click();
             assert.equal(await comparison.count(),0);
             console.log('PASS private tender comparison',i,t);
+            mark('buyer domain separation '+i+':'+t);
+            // Local only. No uploads, research runs or decisions on real candidates.
+            await p.route(app+'/api/workspace/research',async route=>{
+              const request=route.request();
+              if(request.method()!=='GET' || request.headers()['x-sitefinder-workspace']!==
+                '20000000-0000-4000-8000-00000000000'+(t+1))return route.abort();
+              const results=['first.test','second.test',null].map((domain,n)=>({
+                id:'candidate'+n,name:'Local Reviewer '+t+'-'+n,title:'Buyer',domain,
+                company:t?'Birch Roofing':'Alder Finishes',source:'https://example.test',
+                decision:n===2?'rejected':'pending',kind:'website',confidence:0.75,
+                comparison:'missing_from_both',emailStatus:'public_email_found',foundAt:'2026-01-02',
+              }));
+              await route.fulfill({json:{canReview:false,results}});
+            },{times:1});
+            await button('Review potential buyers').click();
+            const chooseDomain=drawer.getByRole('combobox',{name:'Company domain'});
+            await chooseDomain.waitFor();
+            assert.doesNotMatch(await drawer.innerText(),/Local Reviewer/);
+            await chooseDomain.selectOption('first.test');
+            await drawer.getByText('Local Reviewer '+t+'-0 · Buyer',{exact:true}).click();
+            assert.ok(!(await drawer.innerText()).includes('Local Reviewer '+t+'-1'));
+            await button('Check buyer evidence').click();
+            const packageName=drawer.getByRole('textbox',{name:'Trade package',exact:true});
+            await packageName.fill('PrivateBuyerFixture'+t);
+            assert.equal(await drawer.getByRole('combobox',{name:'Project for this check'}).count(),0);
+            const check=drawer.getByRole('combobox',{name:'What did you check?'});
+            await check.selectOption('authority');
+            const source=drawer.getByRole('combobox',{name:'Evidence source'});
+            assert.doesNotMatch(await source.innerText(),/Company directory|Employer confirmation/);
+            assert.equal((await source.innerText()).includes('Verified CRM record'),t===0);
+            await source.selectOption('tender');
+            await drawer.getByRole('combobox',{name:'Finding',exact:true}).selectOption('yes');
+            await drawer.getByLabel('Evidence date',{exact:true}).fill('2026-01-02');
+            await drawer.getByLabel('Valid through',{exact:true}).fill('2026-01-01');
+            assert.ok(await button('Add evidence to review').isDisabled());
+            await drawer.getByLabel('Valid through',{exact:true}).fill('2026-01-03');
+            await button('Add evidence to review').click();
+            await drawer.getByText('Check freshness',{exact:true}).waitFor();
+            await chooseDomain.selectOption('second.test');
+            assert.ok(!(await drawer.innerText()).includes('Local Reviewer '+t+'-0'));
+            assert.equal(await button('Close buyer check').count(),0);
+            await drawer.getByText('Local Reviewer '+t+'-1 · Buyer',{exact:true}).click();
+            await button('Check buyer evidence').click();
+            assert.equal(await packageName.inputValue(),'');
+            assert.equal(await button('Undo last entry').count(),0);
+            await button('Hide company research').click();
+            console.log('PASS private project buyer evidence and domain change',i,t);
           }
         }
         if(origin===app){
@@ -723,7 +770,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           }
           await p.locator('tbody button.name').first().click();
           await p.getByRole('dialog').getByText('Approved',{exact:true}).waitFor();
-          if(renderRevision) assert.equal(await p.getByRole('button',{name:/^(Approve|Reject|Investigate)$/}).count(),0);
+          if(renderRevision) assert.equal(await p.getByRole('button',{name:/^(Approve( finding)?|Reject|Investigate)$/}).count(),0);
           await p.keyboard.press('Escape');
         }else await p.getByText('No research results recorded in this workspace.').waitFor();
         if(origin===app && !renderRevision && !files && !buyers){
@@ -753,6 +800,20 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           },{times:1});
           await button('Refresh').click();
           await button('Fixture Buyer '+t).waitFor();
+          mark('private company-only evidence '+i+':'+t);
+          await button('Fixture Buyer '+t).click();
+          const candidate=p.getByRole('dialog');
+          await button('Check buyer evidence').click();
+          const question=candidate.getByRole('combobox',{name:'What did you check?'});
+          assert.equal(await question.locator('option').count(),1);
+          await candidate.getByRole('combobox',{name:'Project for this check'}).selectOption('42');
+          assert.equal(await question.locator('option').count(),2);
+          await candidate.getByRole('textbox',{name:'Trade package'}).fill('PrivateBuyerFixture');
+          assert.equal(await question.locator('option').count(),3);
+          assert.equal(await candidate.getByRole('button',{name:/^(Approve( finding)?|Reject|Investigate)$/}).count(),0);
+          await p.keyboard.press('Escape');
+          await candidate.waitFor({state:'hidden'});
+          console.log('PASS company-only, project and package checks',i,t);
           await button('Check a company').click();
           await companyCheck.getByLabel('Exact company name').fill(companyName);
           await companyCheck.getByText('Before a paid lookup').click();
@@ -764,6 +825,18 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await select('Owner and exclusions','checked');
           await select('Lookup history for this field','clear');
           await companyCheck.getByText(/finding alone cannot establish/).waitFor();
+          await companyCheck.getByText(/Check dated evidence of current employment/).waitFor();
+          await select('Evidence source','employer');
+          await select('Finding','no');
+          await companyCheck.getByLabel('Evidence date').fill('2025-01-01');
+          await companyCheck.getByLabel('Valid through').fill('2099-01-01');
+          await companyCheck.getByRole('button',{name:'Add evidence to review'}).click();
+          await companyCheck.getByText('Pause this lookup',{exact:true}).waitFor();
+          await companyCheck.getByText('Evidence against',{exact:true}).waitFor();
+          await select('Project for this check','42');
+          assert.equal(await companyCheck.getByText('Evidence against',{exact:true}).count(),0);
+          await companyCheck.getByText(/Check this person’s involvement/).waitFor();
+          console.log('PASS disputed employment pauses lookup and project change clears entries',i,t);
           await select('Lookup history for this field','pending');
           await companyCheck.getByText(/unfinished lookup/).waitFor();
           assert.equal(await companyCheck.getByRole('link').count(),0);

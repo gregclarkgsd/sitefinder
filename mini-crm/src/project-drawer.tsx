@@ -247,6 +247,7 @@ function OtherProjects({ rows }: { rows: Project[] }) {
 
 export function ProjectDrawer({
   project: listed,
+  crmConfigured,
   projects,
   related,
   pendingUpdate,
@@ -258,6 +259,7 @@ export function ProjectDrawer({
 }: {
   project: Project;
   projects: Project[];
+  crmConfigured: boolean;
   pendingUpdate: boolean;
   workspace: Team;
   read: Read;
@@ -468,8 +470,9 @@ export function ProjectDrawer({
           </>
         )}
         <TeamNote team={team} project={p.Id} read={read} />
-        {p.MainContractor && detail && !identityChanged && !pendingUpdate && (
-          <CompanyResearch team={team} read={read} company={p.MainContractor} />
+        {p.MainContractor && detail && !refresh && !failed && (
+          <CompanyResearch team={team} read={read} company={p.MainContractor}
+            project={p} crmConfigured={crmConfigured} />
         )}
         {p.Contact?.quoteReview && (
           <div className="my-3 rounded-lg border p-3 text-sm">

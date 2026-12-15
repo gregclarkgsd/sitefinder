@@ -24,11 +24,13 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { LookupDecision } from "./lookup-decision";
+import { BuyerEvidence } from "./buyer-evidence";
 import { heading } from "./project-grid";
 import { companyResearch, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
-import { buyerRole } from "../../src/projectInbox.js";
+import { buyerRole, londonDay } from "../../src/projectInbox.js";
 import {
   displayDate,
+  type Project,
   type Read,
   type Review,
   type Decision,
@@ -132,6 +134,9 @@ function useResearch(team: string, read: Read) {
 export function Research({
   team,
   focus,
+  projects,
+  pendingUpdate,
+  crmConfigured,
   read,
   query,
   review,
@@ -139,6 +144,9 @@ export function Research({
 }: {
   team: Team;
   focus?: TeamFocus;
+  projects: Project[];
+  pendingUpdate: boolean;
+  crmConfigured?: boolean;
   read: Read;
   query: string;
   review?: Review;
@@ -162,6 +170,9 @@ export function Research({
       key={JSON.stringify([team.id,focus])}
       focus={focus}
       workspace={team.name}
+      projects={projects}
+      pendingUpdate={pendingUpdate}
+      crmConfigured={crmConfigured !== false && focus?.crm !== "not_configured"}
       rows={rows}
       query={query}
       refresh={refresh}
@@ -171,7 +182,13 @@ export function Research({
   );
 }
 
-type CompanyProps = { team: string; read: Read; company: string };
+type CompanyProps = {
+  team: string;
+  read: Read;
+  company: string;
+  project?: Project;
+  crmConfigured?: boolean;
+};
 export function CompanyResearch(props: CompanyProps) {
   const [expanded, toggle] = useState(false);
   return (
@@ -184,7 +201,12 @@ export function CompanyResearch(props: CompanyProps) {
         <Search size={15} />
         {expanded ? "Hide company research" : "Review potential buyers"}
       </Button>
-      {expanded && <BuyerList {...props} />}
+      {expanded && (
+        <BuyerList
+          key={JSON.stringify([props.team, props.company, props.project?.Id, props.project?.MainContractorId])}
+          {...props}
+        />
+      )}
     </div>
   );
 }
@@ -197,7 +219,8 @@ const roleLabels = {
   procurement: "Buying & procurement",
   other: "Other or unknown role",
 };
-function BuyerList({ team, read, company }: CompanyProps) {
+function BuyerList({ team, read, company, project, crmConfigured }: CompanyProps) {
+  const [domain, chooseDomain] = useState("");
   const { rows, error, refresh } = useResearch(team, read);
   if (error)
     return (
@@ -209,11 +232,11 @@ function BuyerList({ team, read, company }: CompanyProps) {
       </p>
     );
   if (!rows) return <p role="status">Loading company research…</p>;
-  const normal = (s: string) => s.trim().toLowerCase();
-  const people = rows
-    .filter(
-      (c) => c.decision !== "rejected" && normal(c.company) === normal(company),
-    )
+  // A rejected finding can still show that this name refers to several domains.
+  const scope = companyResearch(rows, company, domain);
+  const ambiguous = scope.state === "ambiguous";
+  const people = scope.rows
+    .filter(c => c.decision !== "rejected")
     .sort(
       (a, b) =>
         Number(buyerRole(a.title) === "other") - Number(buyerRole(b.title) === "other") ||
@@ -221,38 +244,82 @@ function BuyerList({ team, read, company }: CompanyProps) {
     );
   return (
     <div className="pt-3">
-      <b>
-        {company} · {people.length}{" "}
-        {people.length === 1 ? "candidate" : "candidates"}
-      </b>
-      <p className="text-sm muted mt-1">
-        {people.length
-          ? "Company name matches only. Confirm who buys the package on this job before calling."
-          : "No candidates to review for this name. Ask the site team who buys the package."}
-      </p>
-      {people.map((c) => (
-        <details className="py-3 border-b" key={c.id}>
-          <summary className="cursor-pointer">
-            {c.name} · {c.title || "Role unknown"}
-          </summary>
-          <div className="mt-2 space-y-2 text-sm">
-            {decision(c)}
-            <p>{c.excerpt || "No excerpt recorded."}</p>
-            <p>{source(c)}</p>
-            <p className="muted">
-              Found {displayDate(findingDay(c.foundAt) ?? undefined)} · CRM:{" "}
-              {c.comparison.replaceAll("_", " ")}
-            </p>
-          </div>
-        </details>
-      ))}
+      {(ambiguous || domain !== "") && (
+        <div className="space-y-2 mb-3">
+          <p className="text-sm">Records disagree on the domain for {company}. Choose a domain to review candidates.</p>
+          <select className="field max-w-full" aria-label="Company domain"
+            value={domain} onChange={event => chooseDomain(event.target.value)}>
+            <option value="">Choose a domain…</option>
+            {scope.domains.map(host => <option key={host} value={host}>{host}</option>)}
+          </select>
+        </div>
+      )}
+      {!ambiguous && (
+        <>
+          <b>
+            {company} · {people.length}{" "}
+            {people.length === 1 ? "candidate" : "candidates"}
+          </b>
+          <p className="text-sm muted mt-1">
+            {people.length
+              ? (domain ? "Name and domain match only." : "Company name matches only.") +
+                " Verify the employer and who buys the package."
+              : "No candidates to review for this selection. Check with the team who buys the package."}
+          </p>
+          {people.map(c => (
+            <CandidateDetails key={JSON.stringify([domain, c.id])} candidate={c}
+              project={project} crmConfigured={crmConfigured} />
+          ))}
+        </>
+      )}
     </div>
+  );
+}
+
+function findingDate(foundAt: string) {
+  const now = Date.now();
+  const found = findingDay(foundAt, now);
+  if (!found) return "Date unknown";
+  const days = (Date.parse(londonDay(now)) - Date.parse(found)) / 86400000;
+  const age = days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago";
+  return displayDate(found) + " · " + age;
+}
+
+function CandidateDetails({ candidate: c, project, crmConfigured = true }: {
+  candidate: Candidate;
+  project?: Project;
+  crmConfigured?: boolean;
+}) {
+  const [expanded, toggle] = useState(false);
+  return (
+    <details className="py-3 border-b" onToggle={event => toggle(event.currentTarget.open)}>
+      <summary className="cursor-pointer">
+        {c.name} · {c.title || "Role unknown"}
+      </summary>
+      {expanded && (
+        <div className="mt-2 space-y-2 text-sm">
+          {decision(c)}
+          <p>{c.excerpt || "No excerpt recorded."}</p>
+          <p>{source(c)}</p>
+          <p className="muted">
+            Found {findingDate(c.foundAt)} · {c.kind} · Confidence{" "}
+            {Number.isFinite(c.confidence) ? Math.round(c.confidence * 100) + "%" : "unknown"}
+          </p>
+          <p className="muted">Recorded CRM comparison · {c.comparison.replaceAll("_", " ")}</p>
+          <BuyerEvidence key={c.id} candidate={c} projects={project ? [project] : []}
+            fixedProject={!!project} crmConfigured={crmConfigured} />
+        </div>
+      )}
+    </details>
   );
 }
 
 type Target = { company: string; domain: string };
 
-function LookupReview({ scope, role }: {
+type LookupContext = { projects:Project[]; crmConfigured:boolean; pendingUpdate:boolean };
+
+function LookupReview({ scope, role, context }: {
+  context: LookupContext;
   scope: ReturnType<typeof companyResearch<Candidate>>;
   role: string;
 }) {
@@ -309,7 +376,9 @@ function LookupReview({ scope, role }: {
             {provider === "apollo" && !!prior?.apollo && <p>Review the previous Apollo findings before repeating this search.</p>}
             <p>{plan.proposed_max_credits == null ? "No valid credit limit proposed." : "Proposed limit · " + plan.proposed_max_credits + " credits."} Actual cost and previous charges are unknown.</p>
           </div>
-          {provider && <LookupDecision key={provider} provider={provider} rows={scope.rows}
+          {provider && context.pendingUpdate && <p>Refresh projects before checking a buyer.</p>}
+          {provider && !context.pendingUpdate && <LookupDecision key={provider} provider={provider} rows={scope.rows}
+            projects={context.projects} crmConfigured={context.crmConfigured}
             maxCredits={plan.proposed_max_credits}/>}
           <p className="muted">Check current CRM records, exclusions and provider history first. Protect verified fields. This draft cannot run a lookup, approve spend or change any record.</p>
         </div>
@@ -319,8 +388,9 @@ function LookupReview({ scope, role }: {
 }
 
 function CompanyCheck({
-  target, change, rows, scope, visible, role, initialTrade,
+  target, change, rows, scope, visible, role, initialTrade, context,
 }: {
+  context: LookupContext;
   target: Target;
   change: (target: Target) => void;
   rows: Candidate[];
@@ -419,7 +489,7 @@ function CompanyCheck({
       </div>
       {!["empty","ambiguous"].includes(scope.state) && (
         <LookupReview key={JSON.stringify([target.company,target.domain,role,trade])}
-          scope={scope} role={role} />
+          scope={scope} role={role} context={context} />
       )}
     </section>
   );
@@ -428,6 +498,9 @@ function CompanyCheck({
 function Results({
   workspace,
   focus,
+  projects,
+  pendingUpdate,
+  crmConfigured,
   rows,
   query,
   refresh,
@@ -436,6 +509,9 @@ function Results({
 }: {
   workspace: string;
   focus?: TeamFocus;
+  projects: Project[];
+  pendingUpdate: boolean;
+  crmConfigured: boolean;
   rows: Candidate[];
   query: string;
   refresh: () => void;
@@ -578,7 +654,7 @@ function Results({
         <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
       )}
       {target && scope && (
-        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data} role={role} initialTrade={trade} />
+        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data} role={role} initialTrade={trade} context={{projects,crmConfigured,pendingUpdate}} />
       )}
       {!blocked && <Stats
         hasHydrated
@@ -650,7 +726,7 @@ function Results({
               </div>
               <div>
                 <dt>Found</dt>
-                <dd>{displayDate(findingDay(selected.foundAt) ?? undefined)}</dd>
+                <dd>{findingDate(selected.foundAt)}</dd>
               </div>
               <div>
                 <dt>CRM comparison</dt>
@@ -669,14 +745,19 @@ function Results({
                 </dd>
               </div>
             </dl>
+            {!pendingUpdate && (
+              <BuyerEvidence key={selected.id} candidate={selected} projects={projects}
+                crmConfigured={crmConfigured} />
+            )}
+            <h3>Original research decision</h3>
             <p className="muted">
-              Check the employer and buying role. This decision does not link a
-              project, update a CRM or send an email.
+              This decision covers the recorded source only. Buying authority,
+              contact restrictions and CRM records stay unchanged.
             </p>
             {["pending", "investigate"].includes(selected.decision) &&
               (review ? (
                 <ReviewActions
-                  key={selected.id}
+                  key={"review-" + selected.id}
                   person={selected}
                   review={review}
                   preview={preview}
@@ -760,7 +841,7 @@ function ReviewActions({
       {selection ? (
         <>
           <p>
-            {person.name} · {labels[selection]}
+            Original finding for {person.name} · {labels[selection]}
           </p>
           <Button disabled={saving} onClick={commit}>
             {saving ? "Saving…" : "Confirm decision"}
@@ -779,7 +860,7 @@ function ReviewActions({
             disabled={!!reasons.length}
             onClick={() => choose("approved")}
           >
-            Approve
+            Approve finding
           </Button>
           {person.decision !== "investigate" && (
             <Button variant="outline" onClick={() => choose("investigate")}>

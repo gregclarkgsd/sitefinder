@@ -19,13 +19,19 @@ an investigation with the owner before considering another lookup.
 | Checks outstanding | Resolve unknown, stale or denied access, overlapping searches or credit limits. |
 | Separate approval required | Verify the current source records with the budget owner. No permission has been granted. |
 
+Add [dated buyer evidence](BUYER-EVIDENCE.md) for this person and employer.
+Select the project and package first when checking a specific purchase.
+A project hold, conflicting findings or a disputed current employer can
+pause the lookup even if the remaining provider checks pass.
+
 These are manual checks. Changing the person, field or provider clears the
 corresponding evidence. Clear the selection or leave the screen when done.
 No record is updated. Never use a different channel to bypass a hold.
 
 ## Authorised private callers
 
-Use `reviewLookup` from [mcp/lookup-review.js](../mcp/lookup-review.js)
+For a combined buyer and provider review use [reviewBuyerLookup](BUYER-EVIDENCE.md).
+For the field and provider checks alone use `reviewLookup` from [mcp/lookup-review.js](../mcp/lookup-review.js)
 with two independently sourced inputs. The first is the trusted selection.
 The second is a snapshot supplied by the authorised adapter. Never accept
 a model's claim of access or derive the required account list from returned

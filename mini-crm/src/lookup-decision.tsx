@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { BuyerScope } from "./buyer-evidence";
+import type { Project } from "./projects";
+import { lookupWithBuyer } from "../../src/buyerEvidence.js";
 import { lookupDecision } from "../../src/lookupDecision.js";
 import { researchSignals } from "../../src/companyResearch.js";
 import { Button } from "@/components/ui/button";
@@ -6,10 +9,15 @@ import { displayDate } from "./projects";
 
 type Finding = {
   id:string; name:string; title:string; foundAt:string; decision:string;
-  comparison:string; emailStatus:string; kind:string;
+  company:string; domain:string; comparison:string; emailStatus:string; kind:string;
 };
-type Plan = {provider:string; maxCredits:number|null};
+type Plan = {provider:string; maxCredits:number|null; projects:Project[]; crmConfigured:boolean};
 const reasons: Record<string,string> = {
+  buyer_hold:"Resolve the buyer restrictions before continuing.",
+  investigation_open:"Resolve the open investigation.",
+  check_employment:"Check dated evidence of current employment.",
+  check_involvement:"Check this person’s involvement in the selected project.",
+  check_authority:"Check buying authority for this trade package.",
   check_target:"Choose the provider and field.",
   check_identity:"Verify the person and current employer. Resolve any open investigation first.",
   contact_hold:"Resolve the exclusion or ownership hold. Do not try another provider.",
@@ -38,7 +46,7 @@ const labels: Record<string,string> = {
 };
 const credits=(value:string)=>/^\d+$/.test(value) ? Number(value) : null;
 const fieldClass="field min-w-0 w-full";
-function Checks({person,provider,maxCredits,field}:Plan & {person:Finding;field:string}) {
+function Checks({person,provider,maxCredits,field,projects,crmConfigured}:Plan & {person:Finding;field:string}) {
   const [identity,setIdentity]=useState("uncertain");
   const [crm,setCrm]=useState("unknown");
   const [restrictions,setRestrictions]=useState("unknown");
@@ -48,7 +56,7 @@ function Checks({person,provider,maxCredits,field}:Plan & {person:Finding;field:
   const prior=researchSignals(person.comparison,person.emailStatus,person.kind);
   const priorEmail=field==="email" && prior.email_evidence;
   const overlap=history==="overlap";
-  const result=lookupDecision({provider,maxCredits,field,crm,identity,restrictions,
+  const lookup=lookupDecision({provider,maxCredits,field,crm,identity,restrictions,
     history:overlap ? "attempted" : history==="clear" && priorEmail ? "recorded" : history,
     overlap,credits:credits(cost),remaining:credits(balance)});
   if (person.decision==="rejected" || person.decision==="investigate")
@@ -74,10 +82,13 @@ function Checks({person,provider,maxCredits,field}:Plan & {person:Finding;field:
         </label>
         <label className="grid gap-1 min-w-0">Current CRM field
           <select className={fieldClass} value={crm} onChange={e=>setCrm(e.target.value)}>
-            <option value="unknown">Unknown</option><option value="verified">Verified value</option>
+            <option value="unknown">Unknown</option>
+            {crmConfigured && <option value="verified">Verified value</option>}
+            {crmConfigured && <>
             <option value="known">Value recorded</option><option value="missing">Checked and missing</option>
             <option value="conflict">Conflicting records</option><option value="denied">Access denied</option>
-            <option value="stale">Out of date</option><option value="not_configured">No CRM configured</option>
+            <option value="stale">Out of date</option></>}
+            {!crmConfigured && <option value="not_configured">No CRM configured</option>}
           </select>
         </label>
         <label className="grid gap-1 min-w-0">Lookup history for this field
@@ -96,16 +107,25 @@ function Checks({person,provider,maxCredits,field}:Plan & {person:Finding;field:
             onChange={e=>setBalance(e.target.value)} placeholder="Unknown" />
         </label>
       </div>
-      <div role="status" className="rounded-md border bg-background p-3 space-y-1">
-        <b>{labels[result.state]}</b>
-        {result.reasons.map(reason=><p key={reason}>{reasons[reason]}</p>)}
-        {result.state==="approval_required" && <p>Verify these manual entries against the source records before requesting approval.</p>}
+      <div className="rounded-md border p-3 min-w-0">
+        <b>Buyer evidence for this lookup</b>
+        <p>Enter the evidence here. Earlier drawer checks are private and temporary.</p>
+        <BuyerScope candidate={person} projects={projects} crmConfigured={crmConfigured} summary={buyer=>{
+          const result=lookupWithBuyer(buyer,lookup);
+          return (
+            <div role="status" className="rounded-md border bg-background p-3 space-y-1">
+              <b>{labels[result.state]}</b>
+              {result.reasons.map(reason=><p key={reason}>{reasons[reason]}</p>)}
+              {result.state==="approval_required" && <p>Verify these manual entries against the source records before requesting approval.</p>}
+            </div>
+          );
+        }}/>
       </div>
     </>
   );
 }
 
-export function LookupDecision({rows,provider,maxCredits}:Plan & {rows:Finding[]}) {
+export function LookupDecision({rows,provider,maxCredits,projects,crmConfigured}:Plan & {rows:Finding[]}) {
   const [selected,choose]=useState("");
   const [field,setField]=useState("");
   const person=rows.find(r=>r.id===selected);
@@ -128,7 +148,7 @@ export function LookupDecision({rows,provider,maxCredits}:Plan & {rows:Finding[]
         </label>
         {person && <Button size="sm" variant="outline" onClick={()=>{choose("");setField("")}}>Clear person</Button>}
       </div>
-      {person && field && <Checks key={JSON.stringify([person.id,field])} {...{person,field,provider,maxCredits}}/>}
+      {person && field && <Checks key={JSON.stringify([person.id,field])} {...{person,field,provider,maxCredits,projects,crmConfigured}}/>}
     </section>
   );
 }

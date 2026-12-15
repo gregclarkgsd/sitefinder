@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewLookup } from './mcp/lookup-review.js';
+import { reviewBuyerLookup } from "./mcp/buyer-review.js";
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 const now=Date.now();
@@ -166,5 +167,61 @@ test('a history cannot include evidence later than its capture, even within one 
   }
   source.events=[];
   source.checked_at=time(-0.5);
+  assert.throws(()=>review(),reject);
+});
+
+function combined(changes={},companyOnly=false) {
+  const lookup=fixture(changes);
+  const {workspace_id,operator_id,company_id,person_id,crm_workspace_id}=lookup.target;
+  const buyer={workspace_id,operator_id,company_id,person_id,crm_workspace_id,role:'member',
+    site_id:companyOnly ? null : '42',package_id:companyOnly ? null : 'private-package'};
+  const observations=[['employment','employer'],['involvement','project_team'],['authority','tender']]
+    .slice(0,companyOnly ? 1 : 3).map(([question,source])=>({
+      ...buyer,question,source,observation_id:'private-'+question,answer:'yes',
+      day:'2025-01-01',through:'2099-01-01',confidence:0.85,
+    }));
+  const evidence={...buyer,state:'checked',authorised:true,complete:true,decision:'approved',
+    checked_at:time(-1),valid_until:time(10),holds:[],observations};
+  const review=(patch={},source=lookup)=>reviewBuyerLookup(
+    {buyer,lookup:source.expected},{buyer:{...evidence,...patch},lookup:source.evidence});
+  return {lookup,observations,review};
+}
+
+test('only current, applicable buyer checks can progress to a separate spending decision',()=>{
+  const {review,observations:[job,site,work]}=combined();
+  receipt(review(),'approval_required');
+  receipt(review({observations:[]}), 'check','check_employment');
+  receipt(review({observations:[job,work]}),'check','check_involvement');
+  for (const through of [null,'2025-01-02'])
+    receipt(review({observations:[job,site,{...work,through}]}),'check','check_authority');
+  const other=combined({workspace_id:teams[1],crm_workspace_id:null},true).review();
+  receipt(other,'approval_required');
+  assert.equal(other.buyer.checks.authority.state,'out_of_scope');
+});
+
+test('buyer restrictions and contrary evidence survive prior results and budget checks',()=>{
+  const {lookup,observations:[job,site,work],review}=combined();
+  receipt(review({decision:'investigate'}),'hold','investigation_open');
+  for (const patch of [{decision:'rejected'},{holds:['bounce']},{complete:false}])
+    receipt(review(patch),'hold','buyer_hold');
+  const no={...work,answer:'no',observation_id:'different'};
+  receipt(review({observations:[job,site,no]}),'hold','check_authority');
+  lookup.evidence.budget.remaining=0;
+  receipt(review(),'check','over_balance');
+  lookup.evidence.crm.value='verified';
+  receipt(review(),'reuse','protected');
+  const held=review({observations:[job,site,work,no]});
+  receipt(held,'hold','protected');
+  assert.equal(held.buyer.checks.authority.state,'conflict');
+  lookup.evidence.histories[1].events=[lookup.event(1,'uncertain')];
+  receipt(review({holds:['reply']}),'hold','pending');
+});
+
+test('two individually valid reviews cannot combine different buyers, operators or accounts',()=>{
+  const {review,lookup}=combined();
+  for (const patch of [{workspace_id:teams[1]},{operator_id:'other'},{company_id:'other'},
+    {person_id:'other'},{crm_workspace_id:'other'},{crm_workspace_id:null}])
+    assert.throws(()=>review({},fixture(patch)),reject);
+  lookup.evidence.valid_until=time(-0.5);
   assert.throws(()=>review(),reject);
 });

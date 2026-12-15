@@ -79,6 +79,7 @@ function Portfolio({ projects }: { projects: Project[] }) {
 }
 export function Directory({
   team,
+  crmConfigured,
   read,
   section,
   projects,
@@ -91,6 +92,7 @@ export function Directory({
   updateDrawer,
 }: {
   pendingUpdate: boolean;
+  crmConfigured: boolean;
   updateDrawer: (open: boolean) => void;
   section: Section;
   team: Team;
@@ -389,6 +391,7 @@ export function Directory({
             )}
             <CompanyResearch
               key={selection.key}
+              crmConfigured={crmConfigured}
               team={team.id}
               read={read}
               company={selection.name}
