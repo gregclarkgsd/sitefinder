@@ -250,6 +250,11 @@ function previewReader(role: "admin" | "viewer"): Read {
               : i === 2
                 ? { ...contacts[2]!, queued: true }
                 : contacts[i % contacts.length],
+        // Fictional marker values deliberately published in a different order.
+        PublicationDate: i === 0 ? date(-20) : i === 2 ? date(-8) : undefined,
+        ProjectType: i === 0 || i === 2
+          ? (id === "alder" ? "Residential" : "Industrial")
+          : i === 3 ? "Education" : undefined,
         DiscoveredAfterBaseline: i < 10,
         FirstSeenAt: date(i < 2 ? -1 : -i * 3),
         LastChangedAt: i < (id === "alder" ? 5 : 3)

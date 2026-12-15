@@ -34,7 +34,7 @@ import { resolveResearchWorker, workspaceResearchAction } from './workspace-rese
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
-import { discoveryFilter, discoveryIssue, discoveryQuery, newestFirst, latestChangeFirst } from './workspace-discovery.js';
+import { discoveryFilter, discoveryIssue, discoveryQuery, legacyDiscoveryQuery, newestFirst, latestChangeFirst } from './workspace-discovery.js';
 import { buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
   matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
@@ -630,7 +630,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const buyer = req.query.buyer_research;
     const quote = req.query.quote_review;
     const award = req.query.quote_award;
-    const discovery = discoveryQuery.safeParse(req.query);
+    const discovery = (req.workspace ? discoveryQuery : legacyDiscoveryQuery).safeParse(req.query);
     if (!discovery.success || (discovery.data.updated_since && (!req.workspace || !historyEnabled || discovery.data.new_since)) || (!historyEnabled &&
         (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to ||
           discovery.data.action_due_by || discovery.data.related_activity || discovery.data.daily_review)) ||

@@ -98,6 +98,8 @@ export type Project = {
   MainContractor?: string;
   Client?: string;
   LaId?: string;
+  PublicationDate?: string;
+  ProjectType?: string;
   FirstSeenAt?: string;
   LastChangedAt?: string;
   SiteStartDate?: string;

@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
+import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
@@ -168,6 +169,9 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
   for(const options of [{},{priorities:[...priorities].reverse()},{priorities,new_since:'30'},
     {priorities,shortlist_cursor:{...shortlist_cursor,offset:2}}])
     assert.ok((await call({shortlist_cursor,...options})).isError);
+  rows[2].ProjectType='Education';
+  assert.ok((await call({priorities,shortlist_cursor})).isError);
+  delete rows[2].ProjectType;
   const original=rows[1].Contact;
   rows[1].Contact={group:'review',label:'Do not contact'};
   assert.ok((await call({priorities,shortlist_cursor})).isError);
@@ -308,6 +312,21 @@ test('Due lists omit held or invalid dates, preserve precision and withhold part
     assert.equal(contractorHistory([first,next,{Id:'site3',Contact}]).size,0);
 });
 
+test('only validated marker facts establish publication date and project type',()=>{
+  const receipt={capturedAt:'2026-07-01T23:15:00Z'};
+  const read=marker=>sourceMarkerFacts(marker,'site42',receipt);
+  const valid={PublicationDate:'2026-07-02',ProjectType:'Health & care'};
+  assert.deepEqual(read({...valid,Id:'site42',extra:'private'}),valid);
+  assert.deepEqual(read({...valid,Id:'site43'}),{});
+  assert.deepEqual(read({...valid,held:true}),{});
+  assert.deepEqual(read({LastVisitDate:'2026-06-01',Name:'School',sector:'Education'}),{});
+  for (const PublicationDate of ['2026-07-03','2026-02-29','2026-07-01T23:00:00Z',20260701,null])
+    assert.deepEqual(read({...valid,PublicationDate}),{ProjectType:valid.ProjectType});
+  for (const ProjectType of ['','unknown','Unknown','Housing ','a'.repeat(81),'Private@example.test',
+    'Office\nBlock','https://example.test',{},['Housing'],12,null])
+    assert.deepEqual(read({...valid,ProjectType}),{PublicationDate:valid.PublicationDate});
+});
+
 test('API and agent: two contractors catch up without misclassifying old or contacted jobs',async t=>{
   const env=process.env;
   process.env={NODE_ENV:'production',SITEFINDER_ACCESS_MODE:'workspace',
@@ -383,8 +402,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
               stage_source:'Fixture',awarded_to:null,quote_status:null,priced_for:null,quote_source:null,
               buyer:'Recorded',buyer_source:'Team'},
             source_data:{MainContractor:team+' Build',MainContractorId:i===0?2:1,
-              Client:team+' Build',ClientId:i===2?'2':'1',LaId:'Camden',Name:team+i},
-            detail_data:{SiteClosed:false},site_closed:false,detail_last_checked_at:now}))
+              Client:team+' Build',ClientId:i===2?'2':'1',LaId:'Camden',Name:team+i,
+              ...(i===0 || i===2 ? {ProjectType:team==='Alder'?'Education':'Health & care',
+                PublicationDate:i===0?'2026-06-30':'2025-10-18'} :
+                i===1 ? {ProjectType:{text:'hidden-type'},PublicationDate:'2026-02-29'} : {})},
+            detail_data:{SiteClosed:false,PublicationDate:'2001-01-01',ProjectType:'Wrong source',
+              LastVisitDate:'2026-02-01'},site_closed:false,detail_last_checked_at:now}))
           .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')').concat(old));
       }
       case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
@@ -614,8 +637,40 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(project.ccs_record.Contact,undefined);
       assert.doesNotMatch(JSON.stringify([detail,project]),/buyer@example.test|inactive/i);
     };
+    const type=i?'Health & care':'Education';
+    // Site 44 has the oldest publication date but the newest first-seen time.
+    const source=await getProject('44');
+    assert.equal(source.ProjectType,type);
+    assert.equal(source.PublicationDate,'2025-10-18');
+    const detailReply=await agent.callTool({name:'get_project',arguments:{site_id:'44',expected_workspace_id:id}});
+    const detailFacts=JSON.parse(detailReply.content[0].text);
+    for (const row of [detailFacts,tasks[0],(await brief()).new_projects.examples[0]]) {
+      assert.equal(row.project_type,type);
+      assert.equal(row.publication_date,'2025-10-18');
+      assert.equal(row.first_seen_at,'2026-07-01T23:00:00Z');
+    }
+    for (const site_id of ['43','45']) {
+      const missing=await getProject(site_id);
+      assert.equal(missing.PublicationDate,undefined);
+      assert.equal(missing.ProjectType,undefined);
+      const reply=await agent.callTool({name:'get_project',arguments:{site_id}});
+      const facts=JSON.parse(reply.content[0].text);
+      assert.equal(facts.publication_date,null);
+      assert.equal(facts.project_type,null);
+      assert.doesNotMatch(JSON.stringify([missing,facts]),/Wrong source|hidden-type|2001-01-01|2026-02-29/);
+    }
+    for (const project_type of ['','<invalid>','a'.repeat(81)]) {
+      await api({project_type},400);
+      assert.ok((await search({project_type})).isError);
+    }
+    await api('project_type=Education&project_type=unknown',400);
     for (const [args,expected] of [
       [{},[2,1,0,3]],
+      [{project_type:type},[2,0]],
+      [{project_type:type,new_since:'yesterday'},[2]],
+      [{project_type:type.toLowerCase()},[]],
+      [{project_type:i?'Education':'Health & care'},[]],
+      [{project_type:'unknown'},[1,3]],
       [{main_contractor_id:tasks[0].main_contractor_id},[2,1,3]],
       [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
       [{updated_since:'review'},i?[3]:[3,0]],
@@ -635,7 +690,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual((await api(args)).projects.map(p=>p.Name),names);
       const report=await search(args);
       assert.ok(!report.isError);
-      assert.deepEqual(JSON.parse(report.content[0].text).projects.map(p=>p.project_name),names);
+      const matches=JSON.parse(report.content[0].text).projects;
+      assert.deepEqual(matches.map(p=>p.project_name),names);
+      if (args.project_type===type) {
+        assert.ok(matches.every(p=>p.project_type===type));
+        assert.equal(matches[0].publication_date,source.PublicationDate);
+      }
+      if (args.project_type==='unknown')
+        assert.ok(matches.every(p=>p.project_type===null && p.publication_date===null));
     }
     for (const dates of [{seen_from:'2026-07-01'}, {seen_to:'2026-07-02'},
       {seen_from:'2026-07-01',seen_to:'2026-07-02'}]) {
@@ -647,6 +709,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(JSON.parse((await search(next)).content[0].text).projects[0].project_name,team+'1');
       assert.ok((await search({...next,discovery_digest:undefined})).isError);
       assert.ok((await search({...next,seen_to:'2026-07-01'})).isError);
+      assert.ok((await search({...next,project_type:type})).isError);
       heldTeam=id;
       assert.ok((await search(next)).isError);
       heldTeam=undefined;

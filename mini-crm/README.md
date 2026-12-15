@@ -32,6 +32,31 @@ The other shows **Check other job**. The example uses one buyer across
 two fictional jobs. Leaving Connections clears it. This is independent
 of project drafts, the real mailbox and the contact history in the table.
 
+**Project type** filters the exact source label in the current workspace.
+Select **Type unknown** to review missing or invalid labels. The drawer shows
+**Source publication** beside **First seen**. Discovery order, personal review
+and new project dates still use the first import. In the demo, filter Alder
+by Residential or Birch by Industrial. The newest arrival was published
+earlier than the other matching project.
+
+The optional workspace marker contract reads only `source_data.PublicationDate`
+and `source_data.ProjectType` for these fields. A publication date must be
+a valid YYYY-MM-DD no later than the London day of capture (today when no
+capture is known). A type is an exact label of up to 80 characters starting
+with a letter, with letters, combining marks, numbers, spaces, apostrophes,
+ampersands, parentheses, slashes and hyphens or en dashes allowed. Leading
+and trailing spaces are invalid. The word unknown is reserved. A held marker
+or mismatched marker ID supplies neither field. Validation is independent
+for each field. There is no fallback to detail text, visits, enrichment or
+import dates. Real feed availability remains unverified.
+
+The workspace project API omits unavailable fields. Use
+`/api/projects?project_type=Residential` or `project_type=unknown`.
+Workspace MCP `search_projects` takes the same case-sensitive `project_type`
+filter. Search results, `get_project` and briefing cards return
+`publication_date` and `project_type`, with null for missing information.
+Neither filter nor publication date changes the initial baseline.
+
 **Shortlist → Save view** remembers one period and its ordered priorities
 while you navigate this workspace. Choose a period, add priorities, save,
 open Companies and return to Shortlist. Results are recalculated. The view

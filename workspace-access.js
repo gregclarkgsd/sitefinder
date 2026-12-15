@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { contractorNameKey, workspaceSitePattern } from './src/projectInbox.js';
+import { sourceMarkerFacts } from './workspace-discovery.js';
 import { ccsIdentityIndex } from './supabase/functions/_shared/sync-safety.js';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -181,6 +182,7 @@ export async function workspaceProjects(workspace, includeChecks=false, receipt,
       const evidence=siteEvidence(row,includeChecks,row.closed,receipt);
       const name=evidence.SiteDetailsCheckedAt && !row.site_closed && [row.given,row.family].filter(Boolean).join(' ').trim();
       rows.push({...published(row.source_data,markerFields),Id:row.project_id,
+        ...sourceMarkerFacts(row.source_data,row.project_id,receipt),
         ...evidence, ...packageEvidence(row,packages),
         SiteContact:name ? {name,role:row.job||'Site contact'} : undefined,
         SiteStartDate:row.site_start_date,
@@ -210,6 +212,7 @@ export async function workspaceDetail(workspace, number, includeChecks=false, re
     ...(checked ? {SiteStartDate:row.site_start_date, SiteEndDate:row.site_end_date} : {}),
     ...(checked && !row.site_closed ? published(row.detail_data,contactFields) : {}),
     ...published(row.source_data,markerFields),
+    ...sourceMarkerFacts(row.source_data,row.project_id,receipt),
     SiteClosed:row.site_closed ?? null,SiteDetailsAvailable:!!checked,
     ...evidence, ...packageEvidence(row,packages)};
 }

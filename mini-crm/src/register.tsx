@@ -354,6 +354,7 @@ function useFilters() {
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
+  const [projectType, setProjectType] = useState("");
   const [finish, setFinish] = useState("");
   const [awardFilter, setAwardFilter] = useState("");
   const [tradeStart, setTradeStart] = useState("");
@@ -371,6 +372,7 @@ function useFilters() {
     setSinceReview(false);
     setFirm("");
     setLocation("");
+    setProjectType("");
     setFinish("");
     setAwardFilter("");
     setTradeStart("");
@@ -405,6 +407,8 @@ function useFilters() {
     setFirm,
     location,
     setLocation,
+    projectType,
+    setProjectType,
     finish,
     setFinish,
     awardFilter,
@@ -685,6 +689,8 @@ function Board({
     setFirm,
     location,
     setLocation,
+    projectType,
+    setProjectType,
     finish,
     setFinish,
     awardFilter,
@@ -800,6 +806,10 @@ function Board({
     () => distinct(projects.map((p) => p.LaId)),
     [projects],
   );
+  const projectTypes = useMemo(
+    () => distinct(projects.map((p) => p.ProjectType)),
+    [projects],
+  );
   const quarters = useMemo(
     () => distinct(projects.map((p) => siteFinishQuarter(p) ?? undefined)),
     [projects],
@@ -835,6 +845,7 @@ function Board({
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
+          (!projectType || projectType === (p.ProjectType ?? "unknown")) &&
           matchesSiteFinish(p, finish) &&
           (view !== "Quotes to review" || !comparison ||
             (packages?.get(p.Id)?.comparison ?? "unknown") === comparison) &&
@@ -845,7 +856,7 @@ function Board({
           (projectSearchText(p).includes(query.trim().toLowerCase()) ||
             Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
+    [groups, view, firm, location, projectType, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -1162,6 +1173,19 @@ function Board({
                   </select>
                   <select
                     className="field max-w-44"
+                    aria-label="Project type"
+                    value={projectType}
+                    onChange={(e) => setProjectType(e.target.value)}
+                  >
+                    <option value="">All project types</option>
+                    {projectType && projectType !== "unknown" && !projectTypes.includes(projectType) && (
+                      <option value={projectType}>{projectType} · no matches</option>
+                    )}
+                    {projectTypes.map((name) => <option key={name}>{name}</option>)}
+                    <option value="unknown">Type unknown</option>
+                  </select>
+                  <select
+                    className="field max-w-44"
                     aria-label="Site finish quarter"
                     value={finish}
                     onChange={(e) => setFinish(e.target.value)}
@@ -1211,6 +1235,7 @@ function Board({
                       !untilSeen &&
                       !firm &&
                       !location &&
+                      !projectType &&
                       !finish &&
                       !awardFilter && !tradeStart &&
                       !query &&
@@ -1244,6 +1269,7 @@ function Board({
                   !untilSeen &&
                   !firm &&
                   !location &&
+                  !projectType &&
                   !finish &&
                   !awardFilter && !tradeStart &&
                   !query &&

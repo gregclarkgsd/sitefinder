@@ -1,11 +1,30 @@
 import { z } from 'zod/v4';
-import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, updatedAfter } from './src/projectInbox.js';
+import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','last_week','7','30','90'];
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
-export const discoveryQuery = z.object({
+// Source labels only. Reserve "unknown" for the missing-value filter.
+export const projectTypeFilter = z.string().max(80).refine(value =>
+  /^[\p{L}][\p{L}\p{M}\p{N} &’'()/–-]*$/u.test(value) && value === value.trim() &&
+  (value === 'unknown' || value.toLowerCase() !== 'unknown'));
+
+// Only an explicit marker can supply these facts. Never substitute a visit,
+// an import timestamp, a guessed sector or a retained detail record.
+export function sourceMarkerFacts(marker, projectId, receipt) {
+  if (!marker || marker.held || (marker.Id != null && marker.Id !== projectId &&
+      !(Number.isSafeInteger(marker.Id) && String(marker.Id) === projectId))) return {};
+  const date = siteDate(marker.PublicationDate);
+  const type = marker.ProjectType;
+  const facts = {};
+  if (date && date <= londonDay(receipt?.capturedAt ?? Date.now())) facts.PublicationDate = date;
+  if (typeof type === 'string' && type !== 'unknown' && projectTypeFilter.safeParse(type).success)
+    facts.ProjectType = type;
+  return facts;
+}
+
+export const legacyDiscoveryQuery = z.object({
   new_since:z.enum(discoveryPeriods).optional(),
   updated_since:z.literal('review').optional(),
   seen_from:z.iso.date().optional(), seen_to:z.iso.date().optional(),
@@ -17,6 +36,7 @@ export const discoveryQuery = z.object({
   daily_review:z.iso.date().optional(),
   related_activity:z.literal('true').optional(),
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
+export const discoveryQuery = legacyDiscoveryQuery.safeExtend({project_type:projectTypeFilter.optional()});
 
 export function discoveryIssue({new_since,updated_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
   if (daily_review && daily_review !== today)
@@ -33,12 +53,13 @@ export function discoveryIssue({new_since,updated_since,contact,action_due_by,re
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({new_since,updated_since,seen_from,seen_to,contractor,location,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({new_since,updated_since,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
     : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
   return project => {
+    if (project_type && (project.ProjectType ?? 'unknown') !== project_type) return false;
     if (main_contractor_id && companySourceId(project.MainContractorId) !== main_contractor_id) return false;
     if (client_id && companySourceId(project.ClientId) !== client_id) return false;
     if (!match(project.MainContractor,contractor) || !match(project.LaId,location)) return false;

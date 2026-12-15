@@ -110,6 +110,11 @@ export function ProjectGrid({
             >
               <span>{title(row.original)}</span>
             </button>
+            {row.original.ProjectType && (
+              <small className="muted block max-w-32 md:max-w-52 truncate" title={row.original.ProjectType}>
+                {row.original.ProjectType}
+              </small>
+            )}
             {priorities && <small className="blue">Priority #{priorities.get(row.original.Id)}</small>}
             {row.original.Contact?.label === "Do not contact" && (
               <small className="bad">Do not contact</small>

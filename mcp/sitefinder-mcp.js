@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, taskProjectContext } from './bd-brief.js';
-import { companyIdFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
+import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
+import { companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
@@ -76,6 +76,7 @@ function publicProject(project,workspace,related,reviewDay) {
     ...(workspace ? {
       site_finish_quarter: siteFinishQuarter(project),
       package_evidence: project.Package,
+      ...sourceSummary(project),
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       last_changed_at: changeTime(project) === undefined ? null : project.LastChangedAt,
       discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
@@ -277,6 +278,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        project_type: projectTypeFilter.optional().describe('Exact, case-sensitive source project type or unknown when missing. Publication date is separate from first seen.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
@@ -325,7 +327,7 @@ export function createSiteFinderMcpServer(options = {}) {
       location,
       site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
       daily_review, daily_review_digest,
-      new_since, updated_since, exact_match, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+      new_since, updated_since, exact_match, project_type, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
       start_from: startFrom,
       start_to: startTo,
       completion_from: completionFrom,
@@ -354,7 +356,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {new_since,updated_since,seen_from,seen_to,contact,contractor,location,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
+      const discovery = {new_since,updated_since,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);
@@ -462,6 +464,8 @@ export function createSiteFinderMcpServer(options = {}) {
         telephone: clean(detail.SiteManagerPhone),
         ...(client.workspace ? {
           workspace_id:client.workspaceId,
+          ...sourceSummary(detail),
+          first_seen_at: discoveryTime(detail) === undefined ? null : detail.FirstSeenAt,
           call_preparation:callPreparation(detail),
           conversation_lookup: conversationLookup(detail),
           ...contactSummary(detail),
@@ -479,7 +483,7 @@ export function createSiteFinderMcpServer(options = {}) {
         latitude: Number.isFinite(Number(detail.Latitude)) ? Number(detail.Latitude) : null,
         longitude: Number.isFinite(Number(detail.Longitude)) ? Number(detail.Longitude) : null,
         source_url: detail.SourceUrl,
-        ccs_record: client.workspace ? {...detail,Package:undefined,Contact:undefined,FirstSeenAt:undefined,LastChangedAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
+        ccs_record: client.workspace ? {...detail,PublicationDate:undefined,ProjectType:undefined,Package:undefined,Contact:undefined,FirstSeenAt:undefined,LastChangedAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
       });
     } catch (error) {
       return errorResult(error);

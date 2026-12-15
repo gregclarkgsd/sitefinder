@@ -6,13 +6,17 @@ import {
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
+export function sourceSummary(project) {
+  return {publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
+}
+
 // Only include the evidence needed for triage. Open get_project for details.
 function summary(p, today) {
   return {
     site_id: p.Id.replace(/^site/i, ''),
     project: p.Name, contractor: p.MainContractor, location: p.LaId,
     main_contractor_id: contractorId(p) ?? null,
-    first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
+    ...sourceSummary(p), first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
     last_changed_at: changeTime(p) === undefined ? null : p.LastChangedAt,
     stage: p.Package?.stage ?? null, awarded_to: p.Package?.awarded_to ?? null,
     priced_for: p.Package?.priced_for ?? null, quote_status: p.Package?.quote_status ?? null,
@@ -114,7 +118,7 @@ function shortlist(matches, limit, cursor, scope) {
   const end = Math.min(matches.length,offset + limit);
   const hash = createHash('sha256').update(JSON.stringify(scope));
   for (const {project,rule,matched_on} of matches)
-    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,rule,matched_on]));
+    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,project.PublicationDate,project.ProjectType,rule,matched_on]));
   const digestAt = position => hash.copy().update(':'+position).digest('hex');
   if (cursor && (digestAt(offset) !== cursor.digest || offset >= matches.length)) changed();
   return {
@@ -122,7 +126,7 @@ function shortlist(matches, limit, cursor, scope) {
     examples:matches.slice(offset,end).map(({project:p, rule, matched_on}) => ({
       site_id: p.Id.replace(/^site/i,''), project:p.Name, location:p.LaId,
       contractor:p.MainContractor, client:p.Client, first_seen_at:p.FirstSeenAt,
-      rule, matched_on,
+      ...sourceSummary(p), rule, matched_on,
     })),
     guidance:'Subset of new_without_contact for research only. Show matched fields and check ownership, contact history and external tasks before proposing a next step. Not proof of a relationship or permission to contact.',
   };

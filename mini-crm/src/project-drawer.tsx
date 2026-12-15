@@ -238,7 +238,9 @@ export function ProjectDrawer({
     SiteContact: manager ? { name: manager, role: detail.SiteManagerJobTitle || "Site contact" } : undefined,
   } : listed;
   const changes = projectChanges(listed, detail);
-  const identityChanged = changes.contractor || changes.client || changes.site;
+  const sourceChanged = detail !== null && (listed.PublicationDate !== detail.PublicationDate ||
+    listed.ProjectType !== detail.ProjectType);
+  const identityChanged = changes.contractor || changes.client || changes.site || sourceChanged;
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
   const reference = detail && !refresh && checkedConversationReference(p);
@@ -300,7 +302,9 @@ export function ProjectDrawer({
             project. The list will refresh when you close it.
           </p>
         )}
-        {changes.client || changes.site ? (
+        {sourceChanged ? (
+          <p role="status">Source details changed. Refresh the register to confirm the project type and publication date.</p>
+        ) : changes.client || changes.site ? (
           <p role="status">Client, site or programme changed. Refresh the register before drafting.</p>
         ) : changes.contractor || changes.package ? (
           <p role="status">Contractor or package details changed. Refresh the register before drafting.</p>
@@ -333,6 +337,15 @@ export function ProjectDrawer({
           <div>
             <dt>First seen</dt>
             <dd>{displayDate(p.FirstSeenAt)}</dd>
+          </div>
+          <div>
+            <dt>Source publication</dt>
+            <dd>{pendingUpdate || identityChanged ? "Refresh to confirm" :
+              p.PublicationDate ? displayDate(p.PublicationDate) : "Unknown"}</dd>
+          </div>
+          <div>
+            <dt>Project type</dt>
+            <dd>{pendingUpdate || identityChanged ? "Refresh to confirm" : p.ProjectType ?? "Unknown"}</dd>
           </div>
           <div>
             <dt>Site start</dt>
