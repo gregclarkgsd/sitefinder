@@ -122,6 +122,7 @@ export function RegisterViews<T extends {view:string}>({
         {paused && "Check the current filters before saving. "}
         Save filters keeps this search and sort order until you switch workspaces,
         sign out, reload the page or lose access. Hold Shift when sorting to add a second column.
+        {" "}Date shortcuts follow the UK calendar. Dates you enter stay fixed.
       </p>
       <ul aria-live="polite" className="flex flex-wrap gap-2">
         {saved.map(({name, filters})=>(

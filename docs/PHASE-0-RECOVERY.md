@@ -790,6 +790,14 @@ authoritative identities, role assignments, membership start times
 and current account status. A rejoined user must start with new views.
 A surviving empty list is a deliberate removal and takes precedence.
 
+Saved date shortcuts carry a `rolling` period with both explicit dates
+empty. Resolve these on the current UK register day. Older views with
+actual dates retain those dates. Do not infer a shortcut from a date
+pair. A receiver that predates this field rejects a list containing it.
+Before restoring private views or rolling back to an older reader, verify
+the destination accepts the complete list. Preserve any incompatible
+copy for review without overwriting it or dropping its filters.
+
 This exercise does not address loss of the membership table, a backup
 from a second environment, or changes to preferences between the last
 trusted digest and a real incident. Before a hosted rollout, establish

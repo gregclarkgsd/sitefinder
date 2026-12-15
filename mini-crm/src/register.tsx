@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTeamCalendar } from "./use-team-calendar";
+import { registerPeriods } from "../../src/registerPreferences.js";
 import type { SortingState } from "@tanstack/react-table";
 import {
   Users,
@@ -386,8 +388,15 @@ function useFilters() {
   const [quoteFilter, setQuoteFilter] = useState<QuoteFilter | null>(null);
   const [comparison, setComparison] = useState("");
   const [sinceReview, setSinceReview] = useState(false);
-  const [since, from] = useState("");
-  const [untilSeen, to] = useState("");
+  // Register dates follow the UK feed, independently of a team's callback zone.
+  const today = useTeamCalendar()?.day ?? day(new Date().toISOString())!;
+  const [dates, setDates] = useState<{since:string;untilSeen:string;rolling?:string}>({since:"",untilSeen:""});
+  const {rolling}=dates;
+  const [since,untilSeen]=rolling
+    ? inboxRange({period:rolling,since:"",until:""},today) : [dates.since,dates.untilSeen];
+  function choosePeriod(period:string) {
+    if (registerPeriods.includes(period)) setDates({since:"",untilSeen:"",rolling:period});
+  }
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
   const [assignee, setAssignee] = useState("");
@@ -399,7 +408,7 @@ function useFilters() {
   const criteria = {
     sorting,
     view, subset, query, range, contactFilter, buyerFilter, quoteFilter, comparison,
-    sinceReview, since, untilSeen, firm, location, assignee, projectType, finish, awardFilter, tradeStart,
+    sinceReview, ...dates, firm, location, assignee, projectType, finish, awardFilter, tradeStart,
   };
   type Criteria = typeof criteria;
   const [saved, saveViews] = useState<{name:string; filters:Criteria}[]>([]);
@@ -408,14 +417,14 @@ function useFilters() {
     select(item.view);
     scope(item.subset);
     search(item.query);
-    showRange(item.range || !!item.since || !!item.untilSeen);
+    showRange(item.range || !!item.rolling || !!item.since || !!item.untilSeen);
     setContactFilter(item.contactFilter);
     setBuyerFilter(item.buyerFilter);
     setQuoteFilter(item.quoteFilter);
     setComparison(item.comparison);
     setSinceReview(item.sinceReview);
-    from(item.since);
-    to(item.untilSeen);
+    if (item.rolling) choosePeriod(item.rolling);
+    else setDates({since:item.since,untilSeen:item.untilSeen});
     setFirm(item.firm);
     setLocation(item.location);
     setAssignee(item.assignee);
@@ -429,8 +438,7 @@ function useFilters() {
     scope(null);
     navigate("Projects");
     search("");
-    from("");
-    to("");
+    setDates({since:"",untilSeen:""});
     showRange(false);
     setContactFilter("all");
     setBuyerFilter("all");
@@ -473,10 +481,7 @@ function useFilters() {
     setComparison,
     sinceReview,
     setSinceReview,
-    since,
-    from,
-    untilSeen,
-    to,
+    today, rolling, choosePeriod, setDates, since, untilSeen,
     firm,
     setFirm,
     location,
@@ -811,10 +816,7 @@ function Board({
     setComparison,
     sinceReview,
     setSinceReview,
-    since,
-    from,
-    untilSeen,
-    to,
+    today, rolling, choosePeriod, setDates, since, untilSeen,
     firm,
     setFirm,
     location,
@@ -848,7 +850,6 @@ function Board({
   const [dark, theme] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
-  const today = day(new Date().toISOString())!;
   const [yesterday] = inboxRange(
     { period: "yesterday", since: "", until: "" },
     today,
@@ -864,12 +865,10 @@ function Board({
   const invalidWindow = datedUpdates && (!since || !untilSeen || since > untilSeen || untilSeen > today);
   const changeStart = datedUpdates ? since : month;
   const changeEnd = datedUpdates ? untilSeen : today;
-  const customChanges = changeStart !== month || changeEnd !== today;
+  const customChanges = datedUpdates && rolling!=="30";
   function openChanges(period = "30") {
-    const [start, end] = inboxRange({ period, since: "", until: "" }, today);
     select("Updated projects");
-    from(start);
-    to(end);
+    choosePeriod(period);
     showRange(true);
   }
   const buyers = view === "Buyer research";
@@ -1146,8 +1145,8 @@ function Board({
                           clear();
                           if (label === "Updated projects") {
                             select(label);
-                            from(changeStart);
-                            to(changeEnd);
+                            if (datedUpdates && !rolling) setDates({since:changeStart,untilSeen:changeEnd});
+                            else choosePeriod(datedUpdates ? rolling ?? "30" : "30");
                             showRange(true);
                           }
                           else {
@@ -1607,22 +1606,15 @@ function Board({
                 <div className="tools filters pb-3 text-xs">
                   <b>{datedUpdates ? "Last updated · UK dates" : "First seen"}</b>
                   {(!catchUp || datedUpdates) &&
-                    (["yesterday", "last_week", "7", "30", "90"] as const).map((period) => {
-                      const [start, end] = inboxRange(
-                        { period, since: "", until: "" },
-                        today,
-                      );
-                      const active = since === start && untilSeen === end;
+                    registerPeriods.map((period) => {
+                      const active = rolling === period;
                       return (
                         <Button
                           key={period}
                           variant={active ? "secondary" : "ghost"}
                           size="sm"
                           aria-pressed={active}
-                          onClick={() => {
-                            from(start);
-                            to(end);
-                          }}
+                          onClick={() => choosePeriod(period)}
                         >
                           {period === "yesterday"
                             ? "Yesterday"
@@ -1639,7 +1631,7 @@ function Board({
                       type="date"
                       max={untilSeen || today}
                       value={since}
-                      onChange={(e) => from(e.target.value)}
+                      onChange={(e) => setDates({since:e.target.value,untilSeen})}
                     />
                   </label>
                   <label>
@@ -1650,19 +1642,17 @@ function Board({
                       min={since}
                       max={today}
                       value={untilSeen}
-                      onChange={(e) => to(e.target.value)}
+                      onChange={(e) => setDates({since,untilSeen:e.target.value})}
                     />
                   </label>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => {
-                      from("");
-                      to("");
-                    }}
+                    onClick={() => setDates({since:"",untilSeen:""})}
                   >
                     Clear dates
                   </Button>
+                  {rolling && <span className="muted">Updates each UK day. Edit either date to fix the range.</span>}
                   {!datedUpdates && since && untilSeen && since > untilSeen && (
                     <span role="alert">
                       Choose a start date before the end date.

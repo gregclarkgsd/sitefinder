@@ -288,6 +288,8 @@ async function verifyPrivateViews(context,accounts,mark){
     assert.equal(await first.getByRole('button',{name:/Open private view/}).count(),0);
     await first.getByLabel('Main contract',{exact:true}).selectOption(t?'check':'Tender');
     await button(first,'Trade start').click();
+    await button(first,'First seen').first().click();
+    await button(first,'Yesterday').click();
     const order=p=>p.locator('th').filter({has:button(p,'Trade start')}).getAttribute('aria-sort');
     const direction=await order(first);
     assert.ok(['ascending','descending'].includes(direction));
@@ -315,6 +317,8 @@ async function verifyPrivateViews(context,accounts,mark){
     const fresh=await login(t,t,390);
     mark('reapply private filters '+t);
     await kept(fresh).click();
+    assert.equal(await button(fresh,'Yesterday').getAttribute('aria-pressed'),'true');
+    await fresh.getByText(/Updates each UK day/).waitFor();
     assert.equal(await fresh.getByLabel('Main contract',{exact:true}).inputValue(),t?'check':'Tender');
     assert.equal(await order(fresh),direction);
     await button(fresh,'My views').click();

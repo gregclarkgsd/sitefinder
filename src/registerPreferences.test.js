@@ -12,6 +12,19 @@ const filters={
 const priority={name:'My priorities',filters};
 const revision='f9c11359-efef-4a7c-a026-9a0522cf3b62';
 
+test('a rolling period and explicit dates cannot override one another in a saved register view',()=>{
+  const accepts=patch=>validViewChange({revision,entries:[priority,
+    {name:'Catch up',filters:{...filters,since:'',untilSeen:'',...patch}}]});
+  for(const rolling of ['yesterday','last_week','7','30','90']){
+    assert.ok(accepts({rolling}));
+    assert.ok(accepts({rolling,view:'Updated projects',range:true,sorting:undefined}));
+    assert.equal(accepts({rolling,since:'2026-12-14'}),false);
+    assert.equal(accepts({rolling,untilSeen:'2026-12-14'}),false);
+  }
+  for(const rolling of ['review','custom','',30,'00',null,false,{},['yesterday'],undefined])
+    assert.equal(accepts({rolling}),false);
+});
+
 test('private filters survive a round trip and only the current list revision can represent removal',()=>{
   assert.ok(validPrivateViews(JSON.parse(JSON.stringify([priority]))));
   assert.ok(validPrivateViews([{...priority,filters:{...filters,sorting:undefined,subset:null}}]));

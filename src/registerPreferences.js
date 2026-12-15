@@ -18,6 +18,7 @@ const columns=['Name','seen','MainContractor','LaId','buyer','person','contact',
   'last','next','schedule','finish'];
 const fields=['query','firm','location','projectType'];
 const required=[...Object.keys(choices),...fields,'range','sinceReview','since','untilSeen','finish','tradeStart','subset'];
+export const registerPeriods=Object.freeze(['yesterday','last_week','7','30','90']);
 const exact=(obj,keys)=>obj!=null && typeof obj==='object' && !Array.isArray(obj) &&
   Object.keys(obj).length===keys.length && keys.every(k=>Object.hasOwn(obj,k));
 const text=(value,max)=>typeof value==='string' && value.length<=max && !/[\u0000-\u001f\u007f]/.test(value);
@@ -36,7 +37,15 @@ function subsetValid(subset) {
 }
 
 function validFilters(f) {
-  if (!exact(f,required) && !exact(f,[...required,'sorting'])) return false;
+  if (!f || typeof f!=='object') return false;
+  const keys=[...required];
+  if (Object.hasOwn(f,'sorting')) keys.push('sorting');
+  if (Object.hasOwn(f,'rolling')) {
+    // An old pair of dates remains fixed even if it happens to match a preset.
+    if (!registerPeriods.includes(f.rolling) || f.since!=='' || f.untilSeen!=='') return false;
+    keys.push('rolling');
+  }
+  if (!exact(f,keys)) return false;
   const order=f.sorting;
   return Object.entries(choices).every(([key,options])=>options.includes(f[key])) &&
     fields.every(key=>text(f[key],350)) && subsetValid(f.subset) &&

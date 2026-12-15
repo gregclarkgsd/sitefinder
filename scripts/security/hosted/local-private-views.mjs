@@ -28,6 +28,7 @@ export async function verifyPrivateViews(base,client,accounts,previous) {
     quoteFilter:null,comparison:'',sinceReview:false,since:'',untilSeen:'',firm:'',location:'',projectType:'',
     assignee:'',finish:'',awardFilter:'',tradeStart:'',subset:null};
   const list=i=>[{name:'Private '+i,filters:{...filters,query:['Mill','Hall','Quay'][i],
+    ...(i===1 && {rolling:'last_week',range:true}),
     awardFilter:i===1?'check':'Tender',sorting:[{id:'packageStart',desc:i!==0},{id:'Name',desc:false}]}}];
   const initial=i=>({revision:null,entries:list(i)});
   try {

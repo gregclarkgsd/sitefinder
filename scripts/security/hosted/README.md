@@ -126,12 +126,19 @@ application receives no Git path or credentials from this check.
 
 ## Personal register views · disposable fixture only
 
+Build the fictional preview with `npm --prefix mini-crm run demo`, then run
+`node scripts/security/hosted/calendar-preview.mjs` with the browser
+prerequisites below. It compares rolling and fixed ranges over both UK
+clock changes in a browser set to a different time zone. A project first
+seen and then changed within the same week must appear only under new
+arrivals for that week. All network requests outside the demo are refused.
+
 The isolated `--workspace` runner loads [local-register-views.sql](local-register-views.sql)
 and enables the private preference endpoint on its loopback API. Both
 admins save, encounter a stale second session, sign out, restore filters
 and order on a phone layout and confirm removal. The viewer retains
-temporary filters. No view contents are sent to the agent or saved in
-browser storage.
+temporary filters. Both administrators reopen Yesterday as a rolling
+period. No view contents are sent to the agent or saved in browser storage.
 
 Run `node scripts/security/hosted/local-expiry.mjs --private-views` for
 direct PostgREST and API checks in a separate disposable fixture. It
