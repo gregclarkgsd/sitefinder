@@ -19,10 +19,18 @@ authorises contact.
 On the full workspace schema, `project_task_check` warns that a SiteFinder
 project task is open (`open`) or that its completion needs checking (`verify`).
 Confirm the task with the team before suggesting another reminder. Keep any
-promised callback. The warning omits task text, dates and identities and
-cannot identify a buyer or prove contact. A project with this warning stays
+promised callback. The warning omits task text and identities and cannot
+identify a buyer or prove contact. A project with this warning stays
 out of the new work shortlist. The legacy synthetic overlay has no task
 table. An absent warning does not establish that the team has no tasks.
+
+Use `project_task_checks.search_projects` to find all project warnings,
+including future deadlines, uncertain completions and work without dates.
+`project_task_day` gives the earliest valid calendar date among confirmed
+open tasks. When due, it appears as a Project task reason in `daily_review`,
+even when contact is blocked. Keep a single row under Tenders if a quote
+is also due. This date does not establish a buyer commitment or update
+the private task list.
 
 ```js
 import {prepareDay} from './mcp/prepare-day.js';

@@ -345,6 +345,7 @@ const registerContacts = [
   ["all", "All contact history"],
   ["contacted", "Contacted"],
   ["no_contact_logged", "No contact logged"],
+  ["project_tasks", "Project task checks"],
   ["unknown", "Contact unknown"],
   ["queued", "In queue"],
   ["review", "Needs review"],
@@ -1281,6 +1282,7 @@ function Board({
               visit={(target, period) => {
                 clear();
                 if (target === "Shortlist") navigate(target);
+                else if (target === "Project task checks") setContactFilter("project_tasks");
                 else if (target === "Updated projects") openChanges(period);
                 else select(target);
               }} />
@@ -1501,6 +1503,12 @@ function Board({
                   !pendingUpdate,
                 )}
               />
+              {contactFilter==="project_tasks" && hasContacts && (
+                <p className="text-xs muted mt-2">
+                  Open tasks and uncertain completions in SiteFinder. Each project shows its earliest known open task date.
+                  Check other team records for additional tasks and agreed callbacks.
+                </p>
+              )}
               {assignee && hasContacts && (
                 <p className="text-xs muted mt-2">
                   Showing project assignments recorded in SiteFinder. Check the conversation owner and any agreed callback separately.
@@ -1757,7 +1765,7 @@ function Board({
                 </>
               ) : view === "Daily review" ? (
                 <p className="my-3 text-sm muted">
-                  One row per project with a team action, follow-up or quote review due.
+                  One row per project with a project task, team action, follow-up or quote review due.
                   Internal checks only. Check ownership, holds and agreed callbacks
                   in your team records before contacting anyone.
                 </p>

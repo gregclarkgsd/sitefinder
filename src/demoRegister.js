@@ -108,6 +108,7 @@ export function demoRegister(id, role, now = Date.now()) {
           : i === 4 ? (id === "alder" ? "Check reply" : "Check send")
           : "Reply received · Review",
         contacted: i === 4 || i === 10,
+        ...(i===4 && id==="birch" && {projectTasks:"open",projectTaskDay:date(0)}),
         ...(i === 4 && { last: sent(), bounceReview: true }),
         ...(i === 10 && { last: { at: date(-2), label: "Reply received" } }),
         quoteReview: { at: i === 7 ? null : date(i === 10 ? -2 : i === 4 ? 0 : 3) },
@@ -120,7 +121,7 @@ export function demoRegister(id, role, now = Date.now()) {
       next: { at: date(-1), label: "Team action" },
       ...(i === 2 && {
         queued: true,
-        projectTasks: id==="alder" ? "open" : "verify",
+        ...(id==="alder" ? {projectTasks:"open",projectTaskDay:date(-2)} : {projectTasks:"verify"}),
         assignment: {
           status: admin && id === "alder" ? "mine" : "other",
           trackingUpdatedAt: date(-2) + "T09:00:00Z",

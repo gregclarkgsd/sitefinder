@@ -25,7 +25,7 @@ select 'REGISTER_FIXTURE:'||jsonb_build_object(
   'outreach_communications',(select coalesce(jsonb_agg(c),'[]') from (select tenant_id,id,project_id,channel,direction,
     status,occurred_at from public.outreach_communications) c),
   'lead_tracking',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,project_id,stage,next_action_at from public.lead_tracking) t),
-  'project_tasks',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,id,project_id,completed,completed_at,created_at from public.project_tasks) t),
+  'project_tasks',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,id,project_id,completed,completed_at,created_at,due_date from public.project_tasks) t),
   'outreach_leads',(select coalesce(jsonb_agg(l),'[]') from (select tenant_id,id from public.outreach_leads) l)
 )::text;
 \unset changes

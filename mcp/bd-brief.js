@@ -7,19 +7,21 @@ import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-disco
 import {
   assignmentHold, assignmentStatus, awardResearch, callPreparation, changeReview, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
   buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
-  contractorChangeAt, matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded, tenderBidderCheck,
+  contractorChangeAt, matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, projectTaskDay, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded, tenderBidderCheck,
 } from '../src/projectInbox.js';
 
 export function sourceSummary(project) {
   const research=awardResearch(project);
   const bidder=tenderBidderCheck(project);
   const changed=contractorChangeAt(project);
+  const taskDay=projectTaskDay(project);
   return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
     ...(changed && {last_contractor_change_at:changed}),
     ...(bidder && {tender_bidder_check:bidder}),
     latest_source_change:changeReview(project),
     ...(project.Contact?.bounceReview && {bounce_review:true}),
     ...(project.Contact?.projectTasks && {project_task_check:project.Contact.projectTasks==='open'?'open':'verify'}),
+    ...(taskDay && {project_task_day:taskDay}),
     assignment_hold:assignmentHold(project) ?? null,
     tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
     publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
@@ -309,12 +311,16 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     },
     ...(priorities ? {new_business_shortlist:ranked} : {}),
     sitefinder_reviews_due: actions,
+    project_task_checks: {
+      ...list({contact:'project_tasks'},projects.filter(p=>matchesContact(p,'project_tasks'))),
+      guidance:'Project warnings, including future and undated work. The earliest known open task day is an internal check. Due projects already appear in daily_review. Confirm all tasks and promises separately.',
+    },
     daily_review: {
       search_projects:{...searchScope(feed,digest), daily_review:today,
         daily_review_digest:dailyReviewDigest(feed,today,daily)},
       total:daily.length,
       examples:daily.slice(0,limit).map(({project,review})=>({...summary(project,today),...review,morning_section:reviewSection(review)})),
-      guidance:'Distinct sites from sitefinder_reviews_due and quotes_due, not extra tasks. Internal checks only. Keep contact holds and verify ownership and callbacks in team records.',
+      guidance:'One row per site with a due team action, project task or quote review. Internal checks only. Keep contact holds and verify ownership and callbacks in team records.',
     },
     quotes_due: list({quote_review:'due'}, projects.filter(p => matchesQuote(p,'due',today)), compareQuotes),
     quotes_undated: list({quote_review:'undated'}, projects.filter(p => matchesQuote(p,'undated',today)), compareQuotes),

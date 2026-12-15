@@ -7,7 +7,7 @@ const choices={
     'Import checks','Site checks needed','New, no contact','Buyer research','Contacted','Due or overdue',
     'Quotes to review','In queue','Needs review'],
   contactFilter:['all','new_uncontacted','unknown','queued','contacted','review','other_job',
-    'email_check','bounce','do_not_contact','no_contact_logged'],
+    'email_check','bounce','do_not_contact','no_contact_logged','project_tasks'],
   buyerFilter:['all','recorded','recheck','possible','other','missing'],
   quoteFilter:[null,'Overdue','Today','Upcoming','No date'],
   comparison:['',...quoteAwards],

@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { compareStamp, contactIndex, contractorChangeAt, followUpForReview, pairedSend, recordedAt, siteCheckNeeded, sourceChange } from "./src/projectInbox.js";
+import { compareStamp, contactIndex, contractorChangeAt, followUpForReview, pairedSend, recordedAt, siteCheckNeeded, siteDate, sourceChange } from "./src/projectInbox.js";
 
 // This comparison can only veto a match. Keep exact IDs for every lookup.
 // A previous site can be inactive, or the only evidence may be a child row.
@@ -94,7 +94,7 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     rows("outreach_suppressions", "id,email"),
     // The original synthetic overlay has no task table. On the full schema
     // a denied or incomplete read must stop the register.
-    syntheticOverlay ? [] : rows("project_tasks","id,project_id,completed,completed_at,created_at"),
+    syntheticOverlay ? [] : rows("project_tasks","id,project_id,completed,completed_at,created_at,due_date"),
   ]);
   const byId = new Map(leads.map(lead => [lead.id,lead]));
   if (leads.length) {
@@ -146,15 +146,18 @@ export async function attachProjectHistory({ db, id, userId }, projects,
   }, now);
   const activity = projectActivity({ tracking:Object.values(stages), leads, communications }, now, byId);
   const disputed = disputedReferences(sites, tracking, leads, communications, tasks);
-  // A project task has no verified link to a particular buyer. Keep only a
-  // warning, never a callback, task description, owner or due date.
-  const taskChecks = new Map();
+  // Share the earliest open calendar day for internal review only. A project
+  // task does not establish the buyer, conversation owner or callback.
+  const taskChecks = new Map(), taskDays = new Map();
   for (const task of tasks) {
     const {project_id:key,completed,completed_at:end,created_at:start} = task;
     if (completed === true && recordedAt(start,now) && recordedAt(end,now) &&
         compareStamp(start,end) <= 0) continue;
-    if (completed === false && end === null) taskChecks.set(key,'open');
-    else if (!taskChecks.has(key)) taskChecks.set(key,'verify');
+    if (completed === false && end === null) {
+      taskChecks.set(key,'open');
+      const day=siteDate(task.due_date);
+      if (day && (!taskDays.has(key) || day<taskDays.get(key))) taskDays.set(key,day);
+    } else if (!taskChecks.has(key)) taskChecks.set(key,'verify');
   }
   // A communication pointing to a lead on a different job cannot establish
   // which job owns the conversation. Pause both until the link is corrected.
@@ -197,6 +200,7 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     project.Contact = {
       ...status,
       ...(!disputed.has(project.Id) && taskChecks.has(project.Id) && {projectTasks:taskChecks.get(project.Id)}),
+      ...(!disputed.has(project.Id) && taskDays.has(project.Id) && {projectTaskDay:taskDays.get(project.Id)}),
       ...(assigned ? {assignment:assigned} : {}),
       ...(quoting || packageReview
         ? {

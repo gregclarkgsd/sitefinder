@@ -28,7 +28,7 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], tasks=[], 
     return {
       select(fields){
         if(table==='project_tasks') {
-          assert.equal(fields,'tenant_id,id,project_id,completed,completed_at,created_at');
+          assert.equal(fields,'tenant_id,id,project_id,completed,completed_at,created_at,due_date');
           if(deniedField==='project_tasks') throw Object.assign(Error('Denied'),{code:'42501'});
         }
         selected=fields.split(',');
@@ -131,6 +131,24 @@ test('change categories require the exact update and never project old values or
 });
 
 for (const team of ['Alder','Birch']) {
+  test(team+': only the earliest valid open task date reaches its exact project',async()=>{
+    const open={completed:false,completed_at:null};
+    const first='2026-01-05';
+    const tasks=[{...open,due_date:'2026-11-01'},{...open,due_date:null},
+      {...open,due_date:first},{...open,due_date:'2025-02-29'},
+      {completed:true,created_at:past,completed_at:past,due_date:'2025-01-01'},
+      {...open,project_id:'43',due_date:'2025-01-03',completed_at:past}];
+    for(const batch of [tasks,[...tasks].reverse()]) {
+      const [due,uncertain]=await register(team,{tasks:batch,blocks:[{email:address}]});
+      assert.equal(due.Contact.projectTaskDay,first);
+      assert.equal(due.Contact.label,'Do not contact');
+      assert.equal(uncertain.Contact.projectTaskDay,undefined);
+      assert.equal(uncertain.Contact.projectTasks,'verify');
+      assert.equal(due.Contact.next,undefined);
+    }
+    const [conflict]=await register(team,{tasks:[...tasks,{...open,project_id:'site42'}]});
+    assert.equal(conflict.Contact.projectTaskDay,undefined);
+  });
   test(team+': restored tasks pause new approaches without disclosing details or implying a conversation',async()=>{
     const closed={completed:true,completed_at:past,created_at:'2024-10-01T00:00:00Z'};
     const open={completed:false,completed_at:null,title:'private-title',assigned_email:address};

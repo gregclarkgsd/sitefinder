@@ -97,6 +97,7 @@ export type Project = {
     next?: { at: string; label: string };
     additionalAction?: { at: string; label: string };
     projectTasks?: "open" | "verify";
+    projectTaskDay?: string;
   };
   Id: string;
   Name: string;

@@ -21,7 +21,7 @@ export type MorningProfile = {
   order: Section[];
   task_source: "not_configured" | "external" | "unknown";
 };
-type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects" | "Since my review" | "New in last 30 days" | "Import checks";
+type Destination = "Daily review" | "Project task checks" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects" | "Since my review" | "New in last 30 days" | "Import checks";
 type Props = {
   workspace: string;
   projects: Project[];
@@ -193,6 +193,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
       importChecks: coverage.missingDiscovery || coverage.missingChanges ?
         projects.filter(p=>needsImportCheck(p,"any")).length : 0,
       holds: projects.filter(p => matchesContact(p,"review")).length,
+      taskChecks: projects.filter(p => matchesContact(p,"project_tasks")).length,
       changes: (period !== "review" || cutoff) && !coverage.missingDiscovery && !coverage.missingChanges
         ? projects.filter(p => period === "review" ? updatedAfter(p,cutoff) : updatedDuring(p,start,end)).length : null,
       packages: projects.every(p => p.Package !== undefined),
@@ -264,6 +265,10 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         {focus && <TeamFocusPanel focus={focus} />}
         <div className="flex flex-wrap gap-2 items-center pb-3">
           <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
+          {!!summary.taskChecks && !summary.coverage.missingHistory &&
+            <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Project task checks")}>
+              Project task checks · {summary.taskChecks}
+            </Button>}
           {summary.catchUp && period!==summary.catchUp.period && period!=="review" && summary.changes!==null &&
             <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Updated projects",period)}>
               Updated · {periodLabel} · {summary.changes}</Button>}

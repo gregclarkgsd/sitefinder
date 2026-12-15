@@ -95,6 +95,13 @@ for (const [index,{identity,...view}] of views.entries()) {
     assert.equal(projects.find(p=>p.Id===own).Contact.projectTasks,'open');
     assert.equal(row.project_task_check,'open');
     assert.equal(cards[0].project.project_task_check,'open');
+    const day=view.project_tasks[0].due_date;
+    assert.match(day,/^\d{4}-\d\d-\d\d$/);
+    assert.equal(projects.find(p=>p.Id===own).Contact.projectTaskDay,day);
+    assert.equal(row.project_task_day,day);
+    assert.equal(cards[0].project.project_task_day,day);
+    const openTasks=await call('search_projects',{contact:'project_tasks'});
+    assert.deepEqual(openTasks.projects.map(p=>[p.site_id,p.project_task_day]),[[own,day]]);
     assert.ok(cards[0].checks.checks.some(check=>check.startsWith('Open project task.')));
     assert.doesNotMatch(JSON.stringify([projects,row,cards]),/Confirm package buyer|assigned_email|completed_at/);
     assert.equal(cards[0].project.contact,row.project_contact_history);
@@ -116,6 +123,7 @@ for (const [index,{identity,...view}] of views.entries()) {
     const detail=await call('get_project',{site_id:row.site_id});
     assert.equal(detail.site_id,row.site_id);
     assert.equal(detail.project_task_check,'open');
+    assert.equal(detail.project_task_day,day);
     assert.equal(detail.site_details_available,false);
     assert.equal(detail.project_contact_history,row.project_contact_history);
     assert.equal(detail.needs_review,true);

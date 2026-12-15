@@ -448,6 +448,7 @@ export function ProjectDrawer({
           <p>{!p.Contact || p.Contact.referenceConflict ? "Check project history" :
             p.Contact.label === "Do not contact" ? "Keep the contact block in place." : p.Contact.label}</p>
           {p.Contact?.projectTasks && <p className="amber">{projectTaskHold(p)}</p>}
+          {p.Contact?.projectTaskDay && <p>Earliest open task · {displayDate(p.Contact.projectTaskDay)}</p>}
           {p.Contact?.bounceReview && <p role="status" className="amber">
             Check the bounce with the mailbox owner. An earlier send does not confirm delivery. Pause follow-up and do not try another channel.
           </p>}

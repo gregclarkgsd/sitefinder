@@ -120,7 +120,10 @@ export function matchesQuote(project, filter, today) {
   const timing = quoteTiming(project, today);
   if (!timing) return false;
   if (filter === 'all') return true;
-  if (filter === 'undated_without_action') return timing==='No date' && !actionDueBy(project,today);
+  if (filter === 'undated_without_action') {
+    const day=projectTaskDay(project);
+    return timing==='No date' && !actionDueBy(project,today) && (!day || day>today);
+  }
   if (filter === 'due') return timing === 'Today' || timing === 'Overdue';
   return timing === quoteBuckets[filter];
 }
@@ -154,6 +157,12 @@ export function earliestAction(a,b) {
   return Date.parse(left) - Date.parse(right) || tail(left) - tail(right) || newestFirst(a,b);
 }
 
+export function projectTaskDay(project) {
+  const record=project.Contact;
+  return record?.projectTasks==='open' && !record.referenceConflict && !missingContactHistory(project)
+    ? siteDate(record.projectTaskDay) : null;
+}
+
 // One row per site, not one task per signal. A held quote is still worth
 // reviewing internally. Never substitute a team action for a quote date.
 export function dailyReview(project, today) {
@@ -162,6 +171,8 @@ export function dailyReview(project, today) {
   const reasons = [];
   if (matchesQuote(project, 'due', today))
     reasons.push({label:'Quote review', day:londonDay(quoteReview.at)});
+  const task=projectTaskDay(project);
+  if (task && task<=today) reasons.push({label:'Project task',day:task});
   for (const action of projectActions(project)) {
     const day=siteDate(action.at) || londonDay(contactTime(action.at));
     if (day && day<=today) reasons.push({label:action.label,day});
@@ -347,6 +358,7 @@ export function contactLogged(project) {
 }
 export function matchesContact(p, filter) {
   const record = p.Contact;
+  if (filter === 'project_tasks') return !!record?.projectTasks && !record.referenceConflict && !missingContactHistory(p);
   if (filter === 'bounce') return record?.bounceReview === true;
   if (filter === 'email_check') return record?.group === 'review' && (mailChecks.has(record.label) || record.bounceReview === true);
   if (filter === 'other_job') return record?.group === 'review' && record.label === 'Check other job';

@@ -491,6 +491,56 @@ test('missing order, invalid settings, source mismatch and a plan change during 
   assert.equal(requests.length,count);
 });
 
+test('native task dates survive morning pages, holds and quote overlap without a CRM',async t=>{
+  const {agent,projects}=await fixture(t,birch,undefined,local);
+  const first='2026-11-07', today='2026-11-11';
+  Object.assign(projects[0].Contact,{projectTasks:'open',projectTaskDay:first,quoteReview:{}});
+  Object.assign(projects[1].Contact,{projectTasks:'open',projectTaskDay:today});
+  Object.assign(projects[2].Contact,{projectTasks:'open',projectTaskDay:'2026-11-12'});
+  Object.assign(projects[3].Contact,{projectTasks:'verify'});
+  const read=client=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},{limit:1});
+  const day=await read(agent);
+  const [,tenders,tasks]=day.sections;
+  assert.equal(tasks.sitefinder.total,1);
+  assert.equal(tenders.undated.total,0);
+  assert.equal(tenders.due.total,1);
+  assert.equal(tasks.sitefinder.examples[0].site_id,'42');
+  assert.deepEqual(tasks.sitefinder.examples[0].reasons,[{day:first,label:'Project task'}]);
+  assert.equal(tasks.sitefinder.examples[0].sitefinder_review,null);
+  assert.equal(tasks.sitefinder.examples[0].quote_timing,'No date');
+  const next=await day.nextDailyPage();
+  assert.equal(next.next_offset,null);
+  const [row]=next.examples;
+  assert.equal(row.site_id,'43');
+  assert.equal(row.contact,'Do not contact');
+  assert.equal(row.morning_section,'tenders');
+  assert.equal(row.project_task_day,today);
+  assert.deepEqual(row.reasons,[{day:today,label:'Quote review'},{day:today,label:'Project task'}]);
+  assert.equal(day.contact_authorised,false);
+  const link=day.morning.review.project_task_checks;
+  assert.equal(link.total,4);
+  const result=await agent.callTool({name:'search_projects',arguments:link.search_projects});
+  assert.ok(!result.isError);
+  const all=JSON.parse(result.content[0].text).projects;
+  assert.equal(all.length,4);
+  assert.equal(all.find(p=>p.site_id==='45').project_task_day,undefined);
+  for(const mutate of [p=>delete p.project_task_day,p=>p.project_task_day='2026-11-10',p=>p.project_task_check='verify']){
+    const stale=await read({async callTool(request){
+      const reply=await agent.callTool(request);
+      if(request.name==='search_projects' && request.arguments.daily_review){
+        const body=JSON.parse(reply.content[0].text);
+        mutate(body.projects[0]);
+        reply.content[0].text=JSON.stringify(body);
+      }
+      return reply;
+    }});
+    await assert.rejects(stale.nextDailyPage());
+  }
+  const changed=await read(agent);
+  projects[1].Contact.projectTaskDay='2026-11-09';
+  await assert.rejects(changed.nextDailyPage());
+});
+
 test('the morning SDK splits a shared page without repeating undated quotes with due actions',async t=>{
   const {agent,projects}=await fixture(t,birch,undefined,local);
   const action={at:'2026-11-10',label:'Team action'};

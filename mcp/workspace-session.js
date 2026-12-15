@@ -254,6 +254,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (second!=null && (!next || next.label===second.label || compareStamp(next.at,second.at)>0)) stop();
       if (quote!=null && !siteDate(quote)) stop();
       const expected=dailyReview({Contact:{label:row.contact,next,additionalAction:second,
+        ...taskEvidence(row),
         quoteReview:quote ? {at:quote} : undefined}},list.filters.daily_review);
       if (!isDeepStrictEqual(expected,{day:row.day,reasons:row.reasons})) stop();
       if (row.morning_section!==undefined && row.morning_section!==reviewSection(row)) stop();
@@ -264,12 +265,20 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         ? null : [...(list.slots.get(id) ?? [])]};
     });
   }
+  function taskEvidence(row) {
+    const {project_task_day:projectTaskDay,project_task_check:projectTasks}=row;
+    if ((projectTasks!==undefined && !['open','verify'].includes(projectTasks)) ||
+        (projectTaskDay!==undefined && (projectTasks!=='open' || !siteDate(projectTaskDay)))) stop();
+    return {projectTasks,projectTaskDay};
+  }
   function undatedRows(rows,list) {
     return rows.map(row=>{
       const id=row?.site_id;
       if (typeof id!=='string' || workspaceSitePattern.exec(id)?.[1]!==id ||
           list.seen.has(id) || list.other.has(id) || row.quote_timing!=='No date' ||
           typeof row.needs_review!=='boolean' || !row.contact || typeof row.contact!=='string') stop();
+      const {projectTaskDay}=taskEvidence(row);
+      if (projectTaskDay && projectTaskDay<=list.today) stop();
       list.seen.add(id);
       return {...row,morning_section:'tenders',task_indices:list.coverage.task_coverage==='not_checked'
         ? null : [...(list.slots.get(id) ?? [])]};
@@ -299,7 +308,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       site_id:p?.site_id,project:p?.project_name,contact:p?.project_contact_history,
       sitefinder_review:p?.next_action ?? null,
       ...(p?.additional_action && {additional_action:p.additional_action}),
-      ...(p?.project_task_check && {project_task_check:p.project_task_check}),
+      ...(p?.project_task_check!==undefined && {project_task_check:p.project_task_check}),
+      ...(p?.project_task_day!==undefined && {project_task_day:p.project_task_day}),
       tracking_assignee:p?.tracking_assignee,tracking_updated_at:p?.tracking_updated_at,
       assignment_hold:p?.assignment_hold,quote_timing:p?.quote_review?.timing ?? null,
       quote_review_day:p?.quote_review?.team_date ?? null,
@@ -391,7 +401,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         if (!Array.isArray(list.examples)) stop();
         // Ranked rows carry a compact set of facts. Reject any conflicting
         // action or hold before splitting out tasks, including page one.
-        if (list.examples.some(row=>!row || row.assignment_hold!=null || row.additional_action!=null || row.project_task_check!=null ||
+        if (list.examples.some(row=>!row || row.assignment_hold!=null || row.additional_action!=null ||
+            row.project_task_check!=null || row.project_task_day!=null ||
             row.sitefinder_review!=null || row.last_contact!=null || row.package_hold!=null ||
             row.next_action!=null || row.needs_review || row.queued ||
             ((!ranked || row.contact!==undefined) && row.contact!=='No contact logged') ||
@@ -439,7 +450,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         if (undated?.search_projects?.quote_review!=='undated_without_action' ||
             !Number.isSafeInteger(undated.total) || !Array.isArray(undated.examples) ||
             undated.examples.length!==Math.min(undated.total,limit ?? 5)) stop();
-        const list={filters:{quote_review:'undated_without_action'},slots,coverage,
+        const list={filters:{quote_review:'undated_without_action'},slots,coverage,today:daily_review,
           total:undated.total,seen:new Set(),other:current.seen};
         for(const row of undated.examples) verifyBidder(row);
         undated.examples=undatedRows(undated.examples,list);
@@ -521,7 +532,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (page.projects.some(row => row?.project_contact_history!=='No contact logged' ||
             row.contact_logged !== false || row.needs_review !== false || row.assignment_hold!=null ||
             row.outreach_pending !== false || row.package_hold !== null ||
-            row.last_contact !== null || row.next_action !== null || row.additional_action!=null || row.project_task_check!=null)) stop();
+            row.last_contact !== null || row.next_action !== null || row.additional_action!=null ||
+            row.project_task_check!=null || row.project_task_day!=null)) stop();
       const result = separate(page.projects,slots,seen);
       list.reading = false;
       return {...coverage,...result,register_total:total,offset:page.offset,next_offset:seen.size < total ? seen.size : null};

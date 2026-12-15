@@ -11,7 +11,7 @@ export function validChangeWindow({updated_since,updated_from,updated_to}) {
     : updated_from === undefined && updated_to === undefined;
 }
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
-export const workspaceContacts = [...contactGroups,'unknown','no_contact_logged','bounce'];
+export const workspaceContacts = [...contactGroups,'unknown','no_contact_logged','bounce','project_tasks'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 // Source labels only. Reserve "unknown" for the missing-value filter.
