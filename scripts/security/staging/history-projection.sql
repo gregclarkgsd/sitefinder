@@ -70,6 +70,13 @@ trim_chars as (
   select U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff' as ws
 ), leads as materialized (
   select id,project_id,created_by,updated_by,approved_by,gen_random_uuid() as token,
+    -- Preserve uncertain signals without exporting the address or time.
+    -- Link only an exact child. A job or recipient match alone cannot
+    -- attribute an unlinked bounce to one of several leads.
+    (status='bounced' or last_bounce_at is not null or exists(
+      select from public.outreach_communications c where c.status='bounced'
+        and c.outreach_lead_id=l.id and c.project_id=l.project_id
+    )) as bounce_review,
     -- A separate outcome row does not prove the reply time. Never export
     -- the category, timestamp, message key or evidence text.
     (case when status='replied' then
@@ -196,12 +203,13 @@ evidence(kind,project_id,token,lead_id,flags) as (
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,
     'dispatchReview',dispatch_review,'replyReview',reply_review,
-    'incomplete',(signal or dispatch_review or reply_review) and not paired,
+    'bounceReview',bounce_review,
+    'incomplete',(signal or dispatch_review or reply_review or bounce_review) and not paired,
     'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)
   from leads l left join blocked b using(recipient)
   union all
   select 'communication',project_id,gen_random_uuid(),outreach_lead_id,
-    jsonb_build_object('missingCreator',created_by is null,
+    jsonb_build_object('missingCreator',created_by is null,'bounceReview',status='bounced',
       'partyHold',channel<>'note' and b.recipient is not null,'activity',case
       when occurred_at is null or not isfinite(occurred_at) or occurred_at>now() then 'unknown'
       when channel='phone' and status='logged' then 'call'

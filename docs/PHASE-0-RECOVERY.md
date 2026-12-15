@@ -10,6 +10,34 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Bounced email in the private archive · 15 December 2026
+
+An earlier send receipt can coexist with a later delivery problem.
+The previous offline projection produced identical counts of lead flags
+after four fictional leads gained bounce evidence. The read-only history
+exercise now keeps a separate boolean on each lead and communication.
+It preserves earlier receipts, reply checks, opt-outs and dispatch
+reviews independently. All records remain held for review.
+
+The non-login masking role can check the presence of a bounce timestamp
+in this disposable fixture. The export login cannot read the timestamp.
+A bounced status, a populated timestamp (even one that needs checking)
+or a bounced communication on the exact project and lead requires
+review. An unlinked message keeps its own warning. A matching project
+or address cannot assign it to a lead. Only the flag and existing opaque
+links enter the private archive. A flag alone proves neither a confirmed
+delivery failure nor an opt-out. Never use it to retry contact.
+
+Run `bash scripts/security/hosted/offline.sh` on the isolated fixture.
+The two extra message cases bring the rehearsal to 312 communications
+and 11,184 held rows. Expect five affected leads, four with earlier send
+evidence and one with incomplete evidence. One has an independent
+recipient hold. Two communications need review, one linked to a lead.
+Do not add these counts to estimate unique buyers. Removing the required
+column privilege must stop the projection. Swapping either pair of
+warnings must fail the digest check before intake. Check the private
+backup in a separate database. No hosted grants or schema changes follow.
+
 ### Check the source structure before masking · 15 December 2026
 
 The isolated PostgreSQL 17 rehearsals share a [schema check](../scripts/security/staging/recovery-schema.sql).
@@ -405,7 +433,7 @@ No cross-contractor lookup or automated release is authorised.
    Require finite nonfuture send time and nonblank Gmail ID on the same
    lead. This does not prove delivery, consent or ownership. A project
    without a pair is **not** classified as untouched.
-3. [Validate](../scripts/security/staging/history-contract.js): reconcile 11,182
+3. [Validate](../scripts/security/staging/history-contract.js): reconcile 11,184
    synthetic rows, all held, with independent counts per kind. Reject a
    truncated batch, duplicate token, unexpected field or mismatched reply.
    Keep an unassigned call and company/person links unassigned. Reject
@@ -466,7 +494,7 @@ the original exit 2. This tests ordinary error handling, not media erasure.
 
 ### Expanded fictional cohort · 13 December 23:15 UTC
 
-The same command now covers 2,000 leads, 310 communications, 82 opt-outs,
+The 13 December run covered 2,000 leads, 310 communications, 82 opt-outs,
 5,102 CRM links, 80 replies, 1,600 enrichments, five tracking rows and
 one each of notes, saves and tasks alongside the projects. These are
 deliberately invented counts, not a reconciliation of actual customer rows.

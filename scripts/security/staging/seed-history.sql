@@ -111,6 +111,17 @@ update public.outreach_leads set status='failed' where project_id='fiction-1501'
 update public.outreach_leads set reply_message_id='private-reply' where gmail_message_id='receipt-182';
 update public.outreach_leads set reply_outcome='negative' where project_id='fiction-1502';
 update public.outreach_leads set status='replied',last_reply_at=sent_at where gmail_message_id='receipt-278';
+-- A send receipt and a bounce can coexist. A future timestamp still
+-- warrants review. Keep a suppressed address as a separate overlap.
+update public.outreach_leads set status='bounced' where gmail_message_id='receipt-183';
+update public.outreach_leads set last_bounce_at=now() where gmail_message_id in ('receipt-184','prior-id');
+update public.outreach_leads set last_bounce_at=now()+interval '1 day' where project_id='fiction-1503';
+-- A message alone can be the only signal. One has an exact lead link,
+-- the other shares a project and recipient but has no lead reference.
+insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,recipient_email,body)
+  select project_id,case when gmail_message_id='receipt-185' then id end,
+    'outbound','email','bounced',recipient_email,'private'
+  from public.outreach_leads where gmail_message_id in ('receipt-185','receipt-186');
 insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,occurred_at,body,created_by)
   select l.project_id,l.id,'inbound','email','received',now(),'private',null::uuid
   from generate_series(200,278) n join public.outreach_leads l on l.project_id='fiction-'||n
@@ -205,7 +216,7 @@ grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf
 grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_mask_owner;
 grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_mask_owner;
 grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,send_claimed_at,send_error,
-  reply_message_id,reply_outcome,last_reply_at)
+  reply_message_id,reply_outcome,last_reply_at,last_bounce_at)
   on public.outreach_leads to sf_mask_owner;
 grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
   on public.outreach_communications to sf_mask_owner;

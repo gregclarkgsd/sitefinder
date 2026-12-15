@@ -86,6 +86,7 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     'select email from auth.users limit 0' 'select email from public.outreach_suppressions limit 0' \
     'select recipient_email from public.outreach_leads limit 0' \
     'select send_error from public.outreach_leads limit 0' \
+    'select last_bounce_at from public.outreach_leads limit 0' \
     'select actor from history_input.staff limit 0' 'set role sf_mask_owner'; do
     if failure=$("${history_db[@]}" -U sf_history_reader -c "$probe" 2>&1); then
       echo 'Unexpected source access for export login' >&2; exit 1
@@ -127,12 +128,14 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   done
   # Fictional source only. Refuse even a single extra readable column,
   # a missing reviewed field, or a table grant covering future columns.
-  for drift in extra missing table; do
+  for drift in extra missing bounce table; do
     case "$drift" in
       extra) change='grant select(reply_excerpt) on public.outreach_reply_outcomes to sf_mask_owner'
              undo='revoke select(reply_excerpt) on public.outreach_reply_outcomes from sf_mask_owner' ;;
       missing) change='revoke select(assigned_to) on public.lead_tracking from sf_mask_owner'
                undo='grant select(assigned_to) on public.lead_tracking to sf_mask_owner' ;;
+      bounce) change='revoke select(last_bounce_at) on public.outreach_leads from sf_mask_owner'
+              undo='grant select(last_bounce_at) on public.outreach_leads to sf_mask_owner' ;;
       table) change='grant select on auth.users to sf_mask_owner'
              undo='revoke select on auth.users from sf_mask_owner;
                grant select(id,email,email_confirmed_at,deleted_at,banned_until,is_anonymous) on auth.users to sf_mask_owner' ;;

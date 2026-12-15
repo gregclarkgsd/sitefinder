@@ -19,7 +19,7 @@ create temporary table held (like history_hold.shape including all) on commit dr
 
 do $$ declare summary record;
 begin
-  if (select count(*) from pg_temp.held)<>11182
+  if (select count(*) from pg_temp.held)<>11184
     or (select count(distinct kind) from pg_temp.held)<>11
     or exists(select from pg_temp.held x left join pg_temp.held p on p.token=x.project
       left join pg_temp.held l on l.token=x.lead
@@ -34,7 +34,7 @@ begin
   if (select count(*) from pg_temp.held where entity in ('company','person') and project is null)<>3502
     or (select count(*) from pg_temp.held where entity='project' and project is not null)<>1600
     or (select count(*) from pg_temp.held where missing_creator and kind='lead')<>1978
-    or (select count(*) from pg_temp.held where missing_creator and kind='communication')<>81
+    or (select count(*) from pg_temp.held where missing_creator and kind='communication')<>83
     or (select count(*) from pg_temp.held where missing_creator and kind='suppression')<>82
     then raise exception 'Unexpected unassigned links or authors'; end if;
   if (select count(*) from pg_temp.held where buyer_history)<>66
@@ -53,6 +53,17 @@ begin
     or (select count(*) from pg_temp.held r join pg_temp.held l on l.token=r.lead
       where r.kind='reply' and l.reply_review)<>79
     then raise exception 'Unexpected reply evidence'; end if;
+  if (select count(*) from pg_temp.held where kind='lead' and bounce_review)<>5
+    or (select count(*) from pg_temp.held where bounce_review and paired)<>4
+    or (select count(*) from pg_temp.held where bounce_review and incomplete)<>1
+    or (select count(*) from pg_temp.held where bounce_review and recipient_hold)<>1
+    or (select count(*) from pg_temp.held where kind='communication' and bounce_review)<>2
+    or (select count(*) from pg_temp.held m join pg_temp.held l on l.token=m.lead
+        where m.kind='communication' and m.bounce_review and l.bounce_review)<>1
+    or exists(select from pg_temp.held m join pg_temp.held l using(project)
+        where m.kind='communication' and m.bounce_review and l.kind='lead'
+          and l.bounce_review and l.token is distinct from m.lead)
+    then raise exception 'Unexpected bounce review evidence'; end if;
   with jobs as (
     select p.token,p.raw,bool_or(l.paired) as sent,
       p.marker_hold or coalesce(bool_or(coalesce(l.recipient_hold,l.party_hold)),false) as blocked

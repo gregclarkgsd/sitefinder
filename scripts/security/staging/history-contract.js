@@ -10,7 +10,7 @@ if (!PGHOST?.startsWith('/') || PGPORT !== '5432' || !statSync(join(PGHOST,'.s.P
 }
 
 const expected = {
-  project: 2000, lead: 2000, communication: 310, suppression: 82, link: 5102,
+  project: 2000, lead: 2000, communication: 312, suppression: 82, link: 5102,
   reply: 80, note: 1, task: 1, tracking: 5, save: 1, enrichment: 1600,
 };
 const size = Object.values(expected).reduce((a,b) => a+b);
@@ -54,8 +54,8 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'buyerHistory,markerHold,ownership,raw', lead:'dispatchReview,incomplete,missingCreator,paired,recipientHold,replyReview',
-      communication:'activity,missingCreator,partyHold', suppression:'missingCreator', link:'entity'};
+    const fields = {project:'buyerHistory,markerHold,ownership,raw', lead:'bounceReview,dispatchReview,incomplete,missingCreator,paired,recipientHold,replyReview',
+      communication:'activity,bounceReview,missingCreator,partyHold', suppression:'missingCreator', link:'entity'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
     if (row.kind === 'project') {
@@ -67,6 +67,7 @@ function reconcile(rows) {
       check(['company','person','project','deal'].includes(row.flags.entity),'unknown link type');
     } else if (row.kind === 'communication') {
       check(typeof row.flags.partyHold === 'boolean' && typeof row.flags.missingCreator === 'boolean' &&
+        typeof row.flags.bounceReview === 'boolean' &&
         ['call','reply','outbound','unknown'].includes(row.flags.activity), 'unknown activity');
     } else {
       check(Object.values(row.flags).every(v => typeof v === 'boolean'), 'invalid flag');
@@ -101,7 +102,7 @@ function verifyFixture(rows) {
     of('tracking').map(ownership).sort().join() === 'conflict,conflict,consistent,disputed,disputed' &&
     of('enrichment').filter(r => ownership(r) === 'unreviewed').length === 1510,
     'staff checks must not create an owner');
-  for (const [kind,count] of Object.entries({lead:1978,communication:81,suppression:82})) {
+  for (const [kind,count] of Object.entries({lead:1978,communication:83,suppression:82})) {
     check(of(kind).filter(r => r.flags.missingCreator).length === count,'missing authors: '+kind);
   }
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
@@ -133,7 +134,7 @@ function verifyFixture(rows) {
   const missing = new Set(leads.filter(l => l.flags.missingCreator && l.flags.paired).map(l => l.project));
   check(mixed.length === 10 && mixed.every(l => missing.has(l.project)), 'mixed authors on paired sends');
   const uncertain = leads.filter(l => l.flags.incomplete);
-  check(uncertain.length === 7 && new Set(uncertain.map(l => l.project)).size === 6 &&
+  check(uncertain.length === 8 && new Set(uncertain.map(l => l.project)).size === 7 &&
     uncertain.every(l => !sent.has(l.project)), 'blank, future or split evidence');
   const linked = of('link').filter(r => r.project !== null);
   const enriched = new Set(of('enrichment').map(r => r.project));
@@ -146,6 +147,17 @@ function verifyFixture(rows) {
     leads.some(l => l.project === first && !l.flags.paired && l.flags.recipientHold) &&
     leads.some(l => l.project === first && l.flags.paired && !l.flags.recipientHold), 'split recipient hold');
   const comms = of('communication');
+  const bounced=leads.filter(l=>l.flags.bounceReview);
+  const messages=comms.filter(c=>c.flags.bounceReview);
+  const linkedBounce=messages.find(c=>c.lead), standalone=messages.find(c=>!c.lead);
+  check(bounced.length===5 && new Set(bounced.map(l=>l.project)).size===5 &&
+    bounced.filter(l=>l.flags.paired).length===4 && bounced.filter(l=>l.flags.incomplete).length===1 &&
+    bounced.filter(l=>l.flags.recipientHold && l.flags.paired).length===1 &&
+    messages.length===2 && messages.every(c=>c.flags.activity==='unknown' && !c.flags.partyHold) &&
+    linkedBounce && standalone && byToken.get(linkedBounce.lead)?.flags.bounceReview &&
+    leads.some(l=>l.project===linkedBounce.project && !l.flags.bounceReview && l.flags.paired) &&
+    leads.some(l=>l.project===standalone.project && l.flags.paired) &&
+    !bounced.some(l=>l.project===standalone.project),'bounce evidence or exact lead link lost');
   const blockedComms = comms.filter(c => c.flags.partyHold);
   check(ownership(blockedComms.find(c => c.flags.activity === 'outbound')) === 'conflict' &&
     ownership(blockedComms.find(c => c.flags.activity === 'reply')) === 'consistent',
@@ -166,6 +178,8 @@ function verifyFixture(rows) {
 }
 
 const swaps = {
+  bounceLead:['lead','bounceReview',true,false],
+  bounceMessage:['communication','bounceReview',true,false],
   dispatch:['lead','dispatchReview',true,false],
   reply:['lead','replyReview',true,false],
   buyer:['project','buyerHistory',true,false],
@@ -193,7 +207,7 @@ function review({rows,digest}, mode) {
   }
   const lines = input.map(({kind,token,project,lead,flags:f}) =>
     [kind,token,project,lead,f.raw,f.markerHold,f.buyerHistory,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,
-      f.ownership,f.missingCreator,f.dispatchReview,f.replyReview,f.entity].join(','));
+      f.ownership,f.missingCreator,f.dispatchReview,f.replyReview,f.bounceReview,f.entity].join(','));
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-v','decision_digest='+digest,
@@ -278,3 +292,4 @@ const replyIndex = first.findIndex(row => row.kind === 'reply');
 const other = first.find(row => row.kind === 'lead' && row.project !== first[replyIndex].project);
 expectReject(first.with(replyIndex,{...first[replyIndex],lead:other.token}),'incorrect lead relationship');
 console.log('Read-only history: '+size+' held; 1403 projects with paired sends, 89 contact holds, 82 overlapping; separate restore matched');
+console.log('PASS five lead bounce reviews and two message flags, exact link only, both flag swaps rejected, archive verified');
