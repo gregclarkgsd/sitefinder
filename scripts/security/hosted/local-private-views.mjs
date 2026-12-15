@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Called only by the network-disabled fixture. The third user is a member in
 // the first workspace and a viewer in the second, for this isolated run only.
-export async function verifyPrivateViews(base,client,accounts) {
+export async function verifyPrivateViews(base,client,accounts,previous) {
   const teams=[1,2].map(n=>'20000000-0000-4000-8000-00000000000'+n);
   const table='workspace_personal_views';
   const logins=accounts.map(()=>client());
@@ -27,7 +27,8 @@ export async function verifyPrivateViews(base,client,accounts) {
   const filters={view:'All projects',range:false,query:'',contactFilter:'all',buyerFilter:'all',
     quoteFilter:null,comparison:'',sinceReview:false,since:'',untilSeen:'',firm:'',location:'',projectType:'',
     assignee:'',finish:'',awardFilter:'',tradeStart:'',subset:null};
-  const list=i=>[{name:'Private '+i,filters}];
+  const list=i=>[{name:'Private '+i,filters:{...filters,query:['Mill','Hall','Quay'][i],
+    awardFilter:i===1?'check':'Tender',sorting:[{id:'packageStart',desc:i!==0},{id:'Name',desc:false}]}}];
   const initial=i=>({revision:null,entries:list(i)});
   try {
     for(const [i,db] of logins.entries()) {
@@ -38,6 +39,14 @@ export async function verifyPrivateViews(base,client,accounts) {
       readers.push(client(async()=>tokens[i]));
     }
     for(const [i,t] of [[0,0],[1,1],[2,0]]) {
+      if(previous) {
+        const restored=await request(i,t,200);
+        assert.deepEqual(restored.entries,list(i));
+        assert.notEqual(restored.revision,previous[i]);
+        await request(i,t,409,{revision:previous[i],entries:[]});
+        assert.deepEqual(await request(i,t,200),restored);
+        continue;
+      }
       assert.deepEqual((await request(i,t,200)).entries,[]);
       await request(i,t,400,{...initial(i),user_id:ids[0]});
       await request(i,t,403,initial(i),'https://unrelated.invalid');
@@ -48,7 +57,8 @@ export async function verifyPrivateViews(base,client,accounts) {
       await request(i,t,409,{revision:first.revision,entries:[]});
       assert.deepEqual((await request(i,t,200)).entries,list(i));
     }
-    console.log('PASS personal views admin and member, origin, owner, first-save and update conflicts');
+    console.log(previous?'PASS new sign-ins, exact recovered filters, old writes refused for all owners':
+      'PASS personal views admin and member, origin, owner, first-save and update conflicts');
     await request(2,1,403);
     await request(2,1,403,initial(2));
     for(const [i,t] of [[0,0],[1,1],[2,0]]) {

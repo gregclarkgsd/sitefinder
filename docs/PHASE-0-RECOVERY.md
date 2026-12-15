@@ -738,3 +738,24 @@ Do not run these scripts on a real backup.
 
 See [release order](PHASE-0-RELEASE.md#release-order-and-stop-conditions) for
 the separately gated ledger, function, recovery and release decisions.
+
+## Personal register views
+
+Names, searches and company filters may contain private information.
+Keep them outside the legacy masked feed, shared notes and agent output.
+The [disconnected rehearsal](../scripts/security/hosted/README.md#personal-register-views--disposable-fixture-only)
+tests recovery of one list or all three after simulated loss **in the
+same isolated database**. It checks an intact copy against the last
+known digest before simulating loss. The destination must still have
+authoritative identities, role assignments, membership start times
+and current account status. A rejoined user must start with new views.
+A surviving empty list is a deliberate removal and takes precedence.
+
+This exercise does not address loss of the membership table, a backup
+from a second environment, or changes to preferences between the last
+trusted digest and a real incident. Before a hosted rollout, establish
+an independently protected latest revision and deletion history, verify
+that membership generations survive recovery and agree who may recover
+the private fields, where they can be stored and when they are erased.
+Without that evidence leave private views unavailable during recovery.
+Never reconstruct access from the saved filters.

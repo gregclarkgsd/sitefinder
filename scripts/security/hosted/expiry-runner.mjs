@@ -69,7 +69,8 @@ try {
   }else if(process.argv[2]==='--private-views'){
     api=await startExpiryApi(key,true);
     const {verifyPrivateViews}=await import('./local-private-views.mjs');
-    await verifyPrivateViews(api.base,client,accounts);
+    const prior=await lines.next();
+    await verifyPrivateViews(api.base,client,accounts,prior.done?undefined:JSON.parse(prior.value));
   }else if(process.argv[2]==='--workspace'){
     api=await startExpiryApi(key,true);
     for await(const line of lines){

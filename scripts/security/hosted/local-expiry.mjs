@@ -43,6 +43,8 @@ function run(args,input,extra={},cmd='docker'){
     if(hint)console.error(hint[0]);
     if(viewsOnly && phase==='local view ownership and session checks')
       console.error(diagnostic.match(/Stopped at [a-z.-]+\.mjs:\d+/)?.[0]??'Local view check failed');
+    if(viewsOnly && phase==='private view recovery')
+      console.error(diagnostic.match(/Stopped at [a-z.-]+\.mjs:\d+|ERROR:  (?:Recovery result mismatch|Surviving view changed|Unexpected partial recovery|Unexpected partial revision|Unexpected recovery revision or replay|Incomplete restore|Expected idle local view fixture)|psql:<stdin>:\d+/)?.[0]??'View recovery failed');
     if(staging && phase.startsWith('isolated '))console.error(diagnostic.match(/Stopped at [a-z.-]+(?:\.m?js)?[:0-9, -]*/)?.[0]??'Fixture setup failed');
     if(phase==='expiry'||phase==='subscription recovery')console.error(diagnostic.split('\n').filter(l=>/^(CHECK |Unexpected response |Stopped at )/.test(l)).join('\n'));
     throw Error('Local command failed');
@@ -291,6 +293,39 @@ try {
     console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--private-views'],
       JSON.stringify(accounts.slice(0,3))));
     if(sql('select count(*) from public.workspace_personal_views;')!=='3')throw Error();
+    phase='private view recovery';
+    const {validPrivateViews,validViewRevision}=await import('../../../src/registerPreferences.js');
+    // The fixture deliberately takes the trusted digest and the data in
+    // separate transactions. Never echo the source, IDs or search terms.
+    const source=`with snapshot as (
+      select v.tenant_id,v.user_id,v.workspace_role,m.created_at as joined,v.revision,v.entries
+      from public.workspace_personal_views v join public.tenant_members m using(tenant_id,user_id)
+      where m.role=v.workspace_role and sitefinder_authz.active_account(m.user_id)
+        and not exists(select from auth.sessions) and isfinite(m.created_at)
+    ), batch as (select jsonb_agg(to_jsonb(s) order by tenant_id,user_id,workspace_role)::text as body
+      from snapshot s having count(*)=3) `;
+    const receipt=sql(source+"select encode(sha256(convert_to(body,'UTF8')),'hex') from batch;");
+    if(!/^[0-9a-f]{64}$/.test(receipt))throw Error();
+    const body=sql(source+'select body from batch;');
+    const rows=JSON.parse(body);
+    const owners=[identities.alpha,identities.beta,identities.viewer];
+    const previous=owners.map((owner,i)=>{
+      const row=rows.find(item=>item.user_id===owner);
+      if(!row || row.workspace_role!==(i===2?'member':'admin') ||
+          row.tenant_id!=='20000000-0000-4000-8000-00000000000'+(i===1?'2':'1') ||
+          !validViewRevision(row.revision) || !validPrivateViews(row.entries))throw Error();
+      return row.revision;
+    });
+    const outcomes=sql(fixture('local-view-recovery.sql')
+      .replace('{receipt}',receipt).replace('{payload}',Buffer.from(body).toString('base64')));
+    if(outcomes!==['recovered 0','bad copy','bad copy','access changed','access changed','access changed',
+        'membership replaced','newer decision','recovered 1','recovered 3','newer decision'].join('\n'))throw Error();
+    console.log('PASS damaged and incomplete copies, disabled user, changed role, removal, same-role rejoin and cleared list stopped recovery');
+    console.log('PASS single-list recovery kept both other users and revisions intact');
+    console.log('PASS all three private lists recovered atomically with fresh revisions and replay refused');
+    console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--private-views'],
+      JSON.stringify(accounts.slice(0,3))+'\n'+JSON.stringify(previous)+'\n'));
+    phase='local view ownership and session checks';
     if(sql('delete from public.tenant_members where '+membership+" and role='member' returning role;")!=='member' ||
        sql('select count(*) from public.workspace_personal_views;')!=='2')throw Error();
     sql(fixture('restore-viewer.sql').replace('{viewer}',identities.viewer));

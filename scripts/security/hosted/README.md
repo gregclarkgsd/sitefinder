@@ -114,8 +114,22 @@ direct PostgREST and API checks in a separate disposable fixture. It
 changes the fictional viewer to member in Alder only, checks same-team
 privacy and stale sessions, removes the membership, verifies cascading
 removal and restores the original viewer. The hosted schema, launch
-settings and read-only staging behaviour are unchanged. The SQL file
-is a fixture and must stay outside the migration and deployment paths.
+settings and read-only staging behaviour are unchanged. Both SQL files
+are fixtures and must stay outside the migration and deployment paths.
+
+With all clients signed out the same runner performs the
+[private view recovery exercise](local-view-recovery.sql). It reads a
+SHA-256 digest and then the three fictional lists separately, checks
+their filter shape and owners and passes the data in memory to one
+transaction. An existing list keeps its revision. A missing list
+receives a new one. A newer decision, including an empty list, stops
+the batch. The runner also checks that removing and recreating the
+same membership cannot reinstate a list from its previous start date.
+Fresh sign-ins compare actual criteria and reject pre-restore edits.
+
+Only the disposable fixture simulates loss. Keep every test isolated
+from live records. The [recovery limits](../../../docs/PHASE-0-RECOVERY.md#personal-register-views)
+still apply.
 
 ## Open tabs during deployment · disposable fixture only
 
