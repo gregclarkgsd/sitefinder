@@ -85,6 +85,9 @@ function BriefRows({ rows, open, today, previewPackage, sample }: Pick<Props,"op
               <span className={held ? "bad font-semibold" : ""}>{p.Contact?.label}</span>
               {p.Contact?.queued && p.Contact.group !== "queued" && " · In queue"}
               <span className={"block " + (["other","verify"].includes(assigned) ? "amber" : "muted")}>{assignmentLabels[assigned]}</span>
+              {p.Contact?.projectTasks && <span className="block amber">
+                {p.Contact.projectTasks==="open" ? "Open project task" : "Check task status"}
+              </span>}
             </span>
             {!sample && <ChevronRight aria-hidden size={15} className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto muted" />}
           </button>

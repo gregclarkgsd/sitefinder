@@ -136,6 +136,9 @@ export function ProjectGrid({
             )}
             {priorities && <small className="blue whitespace-normal">{priorities.get(row.original.Id)}</small>}
             {row.original.Contact?.bounceReview && <small className="block amber">Bounce warning</small>}
+            {row.original.Contact?.projectTasks && <small className="block amber whitespace-normal">
+              {row.original.Contact.projectTasks==="open" ? "Open project task" : "Check task status"}
+            </small>}
             {row.original.Contact?.label === "Do not contact" && (
               <small className="bad">Do not contact</small>
             )}

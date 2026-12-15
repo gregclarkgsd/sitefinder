@@ -358,8 +358,14 @@ export function matchesContact(p, filter) {
   if (filter === 'review') return record?.group === 'review' || contactLogged(p) === null;
   if (filter === 'new_uncontacted') return newDiscovery(p) && !assignmentHold(p) && !packageHold(p) && record?.group === 'none' &&
     record.label==='No contact logged' && !record.referenceConflict && !record.queued && !record.contacted &&
-    !record.last && !record.next && !record.additionalAction && researchEligible(p);
+    !record.last && !record.next && !record.additionalAction && !record.projectTasks && researchEligible(p);
   return false;
+}
+
+export function projectTaskHold(project) {
+  const status=project.Contact?.projectTasks;
+  if (status==='open') return 'Open project task. Check with the team before contacting the buyer or adding a reminder.';
+  if (status) return 'Check whether the project task is complete before contacting the buyer or adding a reminder.';
 }
 
 export const assignmentLabels = {
@@ -465,6 +471,8 @@ export function callPreparation(project) {
     checks.push('Check the bounce with the mailbox owner. Pause follow-up and do not try another channel.');
   if (matchesContact(project, 'queued'))
     checks.push('Check the existing queue entry. Do not start a second approach.');
+  const taskCheck = projectTaskHold(project);
+  if (taskCheck) checks.push(taskCheck);
   if (project.SiteClosed !== false || siteCheckNeeded(project))
     checks.push('Verify the site is still active and the details are current.');
   const bidder=tenderBidderCheck(project);

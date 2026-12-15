@@ -299,6 +299,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       site_id:p?.site_id,project:p?.project_name,contact:p?.project_contact_history,
       sitefinder_review:p?.next_action ?? null,
       ...(p?.additional_action && {additional_action:p.additional_action}),
+      ...(p?.project_task_check && {project_task_check:p.project_task_check}),
       tracking_assignee:p?.tracking_assignee,tracking_updated_at:p?.tracking_updated_at,
       assignment_hold:p?.assignment_hold,quote_timing:p?.quote_review?.timing ?? null,
       quote_review_day:p?.quote_review?.team_date ?? null,
@@ -390,7 +391,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         if (!Array.isArray(list.examples)) stop();
         // Ranked rows carry a compact set of facts. Reject any conflicting
         // action or hold before splitting out tasks, including page one.
-        if (list.examples.some(row=>!row || row.assignment_hold!=null || row.additional_action!=null ||
+        if (list.examples.some(row=>!row || row.assignment_hold!=null || row.additional_action!=null || row.project_task_check!=null ||
             row.sitefinder_review!=null || row.last_contact!=null || row.package_hold!=null ||
             row.next_action!=null || row.needs_review || row.queued ||
             ((!ranked || row.contact!==undefined) && row.contact!=='No contact logged') ||
@@ -520,7 +521,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (page.projects.some(row => row?.project_contact_history!=='No contact logged' ||
             row.contact_logged !== false || row.needs_review !== false || row.assignment_hold!=null ||
             row.outreach_pending !== false || row.package_hold !== null ||
-            row.last_contact !== null || row.next_action !== null || row.additional_action!=null)) stop();
+            row.last_contact !== null || row.next_action !== null || row.additional_action!=null || row.project_task_check!=null)) stop();
       const result = separate(page.projects,slots,seen);
       list.reading = false;
       return {...coverage,...result,register_total:total,offset:page.offset,next_offset:seen.size < total ? seen.size : null};

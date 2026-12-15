@@ -92,6 +92,11 @@ for (const [index,{identity,...view}] of views.entries()) {
       continue;
     }
     const [row]=contacted.projects;
+    assert.equal(projects.find(p=>p.Id===own).Contact.projectTasks,'open');
+    assert.equal(row.project_task_check,'open');
+    assert.equal(cards[0].project.project_task_check,'open');
+    assert.ok(cards[0].checks.checks.some(check=>check.startsWith('Open project task.')));
+    assert.doesNotMatch(JSON.stringify([projects,row,cards]),/Confirm package buyer|assigned_email|completed_at/);
     assert.equal(cards[0].project.contact,row.project_contact_history);
     assert.equal(cards[0].project.needs_review,true);
     assert.equal(cards[0].manual_reference,'CCS '+own);
@@ -110,6 +115,7 @@ for (const [index,{identity,...view}] of views.entries()) {
     assert.ok(quotes.projects.every(p=>p.needs_review && p.next_action===null));
     const detail=await call('get_project',{site_id:row.site_id});
     assert.equal(detail.site_id,row.site_id);
+    assert.equal(detail.project_task_check,'open');
     assert.equal(detail.site_details_available,false);
     assert.equal(detail.project_contact_history,row.project_contact_history);
     assert.equal(detail.needs_review,true);

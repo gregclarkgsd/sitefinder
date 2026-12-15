@@ -2639,6 +2639,16 @@ test('existing site actions prevent duplicate retry advice without assigning the
   assert.equal(existing.card.timing.basis,'existing_task');
   assert.equal(existing.card.task.due,'2026-11-14');
   const independent=await inspect({group:'contacted',label:'Call logged'});
+  for(const projectTasks of ['open','verify']){
+    const contact={group:'contacted',label:'Call logged',projectTasks};
+    const held=await inspect(contact);
+    assert.equal(held.card.timing.basis,'held');
+    assert.ok(held.card.task.holds.includes('check_project_tasks'));
+    assert.equal(held.card.task.project_action_checks,undefined);
+    const promised=await inspect(contact,{callback});
+    assert.equal(promised.card.timing.basis,'callback');
+    assert.equal(promised.card.timing.day,callback.day);
+  }
   assert.equal(independent.card.timing.basis,'retry_review');
   assert.equal(independent.card.task.project_action_checks,undefined);
   assert.doesNotMatch(JSON.stringify(requests),/2026-11-13|2026-11-14|private-|check_project_actions/);

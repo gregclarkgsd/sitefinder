@@ -104,7 +104,7 @@ export async function reviewPursuit(client,expected,evidence) {
   check(checked.success);
   const flags=checked.data;
   check((!flags.site || (row.site_status==='open' && row.site_check_needed===false)) &&
-    (!flags.history || (row.needs_review===false && row.queued===false && row.assignment_hold===null)) &&
+    (!flags.history || (row.needs_review===false && row.queued===false && row.assignment_hold===null && row.project_task_check==null)) &&
     (!flags.package || (row.package_evidence_available===true && row.package_hold===null)));
   const {stage,scope:confirmed,owner,capacity,estimate,minimum}=input;
   const result=pursuitReview(focus,flags,{stage,scope:confirmed,owner,capacity,record:match(input),

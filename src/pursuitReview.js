@@ -10,7 +10,7 @@ export function pursuitSignal(p,focus) {
     site:!!checkedConversationReference(p) && p.SiteClosed===false && !siteCheckNeeded(p),
     history:['contacted','none'].includes(p.Contact?.group) && !matchesContact(p,'queued') &&
       p.Contact.label!=='Reply received' && p.Contact.last?.label!=='Reply received' &&
-      !matchesContact(p,'review') && !assignmentHold(p),
+      !matchesContact(p,'review') && !assignmentHold(p) && !p.Contact.projectTasks,
     package:p.Package!==undefined && !packageHold(p),
   };
 }

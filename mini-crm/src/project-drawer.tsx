@@ -13,7 +13,7 @@ import { sameSettings } from "../../src/teamProposal.js";
 import { correspondencePractice } from "../../src/teamFocus.js";
 import { manualSearch } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference, contractorChangeAt, tenderBidderCheck,
+  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference, contractorChangeAt, tenderBidderCheck, projectTaskHold,
   companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
@@ -447,6 +447,7 @@ export function ProjectDrawer({
           <p className="font-semibold">{assignmentLabels[assignmentStatus(p)]} · SiteFinder</p>
           <p>{!p.Contact || p.Contact.referenceConflict ? "Check project history" :
             p.Contact.label === "Do not contact" ? "Keep the contact block in place." : p.Contact.label}</p>
+          {p.Contact?.projectTasks && <p className="amber">{projectTaskHold(p)}</p>}
           {p.Contact?.bounceReview && <p role="status" className="amber">
             Check the bounce with the mailbox owner. An earlier send does not confirm delivery. Pause follow-up and do not try another channel.
           </p>}

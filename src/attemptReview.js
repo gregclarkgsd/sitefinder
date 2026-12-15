@@ -4,6 +4,7 @@ import { channelNeedsReview, reviewRoute } from './teamFocus.js';
 // Shared by the manual review and private task checks. No source values.
 export const followUpAdvice=Object.freeze({
   check_project_actions:'Check existing project actions with their owners before adding another reminder. They may concern a different buyer or bid.',
+  check_project_tasks:'Check the existing project task with the team before adding another reminder. It may concern another buyer.',
   check_campaign_stops:'Check the buyer’s identity, campaign history and stops across all linked accounts before another approach.',
   parallel_sequence:'Check with the campaign owner. A sequence may still run for this buyer. Avoid a second approach.',
   suppression:'Keep the contact block in place across all channels. Confirm the restriction with the owner.',

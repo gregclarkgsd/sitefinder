@@ -19,6 +19,7 @@ export function sourceSummary(project) {
     ...(bidder && {tender_bidder_check:bidder}),
     latest_source_change:changeReview(project),
     ...(project.Contact?.bounceReview && {bounce_review:true}),
+    ...(project.Contact?.projectTasks && {project_task_check:project.Contact.projectTasks==='open'?'open':'verify'}),
     assignment_hold:assignmentHold(project) ?? null,
     tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
     publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};

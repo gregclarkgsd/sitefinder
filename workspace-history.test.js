@@ -11,7 +11,7 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay, changeEvidence, change, oldFields=[], deniedField}={}) {
+async function register(id, {userId, leads=[], calls=[], tracking=[], tasks=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay, changeEvidence, change, oldFields=[], deniedField}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
   if (quote) projects[0].Package = {quote_status:quote};
   const data = {
@@ -20,13 +20,17 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
       site_closed:false, marker_email:address, outreach_disposition:'open',
       ...change,
     })),
-    lead_tracking:tracking, outreach_leads:leads, outreach_reply_outcomes:outcomes,
+    project_tasks:tasks, lead_tracking:tracking, outreach_leads:leads, outreach_reply_outcomes:outcomes,
     outreach_communications:calls, outreach_suppressions:blocks,
   };
   const db = {from(table) {
     let held=false, selected;
     return {
       select(fields){
+        if(table==='project_tasks') {
+          assert.equal(fields,'tenant_id,id,project_id,completed,completed_at,created_at');
+          if(deniedField==='project_tasks') throw Object.assign(Error('Denied'),{code:'42501'});
+        }
         selected=fields.split(',');
         if(table==='ccs_projects' && selected.includes(deniedField))
           throw Object.assign(Error('Denied'),{code:'42501'});
@@ -127,6 +131,31 @@ test('change categories require the exact update and never project old values or
 });
 
 for (const team of ['Alder','Birch']) {
+  test(team+': restored tasks pause new approaches without disclosing details or implying a conversation',async()=>{
+    const closed={completed:true,completed_at:past,created_at:'2024-10-01T00:00:00Z'};
+    const open={completed:false,completed_at:null,title:'private-title',assigned_email:address};
+    const [held,fresh]=await register(team,{tasks:[closed,open,{...closed,project_id:'43'}]});
+    assert.equal(matchesContact(held,'new_uncontacted'),false);
+    assert.equal(matchesContact(held,'no_contact_logged'),true);
+    assert.equal(held.Contact.projectTasks,'open');
+    assert.equal(held.Contact.next,undefined);
+    assert.equal(assignmentStatus(held),'unknown');
+    assert.doesNotMatch(JSON.stringify(held),/private-title/);
+    assert.ok(matchesContact(fresh,'new_uncontacted'));
+    for (const task of [{},{...closed,completed_at:null},{...closed,completed_at:future},
+      {...closed,created_at:future},{...closed,completed:false}]) {
+      const [unclear]=await register(team,{tasks:[task]});
+      assert.equal(unclear.Contact.projectTasks,'verify');
+      assert.equal(matchesContact(unclear,'new_uncontacted'),false);
+    }
+    const [blocked]=await register(team,{tasks:[open],blocks:[{email:address}]});
+    assert.equal(blocked.Contact.label,'Do not contact');
+    const [conflict]=await register(team,{tasks:[{...open,project_id:'site0042'}]});
+    assert.equal(conflict.Contact.referenceConflict,true);
+    assert.equal(conflict.Contact.projectTasks,undefined);
+    await assert.rejects(register(team,{tasks:[{...open,tenant_id:'elsewhere'}]}),/Workspace mismatch/);
+    await assert.rejects(register(team,{deniedField:'project_tasks'}),{code:'42501'});
+  });
   test(team+': a bounce linked only by lead ID stops another approach without copying activity',async()=>{
     const lead={id:'old-message',project_id:'inactive',status:'sent',recipient_email:address,
       sent_at:past,gmail_message_id:'private-receipt'};

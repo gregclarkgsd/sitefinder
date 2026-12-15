@@ -76,7 +76,7 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     const changed=contractorChangeAt(project,meta.last_contractor_change_at);
     if(changed) project.LastContractorChangeAt=changed;
   }
-  const [tracking, leads, communications, suppressions] = await Promise.all([
+  const [tracking, leads, communications, suppressions, tasks] = await Promise.all([
     rows("lead_tracking", "project_id,stage,next_action_at,assigned_to,assigned_email,updated_at", "project_id")
       .catch(error => {
         // The original synthetic overlay lacks the account and update columns.
@@ -92,6 +92,9 @@ export async function attachProjectHistory({ db, id, userId }, projects,
       "id,project_id,channel,direction,status,occurred_at,sender_email,recipient_email,outreach_lead_id",
     ),
     rows("outreach_suppressions", "id,email"),
+    // The original synthetic overlay has no task table. On the full schema
+    // a denied or incomplete read must stop the register.
+    syntheticOverlay ? [] : rows("project_tasks","id,project_id,completed,completed_at,created_at"),
   ]);
   const byId = new Map(leads.map(lead => [lead.id,lead]));
   if (leads.length) {
@@ -142,7 +145,17 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     ready: true,
   }, now);
   const activity = projectActivity({ tracking:Object.values(stages), leads, communications }, now, byId);
-  const disputed = disputedReferences(sites, tracking, leads, communications);
+  const disputed = disputedReferences(sites, tracking, leads, communications, tasks);
+  // A project task has no verified link to a particular buyer. Keep only a
+  // warning, never a callback, task description, owner or due date.
+  const taskChecks = new Map();
+  for (const task of tasks) {
+    const {project_id:key,completed,completed_at:end,created_at:start} = task;
+    if (completed === true && recordedAt(start,now) && recordedAt(end,now) &&
+        compareStamp(start,end) <= 0) continue;
+    if (completed === false && end === null) taskChecks.set(key,'open');
+    else if (!taskChecks.has(key)) taskChecks.set(key,'verify');
+  }
   // A communication pointing to a lead on a different job cannot establish
   // which job owns the conversation. Pause both until the link is corrected.
   for (const row of communications) {
@@ -183,6 +196,7 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     const assigned = !disputed.has(project.Id) && stage?.assignment;
     project.Contact = {
       ...status,
+      ...(!disputed.has(project.Id) && taskChecks.has(project.Id) && {projectTasks:taskChecks.get(project.Id)}),
       ...(assigned ? {assignment:assigned} : {}),
       ...(quoting || packageReview
         ? {

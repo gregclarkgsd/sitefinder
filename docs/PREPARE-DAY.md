@@ -16,6 +16,14 @@ Report stale, denied or unavailable tasks as gaps. Even a checked empty
 task list says nothing about mail or CRM history. No access state
 authorises contact.
 
+On the full workspace schema, `project_task_check` warns that a SiteFinder
+project task is open (`open`) or that its completion needs checking (`verify`).
+Confirm the task with the team before suggesting another reminder. Keep any
+promised callback. The warning omits task text, dates and identities and
+cannot identify a buyer or prove contact. A project with this warning stays
+out of the new work shortlist. The legacy synthetic overlay has no task
+table. An absent warning does not establish that the team has no tasks.
+
 ```js
 import {prepareDay} from './mcp/prepare-day.js';
 

@@ -256,6 +256,7 @@ function reviewTask(row, index, card, operator, calendar, history, disputed, rev
   const reasons = new Set(row.holds);
   const actions=card.matched ? [card.project.sitefinder_review,card.project.additional_action].filter(a=>a!=null) : [];
   if (actions.length) reasons.add('check_project_actions');
+  if (card.matched && card.project.project_task_check) reasons.add('check_project_tasks');
   const follow=row.follow_up_checks;
   if (follow) {
     if (follow.replies==='received') reasons.add('reply');

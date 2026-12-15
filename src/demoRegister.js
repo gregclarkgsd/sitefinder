@@ -120,6 +120,7 @@ export function demoRegister(id, role, now = Date.now()) {
       next: { at: date(-1), label: "Team action" },
       ...(i === 2 && {
         queued: true,
+        projectTasks: id==="alder" ? "open" : "verify",
         assignment: {
           status: admin && id === "alder" ? "mine" : "other",
           trackingUpdatedAt: date(-2) + "T09:00:00Z",

@@ -4,7 +4,7 @@ import { channelNeedsReview } from "../../src/teamFocus.js";
 import { channelLabels, type TeamFocus } from "./team-focus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { assignmentHold, newDiscovery, packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
+import { assignmentHold, newDiscovery, packageHold, projectTaskHold, siteCheckNeeded } from "../../src/projectInbox.js";
 import {
   day,
   programme,
@@ -41,7 +41,7 @@ function hold({ project: p, detail, today, pendingUpdate, focus }: Context) {
     p.Contact.additionalAction
   )
     return "First contact on hold.";
-  const reason = assignmentHold(p) || packageHold(p);
+  const reason = assignmentHold(p) || projectTaskHold(p) || packageHold(p);
   if (reason) return reason;
   if (focus?.channels && !channelNeedsReview(focus.channels,"personal_email"))
     return focus.channels.personal_email==="disabled"

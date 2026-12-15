@@ -42,7 +42,7 @@ function projectHolds(p?: Project) {
   const flags=[];
   if (assignmentHold(p)) flags.push("ownership");
   if (p.SiteClosed || siteCheckNeeded(p)) flags.push("stale");
-  if (matchesContact(p,"review") || matchesContact(p,"queued") || packageHold(p)) flags.push("contact_hold");
+  if (matchesContact(p,"review") || matchesContact(p,"queued") || p.Contact?.projectTasks || packageHold(p)) flags.push("contact_hold");
   if (p.Contact?.label==="Reply received" || p.Contact?.last?.label==="Reply received") flags.push("reply");
   return flags;
 }
