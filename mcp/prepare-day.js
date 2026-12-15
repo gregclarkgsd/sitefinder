@@ -1,13 +1,13 @@
 // Private, caller-side join. Never register this as an MCP tool or include it
 // in an API response. The caller owns the authenticated CRM and access checks.
 import { z } from 'zod/v4';
+import { compareStamp, instant, observed } from './evidence-time.js';
 import { siteDate, workspaceSitePattern } from '../src/projectInbox.js';
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
-const instant = z.iso.datetime({offset:true});
 const binding = {
   workspace_id:z.guid(), provider_workspace_id:key, operator_id:key,
 };
@@ -94,11 +94,11 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   if (checked) {
     check(bound(scope,input) && rows.every(row=>bound(scope,row)));
     check(new Set(rows.map(row=>row.task_id)).size === rows.length);
-    const captured = Date.parse(input.checked_at);
-    check(captured < Date.parse(input.valid_until) && captured <= Date.now() && rows.every(row=>
-      [row.crm_award,row.call_award].every(a=>!a || Date.parse(a.at) <= captured)));
+    const captured = input.checked_at;
+    check(compareStamp(captured,input.valid_until)<0 && observed(captured) && rows.every(row=>
+      [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
-  const expired = () => checked && Date.parse(input.valid_until) <= Date.now();
+  const expired = () => checked && observed(input.valid_until);
   const state = expired() ? 'stale' : input.state;
   const refs = state==='checked' ? rows.map(row=>row.site_id) : undefined;
   const prefs = settings.data;

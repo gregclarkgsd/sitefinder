@@ -166,3 +166,11 @@ test('grouped cards keep distinct awards and ordinary and ranked discovery have 
   assert.equal(await day.nextDailyPage(),null);
   await assert.rejects(day.nextRankedPage(cursor),/Discard/);
 });
+
+test('award evidence after task capture is rejected even within a millisecond', async t=>{
+  const {agent,requests}=await fixture(t);
+  const input={...checked,checked_at:'2026-11-11T08:00:00.123100Z',
+    tasks:[{...task,call_award:{subject:'our_package',outcome:'won',at:'2026-11-11T09:00:00.123900+01:00'}}]};
+  await assert.rejects(prepareDay(agent,scope,input),/Discard/);
+  assert.equal(requests.length,0);
+});

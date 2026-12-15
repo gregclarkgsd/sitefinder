@@ -147,7 +147,7 @@ export function newestFirst(a,b) {
   if (right === undefined) return -1;
   return right-left || tail(b.FirstSeenAt)-tail(a.FirstSeenAt);
 }
-function compareStamp(a,b) {
+export function compareStamp(a,b) {
   const delta=Date.parse(a)-Date.parse(b);
   return delta===0 ? tail(a)-tail(b) : delta;
 }
