@@ -11,12 +11,80 @@ const evidence=z.strictObject({
   today:day,
   rows:z.array(z.strictObject({
     bidder:label,trade:label,reference:label,
+    round:z.optional(label),replaces:z.optional(label),
+    submitted_day:z.optional(day),receipt_day:z.optional(day),
     status:z.enum(['pricing','submitted','received']), day,
     outcome:z.enum(['unknown','reported','disputed','confirmed_won','confirmed_lost']),
   })).check(z.minLength(1)),
 });
 const issue=(message)=>({issue:message,review:null});
 const name=contractorNameKey;
+
+// Only a documented replacement in the same invitation can retire an
+// issue. Never sort by reference, receipt, check date or input order.
+/** @param {import('zod/v4-mini').infer<typeof evidence>['rows']} rows
+ * @param {string[]} keys
+ * @param {boolean} privateBoard
+ * @returns {{issue:string} | {states:{revision_state:string,replaced_by:string|null,late_receipt:boolean}[]}} */
+function checkRevisions(rows,keys,privateBoard) {
+  const revisions=new Map(), rounds=new Map();
+  /** @type {Map<number,number>} */
+  const next=new Map();
+  const prior=new Map(), tips=new Map();
+  const error=(i,message)=>({issue:'Entry '+(i+1)+' · '+message});
+  for (const [i,row] of rows.entries()) {
+    const {status,submitted_day,receipt_day,round}=row;
+    if (privateBoard && round) return error(i,'use the board invitation.');
+    if (!privateBoard) {
+      const group=JSON.stringify([name(row.bidder),name(row.trade)]);
+      if (rounds.has(group) && rounds.get(group)!==Boolean(round))
+        return error(i,'give every entry for this bidder and trade an invitation reference.');
+      rounds.set(group,Boolean(round));
+    }
+    if (status==='pricing' && (submitted_day || row.replaces))
+      return error(i,'a price in preparation cannot be a submitted replacement.');
+    if (receipt_day && status!=='received') return error(i,'confirm receipt before adding a receipt date.');
+    if (submitted_day>row.day || receipt_day>row.day)
+      return error(i,'submission and receipt must be on or before the record check.');
+    if (receipt_day && submitted_day && receipt_day<submitted_day)
+      return error(i,'receipt is earlier than submission.');
+    revisions.set(JSON.stringify([keys[i],name(row.reference)]),i);
+  }
+  for (const [i,row] of rows.entries()) {
+    if (!row.replaces) continue;
+    if (!privateBoard && !row.round)
+      return error(i,'enter the invitation reference before linking revisions.');
+    const older=revisions.get(JSON.stringify([keys[i],name(row.replaces)]));
+    if (older===undefined || older===i || rows[older].status==='pricing')
+      return error(i,'choose a different issued quote from the same bidder, trade and invitation.');
+    if (next.has(older)) return error(i,'two quotes replace the same issue. Verify the revision history.');
+    next.set(older,i);
+    prior.set(i,older);
+  }
+  let visited=0;
+  for (const [i,row] of rows.entries()) {
+    if (prior.has(i)) continue;
+    if (row.status!=='pricing') tips.set(keys[i],(tips.get(keys[i]) ?? 0)+1);
+    let earliest='';
+    for (let j=i;j!==undefined;j=next.get(j)) {
+      visited++;
+      const {submitted_day,receipt_day,day}=rows[j];
+      if ([submitted_day,receipt_day,day].some(date=>date && date<earliest))
+        return error(j,'check the dates. This replacement predates an earlier submission.');
+      if (submitted_day) earliest=submitted_day;
+    }
+  }
+  if (visited!==rows.length) return {issue:'Circular replacement. Check which quote replaced each earlier issue.'};
+  return {states:rows.map((row,i)=>{
+    const replacement=rows[next.get(i) ?? -1];
+    return {
+      revision_state:row.status==='pricing'?'pricing':replacement?'superseded':
+        tips.get(keys[i])>1?'compare':prior.has(i)?'replacement':'single',
+      replaced_by:replacement?.reference ?? null,
+      late_receipt:Boolean(replacement?.submitted_day && row.receipt_day>replacement.submitted_day),
+    };
+  })};
+}
 
 // In manual mode names flag possible conflicts only. A trusted board
 // supplies private keys so names alone never join two invitations.
@@ -27,6 +95,7 @@ export function tenderComparison(input, scopes=undefined) {
     if (section==='award') return issue('Enter the company named and the date of the main contract evidence.');
     if (section==='rows' && typeof index==='number') {
       const instruction=field==='day'?'enter the date you checked the record.'
+        : ['submitted_day','receipt_day'].includes(field)?'check the submission and receipt dates.'
         : field==='status'?'choose the quote status.'
         : 'check the bidder, trade and revision. Use short labels without contact details.';
       return issue('Entry '+(index+1)+' · '+instruction);
@@ -41,7 +110,7 @@ export function tenderComparison(input, scopes=undefined) {
   for (const [index,row] of rows.entries()) {
     if (row.day>today) return issue('Check the evidence date for entry '+(index+1)+'. It is in the future.');
     const label=JSON.stringify([name(row.bidder),name(row.trade)]);
-    const key=scopes?.[index] ?? label;
+    const key=scopes?.[index] ?? JSON.stringify([label,name(row.round)]);
     if (labels.has(key) && labels.get(key)!==label) return issue('Check the bidder and trade on each revision.');
     labels.set(key,label);
     keys.push(key);
@@ -52,6 +121,8 @@ export function tenderComparison(input, scopes=undefined) {
     if (row.outcome.startsWith('confirmed_') || row.outcome==='disputed') known.add(row.outcome);
     outcomes.set(key,known);
   }
+  const revisions=checkRevisions(rows,keys,scopes!==undefined);
+  if ('issue' in revisions) return issue(revisions.issue);
   // An unconfirmed report never settles an award, including one with the
   // same spelling as the register. Different names require reconciliation.
   const conflict=award && listedAward && name(award.company)!==name(listedAward);
@@ -62,7 +133,8 @@ export function tenderComparison(input, scopes=undefined) {
     main,listedAward,award,award_name,
     rows:rows.map((row,index)=>{
       const known=outcomes.get(keys[index]);
-      return {...row,comparison:!award_name?'unresolved':name(row.bidder)===name(award_name)?'same':'different',
+      return {...row,...revisions.states[index],
+        comparison:!award_name?'unresolved':name(row.bidder)===name(award_name)?'same':'different',
         check_outcome:known.size>1 || known.has('disputed') || row.outcome==='reported'};
     }),
     contact_authorised:false,

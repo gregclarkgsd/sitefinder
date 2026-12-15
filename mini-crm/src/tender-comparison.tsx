@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { displayDate } from "./projects";
 import { tenderComparison } from "../../src/tenderReview.js";
+import { contractorNameKey } from "../../src/projectInbox.js";
 
 const stages = { pricing:"Pricing", submitted:"Submitted", received:"Receipt confirmed" };
 const outcomes = {
@@ -13,6 +14,7 @@ const outcomes = {
 const field = "field w-full min-w-0 h-9";
 const blank = (trade:string) => ({
   bidder:"", trade, reference:"", status:"", outcome:"unknown", day:"",
+  round:"", submitted_day:"", receipt_day:"", replaces:"",
 });
 type Row = ReturnType<typeof blank>;
 type Props = { today:string; listedAward?:string; trade?:string };
@@ -25,15 +27,33 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
   const [show, setShow] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const {issue,review} = tenderComparison({
-    listedAward:listedAward ?? null, today, rows, award:source ? {company,source,day} : null,
+    listedAward:listedAward ?? null, today, award:source ? {company,source,day} : null,
+    rows:rows.map(({round,submitted_day,receipt_day,replaces,...row})=>({
+      ...row,...(round && {round}),...(submitted_day && {submitted_day}),
+      ...(receipt_day && {receipt_day}),...(replaces && {replaces}),
+    })),
   });
-  const update = (i:number, patch:Partial<Row>) =>
-    setRows(rows.map((r,j)=>i===j ? {...r,...patch} : r));
+  const sameInvitation = (a:Row,b:Row) => (["bidder","trade","round"] as const).every(k=>
+    a[k].trim() && contractorNameKey(a[k])===contractorNameKey(b[k]));
+  const unlink = (other:Row,prior:Row) =>
+    other.replaces && other.replaces===prior.reference && sameInvitation(other,prior)
+      ? {...other,replaces:""} : other;
+  const update = (i:number, patch:Partial<Row>) => {
+    const binding=["bidder","trade","round","reference"].some(key=>Object.hasOwn(patch,key));
+    setRows(rows.map((r,j)=>{
+      if (i!==j) return binding || patch.status==="pricing" ? unlink(r,rows[i]) : r;
+      const changed={...r,...patch};
+      if (binding || changed.status==="pricing") changed.replaces="";
+      if (changed.status==="pricing") changed.submitted_day="";
+      if (changed.status!=="received") changed.receipt_day="";
+      return changed;
+    }));
+  };
   const reviewing = show && review;
   const top=useRef<HTMLElement>(null);
   useEffect(()=>{top.current?.scrollIntoView({block:"start"})},[show]);
   return (
-    <section ref={top} spellCheck={false} className="my-3 rounded-lg border p-3 text-xs space-y-3" aria-label="Tender comparison">
+    <section ref={top} spellCheck={false} className="my-3 scroll-mt-20 rounded-lg border p-3 text-xs space-y-3" aria-label="Tender comparison">
       <div className="flex items-center justify-between gap-1">
         <strong className="text-sm">{reviewing ? "Award checks" : "Compare tenders"}</strong>
         <Button variant="ghost" size="xs" onClick={close}><X/> Clear and close</Button>
@@ -53,10 +73,17 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
           {review.rows.map((r,i)=>(
             <article key={i} className="border-t pt-2 space-y-1 break-words">
               <b>{r.bidder} · {r.trade}</b>
+              {r.round && <p>Invitation · {r.round}</p>}
               <p>{r.reference} · {stages[r.status]} · Checked {displayDate(r.day)}</p>
+              {r.status!=="pricing" && <p>Submitted · {r.submitted_day ? displayDate(r.submitted_day) : "Date unknown"}
+                {r.status==="received" && <> · Receipt · {r.receipt_day ? displayDate(r.receipt_day) : "Date unknown"}</>}</p>}
+              {r.replaces && <p>Replaces {r.replaces}</p>}
+              {r.replaced_by && <p className="amber">Superseded by {r.replaced_by}. Keep this issue for history. Do not chase it.</p>}
+              {r.late_receipt && <p className="amber">Receipt came after replacement. Check which issue the buyer has.</p>}
+              {r.revision_state==="compare" && <p className="amber">Several issues remain. Confirm the current revision before follow-up.</p>}
               <p>Our package · {outcomes[r.outcome]}</p>
-              {r.comparison==="different" && <p className="amber">Different award name. Keep this bid private. Verify whether the appointed contractor still needs this trade.</p>}
-              {r.comparison==="same" && <p>Same award name. Confirm the package decision separately.</p>}
+              {!r.replaced_by && r.comparison==="different" && <p className="amber">Different award name. Keep this bid private. Verify whether the appointed contractor still needs this trade.</p>}
+              {!r.replaced_by && r.comparison==="same" && <p>Same award name. Confirm the package decision separately.</p>}
               {r.check_outcome && <p className="amber">Check the package outcome with the owner. Keep all versions until the evidence agrees.</p>}
             </article>
           ))}
@@ -88,7 +115,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
               <div className="flex items-center justify-between">
                 <b>Entry {i+1}</b>
                 {rows.length>1 && <Button size="xs" variant="ghost" aria-label={"Remove entry "+(i+1)}
-                  onClick={()=>setRows(rows.filter((_,j)=>j!==i))}><X/> Remove</Button>}
+                  onClick={()=>setRows(rows.filter((_,j)=>j!==i).map(other=>unlink(other,r)))}><X/> Remove</Button>}
               </div>
               <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                 <label className="grid min-w-0 gap-1">Bidder
@@ -115,6 +142,33 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
                   <Input type="date" max={today} value={r.day} onChange={e=>update(i,{day:e.target.value})}/>
                 </label>
               </div>
+              <details className="space-y-2">
+                <summary className="cursor-pointer font-medium">Invitation, dates and revisions</summary>
+                <p className="muted">Use the same invitation reference for revisions of one bid. Leave unknown dates blank. Only link a replacement confirmed by your records.</p>
+                <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                  <label className="grid min-w-0 gap-1">Invitation reference
+                    <Input value={r.round} autoComplete="off" onChange={e=>update(i,{round:e.target.value})}/>
+                  </label>
+                  {(r.status==="received" || r.status==="submitted") && <>
+                    <label className="grid min-w-0 gap-1">Submitted on
+                      <Input type="date" max={r.day || today} value={r.submitted_day}
+                        onChange={e=>update(i,{submitted_day:e.target.value})}/>
+                    </label>
+                    {r.status==="received" && <label className="grid min-w-0 gap-1">Receipt confirmed on
+                      <Input type="date" max={r.day || today} value={r.receipt_day}
+                        onChange={e=>update(i,{receipt_day:e.target.value})}/>
+                    </label>}
+                    <label className="grid min-w-0 gap-1">Replaces quote
+                      <select className={field} value={r.replaces} onChange={e=>update(i,{replaces:e.target.value})}>
+                        <option value="">No confirmed replacement</option>
+                        {rows.map((prior,j)=>i!==j && sameInvitation(r,prior) && prior.reference.trim() &&
+                          (prior.status==="submitted" || prior.status==="received") &&
+                          <option key={j} value={prior.reference}>{prior.reference}</option>)}
+                      </select>
+                    </label>
+                  </>}
+                </div>
+              </details>
             </fieldset>
           ))}
           <p className="muted">Only use a documented outcome for a decision on our package. A main award or a receipt alone leaves it unknown.</p>

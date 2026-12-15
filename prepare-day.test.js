@@ -772,6 +772,31 @@ test('a private board works without a CRM and only its presenter sees competing 
   assert.equal(shown.award,null);
 });
 
+test('private replacements require an identical invitation, bidder and package and stay off the transport',async t=>{
+  const {agent,requests}=await fixture(t,alder,undefined,local);
+  const day=await prepareDay(agent,{workspace_id:alder,role:'viewer',operator_id:scope.operator_id},
+    {state:'not_configured'});
+  requests.length=0;
+  const old={...tenderRow,submitted_day:'2026-10-21',receipt_day:'2026-11-02'};
+  const next={...tenderRow,reference:'Final issue',submitted_day:'2026-10-31',
+    status:'submitted',replaces:old.reference};
+  const seen=[];
+  const read=patch=>day.reviewTenders('42',tenders.board_id,
+    ()=>({...tenders,rows:[{...next,...patch},old]}),review=>{seen.push(review);return true});
+  for(const patch of [{invitation_id:'other'},{bidder_id:'other'},{package_id:'other'},
+    {replaces:'unknown'},{round:'second'},{submitted_day:'2026-11-10'},{receipt_day:'2026-11-07'}])
+    assert.equal((await read(patch)).state,'unavailable');
+  assert.equal(seen.length,0);
+  const receipt=await read({});
+  assert.deepEqual(receipt,{state:'review',contact_authorised:false});
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].rows[0].revision_state,'replacement');
+  assert.equal(seen[0].rows[1].replaced_by,'Final issue');
+  assert.equal(seen[0].rows[1].late_receipt,true);
+  assert.doesNotMatch(JSON.stringify(seen),/private-|invitation_id|bidder_id/);
+  assert.doesNotMatch(JSON.stringify([requests,day,receipt]),/Final issue|Revision A|2026-10-31|private-/);
+});
+
 test('every tender and award requires an exact grant before presentation, including the same site at another contractor',async t=>{
   const {agent}=await fixture(t);
   const day=await prepareDay(agent,scope,checked);

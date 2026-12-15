@@ -56,3 +56,42 @@ test('two private invitations with identical labels and references remain indepe
   assert.doesNotMatch(JSON.stringify(result),/first|second/);
   assert.throws(()=>compareTenders({...input,rows},['first']),/Cannot verify/);
 });
+
+const original={...bid,round:'ITT 21',submitted_day:'2026-12-01',receipt_day:'2026-12-08'};
+const revised={...bid,round:'ITT 21',reference:'Q4 R2',status:'submitted',
+  submitted_day:'2026-12-05',replaces:original.reference};
+
+test('replacement follows explicit evidence for one invitation and keeps a late receipt with the old issue',()=>{
+  const review=compareTenders({...input,rows:[
+    revised,{...original,round:'ITT 22'},{...original,bidder:'Another'},original,
+    {...bid,round:'ITT 21',reference:'Draft',status:'pricing'},
+  ]});
+  assert.deepEqual(review.rows.map(r=>r.revision_state),['replacement','single','single','superseded','pricing']);
+  assert.equal(review.rows[3].late_receipt,true);
+  assert.equal(review.rows[3].replaced_by,'Q4 R2');
+  assert.equal(review.rows[0].receipt_day,undefined);
+  assert.equal(review.rows[0].day,'2026-12-09');
+  assert.ok(review.rows.every(r=>r.outcome==='unknown'));
+  assert.equal(review.contact_authorised,false);
+  const third={...revised,reference:'Q4 R0',replaces:'q4  r2',submitted_day:'2026-12-06'};
+  const chain=compareTenders({...input,rows:[third,original,revised]});
+  assert.deepEqual(chain.rows.map(r=>r.replaced_by),[null,'Q4 R2','Q4 R0']);
+  const open=compareTenders({...input,rows:[original,{...revised,replaces:undefined}]});
+  assert.deepEqual(open.rows.map(r=>r.revision_state),['compare','compare']);
+  assert.equal(open.rows[0].late_receipt,false);
+});
+
+test('conflicting dates, ambiguous scope, circular and forked revisions require correction',()=>{
+  for(const rows of [
+    ...[{submitted_day:'2026-12-09'},{receipt_day:'2026-12-10'},{receipt_day:'2026-02-29'},
+      {status:'submitted'},{status:'pricing',receipt_day:undefined},{replaces:'Q4 R1'}]
+      .map(patch=>[{...original,...patch}]),
+    ...[{trade:'Roofing'},{bidder:'Other'},{round:'ITT 22'},{round:undefined},{status:'pricing'},
+      {submitted_day:'2026-11-30'},{replaces:'Unknown'}].map(patch=>[original,{...revised,...patch}]),
+    [{...original,round:undefined},{...revised,round:undefined}],
+    [{...original,replaces:'Q4 R2',submitted_day:undefined},revised],
+    [original,revised,{...revised,reference:'Fork'}],
+    [original,{...revised,submitted_day:undefined},
+      {...revised,reference:'R3',replaces:'Q4 R2',submitted_day:'2026-11-30'}],
+  ]) assert.throws(()=>compareTenders({...input,rows}),/Cannot verify/);
+});

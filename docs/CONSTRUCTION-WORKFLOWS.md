@@ -163,6 +163,18 @@ within each bidder and trade. When two invitations share a label, include
 their separate tender references. Leave amounts, personal data and links
 in the authorised source. This manual comparison is available without a CRM.
 
+Open **Invitation, dates and revisions** for each entry. Keep the day you
+checked the record separate from submission and receipt. Leave unknown
+dates blank. Give each invitation a distinct reference. If the board says
+a new submission replaces an earlier one, choose the earlier issue under
+**Replaces quote**. The list only includes issued quotes for that bidder,
+trade and invitation. A price still in preparation cannot replace a quote.
+
+If several issued versions remain unlinked, verify which one is current
+before following up. A late receipt belongs to the version acknowledged.
+Check which revision the buyer has and keep the older record for history.
+Recheck links after editing a reference or removing a row.
+
 **Check awards** compares the register's main award with any additional
 evidence you entered. A report alone leaves the appointment unconfirmed.
 Different names require a client check, even when one record is newer.

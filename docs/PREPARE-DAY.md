@@ -506,6 +506,23 @@ is `unknown`, `reported`, `disputed`, `confirmed_won` or `confirmed_lost`.
 Use confirmed outcomes only for documented package decisions. Send no
 prices, contact details, documents or links to this comparison.
 
+For a submission, include `submitted_day` if verified. Only a row with
+status `received` can also carry `receipt_day`. Omit unknown dates.
+Neither can be later than the day checked. A receipt before submission
+is inconsistent. Include `replaces` with the earlier row's full quote
+reference only when replacement is explicit in the authorised record.
+Both rows must be issued within the same verified bidder, package and
+invitation. Never send a manual invitation label as an ID.
+
+The private result keeps every row and its own dates. `revision_state`
+can be `pricing`, `single`, `replacement`, `superseded` or `compare`.
+The last means several issues remain unresolved. `replaced_by` identifies
+the immediate successor when supplied. `late_receipt` flags a receipt
+for the old issue after the successor's submission day. Verify which
+version reached the buyer. Do not chase a superseded issue. A reference
+loop, two successors for the same issue or an out-of-scope link withholds
+the comparison. None of these fields changes the package outcome.
+
 Only the local presenter sees the comparison. Keep the original order
 for matching the reviewed rows and clear the presentation on expiry,
 revocation or selection change. Return true synchronously on success.

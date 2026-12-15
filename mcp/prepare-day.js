@@ -126,6 +126,7 @@ function presentTenders(scope, card, boardId, read, present, active) {
     .transform(({company,source,day})=>({company,source,day}));
   const bid = z.strictObject({...grant,bidder_id:key,package_id:key,invitation_id:key,
     bidder:key,trade:key,reference:key,day,
+    submitted_day:day.optional(),receipt_day:day.optional(),replaces:key.optional(),
     status:z.enum(['pricing','submitted','received']),
     outcome:z.enum(['unknown','reported','disputed','confirmed_won','confirmed_lost']),
   });
@@ -137,8 +138,9 @@ function presentTenders(scope, card, boardId, read, present, active) {
     if (!observed(board.checked_at) || !fresh() || board.award?.day > capturedDay ||
         board.rows.some(row=>row.day > capturedDay)) return false;
     const scopes = board.rows.map(r=>JSON.stringify([r.bidder_id,r.package_id,r.invitation_id]));
-    const rows = board.rows.map(({bidder,trade,reference,day,status,outcome})=>
-      ({bidder,trade,reference,day,status,outcome}));
+    const rows = board.rows.map(({bidder,trade,reference,day,status,outcome,submitted_day,receipt_day,replaces})=>
+      ({bidder,trade,reference,day,status,outcome,...(submitted_day && {submitted_day}),
+        ...(receipt_day && {receipt_day}),...(replaces && {replaces})}));
     const comparison = compareTenders({
       listedAward:card.project.awarded_to ?? null, award:board.award,
       rows, today:londonDay(Date.now()),
