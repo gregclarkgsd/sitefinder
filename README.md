@@ -21,7 +21,7 @@ checklist](docs/COMMERCIAL-LAUNCH.md) tracks the CCS agreement separately.
 See the [Phase 1 brief](docs/PHASE-1-BUILD-BRIEF.md) for ownership and release boundaries.
 Select **Shortlist** for new projects with no SiteFinder contact logged.
 Start from your review point or the last seven UK calendar days. Add
-priorities by exact CCS company IDs, location, stage or trade. A project
+priorities by exact CCS company IDs, location, project type, stage or trade. A project
 matches its first qualifying priority. Each group starts newest first.
 Use **Save view** to keep the time window and ordered priorities while you
 browse other sections of this workspace. Returning to Shortlist recalculates
@@ -217,7 +217,8 @@ For a separate research shortlist, pass optional `priorities` to
 `get_bd_brief`, e.g. `[{"main_contractor_id":"42","location":"North"},{"client_id":"17"}]`
 (fictional; also include the verified workspace ID). Supply only preferences
 confirmed for this workspace, not guessed account IDs or CRM identifiers.
-Rules can also match `main_contract_stage` (tender/live) and recorded package
+Rules can also match `project_type` (exact supplied label only),
+`main_contract_stage` (tender/live) and recorded package
 `trade`. Fields within a rule must all match; first matching rule wins,
 then newest first. `new_business_shortlist` is a subset of
 `new_without_contact` ranked before limiting; show the evidence in `matched_on`.

@@ -171,7 +171,16 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
     assert.ok((await call({shortlist_cursor,...options})).isError);
   rows[2].ProjectType='Education';
   assert.ok((await call({priorities,shortlist_cursor})).isError);
+  const byType=shortlistArguments({id:workspace},'7',[{project_type:'Education',location:'north'}]);
+  assert.deepEqual(byType.priorities,[{project_type:'Education',location:'north'}]);
+  const selected=(await read(byType)).new_business_shortlist;
+  assert.deepEqual(selected.examples.map(p=>p.site_id),['3']);
+  assert.deepEqual(selected.examples[0].matched_on,{project_type:'Education',location:'North'});
+  assert.equal((await read({priorities:[{project_type:'education'}]})).new_business_shortlist.total,0);
+  for (const project_type of ['unknown','<invalid>',' Education'])
+    assert.ok((await call({priorities:[{project_type}]})).isError);
   delete rows[2].ProjectType;
+  assert.equal((await read(byType)).new_business_shortlist.total,0);
   const original=rows[1].Contact;
   rows[1].Contact={group:'review',label:'Do not contact'};
   assert.ok((await call({priorities,shortlist_cursor})).isError);

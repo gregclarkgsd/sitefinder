@@ -15,6 +15,7 @@ type Rule = Partial<
     | "main_contractor_id"
     | "client_id"
     | "location"
+    | "project_type"
     | "trade"
     | "main_contract_stage",
     string
@@ -59,6 +60,10 @@ function optionsFor(projects: Project[]) {
         projects.map((p) => p.LaId),
         200,
       ),
+    },
+    project_type: {
+      name: "Project type",
+      items: options(projects.map((p) => p.ProjectType), 80),
     },
     trade: {
       name: "Trade",

@@ -379,7 +379,7 @@ export function shortlistArguments(team, period, rules) {
     ...(team.stagingRevision ? {expected_revision:team.stagingRevision} : {}),
     new_since: period,
     priorities: rules.map(rule => Object.fromEntries(
-      ['main_contractor_id','client_id','location','trade','main_contract_stage']
+      ['main_contractor_id','client_id','location','project_type','trade','main_contract_stage']
         .filter(key=>rule[key]).map(key=>[key,rule[key]]))),
   };
 }
@@ -402,12 +402,15 @@ export function rankOpportunities(projects, priorities, period, cutoff, today) {
       main_contractor_id: contractorId(project),
       client_id: companySourceId(project.ClientId),
       location: project.LaId,
+      project_type: project.ProjectType,
       main_contract_stage: project.Package?.stage?.toLowerCase(),
       trade: project.Package?.trade,
     };
     const index = priorities.findIndex(rule => Object.keys(rule).length &&
       Object.entries(rule).every(([field,value]) => typeof facts[field] === 'string' &&
-        typeof value === 'string' && value.trim() && facts[field].trim().toLowerCase() === value.trim().toLowerCase()));
+        typeof value === 'string' && value.trim() && (field === 'project_type'
+          ? facts[field] === value
+          : facts[field].trim().toLowerCase() === value.trim().toLowerCase())));
     if (priorities.length && index === -1) continue;
     const matched_on = Object.fromEntries(Object.keys(priorities[index] ?? {}).map(key => [key,facts[key]]));
     matches.push({project, rule:index+1, matched_on});
