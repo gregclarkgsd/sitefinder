@@ -6,7 +6,7 @@ import { londonDay, siteDate, workspaceSitePattern } from '../src/projectInbox.j
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder, sourceCoverage } from '../src/morning.js';
-import { correspondence, invitation } from '../src/correspondence.js';
+import { correspondence, crmHandles, crmRecords, invitation } from '../src/correspondence.js';
 import { callFields, reviewCallCard, submission } from '../src/callCard.js';
 import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
@@ -25,6 +25,7 @@ const states = ['not_configured','unavailable','denied','stale','unknown'];
 const config = z.strictObject({
   workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
+  crm_workspace_id:key.optional(),
   order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
   quote_review:quoteReviewPolicy.optional(),
   missed_call_review:missedCallPolicy.optional(),
@@ -71,6 +72,7 @@ const task = z.strictObject({
   ...binding, task_id:key, site_id:z.string().regex(workspaceSitePattern).nullable(),
   // Only supply a person ID after verifying their identity in this account.
   person_id:key.nullable(), owner_id:key.nullable(), due:day.nullable(),
+  crm_links:z.strictObject({...taskGrant,crm_workspace_id:key,links:crmHandles}).optional(),
   conversation_owner:conversationOwner.optional(),
   follow_up_checks:z.union([inaccessible,z.strictObject({
     ...taskGrant, complete:z.boolean(), replies:z.enum(['clear','received','unknown']),
@@ -310,6 +312,10 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     check(bound(scope,input) && rows.every(row=>bound(scope,row)));
     check(new Set(rows.map(row=>row.task_id)).size === rows.length);
     for (const row of rows) {
+      if (row.crm_links) {
+        check(row.invitation && row.crm_links.crm_workspace_id===scope.crm_workspace_id);
+        verifyTaskGrant(input,row,row.crm_links);
+      }
       if (row.follow_up_checks?.state==='checked') verifyTaskGrant(input,row,row.follow_up_checks);
     }
     const captured = input.checked_at;
@@ -440,10 +446,29 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     // identifiers nor a navigation capability go to SiteFinder or the model.
     async correspondenceFor(index, read) {
       const {row,card,target}=await selectedTask(index);
-      const states = row.invitation ? correspondence({...row.invitation,...target},
-        channel=>expired() ? null : read(channel)).states : null;
+      const focus=session.identity.workspace_focus;
+      const blocked={deal:focus?.crm,email:focus?.mail};
+      const states = row.invitation ? correspondence({...row.invitation,...target,crm_workspace_id:scope.crm_workspace_id},
+        channel=>expired() || (blocked[channel] && blocked[channel]!=='external') ? null : read(channel)).states : null;
+      if (states) for (const [channel,practice] of Object.entries(blocked)) {
+        if (practice==='not_configured' || practice==='unknown') states[channel]=practice;
+      }
       check(!expired());
       return {reference:card.manual_reference, states, contact_authorised:false};
+    },
+    async crmRecordsFor(index,read) {
+      const {row,card,target}=await selectedTask(index);
+      const crm=session.identity.workspace_focus?.crm;
+      const result=states=>({reference:card.manual_reference,states,contact_authorised:false});
+      if (crm!=='external' || !row.crm_links) {
+        const state=crm==='not_configured'?'not_configured':'unknown';
+        return result({project:state,company:state,person:state});
+      }
+      const {links,invitation,crm_workspace_id,checked_at}=row.crm_links;
+      const review=crmRecords({...target,...invitation,person_id:row.person_id,crm_workspace_id,
+        links,checked_at,valid_until:input.valid_until},channel=>expired()?null:read(channel));
+      check(!expired());
+      return result(review.states);
     },
     async reviewTenders(siteId, boardId, read, present) {
       const unavailable = {state:'unavailable',contact_authorised:false};

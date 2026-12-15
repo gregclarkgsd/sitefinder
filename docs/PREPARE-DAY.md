@@ -218,6 +218,13 @@ reference and the states of the deal, email and folder. Missing invitation
 evidence gives null states. Keep existing holds. A verified match grants
 no authority to send, create a draft, complete a task or record contact.
 
+If the team explicitly records CRM or mail as unknown or unconfigured,
+the private day review skips that lookup. Folder checks remain separate.
+When you configure `crm_workspace_id`, include it on the deal response
+and every deal match as well as the original task account. Older callers
+without that setting must already have verified the task account as the
+CRM. Do not assume that two external systems share an account.
+
 The private [matcher](../src/correspondence.js) takes a synchronous
 `read(channel)` from a trusted local client. That client checks the active
 operator and account, permissions, uniqueness across tenders, original
@@ -237,6 +244,47 @@ operator's own account. No alternative mailbox is selected.
 The offline demo simulates this at New Wharf Studios and Civic Exchange.
 The signed-in workspace has no live adapter and retains manual lookup.
 No link or message is added to the server, MCP output or shared storage.
+
+### Project, company and person
+
+Set the independently verified `crm_workspace_id` in the private
+configuration. Use `day.crmRecordsFor(task_index, read)` for a task
+with a confirmed invitation, buyer and authorised CRM mapping. The
+team must have declared an external CRM. Otherwise use the manual
+reference. This helper returns states only, alongside the reference and
+the contact hold. A team without a CRM can keep using its own records.
+
+Provide `crm_links` on the task using the same checked grant as
+conversation ownership, including the verified task, operator, workspace,
+source account, buyer, site and invitation without the mailbox. Record
+the CRM account separately. Each member of `links` must be an exact
+provider record and revision pair or null.
+
+```js
+const crm_links = {
+  ...checkedTaskGrant,
+  crm_workspace_id: verifiedCrmAccount,
+  links: {
+    project: {record_id: projectId, revision_id: projectVersion},
+    company: {record_id: bidderCompanyId, revision_id: companyVersion},
+    person: null,
+  },
+};
+```
+
+Verify the original CCS reference and the linked project. Confirm the
+bidder independently of the listed contractor and use a verified buyer
+record. A missing handle skips retrieval. Keep competing or incomplete
+matches unresolved. Never identify a person by display name alone.
+
+The [private matcher](../src/correspondence.js) rechecks the CRM account,
+operator, role, task, person, site, board, bidder, package, invitation
+and exact record revision when a human opens an item. Use canonical
+site numbers here. Supply a fresh read and keep all navigation within
+the authenticated source. Discard the selection after an account change
+or a failed check. The shorter permission or task lifetime applies.
+See [private reader examples](../src/correspondence.test.js) and
+[agent checks](../prepare-day.test.js).
 
 ## Private call review
 

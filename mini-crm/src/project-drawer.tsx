@@ -59,9 +59,11 @@ function ConversationLookup({ reference, focus, children }: {
   return (
     <section className="my-3 rounded-lg border p-3 space-y-2 text-sm" aria-label="Find correspondence">
       <strong>Find correspondence</strong>
-      {children ?? <p>No verified email link. Search {focus?.crm === "external" ? "your CRM" : "your team records"}
+      {children ?? <><p>No verified email link. Search {focus?.crm === "external" ? "your CRM" : "your team records"}
         {focus?.mail === "external" && " and your authorised mailbox"} by project name or reference.
-        Check the bidder and package before relying on a match.</p>}
+        Check the bidder and package before relying on a match.</p>
+        {focus?.crm==="external" && <p className="muted">Match the CCS reference to the linked project, then check the deal,
+          company and buyer. If the links disagree, ask the owner before using the record.</p>}</>}
       <div className="flex flex-wrap items-center gap-2">
         <code className="select-all">{reference}</code>
         <Button size="sm" variant="outline" onClick={copy}>Copy project reference</Button>

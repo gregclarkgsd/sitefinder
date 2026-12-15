@@ -751,7 +751,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await jump('outreach');
             const where=await drawer.getByRole('region',{name:'Find correspondence'}).innerText();
             assert.match(where,t?/your team records/:/your CRM and your authorised mailbox/);
-            if(t) assert.doesNotMatch(where,/your CRM|authorised mailbox/);
+            if(t) assert.doesNotMatch(where,/your CRM|authorised mailbox|linked project/);
+            else assert.match(where,/Match the CCS reference to the linked project/);
+            assert.equal(await drawer.getByRole('button',{name:/^CRM (deal|project|company|person)$/}).count(),0);
+            console.log('PASS manual CRM lookup excludes fictional links',i,t);
             await jump('fit');
             assert.equal(await review.getByLabel('What did you receive?').inputValue(),'listing');
             if(t) assert.match(await review.getByRole('status').innerText(),/earlier quote/);
@@ -833,15 +836,20 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         }
         assert.equal(await p.getByText(notes[1-t]).count(),0);
         if(origin===app && i<2){
-          mark('edit and restore note '+t);
           for(const value of ['Team '+t+' edited',notes[t]]){
+            const action=(value===notes[t]?'restore':'edit')+' note '+t;
+            mark(action+' draft');
             await button('Edit note').click();
             await p.getByLabel('Your draft').fill(value);
+            mark(action+' save');
             await button('Save note').click();
             await p.getByText('Note saved.').waitFor();
+            mark(action+' reopen');
             await p.keyboard.press('Escape');
             await button(names[t]).click();
+            mark(action+' readback');
             await p.getByText(value,{exact:true}).waitFor();
+            console.log('PASS',action,'readback');
           }
         } else assert.equal(await button('Edit note').count(),0);
         await p.keyboard.press('Escape');

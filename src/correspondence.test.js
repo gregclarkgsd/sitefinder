@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { correspondence } from './correspondence.js';
+import { correspondence, crmRecords } from './correspondence.js';
 
 const expected = {
   workspace_id:'alder', operator_id:'user', role:'member', site_id:'42', task_id:'private-task',
@@ -97,4 +97,75 @@ test('a fresh check can narrow the permission window and cannot replay an older 
   t.mock.timers.tick(1000);
   assert.equal(shorter.states.email,'stale');
   assert.equal(shorter.open('email'),false);
+});
+
+const {mailbox,...task}=expected;
+const crm={...task,crm_workspace_id:'private-crm',person_id:'private-buyer'};
+const handles={
+  project:{record_id:'private-project',revision_id:'v1'},
+  company:{record_id:'private-company',revision_id:'v2'},
+  person:{record_id:'private-person',revision_id:'v3'},
+};
+const selection={...crm,links:handles,checked_at:'2026-12-15T09:00:00Z',valid_until:'2026-12-15T10:01:00Z'};
+const readCrm=channel=>{
+  const target={...crm,channel};
+  return {...target,state:'checked',checked_at:'2026-12-15T10:00:00Z',valid_until:'2026-12-15T11:30:00Z',
+    matches:[{...target,...handles[channel],authorised:true,unique_scope:true}]};
+};
+
+test('CRM project, company and person each require the selected original record at open',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  const shown=[];
+  const review=crmRecords(selection,readCrm,r=>{shown.push(r.record_id);return true});
+  assert.deepEqual(review.states,{project:'verified',company:'verified',person:'verified'});
+  assert.deepEqual(shown,[]);
+  for (const channel of Object.keys(handles)) assert.equal(review.open(channel),true);
+  assert.deepEqual(shown,['private-project','private-company','private-person']);
+  assert.doesNotMatch(JSON.stringify(review),/private-|alder|revision_id|secret/);
+  assert.equal(review.open('deal'),false);
+  t.mock.timers.tick(60000);
+  assert.equal(review.states.person,'stale');
+  assert.equal(review.open('company'),false);
+  assert.equal(shown.length,3);
+});
+
+test('missing and private CRM links do not trigger fallback searches or expose other people',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  const reads=[];
+  const review=crmRecords({...selection,person_id:null,links:{...handles,company:null}},kind=>{
+    reads.push(kind);
+    return {...crm,person_id:null,channel:kind,state:'private'};
+  });
+  assert.deepEqual(review.states,{project:'private',company:'unknown',person:'unknown'});
+  assert.deepEqual(reads,['project']);
+  assert.equal(review.open('person'),false);
+  const result=patch=>crmRecords(selection,kind=>{
+    const source=readCrm(kind);return {...source,...patch(source)};
+  }).states.person;
+  assert.equal(result(()=>({matches:[]})),'missing');
+  assert.equal(result(s=>({matches:[...s.matches,...s.matches]})),'ambiguous');
+  assert.equal(result(()=>({checked_at:'2026-12-15T08:59:59Z'})),'stale');
+});
+
+test('reject changed CRM workspaces, source scope, ambiguous grants and revisions on recheck',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  for (const change of [{workspace_id:'other'},{role:'viewer'},{operator_id:'other'},{crm_workspace_id:'other'},
+      {provider_workspace_id:'other'},{person_id:'other'},{task_id:'other'},{board_id:'other'},
+      {bidder_id:'other'},{site_id:'43'},{package_id:'other'},{invitation_id:'other'},{channel:'company'},
+      {authorised:false},{unique_scope:false},{record_id:handles.company.record_id},
+      {revision_id:'newer'},{url:'https://example.test'},null]) {
+    let switched=false,opened=false;
+    const review=crmRecords(selection,kind=>{
+      if(switched && !change) return {...crm,channel:kind,state:'denied'};
+      const data=readCrm(kind);
+      if(switched) Object.assign(data.matches[0],change);
+      return data;
+    },()=>{opened=true;return true});
+    switched=true;
+    assert.equal(review.open('person'),false);
+    assert.equal(review.states.person,change?.revision_id?'stale':change?'unavailable':'denied');
+    switched=false;
+    assert.equal(review.open('person'),false);
+    assert.equal(opened,false);
+  }
 });

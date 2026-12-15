@@ -1365,3 +1365,79 @@ test('private caller limits narrow or skip each source before retrieval and reje
   assert.equal(presented,false);
   assert.deepEqual(receipt,{state:'unavailable',contact_authorised:false});
 });
+
+test('private CRM links are pinned to the current account, task, person and bidder before any caller read',async t=>{
+  const {agent,plan,requests,projects}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external'};
+  const crm_workspace_id='private-crm';
+  const config={...scope,crm_workspace_id};
+  const links={
+    project:{record_id:'private-project',revision_id:'one'},
+    company:{record_id:'private-company',revision_id:'two'},
+    person:{record_id:'private-person',revision_id:'three'},
+  };
+  const crm_links={...followUp,links,crm_workspace_id};
+  for (const key of ['complete','replies','team']) delete crm_links[key];
+  const exercise=record=>prepareDay(agent,config,{...checked,tasks:[{...priced,holds:['opt_out'],crm_links:record}]});
+  for (const patch of [{workspace_id:birch},{operator_id:'other'},{provider_workspace_id:'other'},
+      {task_id:'other'},{person_id:'other'},{site_id:'43'},{authorised:false},{crm_workspace_id:'other'},
+      {invitation:{...crm_links.invitation,bidder_id:'other'}},{valid_until:now},
+      {links:{...links,project:{...links.project,url:'private-link'}}}])
+    await assert.rejects(exercise({...crm_links,...patch}),/Cannot verify/);
+  assert.equal(requests.length,0);
+  const calls=[];
+  const read=channel=>{
+    calls.push(channel);
+    const target={...binding,...crm_links.invitation,role:'viewer',crm_workspace_id,channel,
+      task_id:task.task_id,site_id:'42',person_id:task.person_id};
+    if (channel==='person') return {...target,state:'denied'};
+    return {...target,state:'checked',checked_at:at,valid_until:checked.valid_until,
+      matches:[{...target,...links[channel],authorised:true,unique_scope:true}]};
+  };
+  const absent=await exercise(undefined);
+  assert.equal((await absent.crmRecordsFor(0,read)).states.project,'unknown');
+  assert.equal(calls.length,0);
+  const day=await exercise(crm_links);
+  const result=await day.crmRecordsFor(0,read);
+  assert.deepEqual(result,{reference:'CCS 42',states:{project:'verified',company:'verified',person:'denied'},
+    contact_authorised:false});
+  assert.deepEqual(calls,['project','company','person']);
+  assert.equal(result.open,undefined);
+  assert.ok(day.sections[1].cards[0].holds.includes('opt_out'));
+  assert.doesNotMatch(JSON.stringify([requests,day,result]),/private-|bidder-a|invitation-a|package-a|revision_id/);
+  plan.focus={...fit};
+  await assert.rejects(day.crmRecordsFor(0,read),/Discard/);
+  const manual=await exercise(crm_links);
+  assert.deepEqual((await manual.crmRecordsFor(0,read)).states,
+    {project:'not_configured',company:'not_configured',person:'not_configured'});
+  projects[0].SiteClosed=true;
+  await assert.rejects(manual.crmRecordsFor(0,read),/Discard/);
+  assert.equal(calls.length,3);
+});
+
+test('deal access requires its own CRM binding and honours disabled or unknown systems before any lookup',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  const crm_workspace_id='private-separate-crm';
+  const invitation={...invite,mailbox:{provider:'outlook',account_id:'private-mail'}};
+  const config={...scope,crm_workspace_id};
+  const calls=[];
+  for(const [crm,mail] of [['external','external'],['not_configured','not_configured'],['unknown','unknown'],
+      ['not_configured','external'],['external','unknown']]){
+    plan.focus={...fit,crm,mail};
+    const day=await prepareDay(agent,config,{...checked,tasks:[{...task,invitation}]});
+    for(const account of [undefined,binding.provider_workspace_id,crm_workspace_id]){
+      calls.length=0;
+      const response=await day.correspondenceFor(0,channel=>{
+        calls.push(channel);
+        const target={...binding,...invitation,role:'viewer',task_id:task.task_id,site_id:'42',channel,
+          ...(channel==='deal' && account && {crm_workspace_id:account})};
+        return {...target,state:'checked',checked_at:at,valid_until:checked.valid_until,
+          matches:[{...target,record_id:'private-record',revision_id:'v1',authorised:true,unique_scope:true}]};
+      });
+      assert.deepEqual(calls,[...(crm==='external'?['deal']:[]),...(mail==='external'?['email']:[]),'folder']);
+      assert.deepEqual(response.states,{deal:crm!=='external'?crm:account===crm_workspace_id?'verified':'unavailable',
+        email:mail==='external'?'verified':mail,folder:'verified'});
+      assert.doesNotMatch(JSON.stringify(response),/private-|outlook|v1/);
+    }
+  }
+});

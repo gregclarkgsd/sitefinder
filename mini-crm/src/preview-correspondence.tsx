@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { correspondence } from "../../src/correspondence.js";
+import { correspondence, crmRecords } from "../../src/correspondence.js";
 import { PreviewCall } from "./preview-call";
 import type { Team } from "./projects";
 
-const labels = { deal: "CRM deal", email: "Original email", folder: "Tender folder" };
+const labels = { project:"CRM project", company:"CRM company", person:"CRM person",
+  deal: "CRM deal", email: "Original email", folder: "Tender folder" };
 type Channel = keyof typeof labels;
 const fallback: Record<string, string> = {
   private: "Private to the mailbox owner",
@@ -23,7 +24,7 @@ function Example({team, role, site}: {team: string; role: string; site: string})
   const bidder = site === "44" ? (alder ? "Greenbank Build" : "Northern Structures")
     : alder ? "Phoenix Projects" : "Dales Build";
   const trade = alder ? "Decorating" : "Roofing";
-  const [{review,expires}] = useState(() => {
+  const [{review,expires,records}] = useState(() => {
     const selection = {
       workspace_id:team, role, operator_id:team+"-"+role, site_id:site, task_id:null,
       provider_workspace_id:alder ? "alder-crm" : null, board_id:team+"-tenders",
@@ -44,15 +45,33 @@ function Example({team, role, site}: {team: string; role: string; site: string})
       setOpened(record.channel);
       return true;
     });
-    return {review,expires};
+    if (!alder || site!=="46") return {review,expires,records:null};
+    const {mailbox,...task}=selection;
+    const context={...task,crm_workspace_id:"alder-crm",person_id:"alder-buyer"};
+    const links={
+      project:{record_id:"wharf",revision_id:"one"},
+      company:{record_id:"phoenix-projects",revision_id:"three"},
+      person:{record_id:"alder-estimator",revision_id:"two"},
+    };
+    const lifetime={checked_at:new Date(checked).toISOString(),valid_until:new Date(expires).toISOString()};
+    const records=crmRecords({...context,...lifetime,links},(channel:keyof typeof links)=>{
+      const target={...context,channel};
+      if (role!=="admin" && channel==="person") return {...target,state:"private"};
+      return {...target,...lifetime,state:"checked",
+        matches:[{...target,...links[channel],authorised:true,unique_scope:true}]};
+    }, record=>{setOpened(record.channel);return true});
+    return {review,expires,records};
   });
-  const [states, setStates] = useState(() => review.states);
+  const [states, setStates] = useState(() => ({...review.states,...records?.states}));
   useEffect(() => {
-    const expire = () => { setOpened(null); setStates(review.states) };
+    const expire = () => { setOpened(null); setStates({...review.states,...records?.states}) };
     const timer = setTimeout(expire, Math.max(0,expires-Date.now()));
     return () => clearTimeout(timer);
-  }, [review,expires]);
+  }, [review,expires,records]);
   const body = {
+    project: "New Wharf Studios · Greenwich · CCS 46. Check the linked tender before adding a follow-up.",
+    company: "Phoenix Projects · Bidder for decorating. Confirm the main contract award separately.",
+    person: "Robin Lee · Estimator at Phoenix Projects. Confirm who can appoint the decorating subcontractor.",
     deal: "Estimating is pricing the finishes package. Confirm the return date with the estimator.",
     email: alder
       ? "Please confirm which rooms are included in the decorating package before returning your price."
@@ -63,13 +82,17 @@ function Example({team, role, site}: {team: string; role: string; site: string})
     <>
       <p>{bidder} · {trade} · Offline example</p>
       <div className="flex flex-wrap gap-2">
-        {(Object.keys(labels) as Channel[]).map(channel => states[channel] === "verified" ? (
+        {(Object.keys(labels) as Channel[]).filter(channel=>Object.hasOwn(states,channel)).map(channel => states[channel] === "verified" ? (
           <Button key={channel} variant="outline" size="sm" aria-pressed={opened===channel}
-            onClick={() => { if (!review.open(channel)) { setOpened(null); setStates(review.states) } }}>
+            onClick={() => {
+              const source=records && Object.hasOwn(records.states,channel) ? records : review;
+              if (!source.open(channel)) { setOpened(null); setStates({...review.states,...records?.states}) }
+            }}>
             {labels[channel]}{channel==="email" && " · "+provider}
           </Button>
         ) : (
-          <p key={channel} className="w-full text-sm muted">{labels[channel]} · {fallback[states[channel]] ?? "Unavailable"}</p>
+          <p key={channel} className="w-full text-sm muted">{labels[channel]} · {channel==="person" && states[channel]==="private"
+            ? "Private to the record owner" : fallback[states[channel]] ?? "Unavailable"}</p>
         ))}
       </div>
       {opened && states[opened]==="verified" && (

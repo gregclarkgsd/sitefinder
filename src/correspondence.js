@@ -20,15 +20,19 @@ const binding = {
 const selection = z.strictObject(binding);
 const states = ['missing','private','ambiguous','denied','stale','unavailable','unknown','not_configured'];
 const target = {...binding, channel:z.enum(channels)};
-const match = z.strictObject({
-  ...target, record_id:id, revision_id:id,
-  authorised:z.literal(true), unique_scope:z.literal(true),
-});
-const source = z.discriminatedUnion('state',[
-  z.strictObject({...target,state:z.enum(states)}),
-  z.strictObject({...target,state:z.literal('checked'), checked_at:instant, valid_until:instant,
-    matches:z.array(match).max(50)}),
-]);
+const handle=z.strictObject({record_id:id,revision_id:id});
+function snapshot(shape) {
+  const match=z.strictObject({...shape,...handle.shape,authorised:z.literal(true),unique_scope:z.literal(true)});
+  return z.discriminatedUnion('state',[
+    z.strictObject({...shape,state:z.enum(states)}),
+    z.strictObject({...shape,state:z.literal('checked'),checked_at:instant,valid_until:instant,
+      matches:z.array(match).max(50)}),
+  ]);
+}
+const source=snapshot(target);
+const dealBinding={...binding,crm_workspace_id:id};
+const dealSource=snapshot({...dealBinding,channel:z.literal('deal')});
+const correspondenceScope=selection.extend({crm_workspace_id:id.optional()});
 
 function current(snapshot) {
   const now = new Date().toISOString();
@@ -40,11 +44,17 @@ function review(expected, read, channel) {
   const scope = expected.data;
   if (!({deal:scope.provider_workspace_id, email:scope.mailbox, folder:scope.board_id})[channel])
     return {state:'not_configured'};
+  if (channel==='deal' && scope.crm_workspace_id!==undefined)
+    return checkedRecord(scope,read,channel,dealSource,dealBinding);
+  return checkedRecord(scope,read,channel,source,binding);
+}
+
+function checkedRecord(scope,read,channel,schema,keys) {
   try {
-    const result = source.safeParse(read(channel));
+    const result = schema.safeParse(read(channel));
     if (!result.success) return {state:'unavailable'};
     const data = result.data;
-    const bound = record => record.channel===channel && Object.keys(binding).every(key =>
+    const bound = record => record.channel===channel && Object.keys(keys).every(key =>
       key==='mailbox' ? record.mailbox?.account_id===scope.mailbox?.account_id &&
         record.mailbox?.provider===scope.mailbox?.provider : record[key]===scope[key]);
     if (!bound(data)) return {state:'unavailable'};
@@ -65,8 +75,45 @@ function review(expected, read, channel) {
 // trusted local adapter. Do not retain this object across workspace changes.
 /** @param {((record: any) => boolean) | undefined} [present] */
 export function correspondence(expected, read, present) {
-  const scope = selection.safeParse(expected);
-  const checks = new Map(channels.map(channel=>[channel,review(scope,read,channel)]));
+  const scope = correspondenceScope.safeParse(expected);
+  return links(channels,channel=>review(scope,read,channel),present);
+}
+
+// A task may be in a different system from the CRM. A task's buyer and
+// bidder IDs are never substituted for independently matched CRM handles.
+export const crmHandles=z.strictObject({
+  project:handle.nullable(),company:handle.nullable(),person:handle.nullable(),
+});
+const kinds=['project','company','person'];
+const crmScope=selection.omit({mailbox:true}).extend({
+  provider_workspace_id:id,crm_workspace_id:id,person_id:id.nullable(),
+});
+const crmSelection=crmScope.extend({links:crmHandles,checked_at:instant,valid_until:instant});
+const crmSource=snapshot({...crmScope.shape,channel:z.enum(kinds)});
+
+/** @param {((record: any) => boolean) | undefined} [present] */
+export function crmRecords(expected,read,present) {
+  const parsed=crmSelection.safeParse(expected);
+  return links(kinds,kind=>{
+    if (!parsed.success) return {state:'unavailable'};
+    const scope=parsed.data;
+    if (!current(scope)) return {state:'stale'};
+    const handle=scope.links[kind];
+    if (!handle || (kind==='person' && !scope.person_id)) return {state:'unknown'};
+    const result=checkedRecord(scope,read,kind,crmSource,crmScope.shape);
+    if (!current(scope)) return {state:'stale'};
+    if (!result.record) return result;
+    const {record,snapshot}=result;
+    if (record.record_id!==handle.record_id) return {state:'unavailable'};
+    if (record.revision_id!==handle.revision_id ||
+        compareStamp(snapshot.checked_at,scope.checked_at)<0) return {state:'stale'};
+    if (compareStamp(scope.valid_until,snapshot.valid_until)<0) snapshot.valid_until=scope.valid_until;
+    return result;
+  },present);
+}
+
+function links(channels,lookup,present) {
+  const checks = new Map(channels.map(channel=>[channel,lookup(channel)]));
   function status(channel) {
     const entry = checks.get(channel);
     if (entry?.snapshot && !current(entry.snapshot)) checks.set(channel,{state:'stale'});
@@ -80,7 +127,7 @@ export function correspondence(expected, read, present) {
     open(channel) {
       const first = status(channel);
       if (typeof present!=='function' || !first?.record) return false;
-      const next = review(scope,read,channel);
+      const next = lookup(channel);
       if (!next.record || first.record.record_id!==next.record.record_id ||
           first.record.revision_id!==next.record.revision_id || !current(first.snapshot) ||
           compareStamp(next.snapshot.checked_at,first.snapshot.checked_at)<0) {
