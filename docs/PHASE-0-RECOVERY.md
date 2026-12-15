@@ -10,6 +10,16 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Unresolved replies · 15 December 2026
+
+Run `bash scripts/security/hosted/offline.sh` against the disposable
+synthetic fixture. Expect 81 lead-level reply review flags, 80 with
+earlier confirmed sends. The transfer carries a boolean, not an email
+body, provider reference or classification. Swapping two flags must fail
+even when totals match. Neither an old receipt nor a review flag grants
+permission to contact. A separate approval is required before testing
+any real historical data.
+
 ### Check the masked input before assigning access · 14 December 2026 23:17 UTC
 
 The disposable transfer now hashes the complete ordered JSONB shipment

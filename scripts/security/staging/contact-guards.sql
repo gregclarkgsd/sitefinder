@@ -7,6 +7,7 @@ declare
   evidence text;
   padded text;
   result text;
+  previous_id uuid;
   checked int:=0;
 begin
   for x in select l.id,l.tenant_id,l.recipient_email,l.approved_by,l.project_id,
@@ -20,6 +21,7 @@ begin
     foreach evidence in array array['suppression','history','unsubscribed','suppressed',
       'reply','other_mailbox','old_reply','old_other','prior_send','uncertain','thread',
       'missing_id','blank_id','old_paired','early_reply','prior_due','old_valid_reply',
+      'reply_key','reply_category','outcome_only','resolved_outcome',
       'rfc','step','due','invalid_approval','queued','approved','reviewing',
       'mail_draft','mail_queued','mail_approved','skipped','other_queue','failed'] loop
       begin
@@ -57,6 +59,22 @@ begin
             next_follow_up_at=case when evidence='due' then now() end,
             approved_at=case when evidence='invalid_approval' then '-infinity'::timestamptz else approved_at end
             where id=x.id and tenant_id=x.tenant_id;
+        elsif evidence in ('reply_key','reply_category','outcome_only','resolved_outcome') then
+          insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,
+            sent_at,gmail_message_id,reply_message_id,reply_outcome,last_reply_at)
+          values(x.tenant_id,case x.project_id when 'same' then 'next' else 'same' end,'Other',padded,
+            case when evidence='resolved_outcome' then 'replied' else 'sent' end,
+            now()-interval '3 days','prior-id',
+            case when evidence='reply_key' then 'private-key' end,
+            case when evidence='reply_category' then 'manual_review' end,
+            case when evidence='resolved_outcome' then now()-interval '2 days' end)
+          returning id into previous_id;
+          if evidence in ('outcome_only','resolved_outcome') then
+            insert into public.outreach_reply_outcomes(tenant_id,project_id,outreach_lead_id,
+              provider_message_id,outcome,confidence,evidence)
+            select tenant_id,project_id,id,'other-reply','manual_review',0,'fixture'
+              from public.outreach_leads where id=previous_id and tenant_id=x.tenant_id;
+          end if;
         elsif evidence in ('missing_id','blank_id','old_paired','early_reply','prior_due','old_valid_reply') then
           insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,
             sent_at,gmail_message_id,last_reply_at,next_follow_up_at)
@@ -81,7 +99,7 @@ begin
         set local role authenticated;
         perform set_config('request.jwt.claims',jsonb_build_object('sub',x.approved_by)::text,true);
         result:=sitefinder_authz.preview_handoff(x.tenant_id,x.id);
-        if result is distinct from (case when evidence in ('other_mailbox','old_other','old_paired','old_valid_reply','skipped','other_queue')
+        if result is distinct from (case when evidence in ('other_mailbox','old_other','old_paired','old_valid_reply','skipped','other_queue','resolved_outcome')
           then x.expected else 'blocked' end) then raise exception 'Missed % for %',evidence,x.expected; end if;
         perform set_config('request.jwt.claims',jsonb_build_object('sub',x.peer_actor)::text,true);
         if sitefinder_authz.preview_handoff(x.peer_team,x.peer_id) is distinct from x.expected
@@ -91,7 +109,7 @@ begin
       end;
     end loop;
   end loop;
-  if checked<>120 then raise exception 'Incomplete contact exercise: %',checked; end if;
+  if checked<>136 then raise exception 'Incomplete contact exercise: %',checked; end if;
 end $$;
 rollback to address_checks;
 release savepoint address_checks;

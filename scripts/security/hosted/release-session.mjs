@@ -69,6 +69,7 @@ globalThis.fetch=async(input,init)=>{
         recipient_email:'held@example.test',
       }] : []);
     case '/rest/v1/outreach_suppressions':
+    case '/rest/v1/outreach_reply_outcomes':
     case '/rest/v1/outreach_communications':return rows([]);
     default:throw Error('Unexpected fixture request');
   }

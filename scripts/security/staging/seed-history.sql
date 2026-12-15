@@ -107,6 +107,10 @@ update public.outreach_leads set send_claimed_at=now() where gmail_message_id='s
 update public.outreach_leads set send_error='private failure' where gmail_message_id='receipt-181';
 update public.outreach_leads set status='sending' where project_id='fiction-1500';
 update public.outreach_leads set status='failed' where project_id='fiction-1501';
+-- A partial reply may exist only on the lead or only on its child record.
+update public.outreach_leads set reply_message_id='private-reply' where gmail_message_id='receipt-182';
+update public.outreach_leads set reply_outcome='negative' where project_id='fiction-1502';
+update public.outreach_leads set status='replied',last_reply_at=sent_at where gmail_message_id='receipt-278';
 insert into public.outreach_communications(project_id,outreach_lead_id,direction,channel,status,occurred_at,body,created_by)
   select l.project_id,l.id,'inbound','email','received',now(),'private',null::uuid
   from generate_series(200,278) n join public.outreach_leads l on l.project_id='fiction-'||n
@@ -200,7 +204,8 @@ grant select(saved_by) on public.saved_projects to sf_mask_owner;
 grant select(created_by,updated_by,assigned_email) on public.project_tasks to sf_mask_owner;
 grant select(updated_by,assigned_to,assigned_email) on public.lead_tracking to sf_mask_owner;
 grant select(project_id,marker_email,source_data,detail_data,detail_error) on public.ccs_projects to sf_mask_owner;
-grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,send_claimed_at,send_error)
+grant select(id,project_id,recipient_email,status,sent_at,gmail_message_id,last_unsubscribe_at,send_claimed_at,send_error,
+  reply_message_id,reply_outcome,last_reply_at)
   on public.outreach_leads to sf_mask_owner;
 grant select(project_id,outreach_lead_id,channel,status,direction,occurred_at,sender_email,recipient_email)
   on public.outreach_communications to sf_mask_owner;

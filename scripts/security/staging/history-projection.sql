@@ -33,6 +33,15 @@ trim_chars as (
   select U&'\0009\000a\000b\000c\000d\0020\00a0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200a\2028\2029\202f\205f\3000\feff' as ws
 ), leads as materialized (
   select id,project_id,created_by,updated_by,approved_by,gen_random_uuid() as token,
+    -- A separate outcome row does not prove the reply time. Never export
+    -- the category, timestamp, message key or evidence text.
+    (case when status='replied' then
+      last_reply_at is null or not isfinite(last_reply_at) or last_reply_at>now()
+        or sent_at is null or last_reply_at<sent_at
+        or nullif(btrim(gmail_message_id,ws),'') is null
+      else reply_message_id is not null or reply_outcome is not null or last_reply_at is not null
+        or exists(select from public.outreach_reply_outcomes o where o.outreach_lead_id=l.id)
+      end) as reply_review,
     nullif(lower(btrim(recipient_email,ws)),'') as recipient,
     last_unsubscribe_at is not null as unsubscribed, status='suppressed' as suppressed,
     (sent_at is not null and isfinite(sent_at) and sent_at<=now()
@@ -43,7 +52,7 @@ trim_chars as (
     -- is not evidence that a later attempt finished or is safe to retry.
     (send_claimed_at is not null or send_error is not null or
       status in ('sending','failed','reconciliation_required')) as dispatch_review
-  from public.outreach_leads cross join trim_chars
+  from public.outreach_leads l cross join trim_chars
 ), blocked as (
   select lower(btrim(email,ws)) as recipient from public.outreach_suppressions cross join trim_chars
   union select recipient from leads where (unsubscribed or suppressed) and recipient is not null
@@ -149,7 +158,8 @@ evidence(kind,project_id,token,lead_id,flags) as (
     'ownership',ownership,'buyerHistory',buyer_history) from projects
   union all
   select 'lead',l.project_id,l.token,null,jsonb_build_object('paired',paired,
-    'dispatchReview',dispatch_review,'incomplete',(signal or dispatch_review) and not paired,
+    'dispatchReview',dispatch_review,'replyReview',reply_review,
+    'incomplete',(signal or dispatch_review or reply_review) and not paired,
     'recipientHold',suppressed or unsubscribed or b.recipient is not null,'missingCreator',l.created_by is null)
   from leads l left join blocked b using(recipient)
   union all

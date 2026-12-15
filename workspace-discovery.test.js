@@ -300,7 +300,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const request=globalThis.fetch;
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
-  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam;
+  let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam, conflict;
   let changeReview=false, reviewed=cutoff;
   const reviewWrites=[];
   let missingDate=false, empty=false;
@@ -376,11 +376,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         {project_id:'site44',stage:'new',next_action_at:'2026-07-03T22:59:59Z'},
         {project_id:'site45',stage:'new',next_action_at:'2026-07-01T11:00:00Z'},
       ] : []);
+      case '/rest/v1/outreach_reply_outcomes':
+        assert.equal(q.get('select'),'tenant_id,id,project_id,outreach_lead_id');
+        return rows(conflict==='outcome' && unresolvedTeam===tenant_id
+          ? [{id:'reply',project_id:'inactive',outreach_lead_id:'older'}]:[]);
       case '/rest/v1/outreach_leads':
         if(q.has('or')){
-          assert.equal(q.get('or'),'(send_claimed_at.not.is.null,send_error.not.is.null)');
+          const flag=q.get('or')==='(reply_message_id.not.is.null,reply_outcome.not.is.null)'?'reply':'dispatch';
+          if(flag==='dispatch')assert.equal(q.get('or'),'(send_claimed_at.not.is.null,send_error.not.is.null)');
           assert.equal(q.get('select'),'tenant_id,id');
-          return rows(unresolvedTeam===tenant_id?[{id:'older'}]:[]);
+          return rows(conflict===flag && unresolvedTeam===tenant_id?[{id:'older'}]:[]);
         }
         if(unresolvedTeam)return rows([{
           id:'older',project_id:'inactive',recipient_email:'Buyer@example.test',status:'sent',
@@ -797,7 +802,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
     heldTeam=undefined;
-    for (unresolvedTeam of [id,teams[1-i]]) {
+    for (conflict of ['dispatch','reply','outcome']) for (unresolvedTeam of [id,teams[1-i]]) {
       const args={new_since:'review',contact:'new_uncontacted'};
       const expected=unresolvedTeam===id?[]:[team+(i?1:2)];
       assert.deepEqual((await api(args)).projects.map(p=>p.Name),expected);

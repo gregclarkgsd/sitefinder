@@ -121,7 +121,9 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
           or (old.status='replied' and (old.last_reply_at is null or not isfinite(old.last_reply_at)
             or old.last_reply_at<old.sent_at or old.last_reply_at>=now()-interval '24 hours'))
           or (old.status<>'replied' and (old.last_reply_at is not null
-            or old.reply_message_id is not null or old.reply_outcome is not null))))
+            or old.reply_message_id is not null or old.reply_outcome is not null
+            or exists(select from public.outreach_reply_outcomes o
+              where o.tenant_id=t and o.outreach_lead_id=old.id)))))
       -- Do not age an outstanding enquiry on a different job out like a send.
       and not exists(select from public.outreach_communications c where c.tenant_id=t
         and c.project_id is distinct from l.project_id and c.channel='email' and c.direction='outbound'

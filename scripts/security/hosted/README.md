@@ -132,6 +132,15 @@ true then false in one transaction ending in ROLLBACK. Then:
 
 ## Shared buyer history · two fictional contractors
 
+For the local reply variant run `node scripts/security/hosted/local-expiry.mjs --reply-evidence`
+with the browser prerequisites below. Only the disposable stack adds the
+reply fields and child table. All four old sends have receipts. A partial
+reply on Alder's lead and a linked outcome alone for Birch must hold the
+same jobs as below, without carrying the hold into the other workspace.
+Check both admins and both viewer selections via the SDK, API and browser.
+Expect two projects, no leads, sessions or active workers after cleanup.
+Do not install this overlay on a hosted database.
+
 For the isolated agent path only (Node 22 and the offline Docker images
 listed below), run `node scripts/security/hosted/local-expiry.mjs --shared-buyers-agent`.
 The SDK client initialises a Streamable HTTP connection and verifies the

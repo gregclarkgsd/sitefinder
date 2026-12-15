@@ -65,18 +65,37 @@ export async function attachProjectHistory({ db, id }, projects, { syntheticOver
     rows("outreach_suppressions", "id,email"),
   ]);
   if (leads.length) {
-    // Keep provider errors and claim timestamps out of the register read.
-    // The original synthetic staging overlay has neither column.
+    // Only read the presence of provider evidence, never its contents.
+    // The original synthetic staging overlay lacks these columns and table.
     const byId = new Map(leads.map(lead => [lead.id, lead]));
-    try {
-      const held = await rows("outreach_leads", "id", "id",
-        "send_claimed_at.not.is.null,send_error.not.is.null");
-      for (const { id: leadId } of held) {
-        if (!byId.has(leadId)) throw Error("Dispatch history changed");
-        byId.get(leadId).dispatchReview = true;
+    async function flags(predicate) {
+      try {
+        return await rows("outreach_leads", "id", "id", predicate);
+      } catch (error) {
+        if (syntheticOverlay && error?.code === "42703") return [];
+        throw error;
       }
-    } catch (error) {
-      if (!syntheticOverlay || error?.code !== "42703") throw error;
+    }
+    const [claims, replies, outcomes] = await Promise.all([
+      flags("send_claimed_at.not.is.null,send_error.not.is.null"),
+      flags("reply_message_id.not.is.null,reply_outcome.not.is.null"),
+      rows("outreach_reply_outcomes", "id,project_id,outreach_lead_id").catch(error => {
+        if (syntheticOverlay && ["PGRST205", "42P01"].includes(error?.code)) return [];
+        throw error;
+      }),
+    ]);
+    for (const row of claims) {
+      if (!byId.has(row.id)) throw Error("Dispatch history changed");
+      byId.get(row.id).dispatchReview = true;
+    }
+    for (const row of replies) {
+      if (!byId.has(row.id)) throw Error("Reply history changed");
+      byId.get(row.id).replyEvidence = true;
+    }
+    for (const row of outcomes) {
+      const lead = byId.get(row.outreach_lead_id);
+      if (!lead || lead.project_id !== row.project_id) throw Error("Reply history changed");
+      lead.replyEvidence = true;
     }
   }
   const stages = index(tracking);

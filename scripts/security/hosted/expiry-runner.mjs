@@ -31,14 +31,14 @@ try {
   const client=(accessToken,realtime)=>createClient('http://127.0.0.1:57981',key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},accessToken,realtime
   });
-  if(process.argv[2]==='--shared-buyers'){
+  if(['--shared-buyers','--reply-evidence'].includes(process.argv[2])){
     const version=process.argv[3];
     const routes=version==='previous'||version==='restored' ? await import('../../../previous/scripts/security/hosted/local-api.mjs')
       : version==='candidate' ? await import('../../../candidate/scripts/security/hosted/local-api.mjs') : null;
     if(version && !routes)throw Error('Unknown rollback slot');
     api=await (routes?.startExpiryApi??startExpiryApi)(key,true);
     const {localBuyers}=await import('./shared-buyers.mjs');
-    await localBuyers({base:api.base,client,accounts,version});
+    await localBuyers({base:api.base,client,accounts,version,replyEvidence:process.argv[2]==='--reply-evidence'});
   }else if(process.argv[2]==='--workspace'){
     api=await startExpiryApi(key,true);
     for await(const line of lines){

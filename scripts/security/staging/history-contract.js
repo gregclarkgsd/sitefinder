@@ -54,7 +54,7 @@ function reconcile(rows) {
       --counts[row.kind] >= 0, 'unexpected kind or count');
     check(uuid(row.token) && !byToken.has(row.token), 'invalid or repeated token');
     check(row.missingParent === false, 'orphaned reference');
-    const fields = {project:'buyerHistory,markerHold,ownership,raw', lead:'dispatchReview,incomplete,missingCreator,paired,recipientHold',
+    const fields = {project:'buyerHistory,markerHold,ownership,raw', lead:'dispatchReview,incomplete,missingCreator,paired,recipientHold,replyReview',
       communication:'activity,missingCreator,partyHold', suppression:'missingCreator', link:'entity'};
     check(row.flags && !Array.isArray(row.flags) && typeof row.flags === 'object' &&
       Object.keys(row.flags).sort().join() === (fields[row.kind] ?? ''), 'unexpected flag');
@@ -106,6 +106,11 @@ function verifyFixture(rows) {
   }
   const sent = new Set(leads.filter(l => l.flags.paired).map(l => l.project));
   const attempts = leads.filter(l => l.flags.dispatchReview);
+  const replyChecks = leads.filter(l => l.flags.replyReview);
+  const linkedReplies = new Set(of('reply').map(r => r.lead));
+  check(replyChecks.length === 81 && replyChecks.filter(l => linkedReplies.has(l.token)).length === 79 &&
+    replyChecks.filter(l => l.flags.paired).length === 80 && replyChecks.filter(l => l.flags.incomplete).length === 1 &&
+    replyChecks.every(l => !l.flags.dispatchReview && !l.flags.recipientHold), 'unresolved reply evidence lost');
   check(attempts.length === 5 && attempts.filter(l => l.flags.paired).length === 3 &&
     attempts.filter(l => l.flags.incomplete).length === 2 &&
     attempts.every(l => !l.flags.recipientHold), 'unresolved dispatch evidence lost');
@@ -128,7 +133,7 @@ function verifyFixture(rows) {
   const missing = new Set(leads.filter(l => l.flags.missingCreator && l.flags.paired).map(l => l.project));
   check(mixed.length === 10 && mixed.every(l => missing.has(l.project)), 'mixed authors on paired sends');
   const uncertain = leads.filter(l => l.flags.incomplete);
-  check(uncertain.length === 6 && new Set(uncertain.map(l => l.project)).size === 5 &&
+  check(uncertain.length === 7 && new Set(uncertain.map(l => l.project)).size === 6 &&
     uncertain.every(l => !sent.has(l.project)), 'blank, future or split evidence');
   const linked = of('link').filter(r => r.project !== null);
   const enriched = new Set(of('enrichment').map(r => r.project));
@@ -162,6 +167,7 @@ function verifyFixture(rows) {
 
 const swaps = {
   dispatch:['lead','dispatchReview',true,false],
+  reply:['lead','replyReview',true,false],
   buyer:['project','buyerHistory',true,false],
   decisions:['project','ownership','consistent','conflict'],
   suppression:['communication','partyHold',true,false],
@@ -187,7 +193,7 @@ function review({rows,digest}, mode) {
   }
   const lines = input.map(({kind,token,project,lead,flags:f}) =>
     [kind,token,project,lead,f.raw,f.markerHold,f.buyerHistory,f.paired,f.incomplete,f.recipientHold,f.activity,f.partyHold,
-      f.ownership,f.missingCreator,f.dispatchReview,f.entity].join(','));
+      f.ownership,f.missingCreator,f.dispatchReview,f.replyReview,f.entity].join(','));
   const result = spawnSync('psql', [
     '-XqAt','-v','ON_ERROR_STOP=1','-U','sf_history_review','-d','sf_restore',
     '-v','decision_digest='+digest,

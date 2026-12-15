@@ -541,9 +541,17 @@ function unresolvedDispatch(lead) {
     || ['sending','reconciliation_required','failed'].includes(lead.status);
 }
 
+// A reference or classification can arrive before the lead is reconciled.
+// It cannot prove when a reply occurred, or be ignored as an old send.
+function unresolvedReply(lead) {
+  return lead.status !== 'replied' && (lead.replyEvidence === true ||
+    lead.reply_message_id != null || lead.reply_outcome != null);
+}
+
 export function followUpForReview(lead, now) {
   const due = contactTime(lead.next_follow_up_at);
-  return !unresolvedDispatch(lead) && ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
+  return !unresolvedDispatch(lead) && !unresolvedReply(lead)
+    && ['sent','followup_due'].includes(lead.status) && pairedSend(lead, now)
     && lead.follow_up_enabled === true && [0,1].includes(lead.follow_up_step)
     && present(lead.gmail_thread_id) && due > Date.parse(lead.sent_at)
     && (lead.status !== 'followup_due' || due <= now)
@@ -551,7 +559,7 @@ export function followUpForReview(lead, now) {
 }
 
 export function needsHistoryReview(lead, now) {
-  if (unresolvedDispatch(lead)) return true;
+  if (unresolvedDispatch(lead) || unresolvedReply(lead)) return true;
   if (['sent','followup_due'].includes(lead.status)) {
     return !pairedSend(lead, now) || lead.last_reply_at != null || lead.last_bounce_at != null ||
       lead.last_unsubscribe_at != null ||

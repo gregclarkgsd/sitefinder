@@ -15,7 +15,7 @@ create table history_hold.shape (
   activity text check(activity in ('call','reply','outbound','unknown')),
   party_hold boolean,
   ownership text check(ownership in ('consistent','conflict','missing','inactive','disputed','restricted','unreviewed')),
-  missing_creator boolean, dispatch_review boolean,
+  missing_creator boolean, dispatch_review boolean, reply_review boolean,
   entity text check(entity in ('company','person','project','deal')),
   check ((kind='link')=(entity is not null)),
   check ((kind in ('lead','communication','suppression'))=(missing_creator is not null)),
@@ -23,6 +23,7 @@ create table history_hold.shape (
   check ((kind='project')=(buyer_history is not null)),
   check ((kind='project')=(raw is not null) and (kind='project')=(marker_hold is not null)),
   check ((kind='lead')=(dispatch_review is not null)
+    and (kind='lead')=(reply_review is not null)
     and (kind='lead')=(paired is not null) and (kind='lead')=(incomplete is not null)
     and (kind='lead')=(recipient_hold is not null)),
   check ((kind='communication')=(activity is not null) and (kind='communication')=(party_hold is not null))

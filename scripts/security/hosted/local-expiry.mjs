@@ -17,9 +17,10 @@ const realtime=concurrent||process.argv[2]==='--realtime';
 const browser=process.argv[2]==='--browser';
 const rollback=process.argv[2]==='--rollback-agent';
 const agentOnly=rollback||process.argv[2]==='--shared-buyers-agent';
-const buyers=agentOnly||process.argv[2]==='--shared-buyers';
+const replyEvidence=process.argv[2]==='--reply-evidence';
+const buyers=agentOnly||replyEvidence||process.argv[2]==='--shared-buyers';
 const workspaceApp=buyers||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --workspace, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -184,6 +185,28 @@ try {
   if(buyers){
     phase='install shared buyers';
     sql(fixture('shared-buyers.sql'));
+    if(replyEvidence){
+      // Local disposable cluster only. All four sends now have a receipt.
+      // Hold Alder via the parent and Birch via the child alone.
+      phase='install partial reply evidence';
+      sql(`alter table public.outreach_leads add column reply_message_id text, add column reply_outcome text,
+          add column send_claimed_at timestamptz, add column send_error text;
+        create table public.outreach_reply_outcomes(
+          id uuid primary key default gen_random_uuid(), tenant_id uuid not null,
+          project_id text not null, outreach_lead_id uuid not null,
+          foreign key(tenant_id,project_id,outreach_lead_id) references public.outreach_leads(tenant_id,project_id,id));
+        alter table public.outreach_reply_outcomes enable row level security;
+        revoke all on public.outreach_reply_outcomes from public,anon,authenticated,service_role;
+        grant select on public.outreach_reply_outcomes to authenticated;
+        create policy member_reply on public.outreach_reply_outcomes for select to authenticated
+          using(sitefinder_authz.session_current() and sitefinder_authz.is_tenant_member(tenant_id));
+        update public.outreach_leads l set gmail_message_id='joint-buyer-v1-held',
+          reply_message_id=case when t.slug='alder-test' then 'joint-buyer-v1-private' end
+          from public.tenants t where t.id=l.tenant_id and l.gmail_message_id is null;
+        insert into public.outreach_reply_outcomes(tenant_id,project_id,outreach_lead_id)
+          select tenant_id,project_id,id from public.outreach_leads
+          where gmail_message_id='joint-buyer-v1-held' and reply_message_id is null;`);
+    }
   }else sql(fixture('bind.sql'));
   phase='PostgREST';
   start(id+'-rest',registry+'postgrest:v14.15',{
@@ -237,7 +260,8 @@ try {
         '--shared-buyers',version],JSON.stringify(accounts.slice(0,3))));
     }else if(buyers){
       phase='shared buyer API and MCP';
-      console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
+      console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
+        replyEvidence?'--reply-evidence':'--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
     }
     if(!agentOnly){
       phase='signed-in workspace';
@@ -255,6 +279,11 @@ try {
   phase='close workers';
   if(buyers){
     phase='restore shared buyer baseline';
+    if(replyEvidence){
+      if(sql(`delete from public.outreach_reply_outcomes returning project_id;
+        update public.outreach_leads set gmail_message_id=null,reply_message_id=null
+        where gmail_message_id='joint-buyer-v1-held' returning project_id;`)!=='45\n45\n45')throw Error();
+    }
     sql(fixture('shared-buyers.sql').replace('install constant boolean := true;', 'install constant boolean := false;'));
     if(sql('select count(*) from public.ccs_projects; select count(*) from public.outreach_leads;')!=='2\n0')throw Error();
     console.log('PASS restored two original projects and zero email rows');
