@@ -3,7 +3,7 @@ import { ChevronLeft, Plus, Scale, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { displayDate } from "./projects";
-import { tenderComparison } from "../../src/tenderReview.js";
+import { tenderComparison, timingSources, type compareTenders } from "../../src/tenderReview.js";
 import { contractorNameKey } from "../../src/projectInbox.js";
 
 const stages = { pricing:"Pricing", submitted:"Submitted", received:"Receipt confirmed" };
@@ -12,12 +12,100 @@ const outcomes = {
   confirmed_won:"Documented win", confirmed_lost:"Documented loss",
 };
 const field = "field w-full min-w-0 h-9";
+const noDates = {
+  deadline:"", precision:"", buyingFrom:"", buyingThrough:"", buyingBasis:"", startQuarter:"", startBasis:"",
+};
 const blank = (trade:string) => ({
+  ...noDates,
   bidder:"", trade, reference:"", status:"", outcome:"unknown", day:"",
   round:"", submitted_day:"", receipt_day:"", replaces:"",
 });
 type Row = ReturnType<typeof blank>;
 type Props = { today:string; listedAward?:string; trade?:string };
+
+const returnLabels:Record<string,string> = {
+  passed:"Date passed. Check submission or extension with estimating.",
+  today:"Due today. Check the return time with estimating.",
+  upcoming:"Upcoming", check_submission:"Confirm the submission date.",
+  check_extension:"Submitted after the recorded date. Check for an extension.",
+  submitted:"Submitted by the recorded date",
+};
+const decisionLabels:Record<string,string> = {
+  current:"In the expected window",upcoming:"Expected later",passed:"Window passed. Check the outcome internally.",
+};
+const showDate=(v:string)=>v.includes("-Q") ? v.slice(5)+" "+v.slice(0,4) : displayDate(v);
+
+function TimingReview({row}: {row:ReturnType<typeof compareTenders>["rows"][number]}) {
+  const {timing,return_by,buying,trade_start}=row;
+  if (!timing) return null;
+  const compare=timing.return_after_buying || timing.buying_after_start || timing.return_after_start;
+  const active=!timing.historical && !row.check_outcome && row.outcome==="unknown" && row.revision_state!=="compare";
+  return (
+    <div className="my-2 rounded-md bg-muted p-2 space-y-1" aria-label="Tender timing">
+      {timing.historical && <strong>Earlier dates · history only</strong>}
+      <p>Return by · {return_by ? displayDate(return_by) : "Unknown"}
+        {active && return_by && <> · {returnLabels[timing.return_state]}</>}</p>
+      <p>Buying decision · {buying ? <>{showDate(buying.from)}{buying.through && " to "+displayDate(buying.through)}
+        {" · "}{timingSources[buying.basis]}</> : "Unknown"}</p>
+      <p>Trade start · {trade_start ? showDate(trade_start.quarter)+" · "+timingSources[trade_start.basis] : "Unknown"}</p>
+      {timing.return_after_buying && <p className="amber">Return deadline falls after the buying window.</p>}
+      {timing.buying_after_start && <p className="amber">Buying decision falls after the trade start quarter.</p>}
+      {timing.return_after_start && <p className="amber">Return deadline falls after the trade start quarter.</p>}
+      {active && (compare
+        ? <p className="amber">Reconcile the dates with estimating before relying on this programme.</p>
+        : buying && <p>{decisionLabels[timing.buying_state]}</p>)}
+    </div>
+  );
+}
+
+function TimingFields({row:r, change}: {row:Row; change:(patch:Partial<Row>)=>void}) {
+  function source(start:boolean) {
+    return <select className={field} aria-label={start?"Trade start source":"Buying source"}
+      value={start?r.startBasis:r.buyingBasis}
+      onChange={e=>change(start?{startBasis:e.target.value}:{buyingBasis:e.target.value})}>
+      <option value="">Choose source</option>
+      {Object.entries(timingSources).map(([key,title])=> (start || key!=="programme") &&
+        <option key={key} value={key}>{title}</option>)}
+    </select>;
+  }
+  return (
+    <details className="space-y-2">
+      <summary className="cursor-pointer font-medium">Return deadline and buying window</summary>
+      <p className="muted">Use this bidder’s records as of the date checked. Leave unknowns blank. Keep site finish and callbacks separate.</p>
+      <div className="grid gap-2 min-w-0 sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1">Documented return date
+          <Input type="date" value={r.deadline} onChange={e=>change({deadline:e.target.value})}/>
+        </label>
+        <label className="grid min-w-0 gap-1">Buying window
+          <select className={field} value={r.precision} onChange={e=>change({
+            precision:e.target.value,buyingFrom:"",buyingThrough:"",buyingBasis:"",
+          })}>
+            <option value="">Unknown</option>
+            <option value="day">One day</option>
+            <option value="range">Date range</option>
+            <option value="quarter">Quarter</option>
+          </select>
+        </label>
+        {r.precision && <>
+          <label className="grid min-w-0 gap-1">
+            {r.precision==="quarter"?"Buying quarter":r.precision==="range"?"Buying from":"Decision date"}
+            <Input type={r.precision==="quarter"?"text":"date"} autoComplete="off" placeholder="2027-Q1"
+              value={r.buyingFrom} onChange={e=>change({buyingFrom:e.target.value.toUpperCase()})}/>
+          </label>
+          {r.precision==="range" && <label className="grid min-w-0 gap-1">Buying through
+            <Input type="date" min={r.buyingFrom} value={r.buyingThrough} onChange={e=>change({buyingThrough:e.target.value})}/>
+          </label>}
+          <label className="grid min-w-0 gap-1">Buying source{source(false)}</label>
+        </>}
+        <label className="grid min-w-0 gap-1">Trade start quarter
+          <Input autoComplete="off" placeholder="2027-Q2" value={r.startQuarter}
+            onChange={e=>change({startQuarter:e.target.value.toUpperCase(),...(!e.target.value && {startBasis:""})})}/>
+        </label>
+        {r.startQuarter && <label className="grid min-w-0 gap-1">Trade start source{source(true)}</label>}
+      </div>
+    </details>
+  );
+}
 
 function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>void}) {
   const [rows, setRows] = useState([blank(trade)]);
@@ -28,9 +116,14 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
   const [attempted, setAttempted] = useState(false);
   const {issue,review} = tenderComparison({
     listedAward:listedAward ?? null, today, award:source ? {company,source,day} : null,
-    rows:rows.map(({round,submitted_day,receipt_day,replaces,...row})=>({
+    rows:rows.map(({round,submitted_day,receipt_day,replaces,deadline,precision,buyingFrom,buyingThrough,
+      buyingBasis,startQuarter,startBasis,...row})=>({
       ...row,...(round && {round}),...(submitted_day && {submitted_day}),
       ...(receipt_day && {receipt_day}),...(replaces && {replaces}),
+      ...(deadline && {return_by:deadline}),
+      ...(precision && {buying:{basis:buyingBasis,from:precision==="quarter" && !buyingFrom.includes("-Q") ? "" : buyingFrom,
+        ...(precision==="range" && {through:buyingThrough})}}),
+      ...(startQuarter && {trade_start:{quarter:startQuarter,basis:startBasis}}),
     })),
   });
   const sameInvitation = (a:Row,b:Row) => (["bidder","trade","round"] as const).every(k=>
@@ -43,6 +136,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
     setRows(rows.map((r,j)=>{
       if (i!==j) return binding || patch.status==="pricing" ? unlink(r,rows[i]) : r;
       const changed={...r,...patch};
+      if (binding) Object.assign(changed,noDates);
       if (binding || changed.status==="pricing") changed.replaces="";
       if (changed.status==="pricing") changed.submitted_day="";
       if (changed.status!=="received") changed.receipt_day="";
@@ -74,6 +168,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
             <article key={i} className="border-t pt-2 space-y-1 break-words">
               <b>{r.bidder} · {r.trade}</b>
               {r.round && <p>Invitation · {r.round}</p>}
+            <TimingReview row={r}/>
               <p>{r.reference} · {stages[r.status]} · Checked {displayDate(r.day)}</p>
               {r.status!=="pricing" && <p>Submitted · {r.submitted_day ? displayDate(r.submitted_day) : "Date unknown"}
                 {r.status==="received" && <> · Receipt · {r.receipt_day ? displayDate(r.receipt_day) : "Date unknown"}</>}</p>}
@@ -169,6 +264,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
                   </>}
                 </div>
               </details>
+              <TimingFields row={r} change={patch=>update(i,patch)}/>
             </fieldset>
           ))}
           <p className="muted">Only use a documented outcome for a decision on our package. A main award or a receipt alone leaves it unknown.</p>

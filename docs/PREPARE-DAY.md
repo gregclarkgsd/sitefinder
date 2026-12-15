@@ -693,6 +693,40 @@ version reached the buyer. Do not chase a superseded issue. A reference
 loop, two successors for the same issue or an out-of-scope link withholds
 the comparison. None of these fields changes the package outcome.
 
+#### Return deadline and buying evidence
+
+Each authorised tender row can include the following independent fields.
+The existing `day` records when this issue and its evidence were checked.
+The dates below can refer to future events. Omit unknown fields.
+
+```js
+const programme = {
+  return_by: "2026-12-03",
+  buying: { from: "2027-01-05", through: "2027-01-22", basis: "buyer_report" },
+  trade_start: { quarter: "2027-Q2", basis: "programme" },
+};
+```
+
+- Use `return_by` for a documented date by which the quotation is due.
+  Check the time of day and any extension in the original invitation.
+- For buying, supply a calendar day, an inclusive pair of calendar days,
+  or a single quarter such as `2027-Q1` under `from`. A quarter stays a
+  quarter. A second date requires the first value to be a day.
+- Use `tender_document`, `buyer_written`, `buyer_report` or `team_estimate`
+  for the basis of each forecast. A trade start can also cite `programme`.
+  A site completion date cannot supply either forecast.
+- The private result includes `timing` only for rows with timing evidence.
+  `return_state` separates an open pricing deadline from a submission.
+  A submission after the documented date requires an extension check.
+  A receipt alone cannot establish the submission date.
+  `buying_state` uses the current London day or quarter. Treat
+  `return_after_buying`, `return_after_start` and `buying_after_start`
+  as reasons to reconcile the records. Only disjoint dates trigger these
+  warnings. Overlapping quarters leave the precise order unverified.
+- A superseded issue has `timing.historical` set. Keep those dates for
+  context only. Do not carry its buying assumptions into a replacement,
+  another invitation, the shared morning briefing or a callback.
+
 Only the local presenter sees the comparison. Keep the original order
 for matching the reviewed rows and clear the presentation on expiry,
 revocation or selection change. Return true synchronously on success.

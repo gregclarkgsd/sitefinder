@@ -1,10 +1,26 @@
 // One private comparison at a time. No prices, contacts, permissions,
 // project writes or automatic stage decisions belong in these records.
 import { z } from 'zod/v4-mini';
-import { contractorNameKey, siteDate } from './projectInbox.js';
+import { contractorNameKey, siteDate, siteQuarterPattern } from './projectInbox.js';
 
 const label=z.string().check(z.trim(),z.maxLength(160),z.regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &'’()/.+,–_-]*$/u));
 const day=z.string().check(z.refine(value=>siteDate(value)!==null));
+const quarter=z.string().check(z.regex(siteQuarterPattern));
+export const timingSources={
+  tender_document:'Tender document',buyer_written:'Buyer in writing',
+  buyer_report:'Buyer report · verify',team_estimate:'Team estimate',programme:'Trade programme',
+};
+// Keep the board's precision. Never use a site finish or a callback as input.
+export const tenderDates={
+  return_by:z.optional(day),
+  buying:z.optional(z.strictObject({
+    from:z.union([day,quarter]),through:z.optional(day),
+    basis:z.enum(['tender_document','buyer_written','buyer_report','team_estimate']),
+  }).check(z.refine(w=>!w.through || (!!siteDate(w.from) && w.through>=w.from)))),
+  trade_start:z.optional(z.strictObject({
+    quarter,basis:z.enum(['programme','tender_document','buyer_written','buyer_report','team_estimate']),
+  })),
+};
 const evidence=z.strictObject({
   listedAward:z.nullable(z.string().check(z.trim(),z.minLength(1))),
   award:z.nullable(z.strictObject({company:label,source:z.enum(['client_notice','report']),day})),
@@ -12,6 +28,7 @@ const evidence=z.strictObject({
   rows:z.array(z.strictObject({
     bidder:label,trade:label,reference:label,
     round:z.optional(label),replaces:z.optional(label),
+    ...tenderDates,
     submitted_day:z.optional(day),receipt_day:z.optional(day),
     status:z.enum(['pricing','submitted','received']), day,
     outcome:z.enum(['unknown','reported','disputed','confirmed_won','confirmed_lost']),
@@ -19,6 +36,29 @@ const evidence=z.strictObject({
 });
 const issue=(message)=>({issue:message,review:null});
 const name=contractorNameKey;
+
+const quarterOf=value=>siteQuarterPattern.test(value) ? value :
+  value.slice(0,4)+'-Q'+Math.ceil(Number(value.slice(5,7))/3);
+
+function tenderTiming(row,today,revision) {
+  const {return_by:due,buying,trade_start:start,submitted_day:sent}=row;
+  if (!due && !buying && !start) return undefined;
+  // Compare using only the coarsest available precision. A programme
+  // quarter cannot establish the first day of work or a precise deadline.
+  const precision=value=>buying && siteQuarterPattern.test(buying.from) ? quarterOf(value) : value;
+  const end=buying?.through ?? buying?.from;
+  const return_state=!due?'unknown':row.status==='pricing'
+    ? due<today?'passed':due===today?'today':'upcoming'
+    : !sent?'check_submission':sent>due?'check_extension':'submitted';
+  return {
+    historical:revision.revision_state==='superseded',
+    return_state,
+    buying_state:!buying?'unknown':precision(today)<buying.from?'upcoming':precision(today)>end?'passed':'current',
+    return_after_buying:Boolean(due && buying && precision(due)>end),
+    buying_after_start:Boolean(buying && start && quarterOf(buying.from)>start.quarter),
+    return_after_start:Boolean(due && start && quarterOf(due)>start.quarter),
+  };
+}
 
 // Only a documented replacement in the same invitation can retire an
 // issue. Never sort by reference, receipt, check date or input order.
@@ -95,6 +135,9 @@ export function tenderComparison(input, scopes=undefined) {
     if (section==='award') return issue('Enter the company named and the date of the main contract evidence.');
     if (section==='rows' && typeof index==='number') {
       const instruction=field==='day'?'enter the date you checked the record.'
+        : field==='return_by'?'check the return deadline.'
+        : field==='buying'?'check the buying dates or quarter and select the source. The end cannot precede the start.'
+        : field==='trade_start'?'enter the trade start as YYYY-Q1 to YYYY-Q4 and select its source.'
         : ['submitted_day','receipt_day'].includes(field)?'check the submission and receipt dates.'
         : field==='status'?'choose the quote status.'
         : 'check the bidder, trade and revision. Use short labels without contact details.';
@@ -133,7 +176,9 @@ export function tenderComparison(input, scopes=undefined) {
     main,listedAward,award,award_name,
     rows:rows.map((row,index)=>{
       const known=outcomes.get(keys[index]);
-      return {...row,...revisions.states[index],
+      const revision=revisions.states[index];
+      const timing=tenderTiming(row,today,revision);
+      return {...row,...revision,...(timing && {timing}),
         comparison:!award_name?'unresolved':name(row.bidder)===name(award_name)?'same':'different',
         check_outcome:known.size>1 || known.has('disputed') || row.outcome==='reported'};
     }),

@@ -9,7 +9,7 @@ import { morningSections, validOrder, sourceCoverage } from '../src/morning.js';
 import { correspondence, crmHandles, crmRecords, invitation } from '../src/correspondence.js';
 import { callFields, reviewCallCard, submission } from '../src/callCard.js';
 import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
-import { compareTenders } from '../src/tenderReview.js';
+import { compareTenders, tenderDates } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview } from '../src/commitmentReview.js';
@@ -130,6 +130,7 @@ function presentTenders(scope, card, boardId, read, present, active) {
   const notice = z.strictObject({...grant,company:key,source:z.enum(['client_notice','report']),day})
     .transform(({company,source,day})=>({company,source,day}));
   const bid = z.strictObject({...grant,bidder_id:key,package_id:key,invitation_id:key,
+    ...tenderDates,
     bidder:key,trade:key,reference:key,day,
     submitted_day:day.optional(),receipt_day:day.optional(),replaces:key.optional(),
     status:z.enum(['pricing','submitted','received']),
@@ -143,8 +144,10 @@ function presentTenders(scope, card, boardId, read, present, active) {
     if (!observed(board.checked_at) || !fresh() || board.award?.day > capturedDay ||
         board.rows.some(row=>row.day > capturedDay)) return false;
     const scopes = board.rows.map(r=>JSON.stringify([r.bidder_id,r.package_id,r.invitation_id]));
-    const rows = board.rows.map(({bidder,trade,reference,day,status,outcome,submitted_day,receipt_day,replaces})=>
+    const rows = board.rows.map(({bidder,trade,reference,day,status,outcome,submitted_day,receipt_day,replaces,
+      return_by,buying,trade_start})=>
       ({bidder,trade,reference,day,status,outcome,...(submitted_day && {submitted_day}),
+        ...(return_by && {return_by}),...(buying && {buying}),...(trade_start && {trade_start}),
         ...(receipt_day && {receipt_day}),...(replaces && {replaces})}));
     const comparison = compareTenders({
       listedAward:card.project.awarded_to ?? null, award:board.award,

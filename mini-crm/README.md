@@ -272,6 +272,21 @@ is recorded by this filter. After building the offline demo, run
 `node scripts/security/hosted/finish-preview.mjs` from the repository root
 with the hosted test browser prerequisites.
 
+In a project drawer, choose **Compare tenders** and expand **Return
+deadline and buying window** for each bidder or revision. Use the
+documented quote deadline, the expected purchase decision and the trade
+start programme independently. Select a day, range or quarter for buying
+and give the source of each forecast. A report or team estimate stays
+labelled. Unknown fields can stay blank.
+
+Choose **Check awards** to see timing conflicts alongside the main award
+and private package outcome. Check a possible deadline extension with
+estimating. A passed window leaves the outcome open. Changing the bidder,
+trade, invitation or revision clears that entry’s timing fields. Closing
+the comparison clears the entries. This private check creates no reminder
+and cannot change a promised callback or shared register. See the
+[agent workflow](../docs/PREPARE-DAY.md#return-deadline-and-buying-evidence).
+
 **Quotes to review** lists jobs marked `quoting` and recorded package
 quotes (Pricing or Returned) without a won/lost team decision. Only the
 quoting stage supplies a review date. A general sales task, email date,

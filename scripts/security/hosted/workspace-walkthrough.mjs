@@ -976,6 +976,15 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await replacement.getByLabel('Invitation reference').fill('ITT Local');
             await replacement.getByLabel('Submitted on').fill('2026-01-01');
             await replacement.getByLabel('Replaces quote').selectOption('Q12 R1');
+            mark('return and buying dates '+i+':'+t);
+            await replacement.getByText('Return deadline and buying window').click();
+            await replacement.getByLabel('Documented return date').fill('2025-12-31');
+            await replacement.getByRole('combobox',{name:'Buying window',exact:true}).selectOption('quarter');
+            await replacement.getByLabel('Buying quarter').fill('2027-Q2');
+            await replacement.getByRole('combobox',{name:'Buying source',exact:true}).selectOption('team_estimate');
+            await replacement.getByLabel('Trade start quarter',{exact:true}).fill('2027-Q1');
+            await replacement.getByRole('combobox',{name:'Trade start source',exact:true}).selectOption('programme');
+            mark('replacement programme review '+i+':'+t);
             await button('Check awards').click();
             await comparison.getByText('Award checks',{exact:true}).waitFor();
             assert.match(await comparison.innerText(),t?/Different award name/:/Main award unconfirmed/);
@@ -983,6 +992,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             const issues=comparison.getByRole('article');
             assert.match(await issues.nth(0).innerText(),/Superseded by Q12 R2.*Receipt came after replacement/s);
             assert.match(await issues.nth(1).innerText(),/Replaces Q12 R1/);
+            assert.doesNotMatch(await issues.first().innerText(),/Buying decision|Trade start|Return by/);
+            assert.match(await issues.nth(1).innerText(),/Check for an extension.*Q2 2027 · Team estimate.*Q1 2027 · Trade programme.*Buying decision falls after the trade start quarter/s);
+            console.log('PASS bidder return and decision checks stay on the replacement',i,t);
             assert.doesNotMatch(await issues.nth(1).innerText(),/Receipt confirmed|Superseded by/);
             console.log('PASS superseded quote and late receipt',i,t);
             await button('Clear and close').click();

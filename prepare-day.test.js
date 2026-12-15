@@ -918,6 +918,28 @@ test('a private board works without a CRM and only its presenter sees competing 
   assert.equal(shown.award,null);
 });
 
+test('private buying windows stay on the authorised bidder and never travel through agent requests',async t=>{
+  const {agent,requests}=await fixture(t,alder,undefined,local);
+  const day=await prepareDay(agent,{workspace_id:alder,role:'viewer',operator_id:scope.operator_id},
+    {state:'not_configured'});
+  const timing={return_by:'2026-11-16',buying:{basis:'buyer_report',from:'2027-Q3'},
+    trade_start:{basis:'programme',quarter:'2027-Q4'}};
+  const shown=[];
+  const read=patch=>day.reviewTenders('42',tenders.board_id,()=>({...tenders,
+    rows:[{...tenderRow,...timing,...patch},tenders.rows[1]]}),review=>{shown.push(review);return true});
+  for(const patch of [{authorised:false},{workspace_id:birch},{buying:{...timing.buying,price:123}},
+    {trade_start:{...timing.trade_start,board_id:'other'}},{buying:{...timing.buying,through:'2027-09-01'}}])
+    assert.equal((await read(patch)).state,'unavailable');
+  assert.equal(shown.length,0);
+  const receipt=await read({});
+  assert.deepEqual(receipt,{state:'review',contact_authorised:false});
+  assert.equal(shown[0].rows[0].timing.buying_state,'upcoming');
+  assert.equal(shown[0].rows[0].timing.return_state,'check_submission');
+  assert.deepEqual(shown[0].rows[0].buying,timing.buying);
+  assert.equal(shown[0].rows[1].timing,undefined);
+  assert.doesNotMatch(JSON.stringify([day,requests,receipt]),/2027-Q3|2027-Q4|2026-11-16|buyer_report|Private North/);
+});
+
 test('private replacements require an identical invitation, bidder and package and stay off the transport',async t=>{
   const {agent,requests}=await fixture(t,alder,undefined,local);
   const day=await prepareDay(agent,{workspace_id:alder,role:'viewer',operator_id:scope.operator_id},

@@ -61,6 +61,60 @@ const original={...bid,round:'ITT 21',submitted_day:'2026-12-01',receipt_day:'20
 const revised={...bid,round:'ITT 21',reference:'Q4 R2',status:'submitted',
   submitted_day:'2026-12-05',replaces:original.reference};
 
+const buying={from:'2027-Q1',basis:'team_estimate'};
+const trade_start={quarter:'2027-Q2',basis:'programme'};
+const schedule={return_by:'2026-12-03',buying,trade_start};
+const compareTiming=(fields,today=input.today)=>compareTenders({...input,today,rows:[{...original,...fields}]}).rows[0];
+
+test('private tender timing separates return, buying and trade start with original evidence precision',()=>{
+  const current=compareTiming(schedule,'2027-03-31');
+  assert.equal(current.timing.return_state,'submitted');
+  assert.equal(current.timing.buying_state,'current');
+  assert.deepEqual(current.buying,buying);
+  assert.deepEqual(current.trade_start,trade_start);
+  assert.equal(current.outcome,'unknown');
+  assert.equal(compareTiming(schedule,'2026-12-31').timing.buying_state,'upcoming');
+  assert.equal(compareTiming(schedule,'2027-01-01').timing.buying_state,'current');
+  assert.equal(compareTiming(schedule,'2027-04-01').timing.buying_state,'passed');
+  assert.equal(compareTiming({trade_start}).timing.buying_state,'unknown');
+  assert.equal(compareTiming({trade_start}).timing.return_state,'unknown');
+  assert.equal(compareTiming({}).timing,undefined);
+  const span={basis:'buyer_report',from:'2026-12-15',through:'2027-01-05'};
+  for(const today of ['2026-12-15','2027-01-05'])
+    assert.equal(compareTiming({buying:span},today).timing.buying_state,'current');
+  assert.equal(compareTiming({buying:{from:span.from,basis:'buyer_written'}},'2026-12-16').timing.buying_state,'passed');
+});
+
+test('date checks flag possible changes without inventing lateness, a revised deadline or a package decision',()=>{
+  const timing=changes=>compareTiming({...schedule,...changes}).timing;
+  const pricing={status:'pricing',receipt_day:undefined,submitted_day:undefined};
+  for(const [return_by,expected] of [['2026-12-14','passed'],['2026-12-15','today'],['2026-12-16','upcoming']])
+    assert.equal(timing({...pricing,return_by}).return_state,expected);
+  assert.equal(timing({submitted_day:undefined}).return_state,'check_submission');
+  assert.equal(timing({submitted_day:'2026-12-04'}).return_state,'check_extension');
+  assert.equal(timing({return_by:'2027-04-01'}).return_after_buying,true);
+  assert.equal(timing({return_by:'2027-03-31'}).return_after_buying,false);
+  assert.equal(timing({return_by:'2027-07-01'}).return_after_start,true);
+  assert.equal(timing({return_by:'2027-06-30'}).return_after_start,false);
+  assert.equal(timing({buying:{...buying,from:'2027-Q3'}}).buying_after_start,true);
+  assert.equal(timing({buying:{...buying,from:'2027-06-30'}}).buying_after_start,false);
+  assert.equal(timing({buying:{...buying,from:'2027-07-01'}}).buying_after_start,true);
+  const rows=[{...original,...schedule},revised,{...bid,bidder:'Another',trade_start}];
+  const result=compareTenders({...input,rows});
+  assert.equal(result.rows[0].timing.historical,true);
+  assert.equal(result.rows[1].timing,undefined);
+  assert.equal(result.rows[2].timing.buying_state,'unknown');
+  assert.equal(result.contact_authorised,false);
+});
+
+test('reject invalid and ambiguous programme evidence or extra private fields',()=>{
+  for (const patch of [{return_by:'2027-02-29'},{trade_start:{...trade_start,quarter:'2027-Q5'}},
+    {trade_start:{quarter:'2027-Q2'}},{buying:{from:'2027-Q1'}},
+    ...[{from:'2027-02-29'},{basis:'site_finish'},{through:'2027-03-31'},
+      {from:'2027-01-02',through:'2027-01-01'},{notes:'private'}].map(fields=>({buying:{...buying,...fields}}))])
+    assert.throws(()=>compareTiming(patch),/Cannot verify/);
+});
+
 test('replacement follows explicit evidence for one invitation and keeps a late receipt with the old issue',()=>{
   const review=compareTenders({...input,rows:[
     revised,{...original,round:'ITT 22'},{...original,bidder:'Another'},original,
