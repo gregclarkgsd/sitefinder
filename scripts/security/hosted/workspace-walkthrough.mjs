@@ -745,6 +745,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(await intakeStatus.innerText(),/Do not forward it again/);
           await pickIntake('Pack history','none');
           assert.match(await intakeStatus.innerText(),/Review the revision on the existing tender/);
+          await pickIntake('Pack version','earlier');
+          assert.match(await intakeStatus.innerText(),/earlier packs.*Do not forward another copy/s);
+          assert.equal(await tenders.getByLabel('Tender board',{exact:true}).inputValue(),'unknown');
           await pickIntake('Intake owner','changed');
           assert.equal(await tenders.getByLabel('Pack history',{exact:true}).inputValue(),'unknown');
           assert.match(await intakeStatus.innerText(),/Confirm the current intake owner/);
@@ -766,6 +769,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await button('Copy recommendation').count(),0);
           await pickIntake('Direct client invitation','changed');
           assert.equal(await direct.getByLabel('Return date').inputValue(),'');
+          assert.match(await intakeStatus.innerText(),/earlier packs/);
+          assert.equal(await button('Copy recommendation').count(),0);
           await button('Close bid review').click();
           console.log('PASS client deadline, estimator and private decline reason',i,t);
           if(t){

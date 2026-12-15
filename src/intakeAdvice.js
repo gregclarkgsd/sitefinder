@@ -1,7 +1,10 @@
+export const disputedPackAdvice='Compare the earlier packs with the original messages and tender folder. Ask the intake owner which version to price. Do not forward another copy.';
+
 // Read-only guidance for the originating intake owner. A confirmed board
 // entry says nothing about who may forward, send, log or create anything.
-export function intakeAdvice({kind,scope,links,board,history}) {
+export function intakeAdvice({kind,scope,links,board,history,disputed=false}) {
   const hold=detail=>({state:'hold',heading:'Check with the intake owner',detail});
+  if (disputed) return hold(disputedPackAdvice);
   if (scope==='different')
     return hold('Keep the enquiries separate. Check the bidder, trade and invitation round before using a tender.');
   if (scope!=='matched' || !['invitation','revision','addendum'].includes(kind))

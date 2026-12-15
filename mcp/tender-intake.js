@@ -30,6 +30,7 @@ function check(ok) {
   if (!ok) throw Error('Cannot verify tender intake. Discard the comparison and check the authorised sources.');
 }
 const key = row => JSON.stringify(Object.keys(reference).map(k=>row[k]));
+const packKey=(row,ref=key(row))=>JSON.stringify([ref,row.revision_id]);
 const links = ['tender','deal','folder'];
 
 // A board index is only an existing private record to inspect. A new pack
@@ -44,7 +45,43 @@ export function reviewTenderIntake(expected, messages, evidence) {
   return compareIntake(target.data.crm_configured, input.data, source.data, bound, row=>row.message_id);
 }
 
-function compareIntake(crmConfigured, messages, snapshot, bound, identity) {
+// A single disputed delivery can change which pack should be priced.
+// Scope the hold to the invitation, never to every bidder on the site.
+function revisionDisputes(messages,history,rows,identity) {
+  const conflicts=new Map(), deliveries=new Map(), kinds=new Map();
+  function flag(ref,reason) {
+    if (!conflicts.has(ref)) conflicts.set(ref,new Set());
+    conflicts.get(ref).add(reason);
+  }
+  function version(ref,row) {
+    const pack=packKey(row,ref);
+    if (kinds.has(pack) && kinds.get(pack)!==row.kind) flag(ref,'conflicting_revision');
+    kinds.set(pack,row.kind);
+    return pack;
+  }
+  for (const row of rows) {
+    const ref=key(row), recorded=new Set();
+    for (const entry of row.recorded) {
+      if (recorded.has(entry.revision_id)) flag(ref,'conflicting_revision');
+      recorded.add(entry.revision_id);
+      version(ref,entry);
+    }
+  }
+  function observe(row) {
+    const ref=key(row), pack=version(ref,row), message=identity(row);
+    const prior=deliveries.get(message);
+    if (prior && prior.pack!==pack) {
+      flag(prior.ref,'conflicting_message');
+      flag(ref,'conflicting_message');
+    }
+    deliveries.set(message,{ref,pack});
+  }
+  history.forEach(observe);
+  messages.forEach(observe);
+  return conflicts;
+}
+
+function compareIntake(crmConfigured, messages, snapshot, bound, identity, history=[]) {
   let state = snapshot.state;
   const matches = new Map(), uses = new Map();
   if (state === 'checked') {
@@ -66,21 +103,16 @@ function compareIntake(crmConfigured, messages, snapshot, bound, identity) {
 
   // A forwarded copy can have a different message ID. Group only by the
   // verified invitation, commercial scope and pack, never by site alone.
-  const groups = new Map(), seen = new Map();
+  const disputes=revisionDisputes(messages,history,state==='checked'?snapshot.rows:[],identity);
+  const groups = new Map();
   messages.forEach((row,index)=>{
     const complete = Object.keys(reference).every(k=>row[k]);
-    const pack = complete ? JSON.stringify([key(row),row.revision_id]) : index;
-    const group = groups.get(pack) ?? {row,indices:[],reasons:new Set()};
+    const ref=key(row);
+    const pack = complete ? packKey(row,ref) : index;
+    const group = groups.get(pack) ?? {row,indices:[],reasons:new Set(disputes.get(ref))};
     groups.set(pack,group);
     group.indices.push(index);
     if (!complete) group.reasons.add('verify_invitation_scope');
-    if (group.row.kind !== row.kind) group.reasons.add('conflicting_revision');
-    const prior = seen.get(identity(row));
-    if (prior && prior !== group) {
-      prior.reasons.add('conflicting_message');
-      group.reasons.add('conflicting_message');
-    }
-    seen.set(identity(row),group);
   });
 
   const reviews = Array.from(groups.values(),({row,indices,reasons})=>{
@@ -100,12 +132,9 @@ function compareIntake(crmConfigured, messages, snapshot, bound, identity) {
           else if (!link.id) reasons.add(field+'_missing');
           if (link.id && uses.get(field+':'+link.id)>1) reasons.add(field+'_reused');
         }
-        const saved = existing.recorded.filter(v=>v.revision_id === row.revision_id);
-        if (saved.length>1 || (saved.length && saved[0].kind !== row.kind))
-          reasons.add('conflicting_revision');
         if (!reasons.size) {
           board_index = match;
-          if (!saved.length) reasons.add('review_'+row.kind);
+          if (!existing.recorded.some(v=>v.revision_id===row.revision_id)) reasons.add('review_'+row.kind);
         }
       }
     }
@@ -144,7 +173,6 @@ const boardRead=z.strictObject({...grant,rows:z.array(entry.extend({
 const gaps=z.strictObject({...batchBinding,state:z.enum(['denied','stale','unavailable','unknown','incomplete','not_configured'])});
 const routeKey=row=>JSON.stringify([row.source,row.account_id]);
 const messageKey=row=>JSON.stringify([routeKey(row.route),row.message_id]);
-const packKey=row=>JSON.stringify([key(row),row.revision_id]);
 
 function parse(schema,value) {
   const parsed=schema.safeParse(value);
@@ -163,26 +191,9 @@ function verifyRead(target,read,now) {
 
 // Compare all claims before reviewing the incoming batch. A history-only
 // conflict must still hold a later copy even when it has a new message ID.
-function priorClaims(history,current,board) {
-  const conflicts=new Map(), kinds=new Map(), messages=new Map();
+function priorClaims(history,board) {
   const known=new Map(), owners=new Map(), saved=new Map();
-  function flag(pack,reason) {
-    if (!conflicts.has(pack)) conflicts.set(pack,new Set());
-    conflicts.get(pack).add(reason);
-  }
-  function observe(row) {
-    const pack=packKey(row), message=messageKey(row);
-    if (kinds.has(pack) && kinds.get(pack)!==row.kind) flag(pack,'conflicting_revision');
-    kinds.set(pack,row.kind);
-    const prior=messages.get(message);
-    if (prior && prior!==pack) {
-      flag(prior,'conflicting_message');
-      flag(pack,'conflicting_message');
-    }
-    messages.set(message,pack);
-  }
   for (const row of history) {
-    observe(row);
     const ref=key(row), pack=packKey(row);
     if (!known.has(pack)) known.set(pack,'seen');
     if (!row.recorded) continue;
@@ -199,7 +210,6 @@ function priorClaims(history,current,board) {
       owners.get(token).add(ref);
     }
   }
-  current.forEach(observe);
   const changed=new Set(), missing=new Set(), byRef=new Map();
   for (const row of board) {
     const ref=key(row);
@@ -229,7 +239,7 @@ function priorClaims(history,current,board) {
   }
   return row=>{
     const pack=packKey(row), ref=key(row);
-    const reasons=[...(conflicts.get(pack) ?? [])];
+    const reasons=[];
     if (changed.has(ref)) reasons.push('intake_links_changed');
     if (missing.has(ref)) reasons.push('recorded_pack_missing');
     return {history:known.get(pack) ?? 'none',reasons};
@@ -261,10 +271,11 @@ export function reviewTenderBatches(expected,incoming,evidence,prior) {
   if (board.state==='checked' && (compareStamp(board.checked_at,input.checked_at)<0 ||
       (history.state==='checked' && compareStamp(board.checked_at,history.checked_at)<0))) board_state='stale';
   const complete=board_state==='checked' && history_state==='checked';
-  const lookup=complete ? priorClaims(history.rows,input.rows,board.rows) : null;
+  const lookup=complete ? priorClaims(history.rows,board.rows) : null;
   const snapshot=board_state==='checked' ? board : {state:board_state};
   const bound=row=>Object.keys(batchBinding).every(k=>row[k]===target[k]);
-  const batch=compareIntake(target.crm_workspace_id!==null,input.rows,snapshot,bound,messageKey);
+  const batch=compareIntake(target.crm_workspace_id!==null,input.rows,snapshot,bound,messageKey,
+    complete?history.rows:[]);
   const reviews=batch.reviews.map(group=>{
     const row=input.rows[group.message_indices[0]];
     const prior=lookup?.(row);
@@ -273,8 +284,10 @@ export function reviewTenderBatches(expected,incoming,evidence,prior) {
     for (const reason of prior?.reasons ?? []) reasons.add(reason);
     const existing=group.board_index!==null;
     const absent=group.reasons.includes('review_'+row.kind);
-    const history=prior?.reasons.length ? 'conflict' : prior?.history ?? 'unknown';
+    const disputed=reasons.has('conflicting_message') || reasons.has('conflicting_revision');
+    const history=!prior ? 'unknown' : disputed || prior.reasons.length ? 'conflict' : prior.history;
     const advice=intakeAdvice({
+      disputed,
       kind:row.kind,scope:reasons.has('verify_invitation_scope')?'unknown':'matched',
       links:existing?'confirmed':'unknown',board:existing ? (absent?'absent':'recorded') : 'unknown',history,
     });

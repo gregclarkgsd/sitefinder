@@ -250,3 +250,56 @@ test('a missing board link cannot take ownership of a literal opaque ID',()=>{
   const read={...history,rows:[{...prior,recorded:{...prior.recorded,folder_id:'null'}}]};
   assert.equal(run(input,{...board,rows:[original,unrelated]},read).reviews[0].state,'recorded');
 });
+
+test('disputed earlier deliveries stop a later pack and its bid without blocking a separate bidder',()=>{
+  for(const crm of [true,false]) {
+    const {input,expected,board,history,prior,row,message,routes,binding,run}=fixture(crm);
+    const issue={kind:'revision',revision_id:'private-r2'};
+    const addendum={kind:'addendum',revision_id:'private-a3'};
+    const earlier={...prior,...issue,recorded:null};
+    const arrival={...message,...addendum,message_id:'private-new'};
+    const bid={...addendum,deadline:{day:'2099-02-02'},status:'pending',estimator_id:binding.operator_id};
+    const record={...row,recorded:[...row.recorded,issue,addendum],client_bid:bid};
+    const other={...row,bidder_id:'rival',tender:link('other-t'),folder:link('other-f'),
+      deal:crm?link('other-d'):row.deal};
+    const incoming={...input,rows:[arrival,{...message,bidder_id:'rival',message_id:'private-other'}]};
+    const source={...board,rows:[record,other]};
+    const {route,message_id,observed_at,...keys}=arrival;
+    const decide=archive=>reviewClientBid(expected,incoming,source,archive,
+      {...keys,time_zone:'Europe/London',proposal:'bid',reason:null});
+    const clean={...history,rows:[prior,{...earlier,route:routes[1]}]};
+    assert.equal(decide(clean).state,'recommend_bid');
+    for (const [entry,reason] of [[earlier,'conflicting_message'],
+      [{...earlier,message_id:'private-other-copy',kind:'addendum'},'conflicting_revision']]) {
+      for(const rows of [[prior,entry],[entry,prior]]) {
+        const archive={...history,rows};
+        const [held,clear]=run(incoming,source,archive).reviews;
+        assert.equal(held.state,'hold');
+        assert.ok(held.reasons.includes(reason));
+        assert.equal(held.board_index,null);
+        assert.match(held.detail,/earlier packs/);
+        assert.equal(clear.state,'recorded');
+        assert.equal(clear.board_index,1);
+        assert.throws(()=>decide(archive),reject);
+      }
+    }
+  }
+});
+
+test('an ambiguous delivery holds both invitations while unavailable history stays unknown',()=>{
+  const {input,binding,message,board,row,run}=fixture();
+  const rival={...message,bidder_id:'rival'};
+  const other={...row,bidder_id:'rival',tender:link('other-t'),folder:link('other-f'),deal:link('other-d')};
+  const revisions=[message,rival].map((m,i)=>({...m,kind:'revision',revision_id:'r2',message_id:'new-'+i}));
+  const current={...board,rows:[row,other]};
+  for(const rows of [[message,rival,...revisions],[...revisions,rival,message]]) {
+    const result=run({...input,rows},current,{...binding,state:'unavailable'});
+    assert.equal(result.reviews.length,4);
+    for (const review of result.reviews) {
+      assert.equal(review.history,'unknown');
+      assert.equal(review.state,'hold');
+      assert.ok(review.reasons.includes('conflicting_message'));
+      assert.ok(review.reasons.includes('history_unavailable'));
+    }
+  }
+});

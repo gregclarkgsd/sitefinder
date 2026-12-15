@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { intakeAdvice } from "../../src/intakeAdvice.js";
+import { disputedPackAdvice, intakeAdvice } from "../../src/intakeAdvice.js";
 import type { TeamFocus } from "./team-focus";
 import { ClientBid } from "./client-bid";
 
@@ -17,7 +17,8 @@ const choices = {
     unknown: "Kind unconfirmed", invitation: "Invitation", revision: "Revised pack", addendum: "Addendum",
   },
   version: {
-    unknown: "Version unconfirmed", confirmed: "Exact version verified", conflict: "Conflicting versions",
+    unknown: "Version unconfirmed", confirmed: "Pack and earlier versions checked",
+    conflict: "Conflicting versions", earlier: "Earlier pack disputed",
   },
   scope: {
     unknown: "Match unconfirmed", matched: "All four match", different: "One or more differ",
@@ -74,6 +75,7 @@ function IntakeCheck({ crm }: { crm: TeamFocus["crm"] }) {
   const missing = route === "unknown" ? "Verify how the enquiry reached this team."
     : owner !== "confirmed" ? "Confirm the current intake owner before relying on this route."
     : version === "conflict" ? "Ask the intake owner to reconcile the conflicting pack versions."
+    : version === "earlier" ? disputedPackAdvice
     : version !== "confirmed" ? "Check the exact pack version against the original invitation."
     : practice === "unknown" ? "Confirm whether this team uses a CRM before checking the links."
     : null;

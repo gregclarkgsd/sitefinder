@@ -11,6 +11,10 @@ date is confirmed. Date-only checks use the team calendar. On the day
 of return, confirm the cutoff before relying on a recommendation.
 
 Check the invitation, latest revisions and folder with the intake owner.
+If any earlier delivery is disputed, choose **Pack changed or disputed**.
+This clears a previous recommendation and its deadline. It cannot
+recall text you have already copied. Check the original invitation and
+any revised return date before starting a new review.
 For an invitation awaiting a decision, confirm the assigned estimator.
 Only choose “Assigned to me” when the board confirms this assignment.
 Select Bid or Decline. A decline requires a reason. If the invitation
@@ -39,6 +43,14 @@ Compare the bidder, project, trade and invitation round. Then check the
 exact version on the current board, the existing tender, folder and any
 required deal. Check the intake owner's earlier records for this same
 pack. Resolve any conflicting links or missing older versions first.
+
+For example, the board may show addendum 3 while one message from the
+estimating inbox is linked to both the original invitation and revision
+2. Under **Pack version**, choose **Earlier pack disputed**. Ask the
+owner to match the earlier messages to the documents in the existing
+folder before deciding which version to price. Keep the other bidder's
+invitation separate. Use **Pack and earlier versions checked** only once
+the comparison is clear.
 
 | What you found | What to do |
 | --- | --- |
@@ -120,6 +132,17 @@ positions or local caches cannot stand in for source evidence.
    The result supplies current message positions, a current board position
    only for an undisputed match, and guidance for the intake owner.
    A historical receipt alone never confirms today's board entry.
+
+Both comparisons hold all versions of an affected invitation if a single
+message identifies different packs, the same revision has conflicting
+kinds, or the board repeats a revision. The batch comparison includes
+previous deliveries even when they were only seen. Message IDs in
+different accounts are independent. The single-batch comparison requires
+caller-supplied message IDs that are unique across the selected accounts.
+If a conflict spans two invitations, review both. Other bidders on the
+same project can still use their own verified evidence. A held comparison
+withholds the board position. The private bid check rejects the affected
+invitation until the caller supplies fresh, reconciled sources.
 
 A changed scope, account list, permission or source order invalidates the
 comparison. A held result must stay with the intake owner. No authority to

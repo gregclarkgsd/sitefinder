@@ -80,6 +80,17 @@ test('conflicting message IDs and revision identities hold all affected comparis
   assert.equal(run([message],[{...row,recorded:[...row.recorded,...row.recorded]}])[0].board_index,null);
 });
 
+test('a later pack cannot hide a disputed earlier delivery or duplicate board version',()=>{
+  const {run,message,row}=fixture();
+  const issue={...message,revision_id:'r2',kind:'revision'};
+  const next={...message,revision_id:'r3',kind:'addendum',message_id:'different'};
+  for (const rows of [[next,message,issue],[issue,next,message]])
+    assert.ok(run(rows).every(r=>r.board_index===null && r.reasons.includes('conflicting_message')));
+  const duplicate={...row,recorded:[...row.recorded,...row.recorded]};
+  assert.deepEqual(run([next],[duplicate]),[
+    {message_indices:[0],board_index:null,reasons:['conflicting_revision']}]);
+});
+
 test('reject mismatched scopes and sensitive fields, withhold stale or unavailable board results',()=>{
   const {scope,message,row,board}=fixture();
   const compare = (patch={},notice=message)=>reviewTenderIntake(scope,[notice],{...board,...patch});

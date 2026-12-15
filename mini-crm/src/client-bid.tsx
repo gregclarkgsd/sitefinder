@@ -95,7 +95,7 @@ export function ClientBid({zone}: {zone?:string}) {
       </div>
       <div className="grid gap-2 min-w-0 sm:grid-cols-2">
         {pick("pack","Direct client invitation",{
-          unconfirmed:"Check with intake",current:"Current pack and folder verified",changed:"Changed or disputed pack",
+          unconfirmed:"Check with intake",current:"Pack history and folder verified",changed:"Pack changed or disputed",
         })}
         {pack==="current" && pick("status","Tender decision",{
           unknown:"Check tender board",pending:"Awaiting bid decision",pricing:"Pricing underway",

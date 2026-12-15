@@ -1,6 +1,7 @@
 import { z } from 'zod/v4-mini';
 import { teamCallDay } from './attemptReview.js';
 import { siteDate } from './projectInbox.js';
+import { disputedPackAdvice } from './intakeAdvice.js';
 
 export const declineReasons = Object.freeze({
   capacity:'Estimating or delivery capacity', timing:'Insufficient time to return',
@@ -61,6 +62,7 @@ export function clientBidPlan(input,now=Date.now()) {
   const hold=detail=>result('hold','Check before deciding',detail);
   if (!parsed.success) return hold('Verify the date, cutoff, time zone and decision details.');
   const {pack,estimator,status,proposal,reason}=parsed.data;
+  if (pack==='changed') return hold(disputedPackAdvice);
   if (pack!=='current') return hold('Check the current invitation, revisions and original folder with the intake owner.');
   if (status==='unknown') return hold('Check the current decision on the tender board.');
   if (status!=='pending') return result('existing','Use the existing decision',existing[status]);
