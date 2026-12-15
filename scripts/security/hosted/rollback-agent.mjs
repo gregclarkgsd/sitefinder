@@ -2,7 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 
-export const previous='d8c02fb7b4aa12b6c0e2f26de04e972f01f0ef54';
+export const previous='f33eba783163a39197aa180deda4fc3e95533e20';
 
 export function installRevisions(root,node,files){
   assert.match(node,/^sfexpiry[0-9a-f]{16}-node$/);

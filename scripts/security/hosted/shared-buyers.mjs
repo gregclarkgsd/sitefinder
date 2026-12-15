@@ -204,7 +204,7 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
       assert.equal(Boolean(tool.inputSchema.required?.includes("expected_workspace_id")),
         ["get_task_project_context","get_bd_brief"].includes(tool.name));
     }
-    let {identity,read}=await openWorkspaceSession(agent,team,revision);
+    const {identity,read}=await openWorkspaceSession(agent,team,revision);
     async function call(name,args) {
       const item=await read(name,args);
       const text=JSON.stringify(item);
@@ -225,41 +225,22 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     assert.deepEqual(tasks.call_preparation_by_site["42"],project.call_preparation);
     assert.equal(project.call_preparation.external_history,"not_checked");
     assert.equal(project.call_preparation.checks.some(check=>check.includes("bidder")),t===1);
-    if(version && version!=="candidate"){
-      // The previous server supports both tools in isolation, but not a
-      // combined briefing. Verify rejection before a separate fresh read.
-      await assert.rejects(read("get_bd_brief",args),/discard/i);
-      const fresh=await openWorkspaceSession(agent,team,revision);
-      assert.deepEqual(fresh.identity,identity);
-      read=fresh.read;
-    }
     const brief=await call("get_bd_brief",args);
-    const legacy=version && version!=="candidate";
-    async function standaloneSearch(params) {
-      if(legacy){
-        // The old server can serve one search, not a combined worklist.
-        const fresh=await openWorkspaceSession(agent,team,revision);
-        assert.deepEqual(fresh.identity,identity);
-        read=fresh.read;
-      }
-      const page=await call("search_projects",params);
-      if(!legacy)assert.equal(page.task_context_digest,brief.task_context_digest);
-      return page;
-    }
     assert.match(tasks.task_context_digest,/^[a-f0-9]{64}$/);
-    if(!legacy){
-      assert.equal(brief.task_context_digest,tasks.task_context_digest);
-    }else{
-      assert.equal(Object.hasOwn(brief,"task_context_digest"),false);
+    assert.equal(brief.task_context_digest,tasks.task_context_digest);
+    async function standaloneSearch(params) {
+      const page=await call("search_projects",params);
+      assert.equal(page.task_context_digest,brief.task_context_digest);
+      return page;
     }
     if(version){
       // Verify the server changed, not just the script or the revision label.
+      assert.equal(Object.hasOwn(tasks.results[0],"project_type"),version==="candidate");
       const daily=brief.daily_review.search_projects;
       assert.equal(brief.daily_review.total,t);
       assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);
       const arrivals=brief.new_projects.search_projects;
       assert.match(arrivals.discovery_digest,/^[a-f0-9]{64}$/);
-      if(legacy)await assert.rejects(read("search_projects",daily),/discard/i);
       const first=await standaloneSearch({...arrivals,limit:1});
       assert.equal(first.discovery_digest,arrivals.discovery_digest);
       for(const offset of [0,1]){
@@ -284,10 +265,6 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     assert.equal(firms.contractors[0].jobs_still_pricing,0);
     const places=await call("list_locations",args);
     assert.ok(places.locations.some(row=>row.location===(t?"Leeds":"London")));
-    if(version && version!=="candidate"){
-      await assert.rejects(read("search_projects",brief.new_projects.search_projects),/discard/i);
-      await assert.rejects(read("sitefinder_status"),/discard/i);
-    }
     console.log("PASS SDK initialize, discover and call all eight tools",role,names[t]);
   } finally {
     await agent.close();

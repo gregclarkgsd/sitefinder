@@ -54,6 +54,8 @@ export async function walk(agent,team,switchBack){
   const fresh=await open(candidate);
   const brief=await fresh.read('get_bd_brief',args);
   assert.ok(brief.new_business_shortlist.next_cursor);
+  const currentWeek=await fresh.read('get_bd_brief',{new_since:'last_week'});
+  assert.equal(currentWeek.new_since,'last_week');
   const paging=await open(candidate);
   await assert.rejects(paging.read('get_bd_brief',{...args,shortlist_cursor:cursor}),/discard/i);
   const daily=await open(candidate);
@@ -63,14 +65,16 @@ export async function walk(agent,team,switchBack){
   assert.equal(review.review.new_without_contact.next_offset,1);
   switchBack(true);
   await assert.rejects(combined.nextResearchPage(['43']),/discard/i);
-  // The old server pins discovery pages, but has no shared task/brief snapshot.
-  // Its response must not be used to continue a new worklist.
+  // Both support task snapshots, but neither can continue a different release.
   const staleDiscovery=await open(previous);
   await assert.rejects(staleDiscovery.read('search_projects',brief.new_projects.search_projects),/discard/i);
   await assert.rejects(staleDiscovery.read('get_bd_brief'),/discard/i);
   const staleDates=await open(previous);
-  // Custom date ranges did not return discovery digests on d8c02fb.
-  await assert.rejects(staleDates.read('search_projects',{seen_from:'2026-01-01'}),/discard/i);
+  const custom=await staleDates.read('search_projects',{seen_from:'2026-01-01'});
+  assert.match(custom.discovery_digest,/^[a-f0-9]{64}$/);
+  assert.equal(custom.task_context_digest,start.task_context_digest);
+  // Rollback must reject a new calendar window, never silently widen it.
+  await assert.rejects(staleDates.read('get_bd_brief',{new_since:'last_week'}),/discard/i);
   await assert.rejects(staleDates.read('get_bd_brief'),/discard/i);
   const staleHolds=await open(previous);
   await assert.rejects(staleHolds.read('search_projects',{
