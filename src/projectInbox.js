@@ -467,8 +467,6 @@ export function callPreparation(project) {
   const record = project.Contact;
   const item = project.Package;
   const checks = [];
-  const ownerCheck = assignmentHold(project);
-  if (ownerCheck) checks.push(ownerCheck);
   const held = matchesContact(project, 'review') || missingContactHistory(project);
   if (matchesContact(project, 'do_not_contact'))
     checks.push('Keep the contact block in place. Do not try another channel.');
@@ -484,6 +482,8 @@ export function callPreparation(project) {
     checks.push('Check the bounce with the mailbox owner. Pause follow-up and do not try another channel.');
   if (matchesContact(project, 'queued'))
     checks.push('Check the existing queue entry. Do not start a second approach.');
+  const ownerCheck = assignmentHold(project);
+  if (ownerCheck) checks.push(ownerCheck);
   const taskCheck = projectTaskHold(project);
   if (taskCheck) checks.push(taskCheck);
   if (project.SiteClosed !== false || siteCheckNeeded(project))

@@ -600,6 +600,18 @@ addresses fail closed. This is a fixture, not a production Auth migration.
 
 - Normal restore: Alpha admin and Beta member. The agent's quote review
   returns only Beta's held quote, with no suggested contact action.
+  The [register check](../scripts/security/staging/register-contract.js)
+  compares the masked assignment and earliest open task date across the
+  project list, search, detail, task cards and briefing. An assignment with
+  a mailbox still requires verification. A contact block takes priority.
+  In a separate savepoint, ID-only assignments appear as mine to each
+  assignee and as another account to a viewer in the same team. The
+  [fixture](../scripts/security/staging/transfer-register.sql) removes the
+  temporary memberships and restores the mailbox fields before the outer
+  rollback. Only the offline reader sees the synthetic account identifiers.
+  Tasks whose completion falls outside the creation-to-update interval
+  require review. The workspace never treats them as proof that work is
+  finished, even when the dates precede the current time.
 - Separate former-staff scenario: of 13 synthetic identities, only the Beta
   member qualified. The banned Alpha author, deleted, anonymous, future or
   unconfirmed users, missing/rejected/conflicting decisions and both address

@@ -11,6 +11,7 @@ end $$;
   \set changes 'last_changed_at,'
 \endif
 select 'REGISTER_FIXTURE:'||jsonb_build_object(
+  'reader',(select auth.uid()),
   'identity',(select jsonb_build_object('workspace_id',t.id,'workspace_name',t.name,'role',m.role)
     from public.tenant_members m join public.tenants t on t.id=m.tenant_id
     where m.user_id=(select auth.uid())),
@@ -24,8 +25,9 @@ select 'REGISTER_FIXTURE:'||jsonb_build_object(
   'outreach_suppressions',(select jsonb_agg(s) from (select tenant_id,id,email from public.outreach_suppressions) s),
   'outreach_communications',(select coalesce(jsonb_agg(c),'[]') from (select tenant_id,id,project_id,channel,direction,
     status,occurred_at from public.outreach_communications) c),
-  'lead_tracking',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,project_id,stage,next_action_at from public.lead_tracking) t),
-  'project_tasks',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,id,project_id,completed,completed_at,created_at,due_date from public.project_tasks) t),
+  'lead_tracking',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,project_id,stage,next_action_at,
+    assigned_to,assigned_email,updated_at from public.lead_tracking) t),
+  'project_tasks',(select coalesce(jsonb_agg(t),'[]') from (select tenant_id,id,project_id,completed,completed_at,created_at,updated_at,due_date from public.project_tasks) t),
   'outreach_leads',(select coalesce(jsonb_agg(l),'[]') from (select tenant_id,id from public.outreach_leads) l)
 )::text;
 \unset changes

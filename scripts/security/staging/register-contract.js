@@ -1,4 +1,4 @@
-// Consume only the two disposable, RLS-filtered views from transfer-test.sql.
+// Consume only disposable, RLS-filtered views from transfer-test.sql.
 // No network. Exercise the real workspace projections and MCP tool schemas.
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
@@ -18,15 +18,21 @@ const views = [];
 for await (const line of createInterface({input:process.stdin})) {
   if (line.startsWith('REGISTER_FIXTURE:')) views.push(JSON.parse(line.slice('REGISTER_FIXTURE:'.length)));
 }
-assert.equal(views.length,2);
-const ids = views.map(v => v.ccs_projects.find(p=>!p.project_id.startsWith('site'))?.project_id);
+assert.equal(views.length,replay || split ? 2 : 6);
+const baseline=views.slice(0,2);
+const ids = baseline.map(v => v.ccs_projects.find(p=>!p.project_id.startsWith('site'))?.project_id);
 assert.notEqual(...ids);
-assert.deepEqual(views.map(v=>v.identity.workspace_name).sort(),['Alpha','Beta']);
-for (const [index,{identity,...view}] of views.entries()) {
+assert.deepEqual(baseline.map(v=>v.identity.workspace_name).sort(),['Alpha','Beta']);
+assert.equal(new Set(views.map(v=>v.reader)).size,views.length===2 ? 2 : 4);
+for (const [position,{identity,reader,...view}] of views.entries()) {
+  const index=position%2;
+  const assignment=position<2 ? 'verify' : position<4 ? 'mine' : 'other';
+  assert.equal(identity.workspace_id,baseline[index].identity.workspace_id);
+  assert.equal(reader===baseline[index].reader,assignment!=='other');
   const id = identity.workspace_id;
   const alpha=identity.workspace_name==='Alpha';
   assert.equal(id,'20000000-0000-4000-8000-00000000000'+(alpha?1:2));
-  assert.equal(identity.role,alpha?'admin':'member');
+  assert.equal(identity.role,assignment==='other'?'viewer':alpha?'admin':'member');
   const empty=split && !alpha;
   if (!empty) assert.match(ids[index],/^[1-9]\d*$/);
   const fresh = id.endsWith('1') ? '8001' : '8002';
@@ -41,10 +47,16 @@ for (const [index,{identity,...view}] of views.entries()) {
     }
   }
   // Stand in only for PostgREST transport, not tenant isolation.
-  const scope={id,db:{from(table) {
+  const scope={id,userId:reader,db:{from(table) {
     let data = view[table];
     return {
-      select(){return this},order(){return this},
+      select(fields){
+        if (['lead_tracking','project_tasks'].includes(table)) {
+          const columns=fields.split(',').sort();
+          for (const row of data) assert.deepEqual(Object.keys(row).sort(),columns);
+        }
+        return this;
+      },order(){return this},
       eq(key,value){data=data.filter(row=>row[key]===value);return this},
       in(key,values){data=data.filter(row=>values.includes(row[key]));return this},
       limit(n){return {data:data.slice(0,n),count:data.length}},
@@ -92,6 +104,17 @@ for (const [index,{identity,...view}] of views.entries()) {
       continue;
     }
     const [row]=contacted.projects;
+    const [tracking]=view.lead_tracking;
+    assert.equal(tracking.assigned_to,baseline[index].reader);
+    assert.equal(tracking.assigned_email!==null,assignment==='verify');
+    const expectedStamp=assignment==='verify'?null:tracking.updated_at;
+    const listedAssignment=projects.find(p=>p.Id===own).Contact.assignment;
+    assert.equal(listedAssignment.status,assignment);
+    assert.equal(listedAssignment.trackingUpdatedAt ?? null,expectedStamp);
+    const selected=await session.read('search_projects',{tracking_assignee:assignment});
+    assert.deepEqual(selected.projects.map(p=>p.site_id),[own]);
+    const brief=await session.read('get_bd_brief');
+    const summary=brief.project_task_checks.examples.find(p=>p.site_id===own);
     assert.equal(projects.find(p=>p.Id===own).Contact.projectTasks,'open');
     assert.equal(row.project_task_check,'open');
     assert.equal(cards[0].project.project_task_check,'open');
@@ -121,6 +144,14 @@ for (const [index,{identity,...view}] of views.entries()) {
     assert.deepEqual(quotes.projects.map(p=>p.site_id),id.endsWith('2')?[row.site_id]:[]);
     assert.ok(quotes.projects.every(p=>p.needs_review && p.next_action===null));
     const detail=await call('get_project',{site_id:row.site_id});
+    for(const project of [row,detail,summary,cards[0].project,selected.projects[0]]){
+      assert.equal(project.tracking_assignee,assignment);
+      assert.equal(project.tracking_updated_at,expectedStamp);
+      assert.equal(Boolean(project.assignment_hold),assignment!=='mine');
+    }
+    const exposed=JSON.stringify([projects,cards,detail,selected,brief]);
+    for(const {reader} of views) assert.ok(!exposed.includes(reader));
+    assert.doesNotMatch(exposed,/assigned_email|assigned_to|@example\.invalid|Confirm package buyer/);
     assert.equal(detail.site_id,row.site_id);
     assert.equal(detail.project_task_check,'open');
     assert.equal(detail.project_task_day,day);
@@ -169,6 +200,7 @@ for (const [index,{identity,...view}] of views.entries()) {
     }
   } finally { await agent.close(); await server.close(); }
 }
+if(views.length===6) console.log('PASS: two masked assignments, both assignees and both viewers across register, search, detail, brief and task cards');
 if(replay) console.log('PASS: both imported changes agree across isolated register, detail, agent brief and search');
 if(replay && process.env.SF_REGISTER_SAMPLE==='1') {
   const sample=changedSample(views.map(view=>{

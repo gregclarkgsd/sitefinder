@@ -94,7 +94,7 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     rows("outreach_suppressions", "id,email"),
     // The original synthetic overlay has no task table. On the full schema
     // a denied or incomplete read must stop the register.
-    syntheticOverlay ? [] : rows("project_tasks","id,project_id,completed,completed_at,created_at,due_date"),
+    syntheticOverlay ? [] : rows("project_tasks","id,project_id,completed,completed_at,created_at,updated_at,due_date"),
   ]);
   const byId = new Map(leads.map(lead => [lead.id,lead]));
   if (leads.length) {
@@ -150,10 +150,13 @@ export async function attachProjectHistory({ db, id, userId }, projects,
   // task does not establish the buyer, conversation owner or callback.
   const taskChecks = new Map(), taskDays = new Map();
   for (const task of tasks) {
-    const {project_id:key,completed,completed_at:end,created_at:start} = task;
-    if (completed === true && recordedAt(start,now) && recordedAt(end,now) &&
-        compareStamp(start,end) <= 0) continue;
-    if (completed === false && end === null) {
+    const {project_id:key,completed,completed_at:end,created_at:start,updated_at:edit} = task;
+    // Match the recovery gate before trusting a completion or scheduling a
+    // review. The due date itself may legitimately be in the future.
+    const ordered=recordedAt(start,now) && recordedAt(edit,now) && compareStamp(start,edit)<=0;
+    if (ordered && completed === true && recordedAt(end,now) &&
+        compareStamp(start,end)<=0 && compareStamp(end,edit)<=0) continue;
+    if (ordered && completed === false && end === null) {
       taskChecks.set(key,'open');
       const day=siteDate(task.due_date);
       if (day && (!taskDays.has(key) || day<taskDays.get(key))) taskDays.set(key,day);
