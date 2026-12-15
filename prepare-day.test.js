@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { prepareDay } from './mcp/prepare-day.js';
+import { prepareDay, preparePrivateDay } from './mcp/prepare-day.js';
 import { openWorkspaceSession } from './mcp/workspace-session.js';
 
 const alder = '20000000-0000-4000-8000-000000000001';
@@ -1599,5 +1599,189 @@ test('a superseded quote keeps existing tasks, holds and promised callbacks visi
     assert.equal(card.submission,'receipt_confirmed');
     assert.ok(card.task.holds.includes('opt_out') && card.task.holds.includes('superseded_quote'));
     assert.equal(card.contact_authorised,false);
+  }
+});
+
+function recordFixture(provider='gmail') {
+  const crm_workspace_id='private-crm';
+  const invitation={...invite,mailbox:{provider,account_id:'private-inbox'}};
+  const {complete,replies,team,...taskGrant}=followUp;
+  const links=Object.fromEntries(['project','company','person'].map(kind=>
+    [kind,{record_id:'private-'+kind,revision_id:'private-revision'}]));
+  const crm_links={...taskGrant,crm_workspace_id,links};
+  const input={...checked,tasks:[{...priced,invitation,holds:['opt_out'],crm_links}]};
+  const config={...scope,crm_workspace_id};
+  const calls=[],shown=[];
+  const adapter={active:()=>true,read(channel){
+    calls.push(channel);
+    const crm=Object.hasOwn(links,channel);
+    const target={...binding,role:scope.role,task_id:task.task_id,site_id:'42',channel,
+      ...(crm?{...crm_links.invitation,person_id:task.person_id,crm_workspace_id}:
+        {...invitation,...(channel==='deal' && {crm_workspace_id})})};
+    return {...target,state:'checked',checked_at:at,valid_until:'2026-11-11T11:00:00Z',
+      matches:[{...target,record_id:'private-'+channel,revision_id:'private-revision',authorised:true,unique_scope:true}]};
+  },present:(record,until)=>{shown.push([record.channel,record.record_id,until]);return true}};
+  return {calls,shown,config,input,adapter};
+}
+
+test('private human handoff rechecks the exact selected record only and leaves the shared day untouched',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  for (const provider of ['gmail','outlook']){
+    const {calls,shown,config,input,adapter}=recordFixture(provider);
+    const {day,selectRecord}=await preparePrivateDay(agent,config,input);
+    assert.equal(day.selectRecord,undefined);
+    const snapshot=JSON.stringify(day);
+    for (const channel of ['deal','email','folder','project','company','person']){
+      calls.length=shown.length=requests.length=0;
+      const choice=await selectRecord(0,channel,adapter);
+      assert.deepEqual(calls,[channel]);
+      assert.deepEqual(shown,[]);
+      assert.equal(choice.state,'verified');
+      assert.equal(choice.reference,'CCS 42');
+      assert.equal(choice.contact_authorised,false);
+      assert.deepEqual(await Promise.all([choice.open(),choice.open()]),[true,false]);
+      assert.deepEqual(calls,[channel,channel]);
+      assert.deepEqual(shown,[[channel,'private-'+channel,checked.valid_until]]);
+      assert.equal(await choice.open(),false);
+      assert.equal(choice.state,'unavailable');
+      assert.deepEqual(requests.map(r=>r.name),['get_task_project_context','get_workspace_context',
+        'get_task_project_context','get_workspace_context']);
+      assert.equal(JSON.stringify(day),snapshot);
+      assert.ok(day.sections[1].cards[0].holds.includes('opt_out'));
+      assert.doesNotMatch(JSON.stringify([requests,choice,day]),/private-|gmail|outlook|bidder-a|revision_id/);
+    }
+  }
+});
+
+test('private selection stops on account, grant, handle, role or snapshot drift before opening',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const {calls,shown,config,input,adapter}=recordFixture('outlook');
+  const {selectRecord}=await preparePrivateDay(agent,config,input);
+  for (const patch of [{revision_id:'new'},{record_id:'other'},{authorised:false},
+    {mailbox:{account_id:'private-inbox',provider:'gmail'}},{mailbox:{account_id:'other',provider:'outlook'}},
+    {workspace_id:birch},{role:'admin'},{invitation_id:'different'},{operator_id:'other'}, {url:'private-link'}]){
+    let changed=false;
+    const selected=await selectRecord(0,'email',{...adapter,read:kind=>{
+      const view=adapter.read(kind);
+      if (changed) Object.assign(view.matches[0],patch);
+      return view;
+    }});
+    assert.equal(selected.state,'verified');
+    changed=true;
+    assert.equal(await selected.open(),false);
+  }
+  let active=true;
+  const original=await selectRecord(0,'person',{...adapter,active:()=>active});
+  active=false;
+  assert.equal(original.state,'unavailable');
+  active=true;
+  assert.equal(await original.open(),false);
+  const abandoned=await selectRecord(0,'folder',adapter);
+  const switched=await selectRecord(0,'project',adapter);
+  assert.equal(await abandoned.open(),false);
+  switched.discard();
+  assert.equal(await switched.open(),false);
+  let fail=true;
+  const invalid=await selectRecord(0,'deal',{...adapter,active:()=>{if(fail)throw Error('private');return true}});
+  assert.equal(invalid.state,'unavailable');
+  fail=false;
+  const last=await selectRecord(0,'company',adapter);
+  const before=calls.length;
+  plan.identity={...external,task_source:'unknown'};
+  await assert.rejects(last.open(),/Discard/);
+  assert.equal(await last.open(),false);
+  assert.equal(calls.length,before);
+  assert.deepEqual(shown,[]);
+});
+
+test('private record opened during a selection change cannot reach the account after the workspace check',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,mail:'external'};
+  const {calls,shown,config,input,adapter}=recordFixture();
+  const {selectRecord}=await preparePrivateDay(agent,config,input);
+  const mail=await selectRecord(0,'email',adapter);
+  const opening=mail.open();
+  mail.discard();
+  assert.equal(await opening,false);
+  assert.deepEqual(calls,['email']);
+  assert.deepEqual(shown,[]);
+  const folder=await selectRecord(0,'folder',adapter);
+  t.mock.timers.tick(3600000);
+  assert.equal(await folder.open(),false);
+  assert.deepEqual(calls,['email','folder']);
+});
+
+test('unconfigured sources and pre-task lookup snapshots cannot issue a private selection',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  const {calls,shown,config,input,adapter}=recordFixture();
+  plan.focus=fit;
+  const first=await preparePrivateDay(agent,config,input);
+  for(const channel of ['person','company','project','deal','email']){
+    const choice=await first.selectRecord(0,channel,adapter);
+    assert.equal(choice.state,'not_configured');
+    assert.equal(choice.open,undefined);
+  }
+  assert.deepEqual(calls,[]);
+  const folder=await first.selectRecord(0,'folder',adapter);
+  assert.equal(folder.state,'verified');
+  folder.discard();
+  const earlier=channel=>({...adapter.read(channel),checked_at:'2026-11-11T07:59:59.999999Z'});
+  assert.equal((await first.day.correspondenceFor(0,earlier)).states.folder,'stale');
+  assert.equal((await first.selectRecord(0,'folder',{...adapter,read:earlier})).state,'stale');
+  assert.deepEqual(shown,[]);
+});
+
+test('opening a selected record stops before private display on revocation, failed presenter or a shorter grant',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const {shown,config,input,adapter}=recordFixture();
+  const {selectRecord}=await preparePrivateDay(agent,config,input);
+  const until='2026-11-11T09:00:00.000001Z';
+  let active=true;
+  for (const change of ['denied','account','error','shorter']){
+    let verified=false;
+    const choice=await selectRecord(0,'email',{active:()=>active,read:channel=>{
+      const row=adapter.read(channel);
+      if (!verified) return row;
+      if (change==='account') active=false;
+      if (change==='denied'){
+        const {matches,valid_until,checked_at,...scope}=row;
+        return {...scope,state:'denied'};
+      }
+      return {...row,valid_until:until};
+    },present:(...args)=>{
+      if (change==='error') throw Error('sensitive');
+      return adapter.present(...args);
+    }});
+    verified=true;
+    assert.equal(await choice.open(),change==='shorter');
+    active=true;
+    assert.equal(await choice.open(),false);
+  }
+  assert.deepEqual(shown,[['email','private-email',until]]);
+});
+
+test('role and register changes invalidate the picker before a second provider read',async t=>{
+  const {agent,projects}=await fixture(t);
+  for(const drift of ['role','site']){
+    let changed=false;
+    const guarded={async callTool(request){
+      const reply=await agent.callTool(request);
+      if(changed && drift==='role' && request.name==='get_workspace_context')
+        reply.content[0].text=JSON.stringify({workspace_id:alder,role:'admin'});
+      return reply;
+    }};
+    const {config,input,adapter,calls,shown}=recordFixture();
+    const {selectRecord}=await preparePrivateDay(guarded,config,input);
+    const link=await selectRecord(0,'email',adapter);
+    assert.equal(link.state,'verified');
+    changed=true;
+    if(drift==='site')projects[0].Contact.group='review';
+    await assert.rejects(link.open(),/Discard/);
+    assert.deepEqual(calls,['email']);
+    assert.deepEqual(shown,[]);
+    assert.equal(link.state,'unavailable');
   }
 });

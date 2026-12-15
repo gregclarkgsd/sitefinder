@@ -32,7 +32,8 @@ function snapshot(shape) {
 const source=snapshot(target);
 const dealBinding={...binding,crm_workspace_id:id};
 const dealSource=snapshot({...dealBinding,channel:z.literal('deal')});
-const correspondenceScope=selection.extend({crm_workspace_id:id.optional()});
+const lifetime=z.strictObject({checked_at:instant,valid_until:instant});
+const correspondenceScope=selection.extend({crm_workspace_id:id.optional(),task_window:lifetime.optional()});
 
 function current(snapshot) {
   const now = new Date().toISOString();
@@ -44,9 +45,22 @@ function review(expected, read, channel) {
   const scope = expected.data;
   if (!({deal:scope.provider_workspace_id, email:scope.mailbox, folder:scope.board_id})[channel])
     return {state:'not_configured'};
-  if (channel==='deal' && scope.crm_workspace_id!==undefined)
-    return checkedRecord(scope,read,channel,dealSource,dealBinding);
-  return checkedRecord(scope,read,channel,source,binding);
+  if (scope.task_window && !current(scope.task_window)) return {state:'stale'};
+  const result=channel==='deal' && scope.crm_workspace_id!==undefined
+    ? checkedRecord(scope,read,channel,dealSource,dealBinding)
+    : checkedRecord(scope,read,channel,source,binding);
+  return withinWindow(result,scope.task_window);
+}
+
+function withinWindow(result,window) {
+  if (!window) return result;
+  if (!current(window)) return {state:'stale'};
+  if (result.snapshot) {
+    if (compareStamp(result.snapshot.checked_at,window.checked_at)<0) return {state:'stale'};
+    if (compareStamp(window.valid_until,result.snapshot.valid_until)<0)
+      result.snapshot.valid_until=window.valid_until;
+  }
+  return result;
 }
 
 function checkedRecord(scope,read,channel,schema,keys) {
@@ -61,9 +75,9 @@ function checkedRecord(scope,read,channel,schema,keys) {
     if (data.state!=='checked') return {state:data.state};
     if (!current(data)) return {state:'stale'};
     if (!data.matches.every(bound)) return {state:'unavailable'};
-    if (!data.matches.length) return {state:'missing'};
+    if (!data.matches.length) return {state:'missing',snapshot:data};
     // Never choose a preferred account or the first hit in a search.
-    if (data.matches.length!==1) return {state:'ambiguous'};
+    if (data.matches.length!==1) return {state:'ambiguous',snapshot:data};
     const [record] = data.matches;
     return {state:'verified',record,snapshot:data};
   } catch {
@@ -73,7 +87,7 @@ function checkedRecord(scope,read,channel,schema,keys) {
 
 // read() checks the active user and current permissions synchronously in a
 // trusted local adapter. Do not retain this object across workspace changes.
-/** @param {((record: any) => boolean) | undefined} [present] */
+/** @param {((record: any, validUntil:string) => boolean) | undefined} [present] */
 export function correspondence(expected, read, present) {
   const scope = correspondenceScope.safeParse(expected);
   return links(channels,channel=>review(scope,read,channel),present);
@@ -91,7 +105,7 @@ const crmScope=selection.omit({mailbox:true}).extend({
 const crmSelection=crmScope.extend({links:crmHandles,checked_at:instant,valid_until:instant});
 const crmSource=snapshot({...crmScope.shape,channel:z.enum(kinds)});
 
-/** @param {((record: any) => boolean) | undefined} [present] */
+/** @param {((record: any, validUntil:string) => boolean) | undefined} [present] */
 export function crmRecords(expected,read,present) {
   const parsed=crmSelection.safeParse(expected);
   return links(kinds,kind=>{
@@ -100,14 +114,11 @@ export function crmRecords(expected,read,present) {
     if (!current(scope)) return {state:'stale'};
     const handle=scope.links[kind];
     if (!handle || (kind==='person' && !scope.person_id)) return {state:'unknown'};
-    const result=checkedRecord(scope,read,kind,crmSource,crmScope.shape);
-    if (!current(scope)) return {state:'stale'};
+    const result=withinWindow(checkedRecord(scope,read,kind,crmSource,crmScope.shape),scope);
     if (!result.record) return result;
-    const {record,snapshot}=result;
+    const {record}=result;
     if (record.record_id!==handle.record_id) return {state:'unavailable'};
-    if (record.revision_id!==handle.revision_id ||
-        compareStamp(snapshot.checked_at,scope.checked_at)<0) return {state:'stale'};
-    if (compareStamp(scope.valid_until,snapshot.valid_until)<0) snapshot.valid_until=scope.valid_until;
+    if (record.revision_id!==handle.revision_id) return {state:'stale'};
     return result;
   },present);
 }
@@ -134,11 +145,13 @@ function links(channels,lookup,present) {
         checks.set(channel,{state:next.record ? 'unavailable' : next.state});
         return false;
       }
-      // Refreshing permission may shorten the window, never extend it.
-      if (compareStamp(next.snapshot.valid_until,first.snapshot.valid_until)<0)
-        checks.set(channel,next);
+      // Always remember the newest observation and the earliest expiry.
+      // A new grant may tighten either limit independently.
+      if (compareStamp(first.snapshot.valid_until,next.snapshot.valid_until)<0)
+        next.snapshot.valid_until=first.snapshot.valid_until;
+      checks.set(channel,next);
       try {
-        if (present(next.record)===true) return true;
+        if (present(structuredClone(next.record),next.snapshot.valid_until)===true) return true;
       } catch {
         // Keep adapter errors private.
       }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { correspondence, crmRecords } from "../../src/correspondence.js";
 import { PreviewCall } from "./preview-call";
@@ -13,6 +13,7 @@ const fallback: Record<string, string> = {
   ambiguous: "Several possible matches",
   not_configured: "Not connected",
   stale: "Check access again",
+  denied: "Access withdrawn. Check with the mailbox owner.",
 };
 
 // Fictional source records, confined to the offline bundle. No URI, mail
@@ -24,28 +25,17 @@ function Example({team, role, site}: {team: string; role: string; site: string})
   const bidder = site === "44" ? (alder ? "Greenbank Build" : "Northern Structures")
     : alder ? "Phoenix Projects" : "Dales Build";
   const trade = alder ? "Decorating" : "Roofing";
-  const [{review,expires,records}] = useState(() => {
+  const [account,chooseAccount]=useState("estimating");
+  const [checked]=useState(()=>Date.now());
+  const expires=checked+15*60000;
+  const [{selection,records}]=useState(()=>{
     const selection = {
       workspace_id:team, role, operator_id:team+"-"+role, site_id:site, task_id:null,
       provider_workspace_id:alder ? "alder-crm" : null, board_id:team+"-tenders",
       invitation_id:team+"-invitation-"+site, bidder_id:bidder.split(" ")[0], package_id:trade,
       mailbox:{provider:provider.toLowerCase(), account_id:team+"-"+role+"-mail"},
     };
-    const checked = Date.now();
-    const expires = checked+15*60000;
-    const review = correspondence(selection, (channel: Channel) => {
-      const scope = {...selection,channel};
-      if (channel === "email" && role === "viewer") return {...scope,state:"private"};
-      const record = {...scope,record_id:site+"-"+channel, revision_id:"one",authorised:true,unique_scope:true};
-      const matches = site === "46" ? [record] : channel === "email"
-        ? [record,{...record,record_id:"another"}] : [];
-      return {...scope,state:"checked",matches,checked_at:new Date(checked).toISOString(),
-        valid_until:new Date(expires).toISOString()};
-    }, record => {
-      setOpened(record.channel);
-      return true;
-    });
-    if (!alder || site!=="46") return {review,expires,records:null};
+    if (!alder || site!=="46") return {selection,records:null};
     const {mailbox,...task}=selection;
     const context={...task,crm_workspace_id:"alder-crm",person_id:"alder-buyer"};
     const links={
@@ -60,14 +50,29 @@ function Example({team, role, site}: {team: string; role: string; site: string})
       return {...target,...lifetime,state:"checked",
         matches:[{...target,...links[channel],authorised:true,unique_scope:true}]};
     }, record=>{setOpened(record.channel);return true});
-    return {review,expires,records};
+    return {selection,records};
   });
-  const [states, setStates] = useState(() => ({...review.states,...records?.states}));
+  const review=useMemo(()=>correspondence(selection,(channel:Channel)=>{
+    const scope={...selection,channel};
+    if (channel==="email") {
+      if (role==="viewer") return {...scope,state:"private"};
+      if (account==="denied") return {...scope,state:"denied"};
+      if (account==="other") scope.mailbox={...selection.mailbox,account_id:team+"-different-account"};
+    }
+    const record={...scope,record_id:site+"-"+channel,revision_id:"one",authorised:true,unique_scope:true};
+    const matches=channel==="email" && account==="missing" ? [] : site==="46" ? [record] :
+      channel==="email" ? [record,{...record,record_id:"another"}] : [];
+    return {...scope,state:"checked",matches,checked_at:new Date(checked).toISOString(),
+      valid_until:new Date(expires).toISOString()};
+  },record=>{setOpened(record.channel);return true}),[account,checked,expires,role,selection,site,team]);
+  const [,refresh]=useState(0);
+  const states={...review.states,...records?.states};
   useEffect(() => {
-    const expire = () => { setOpened(null); setStates({...review.states,...records?.states}) };
-    const timer = setTimeout(expire, Math.max(0,expires-Date.now()));
-    return () => clearTimeout(timer);
-  }, [review,expires,records]);
+    const expire=()=>{if(Date.now()>=expires){setOpened(null);refresh(n=>n+1)}};
+    const timer=setTimeout(expire,Math.max(0,expires-Date.now()));
+    document.addEventListener("visibilitychange",expire);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",expire)};
+  },[expires]);
   const body = {
     project: "New Wharf Studios · Greenwich · CCS 46. Check the linked tender before adding a follow-up.",
     company: "Phoenix Projects · Bidder for decorating. Confirm the main contract award separately.",
@@ -81,18 +86,31 @@ function Example({team, role, site}: {team: string; role: string; site: string})
   return (
     <>
       <p>{bidder} · {trade} · Offline example</p>
+      {role==="admin" && site==="46" && states.folder==="verified" && (
+        <label className="grid gap-1">
+          Fictional mailbox access · {provider}
+          <select className="field min-w-0 w-full" aria-label="Fictional mailbox access" value={account}
+            onChange={e=>{setOpened(null);chooseAccount(e.target.value)}}>
+            <option value="estimating">Estimating inbox</option>
+            <option value="other">Another signed-in account</option>
+            <option value="denied">Access withdrawn</option>
+            <option value="missing">Thread missing</option>
+          </select>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         {(Object.keys(labels) as Channel[]).filter(channel=>Object.hasOwn(states,channel)).map(channel => states[channel] === "verified" ? (
           <Button key={channel} variant="outline" size="sm" aria-pressed={opened===channel}
             onClick={() => {
               const source=records && Object.hasOwn(records.states,channel) ? records : review;
-              if (!source.open(channel)) { setOpened(null); setStates({...review.states,...records?.states}) }
+              if (!source.open(channel)) { setOpened(null); refresh(n=>n+1) }
             }}>
             {labels[channel]}{channel==="email" && " · "+provider}
           </Button>
         ) : (
           <p key={channel} className="w-full text-sm muted">{labels[channel]} · {channel==="person" && states[channel]==="private"
-            ? "Private to the record owner" : fallback[states[channel]] ?? "Unavailable"}</p>
+            ? "Private to the record owner" : channel==="email" && account==="other" && states[channel]==="unavailable"
+            ? "Wrong account. Check the estimating inbox before opening this thread." : fallback[states[channel]] ?? "Unavailable"}</p>
         ))}
       </div>
       {opened && states[opened]==="verified" && (

@@ -14,6 +14,7 @@ import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview } from '../src/commitmentReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
+import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews } from './task-checks.js';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -306,6 +307,12 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
 // phone numbers, call bodies, attachments and links in the originating app.
 // Output indices refer to the original ordered task list, never to a bidder.
 export async function prepareDay(agent, configuration, taskSource, options={}) {
+  return (await preparePrivateDay(agent,configuration,taskSource,options)).day;
+}
+
+// Hand only the shared day to the briefing UI. selectRecord belongs to
+// the local human client and is never registered as an agent tool.
+export async function preparePrivateDay(agent, configuration, taskSource, options={}) {
   const parsed = config.safeParse(configuration);
   const supplied = source.safeParse(taskSource);
   const settings = preferences.safeParse(options);
@@ -433,6 +440,38 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       site_id:card.site_id, task_id:row.task_id};
     return {row,card,target};
   }
+  function resolveLinks({row,target},crm,read,present) {
+    const focus=session.identity.workspace_focus;
+    if (crm) {
+      if (focus?.crm!=='external' || !row.crm_links) {
+        const state=focus?.crm==='not_configured'?'not_configured':'unknown';
+        return {states:{project:state,company:state,person:state}};
+      }
+      const {links,invitation,crm_workspace_id,checked_at}=row.crm_links;
+      return crmRecords({...target,...invitation,person_id:row.person_id,crm_workspace_id,
+        links,checked_at,valid_until:input.valid_until},channel=>expired()?null:read(channel),present);
+    }
+    if (!row.invitation) return {states:null};
+    const blocked={deal:focus?.crm,email:focus?.mail};
+    const task_window={checked_at:input.checked_at,valid_until:input.valid_until};
+    const result=correspondence({...row.invitation,...target,crm_workspace_id:scope.crm_workspace_id,task_window},
+      channel=>expired() || (blocked[channel] && blocked[channel]!=='external') ? null : read(channel),present);
+    return {
+      open:result.open,
+      get states(){
+        const states=result.states;
+        for (const [channel,practice] of Object.entries(blocked))
+          if (practice==='not_configured' || practice==='unknown') states[channel]=practice;
+        return states;
+      },
+    };
+  }
+  async function recordStates(index,read,crm) {
+    const selection=await selectedTask(index);
+    const {states}=resolveLinks(selection,crm,read);
+    check(!expired());
+    return {reference:selection.card.manual_reference,states,contact_authorised:false};
+  }
   // Section order is a contractor preference. These are references into the
   // original review so one quote or project is never a second assigned task.
   const counts=review.morning_counts;
@@ -450,7 +489,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       buyer_checks:review.buyer_checks,changed:review.updated_since_review},
   };
   // Do not treat cards or due reviews as instructions to approach someone.
-  return {
+  const day={
     morning, sections:order.map(name=>({name,...content[name]})),
     source_coverage:sourceCoverage(session.identity.workspace_focus,profile,state),
     ...restrictions(),
@@ -458,32 +497,8 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     checked_at:checked ? input.checked_at : null, contact_authorised:false,
     // Private caller checks the corresponding source. Neither the source
     // identifiers nor a navigation capability go to SiteFinder or the model.
-    async correspondenceFor(index, read) {
-      const {row,card,target}=await selectedTask(index);
-      const focus=session.identity.workspace_focus;
-      const blocked={deal:focus?.crm,email:focus?.mail};
-      const states = row.invitation ? correspondence({...row.invitation,...target,crm_workspace_id:scope.crm_workspace_id},
-        channel=>expired() || (blocked[channel] && blocked[channel]!=='external') ? null : read(channel)).states : null;
-      if (states) for (const [channel,practice] of Object.entries(blocked)) {
-        if (practice==='not_configured' || practice==='unknown') states[channel]=practice;
-      }
-      check(!expired());
-      return {reference:card.manual_reference, states, contact_authorised:false};
-    },
-    async crmRecordsFor(index,read) {
-      const {row,card,target}=await selectedTask(index);
-      const crm=session.identity.workspace_focus?.crm;
-      const result=states=>({reference:card.manual_reference,states,contact_authorised:false});
-      if (crm!=='external' || !row.crm_links) {
-        const state=crm==='not_configured'?'not_configured':'unknown';
-        return result({project:state,company:state,person:state});
-      }
-      const {links,invitation,crm_workspace_id,checked_at}=row.crm_links;
-      const review=crmRecords({...target,...invitation,person_id:row.person_id,crm_workspace_id,
-        links,checked_at,valid_until:input.valid_until},channel=>expired()?null:read(channel));
-      check(!expired());
-      return result(review.states);
-    },
+    correspondenceFor:(index,read)=>recordStates(index,read,false),
+    crmRecordsFor:(index,read)=>recordStates(index,read,true),
     async reviewTenders(siteId, boardId, read, present) {
       const unavailable = {state:'unavailable',contact_authorised:false};
       if (!scope.operator_id || typeof siteId!=='string' || workspaceSitePattern.exec(siteId)?.[1]!==siteId ||
@@ -553,4 +568,5 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       return next.review.new_business_shortlist;
     }),
   };
+  return {day,selectRecord:privateRecordPicker(selectedTask,resolveLinks,expired)};
 }

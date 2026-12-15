@@ -249,8 +249,53 @@ private, conflicting or expired evidence means manual search in the
 operator's own account. No alternative mailbox is selected.
 
 The offline demo simulates this at New Wharf Studios and Civic Exchange.
+Choose Admin, open **Find correspondence**, then open the original email.
+Under **Fictional mailbox access** choose the other account, revoke access
+or remove the example thread. The previous message disappears. A viewer
+keeps the project reference without the owner's private link.
 The signed-in workspace has no live adapter and retains manual lookup.
 No link or message is added to the server, MCP output or shared storage.
+
+### Private human handoff from the briefing
+
+An authorised local client can use `preparePrivateDay` once in place of
+`prepareDay`. Keep the returned selector and the trusted adapter in the
+human client. Never send them, the source response or a record handle to
+a model. The existing agent tools and `prepareDay` expose no selector.
+
+```js
+import {preparePrivateDay} from './mcp/prepare-day.js';
+
+const {day, selectRecord} = await preparePrivateDay(agent, config, checkedTasks);
+const selection = await selectRecord(taskIndex, 'email', {
+  active: () => sameAuthenticatedView(),
+  read: channel => readAuthorisedRecord(channel),
+  present: (record, validUntil) => displayInSource(record, validUntil),
+});
+```
+
+Use the original task index. Choose one of `email`, `folder`, `deal`,
+`project`, `company` or `person`. Only the requested source is read.
+The synchronous callbacks belong to the authenticated provider client.
+The active check must cover the current account, operator, workspace and
+view. The reader must check live permissions and return the exact records
+specified above. Its observation must be at least as recent as the task.
+The presenter must verify the provider destination and account, honour
+the supplied deadline, clear the display on revocation and return true
+only if it displayed the authorised record.
+
+Offer an open button only while `selection.state` is `verified`. In its
+human click handler call `await selection.open()` once. This checks the
+workspace and role again, then checks the source and revision. A second
+click cannot reopen it. A fresh observation never extends the original
+permission window. On a false result offer the manual reference. If a
+workspace check throws, discard the entire briefing. A missing match or
+inaccessible account does not imply a lack of previous correspondence.
+
+Call `selection.discard?.()` when leaving the view. Choosing another
+record cancels the previous selection, even during a workspace check.
+The selector cannot send messages, create drafts or mark a task complete.
+Keep every existing contact restriction in force.
 
 ### Project, company and person
 

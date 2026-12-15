@@ -169,3 +169,55 @@ test('reject changed CRM workspaces, source scope, ambiguous grants and revision
     assert.equal(opened,false);
   }
 });
+
+test('each successful recheck raises the minimum observation time even with a longer expiry',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  for(const channel of ['email','deal','folder','company','person','project']){
+    let clock='2026-12-15T09:50:00Z',expiry='2026-12-15T10:00:02Z';
+    const privateRecord=Object.hasOwn(handles,channel);
+    const make=privateRecord?crmRecords:correspondence;
+    const shown=[];
+    const review=make(privateRecord?selection:expected,c=>({
+      ...(privateRecord?readCrm(c):checked(c)),checked_at:clock,valid_until:expiry,
+    }),record=>{shown.push(record.channel);return true});
+    clock='2026-12-15T09:59:59.999999Z';
+    expiry='2026-12-15T10:00:15Z';
+    assert.equal(review.open(channel),true);
+    clock='2026-12-15T09:59:59.999998Z';
+    assert.equal(review.open(channel),false,channel);
+    assert.deepEqual(shown,[channel]);
+    assert.equal(review.states[channel],'unavailable');
+  }
+});
+
+test('a task window rejects stale matches and old empty results, and limits the visible lifetime',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  const task_window={checked_at:'2026-12-15T09:59:30Z',valid_until:'2026-12-15T10:00:08Z'};
+  const scope={...expected,task_window};
+  for(const count of [0,1,2]){
+    const review=correspondence(scope,channel=>{
+      const row=checked(channel);
+      return {...row,checked_at:'2026-12-15T09:59:29.999999Z',matches:Array(count).fill(row.matches[0])};
+    });
+    assert.equal(review.states.email,'stale');
+  }
+  let checkedAt=task_window.checked_at;
+  let expires='2026-12-15T10:00:20Z';
+  const deadlines=[];
+  const review=correspondence(scope,channel=>({...checked(channel),checked_at:checkedAt,valid_until:expires}),
+    (row,until)=>{row.record_id='edited';deadlines.push(until);return true});
+  assert.equal(review.open('email'),true);
+  checkedAt='2026-12-15T09:59:41Z';
+  expires='2026-12-15T10:00:02Z';
+  assert.equal(review.open('email'),true);
+  checkedAt='2026-12-15T09:59:50Z';
+  expires='2026-12-15T10:00:14Z';
+  assert.equal(review.open('email'),true);
+  assert.deepEqual(deadlines,[task_window.valid_until,'2026-12-15T10:00:02Z','2026-12-15T10:00:02Z']);
+  t.mock.timers.tick(2000);
+  assert.equal(review.states.email,'stale');
+  assert.equal(review.open('email'),false);
+  assert.equal(review.states.folder,'verified');
+  t.mock.timers.tick(6000);
+  assert.equal(review.states.folder,'stale');
+});
