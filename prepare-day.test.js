@@ -1058,6 +1058,104 @@ test('stale, out-of-order, future, malformed and unbound evidence does not reach
 
 const fit={locations:['Fixture'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
   crm:'not_configured',mail:'not_configured',packages:[{trade:'Flooring',roles:['Senior buyer']}]};
+
+test('manual dates stay private on a first morning with no saved order or connected source',async t=>{
+  const {agent,requests}=await fixture(t,birch,{status:'other',trackingUpdatedAt:at});
+  const selection={workspace_id:birch,role:'viewer'};
+  const {day,reviewTaskList}=await preparePrivateDay(agent,{...selection,when_unconfigured:'overview'},{state:'unknown'});
+  assert.equal(day.reviewTaskList,undefined);
+  assert.equal(day.order_source,'unconfigured');
+  const before=JSON.stringify(day);
+  const input={...selection,text:'10/11/2026\t14/11/2026\tCCS 42\n-,window,CCS 43\n-,11/11/2026,CCS 42\n11/11/2026\n-,,CCS 600'};
+  const summary=await reviewTaskList(input);
+  assert.equal(summary.contact_authorised,false);
+  assert.equal(summary.valid_until,'2026-11-12T00:00:00.000Z');
+  assert.equal(summary.rows[0].project.name,'Birch job 42');
+  assert.equal(summary.rows[0].project.assignment,'other');
+  assert.equal(summary.rows[1].project.contact,'Do not contact');
+  assert.equal(summary.rows[1].project.needs_review,true);
+  assert.deepEqual(summary.rows.map(r=>[r.row,r.deadline,r.callback,r.repeated,r.link]),[
+    [1,'overdue','future',true,'matched'],[2,'undated','window',false,'matched'],
+    [3,'undated','today',true,'matched'],[4,'today',null,false,'not_supplied'],
+    [5,'undated',null,false,'unresolved'],
+  ]);
+  assert.ok(summary.rows.every(r=>r.existing_task_indices===null));
+  assert.equal(JSON.stringify(day),before);
+  assert.deepEqual(requests.filter(r=>r.name==='get_task_project_context').map(r=>r.arguments.site_ids),[['42','43','600']]);
+  assert.doesNotMatch(JSON.stringify(requests),/11\/2026|2026-11-|window|CCS /);
+  const n=requests.length;
+  for(const bad of [{workspace_id:alder},{role:'admin'},{note:'private'},{text:'-,window,CCS 43\nprivate@example.test'}])
+    await assert.rejects(reviewTaskList({...input,...bad}),/Discard/);
+  assert.equal(requests.length,n);
+});
+
+test('a manual reference checks overlap without assuming the same buyer or changing existing deadlines',async t=>{
+  const {agent,requests,projects}=await fixture(t);
+  const {reviewTaskList}=await preparePrivateDay(agent,scope,{...checked,
+    tasks:[task,{...task,task_id:'second',person_id:'other',site_id:'site42'}]});
+  const input={workspace_id:alder,role:'viewer',text:'-,window,CCS 42\n-,,CCS 43\n-\n-,,CCS 700'};
+  const result=await reviewTaskList(input);
+  assert.deepEqual(result.rows.map(r=>r.existing_task_indices),[[0,1],[],null,null]);
+  assert.equal(result.valid_until,checked.valid_until);
+  assert.doesNotMatch(JSON.stringify(result),/private-|2026-11-11T08/);
+  projects[0].Contact={group:'review',label:'Do not contact'};
+  await assert.rejects(reviewTaskList(input),/Discard/);
+  assert.equal(requests.at(-1).name,'get_task_project_context');
+});
+
+test('manual list retains source order across batches, including unlinked rows and disputed projects',async t=>{
+  const {agent,requests,projects}=await fixture(t,birch);
+  const config={workspace_id:birch,role:'viewer',order:'date'};
+  projects[2].Contact={group:'review',label:'Check project reference',referenceConflict:true};
+  const {reviewTaskList}=await preparePrivateDay(agent,config,{state:'denied'});
+  const keys=[...Array.from({length:25},(_,i)=>i+100),null,44,43,42,101,42];
+  const text=keys.map(k=>k?'-,,CCS '+k:'-').join('\n');
+  const summary=await reviewTaskList({workspace_id:birch,role:'viewer',text});
+  assert.equal(summary.rows.length,31);
+  assert.equal(summary.task_coverage,'not_checked');
+  assert.deepEqual(summary.rows.slice(25).map(r=>[r.row,r.link,r.repeated]),[
+    [26,'not_supplied',false],[27,'unresolved',false],[28,'matched',false],
+    [29,'matched',true],[30,'unresolved',true],[31,'matched',true],
+  ]);
+  const batches=requests.filter(r=>r.name==='get_task_project_context');
+  assert.deepEqual(batches.map(r=>r.arguments.site_ids.length),[25,3]);
+  assert.ok(batches[0].arguments.task_context_digest);
+  assert.equal(batches[0].arguments.task_context_digest,batches[1].arguments.task_context_digest);
+});
+
+test('manual list discards earlier batches if the workspace role changes at final readback',async t=>{
+  const {agent,requests}=await fixture(t);
+  let batches=0;
+  const wrapped={async callTool(request){
+    const result=await agent.callTool(request);
+    if(request.name==='get_task_project_context')batches++;
+    if(request.name==='get_workspace_context' && batches===2){
+      const data=JSON.parse(result.content[0].text);
+      result.content[0].text=JSON.stringify({...data,role:'admin'});
+    }
+    return result;
+  }};
+  const {reviewTaskList}=await preparePrivateDay(wrapped,scope,{state:'unknown'});
+  const text=Array.from({length:26},(_,i)=>'-,,CCS '+(i+42)).join('\n');
+  await assert.rejects(reviewTaskList({workspace_id:alder,role:'viewer',text}),/Discard/);
+  assert.equal(batches,2);
+  assert.equal(requests.at(-1).name,'get_workspace_context');
+});
+
+test('manual check refuses a team day change during the read even without a connected task list',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,{...external,task_source:'not_configured'});
+  plan.focus={...fit,time_zone:'Pacific/Marquesas'};
+  const {reviewTaskList}=await preparePrivateDay({callTool(req){
+    if(req.name==='get_task_project_context')t.mock.timers.tick(1800000);
+    return agent.callTool(req);
+  }},scope,{state:'not_configured'});
+  const input={workspace_id:alder,role:'viewer',text:'11/11/2026'};
+  const check=await reviewTaskList(input);
+  assert.equal(check.rows[0].deadline,'later');
+  assert.equal(check.valid_until,'2026-11-11T09:30:00.000Z');
+  await assert.rejects(reviewTaskList({...input,text:'-,,CCS 42'}),/Discard/);
+  await assert.rejects(reviewTaskList(input),/Discard/);
+});
 test('task date review preserves original positions across buyer groups without a CRM',async t=>{
   const {agent,plan,requests}=await fixture(t,birch,undefined,external);
   plan.focus=fit;

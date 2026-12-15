@@ -6,7 +6,28 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { checkWorkspaceAgent } from './agent-readiness.js';
 import { demoWorkspace } from './demo-workspace.js';
 import { assignmentLabels, quoteAwardLabels, londonDay } from '../src/projectInbox.js';
-import { prepareDay } from './prepare-day.js';
+import { preparePrivateDay } from './prepare-day.js';
+
+// Fixed fictional rows only. Never accept a task list in process arguments.
+function formatTaskList(name,role,selection) {
+  const lines=[
+    '# '+name+' · Fictional task list',
+    '',selection.day+' · '+selection.time_zone+' · '+role,
+    '', 'These rows are examples. Check the original task list and agreed callbacks. No contact authorised.','',
+  ];
+  const deadlines={today:'Due today',later:'Later',undated:'No deadline',overdue:'Overdue'};
+  const promises={today:'Callback today',future:'Wait until',past:'Check callback outcome',window:'Confirm callback window'};
+  for (const r of selection.rows) {
+    const p=r.project;
+    const facts=[deadlines[r.deadline],r.due,r.callback && promises[r.callback],r.promised,r.reference,
+      p?.name,r.link==='unresolved' && 'No verified match',
+      p?.contact,p?.queued && 'In queue',p && assignmentLabels[p.assignment],
+      p?.project_task_check && (p.project_task_check==='open'?'Open project task':'Check task status'),
+      r.repeated && 'Repeated site. Check for overlapping follow-ups.'];
+    lines.push(r.row+'. '+facts.filter(Boolean).join(' · '));
+  }
+  return lines.join('\n');
+}
 
 function formatBrief(name,role,day) {
   const {review}=day.morning;
@@ -91,7 +112,11 @@ async function local(mode,{server,target,name}) {
     if (!identity.offline_demo || identity.workspace_id!==workspace_id || identity.role!==role)
       throw Error('Unexpected demo workspace.');
     const state=identity.workspace_morning.task_source==='not_configured'?'not_configured':'unavailable';
-    const day=await prepareDay(sdk,{workspace_id,role},{state},{limit:10});
+    const {day,reviewTaskList}=await preparePrivateDay(sdk,{workspace_id,role},{state},{limit:10});
+    if(mode==='--tasks') {
+      const text='14/12/2026,17/12/2026,CCS 44\n-,window,CCS 46\n15/12/2026,,CCS 44\n-,,CCS 51\n-,,CCS 600';
+      return formatTaskList(name,role,await reviewTaskList({workspace_id,role,text}));
+    }
     return formatBrief(name,role,day);
   } finally {
     await sdk.close();
@@ -100,9 +125,9 @@ async function local(mode,{server,target,name}) {
 }
 
 const [mode,team,role]=process.argv.slice(2);
-if (process.argv.length!==5 || !['--check','--brief','--stdio'].includes(mode) ||
+if (process.argv.length!==5 || !['--check','--brief','--tasks','--stdio'].includes(mode) ||
     !['alder','birch'].includes(team) || !['admin','viewer'].includes(role)) {
-  console.error('Use node mcp/demo.js [--check|--brief|--stdio] [alder|birch] [admin|viewer]');
+  console.error('Use node mcp/demo.js [--check|--brief|--tasks|--stdio] [alder|birch] [admin|viewer]');
   process.exitCode=2;
 } else {
   try {

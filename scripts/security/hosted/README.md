@@ -85,7 +85,10 @@ After the standard workspace build, run
 HTTP routes and SDK use a disposable loopback listener. Auth, memberships,
 register rows and API version changes are simulated. Both fictional teams
 must reject missing and old pins on briefings and reject missing or
-changed response versions. No database, Docker or Render connection.
+changed response versions. On a first morning without a team order,
+check that the private task list sends only distinct project numbers
+and discards the selection when a contact restriction changes.
+No database, Docker or Render connection.
 This does not replace the hosted checks below. The current verifier expects
 a server with revision-aware agent tools; use the matching verifier from
 the prior commit when checking a rollback to an older server.

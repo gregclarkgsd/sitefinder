@@ -9,6 +9,7 @@ import {loadRoutes} from './local-api.mjs';
 import {stageURL} from './prepare.mjs';
 import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 import {checkWorkspaceAgent} from '../../../mcp/agent-readiness.js';
+import {preparePrivateDay} from '../../../mcp/prepare-day.js';
 
 const rollback=process.argv[2]==='--rollback';
 const releases=rollback ? await import('./release-pair.mjs') : null;
@@ -109,6 +110,26 @@ try {
       const detail=await session.read('get_project',{site_id:'site42'});
       assert.equal(detail.task_context_digest,morning.task_context_digest);
       assert.equal(detail.project_name,session.identity.workspace_name+' Works');
+      const manual={workspace_id:team,role:'viewer',text:'-,window,CCS 42\n1/7/2034,,CCS 600\n-,2/7/2034,CCS 42'};
+      const sent=[];
+      const agent={callTool(req){sent.push(req);return client.callTool(req)}};
+      const firstDay=await preparePrivateDay(agent,{
+        workspace_id:team,role:'viewer',staging_revision:revision,when_unconfigured:'overview',
+      },{state:'unknown'});
+      assert.equal(firstDay.day.order_source,'unconfigured');
+      const selection=await firstDay.reviewTaskList(manual);
+      assert.equal(selection.contact_authorised,false);
+      assert.equal(selection.task_coverage,'not_checked');
+      assert.deepEqual(selection.rows.map(r=>[r.link,r.repeated,r.project?.name]),[
+        ['matched',true,detail.project_name],['unresolved',false,undefined],['matched',true,detail.project_name],
+      ]);
+      assert.deepEqual(sent.filter(req=>req.name==='get_task_project_context')
+        .map(req=>req.arguments.site_ids),[['42','600']]);
+      assert.doesNotMatch(JSON.stringify(sent),/window|2034|CCS 42/);
+      holdOnRead=1;
+      await assert.rejects(firstDay.reviewTaskList(manual),/Discard/);
+      assert.equal(holdOnRead,0);
+      console.log('PASS first morning, private task dates and changed contact hold:',session.identity.workspace_name);
       for (const step of [1,2]) {
         const changed=await openWorkspaceSession(client,team,revision);
         await changed.read('get_bd_brief');

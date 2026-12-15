@@ -50,6 +50,40 @@ Closing the check or switching workspace clears the list. It cannot
 verify ownership, eligibility to call, completion or the full task list.
 It never updates the connected task source or the workspace.
 
+### Check the same manual list in a private agent
+
+Use the already authorised workspace connection and its independently
+verified configuration. The private caller owns the selection and its
+access checks. The following example uses fictional rows.
+
+```js
+const {day, reviewTaskList} = await preparePrivateDay(
+  agent, {...config, when_unconfigured:'overview'}, {state:'unknown'}
+);
+const review = await reviewTaskList({
+  workspace_id: config.workspace_id, role: config.role,
+  text: '14/12/2026,17/12/2026,CCS 44\n-,window,CCS 46\n15/12/2026,,CCS 44'
+});
+```
+
+Keep the selection and result inside the authorised caller. Neither is
+a public tool input. The caller rechecks the same role before and after
+the project reads. SiteFinder receives distinct site numbers in batches
+of up to 25 with the verified workspace and snapshot. The pasted dates,
+promises and row positions remain private. An invalid row rejects the list.
+
+Use the one-based `row` to check the original spreadsheet. A repeated site
+can involve different buyers. For matched projects only, `existing_task_indices`
+points into a separately checked task list, starting at zero. Null means
+no comparison is available. An empty array means no match in the supplied
+linked tasks. Check `task_coverage` for missing links. No manual selection
+updates the source coverage or removes a project from the morning brief.
+Confirm the buyer, owner and all outstanding restrictions before acting.
+Discard the results on any error or by `valid_until`, the earliest of
+team midnight, UK register midnight and any checked task expiry.
+
+### Read an authenticated task list
+
 In an authorised private briefing, read the Tasks section's
 `date_review` in original source order. Match the zero-based `task_index`
 to the original task and its buyer card. Keep unknown coverage (null)

@@ -14,7 +14,7 @@ import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
 import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
-import { taskDateReview } from '../src/taskDates.js';
+import { readTaskDates, taskDateReview } from '../src/taskDates.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
@@ -27,6 +27,9 @@ const binding = {
   workspace_id:z.guid(), provider_workspace_id:key, operator_id:key,
 };
 const campaigns=campaignInputs(binding,key);
+const manualList=z.strictObject({
+  workspace_id:z.guid(),role:z.enum(['viewer','member','admin']),text:z.string().min(1),
+});
 const states = ['not_configured','unavailable','denied','stale','unknown'];
 const config = z.strictObject({
   workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
@@ -332,8 +335,8 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   return (await preparePrivateDay(agent,configuration,taskSource,options)).day;
 }
 
-// Hand only the shared day to the briefing UI. selectRecord belongs to
-// the local human client and is never registered as an agent tool.
+// Hand only the shared day to the briefing UI. selectRecord and
+// reviewTaskList stay in the private caller, outside the MCP tool list.
 export async function preparePrivateDay(agent, configuration, taskSource, options={}) {
   const parsed = config.safeParse(configuration);
   const supplied = source.safeParse(taskSource);
@@ -381,7 +384,10 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   check(session.identity.role === scope.role);
   const profile=session.identity.workspace_morning;
   const channels=session.identity.workspace_focus?.channels;
-  const calendar=refs && callbackCalendar(session.identity.workspace_focus?.time_zone);
+  const started=Date.now();
+  const teamDay=callbackCalendar(session.identity.workspace_focus?.time_zone,started);
+  const registerDay=callbackCalendar(undefined,started);
+  const calendar=refs && teamDay;
   if (refs) {
     check(calendar);
     // The task deadline and the buyer's promise both use the team's day.
@@ -402,7 +408,52 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     return result;
   }
   const morning = await verified(()=>session.morningReview(refs,prefs));
-  const {review, tasks} = morning;
+  const {review, tasks, task_coverage} = morning;
+  // Keep manual selections separate from the authenticated task source.
+  // Preserve the original indices privately even if a caller later changes
+  // a displayed card. A shared reference does not establish a shared buyer.
+  const positions=new Map();
+  tasks?.cards.forEach((card,i)=>{
+    if (!card.matched) return;
+    if (!positions.has(card.site_id)) positions.set(card.site_id,[]);
+    positions.get(card.site_id).push(i);
+  });
+  async function reviewTaskList(selection) {
+    const parsed=manualList.safeParse(selection);
+    check(parsed.success && parsed.data.workspace_id===scope.workspace_id && parsed.data.role===scope.role);
+    const list=readTaskDates(parsed.data.text);
+    check(list.invalid===null && teamDay && registerDay);
+    const end=[teamDay.refresh_at,registerDay.refresh_at,...(refs?[validUntil]:[])]
+      .sort(compareStamp)[0];
+    const active=()=>check(!observed(end));
+    active();
+    const ids=list.rows.map(row=>row.reference?.slice(4) ?? null);
+    const counts=new Map();
+    for (const id of ids) if (id) counts.set(id,(counts.get(id) ?? 0)+1);
+    await session.confirmRole();
+    active();
+    const linked=await verified(()=>session.taskCards(ids));
+    active();
+    const results=list.rows.map(({due,callback,reference},i)=>{
+      const card=linked.cards[i], project=card.project;
+      const id=ids[i];
+      return {
+        row:i+1,due,promised:callback?.day ?? null,...taskDateReview(teamDay.day,due,callback),
+        reference:reference ?? null,repeated:counts.get(id)>1,
+        link:!id?'not_supplied':card.matched?'matched':'unresolved',
+        existing_task_indices:refs && card.matched ? [...(positions.get(id) ?? [])] : null,
+        project:card.matched ? {
+          name:project.project,contact:project.contact,needs_review:project.needs_review,
+          queued:project.queued,assignment:project.tracking_assignee ?? 'unknown',
+          project_task_check:project.project_task_check ?? null,
+          checks:card.checks.checks,
+        } : null,
+      };
+    });
+    active();
+    return {rows:results,day:teamDay.day,time_zone:teamDay.time_zone,valid_until:end,
+      coverage:'manual_selection_only',task_coverage,contact_authorised:false};
+  }
   const cards = [];
   const matched = new Set();
   if (refs) {
@@ -637,5 +688,5 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     }),
   };
   check(!refs || !expired());
-  return {day,selectRecord:privateRecordPicker(selectedTask,resolveLinks,expired)};
+  return {day,reviewTaskList,selectRecord:privateRecordPicker(selectedTask,resolveLinks,expired)};
 }

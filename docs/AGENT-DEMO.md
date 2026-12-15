@@ -11,6 +11,8 @@ From the repository root run any of these commands.
 node mcp/demo.js --check alder viewer
 node mcp/demo.js --brief alder admin
 node mcp/demo.js --brief birch viewer
+node mcp/demo.js --tasks alder viewer
+node mcp/demo.js --tasks birch viewer
 ```
 
 | Selection | Fictional company | Demo workspace ID |
@@ -23,6 +25,13 @@ An administrator has a sample saved review. A viewer sees a seven-day
 discovery window. Alder has an external task list that is unavailable
 in the example. Birch works without a CRM. The same site number can
 refer to a different fictional job in each workspace.
+
+The `--tasks` examples check a fixed manual list in the private caller.
+CCS 44 appears twice. Check its assignment before considering a follow-up.
+CCS 51 is blocked in Alder and has no verified match in Birch. CCS 600
+has no match in either workspace. The examples use fixed December 2026
+dates, so the labels change with the team day. Never pass a real list
+on the command line. See [manual checks](PREPARE-DAY.md#check-the-same-manual-list-in-a-private-agent).
 
 In the offline register open **Morning brief** with the same team and
 role. Compare the projects in each section. Check the quote recipient

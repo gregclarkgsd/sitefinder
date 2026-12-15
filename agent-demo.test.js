@@ -254,7 +254,8 @@ for (const [team,workspace_id] of Object.entries(teams)) {
 
 test('the offline reader requires explicit selections and never echoes invalid arguments',()=>{
   for (const args of [[],['--brief','alder'],['--check','both','admin'],['--stdio','alder','unknown'],
-    ['--brief','birch','viewer','never-use-this'],['--live','birch','viewer']]) {
+    ['--brief','birch','viewer','never-use-this'],['--tasks','birch','viewer','never-use-this'],
+    ['--live','birch','viewer']]) {
     const result=local(...args);
     assert.equal(result.status,2);
     assert.equal(result.stdout,'');
@@ -272,6 +273,28 @@ test('demo inputs are separate on repeated reads, including the UK clock change'
   assert.throws(()=>demoRegister('other','admin'));
   assert.throws(()=>demoRegister('birch','unknown'));
   assert.throws(()=>demoResearch('other'));
+});
+
+test('offline task list shows repeated projects, restrictions and only the selected contractor',()=>{
+  for (const team of ['alder','birch']) {
+    const {status,stdout}=local('--tasks',team,'viewer');
+    assert.equal(status,0);
+    assert.match(stdout,/Fictional task list/);
+    assert.match(stdout,/No contact authorised/);
+    assert.equal(stdout.match(/Repeated site/g).length,2);
+    assert.match(stdout,/2\. No deadline · Confirm callback window · CCS 46/);
+    assert.match(stdout,/5\. No deadline · CCS 600 · No verified match/);
+    assert.doesNotMatch(stdout,/undefined|https?:|@|never-use/);
+    if(team==='alder'){
+      assert.match(stdout,/Foundry Court.*In queue.*Assigned to another account.*Open project task/);
+      assert.match(stdout,/CCS 51 · Market Yard · Do not contact/);
+      assert.doesNotMatch(stdout,/Birch|Victoria Mills/);
+    }else{
+      assert.match(stdout,/Victoria Mills.*In queue.*Assigned to another account.*Check task status/);
+      assert.match(stdout,/CCS 51 · No verified match/);
+      assert.doesNotMatch(stdout,/Alder|Foundry Court|Market Yard/);
+    }
+  }
 });
 
 test('fictional CLI brief names overdue work, owner uncertainty, exclusions and capture gaps',()=>{
