@@ -61,6 +61,50 @@ evidence, workspace and role. It cannot authenticate an external account,
 detect a different operator with the same workspace role or establish
 real provider coverage. No result grants permission to contact anyone.
 
+## To check
+
+Read each buyer card's `to_check` in order. Each item gives a reason, the
+original task positions that raised it and one internal verification.
+Show a repeated issue once and keep all the affected tasks. The private
+call card retains these checks even when the selected task looks clear.
+None of the checks changes a deadline, releases a hold or starts contact.
+
+### Comparing deal fields with a call
+
+If your CRM has separate stage and status fields, use `deal` on the task.
+Keep the original values in the CRM. Map each field independently to a
+subject (`main_contract` or `our_package`), an outcome (`won`, `lost`,
+`expected`, `pending`, `disputed` or `unknown`) and its own evidence time
+`at`. Use the team's verified field definitions. Where access or mapping
+is missing, supply the relevant state instead. Never turn a likely
+appointment into a confirmed win.
+
+Use the [dealFor example and tests](../prepare-day.test.js) for the exact
+private inputs. A checked deal requires a stable ID and version, a grant
+for the task, buyer, site, operator and account, and the same invitation
+scope as the task without mailbox details. Match the snapshot time and
+cover the full review lifetime. Keep the original bidder and package
+separate. A conflicting version or scope requires a fresh review.
+For unavailable deals give just the source state. Use either this
+comparison or the earlier `crm_award` and `call_award` fields on a task.
+
+- Supply `project_stage` and `project_status` independently. Supply
+  `latest_statement` only for a verified award statement in the latest
+  linked native conversation. Use its original `record_id`, subject and
+  outcome. The caller takes the date from the call itself. A missed call,
+  ambiguous timestamp or imported activity cannot supply this statement.
+- Use null when there was no verified statement. Show the actual
+  `call_comparison` coverage, which can be `linked`, `no_statement` or
+  `unavailable`. Never infer agreement from silence.
+- Present the dated rows in `deal_review.evidence` alongside missing
+  fields and conflicting subjects. Check an appointment with the client
+  notice and a package decision with estimating. Keep the agreed callback
+  even when the decision is disputed. Never promote or close a deal from
+  this comparison.
+
+The offline demo shows a fictional disputed appointment at New Wharf
+Studios. Civic Exchange shows a separate quote receipt without a CRM.
+
 ## Conversation ownership
 
 The person assigned to a project, the owner of a task and the owner of

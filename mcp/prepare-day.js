@@ -12,6 +12,8 @@ import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
+import { dealEvidence } from '../src/dealEvidence.js';
+import { taskChecks } from './task-checks.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -37,13 +39,26 @@ const award = z.strictObject({
   subject:z.enum(['main_contract','our_package']),
   outcome:z.enum(['won','lost','disputed','pending','expected','unknown']), at:instant,
 });
+const taskGrant = {
+  state:z.literal('checked'), ...binding, authorised:z.literal(true),
+  task_id:key, person_id:key, site_id:z.string().regex(workspaceSitePattern),
+  invitation:invitation.omit({mailbox:true}).nullable(),
+  checked_at:instant, valid_until:instant,
+};
+const inaccessible=z.strictObject({state:z.enum(states)});
+const dealField=z.union([award,inaccessible]);
+const deal=z.discriminatedUnion('state',[
+  inaccessible,
+  z.strictObject({
+    ...taskGrant, deal_id:key, version:key,
+    project_stage:dealField, project_status:dealField,
+    latest_statement:award.omit({at:true}).extend({record_id:key}).nullable(),
+  }),
+]);
 const conversationOwner = z.discriminatedUnion('state', [
   z.strictObject({state:z.enum([...states,'disputed'])}),
   z.strictObject({
-    state:z.literal('checked'), ...binding, authorised:z.literal(true),
-    task_id:key, person_id:key, site_id:z.string().regex(workspaceSitePattern),
-    invitation:invitation.omit({mailbox:true}).nullable(),
-    checked_at:instant, valid_until:instant, conversation_id:key, owner_id:key.nullable(), version:key,
+    ...taskGrant, conversation_id:key, owner_id:key.nullable(), version:key,
     handover:z.strictObject({
       from_id:key, to_id:key, requested_at:instant, base_version:key,
       accepted:z.strictObject({by_id:key, at:instant, version:key}).nullable(),
@@ -59,7 +74,7 @@ const task = z.strictObject({
   current_calls:z.enum(['checked',...states]),
   holds:z.array(z.enum(['objection','opt_out','reply','bounce','leaver','uncertain_send',
     'pending_approach','disputed_owner','unknown_history','stale_evidence'])),
-  crm_award:award.optional(), call_award:award.optional(),
+  crm_award:award.optional(), call_award:award.optional(), deal:deal.optional(),
   invitation:invitation.optional(),
   submission:submission.optional(),
 });
@@ -149,9 +164,52 @@ function taskHistory(input) {
     }
     if (!history.has(row.task_id)) history.set(row.task_id,{calls:[],imported:[]});
     const group = history.get(row.task_id);
-    (current ? group.calls : group.imported).push({at:record.at,outcome:record.outcome});
+    // The private join needs the exact native record. callSummary strips
+    // identifiers before any history leaves this function's caller.
+    (current ? group.calls : group.imported).push({at:record.at,outcome:record.outcome,
+      ...(current && {record_id:record.record_id})});
   }
   return history;
+}
+
+function verifyTaskGrant(input,row,record) {
+  const {mailbox,...invitationScope}=row.invitation ?? {};
+  check(bound(input,record) && record.task_id===row.task_id && record.person_id===row.person_id &&
+    record.site_id===row.site_id && isDeepStrictEqual(record.invitation,row.invitation ? invitationScope : null) &&
+    compareStamp(record.checked_at,input.checked_at)===0 && compareStamp(record.valid_until,input.valid_until)>=0);
+}
+
+function verifyDeals(input,history) {
+  const reviews=new Map(), versions=new Map();
+  for (const row of input.tasks) {
+    const {deal}=row;
+    if (!deal) continue;
+    // One representation per task. Never silently prefer the legacy field.
+    check(!row.crm_award && !row.call_award);
+    let call;
+    if (deal.state==='checked') {
+      verifyTaskGrant(input,row,deal);
+      const {deal_id,version,project_stage,project_status,latest_statement}=deal;
+      const {board_id,bidder_id,package_id}=deal.invitation ?? {};
+      const facts={version,project_stage,project_status,site:workspaceSitePattern.exec(row.site_id)[1],
+        board_id,bidder_id,package_id};
+      if (versions.has(deal_id)) check(isDeepStrictEqual(facts,versions.get(deal_id)));
+      versions.set(deal_id,facts);
+      check([project_stage,project_status].every(field=>!field.at || compareStamp(field.at,input.checked_at)<=0));
+      if (latest_statement) {
+        const records=history.get(row.task_id)?.calls ?? [];
+        const record=records.find(item=>item.record_id===latest_statement.record_id);
+        const latest=callSummary(row.current_calls,history.get(row.task_id)).latest_conversation;
+        check(record && latest && compareStamp(record.at,latest.at)===0 && record.outcome===latest.outcome &&
+          records.filter(item=>compareStamp(item.at,latest.at)===0).length===1);
+        call={at:record.at,subject:latest_statement.subject,outcome:latest_statement.outcome};
+      }
+    }
+    reviews.set(row.task_id,{...dealEvidence(deal,call),
+      call_comparison:call ? 'linked' : deal.state!=='checked' || row.current_calls!=='checked' ||
+        !input.call_records ? 'unavailable' : 'no_statement'});
+  }
+  return reviews;
 }
 
 // Only use an ownership read that covers the same snapshot and the full
@@ -161,13 +219,10 @@ function verifyOwnership(input) {
   for (const row of input.tasks) {
     const record=row.conversation_owner;
     if (record?.state!=='checked') continue;
-    const {mailbox,...invitationScope}=row.invitation ?? {};
+    verifyTaskGrant(input,row,record);
     const {conversation_id,owner_id,version,handover}=record;
-    check(bound(input,record) && record.task_id===row.task_id && record.person_id===row.person_id &&
-      record.site_id===row.site_id && isDeepStrictEqual(record.invitation,row.invitation ? invitationScope : null) &&
-      compareStamp(record.checked_at,input.checked_at)===0 && compareStamp(record.valid_until,input.valid_until)>=0 &&
-      (!handover || (compareStamp(handover.requested_at,input.checked_at)<=0 &&
-        (!handover.accepted || compareStamp(handover.accepted.at,input.checked_at)<=0))));
+    check(!handover || (compareStamp(handover.requested_at,input.checked_at)<=0 &&
+      (!handover.accepted || compareStamp(handover.accepted.at,input.checked_at)<=0)));
     const claim={owner_id,version,handover};
     if (seen.has(conversation_id) && !isDeepStrictEqual(seen.get(conversation_id),claim)) disputed.add(conversation_id);
     seen.set(conversation_id,claim);
@@ -176,7 +231,7 @@ function verifyOwnership(input) {
   return disputed;
 }
 
-function reviewTask(row, index, card, operator, today, history, disputed) {
+function reviewTask(row, index, card, operator, today, history, disputed, review) {
   const reasons = new Set(row.holds);
   for (const {outcome,at} of [...(history?.calls ?? []),...(history?.imported ?? [])]) {
     if (['objection','opt_out','leaver'].includes(outcome)) reasons.add(outcome);
@@ -199,6 +254,12 @@ function reviewTask(row, index, card, operator, today, history, disputed) {
       reasons.add('check_sitefinder_hold');
   }
   const {crm_award:crm,call_award:call} = row;
+  if (review?.conflicts.length) reasons.add('resolve_award_evidence');
+  if (review?.missing.length) reasons.add('check_deal_fields');
+  if (row.deal?.state==='checked' && review.call_comparison==='unavailable') reasons.add('check_current_calls');
+  if (review && !row.invitation?.board_id && review.evidence.some(item=>item.subject==='our_package'))
+    reasons.add('check_deal_scope');
+  if (review?.package_decision_reported) reasons.add('check_package_decision');
   if ([crm,call].some(a=>a?.outcome==='disputed') ||
       (crm && call && crm.subject===call.subject && crm.outcome!==call.outcome))
     reasons.add('resolve_award_evidence');
@@ -215,6 +276,7 @@ function reviewTask(row, index, card, operator, today, history, disputed) {
     latest_conversation,unanswered_since,
     current_calls:row.current_calls, reasons:[...reasons],
     ...(crm && {crm_award:crm}), ...(call && {call_award:call}),
+    ...(review && {deal_review:review}),
   };
 }
 
@@ -238,6 +300,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
   const history = checked ? taskHistory(input) : null;
+  const deals = checked ? verifyDeals(input,history) : null;
   const disputed = checked ? verifyOwnership(input) : null;
   const expired = () => checked && observed(input.valid_until);
   const state = expired() ? 'stale' : input.state;
@@ -284,13 +347,16 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         cards.push(group);
       }
       const activity=history.get(row.task_id) ?? (input.call_records ? {calls:[],imported:[]} : null);
-      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,activity,disputed);
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,
+        activity,disputed,deals.get(row.task_id));
       group.tasks.push(entry);
       group.holds = [...new Set([...group.holds,...entry.reasons])];
     }
   }
   const privateTasks=new Map();
   for (const group of cards) {
+    group.to_check=taskChecks(group.tasks);
+    const privateChecks=structuredClone(group.to_check);
     const indices=group.tasks.map(entry=>entry.task_index);
     // Copy the minimum project data before returning the mutable morning
     // review. Recheck the same digest and role when the user opens a card.
@@ -302,7 +368,9 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       return {row:rows[index],site,index};
     });
     for (const entry of group.tasks) {
-      privateTasks.set(entry.task_index,{entry:structuredClone({...entry,holds:group.holds}),indices,linked});
+      privateTasks.set(entry.task_index,{
+        entry:{...structuredClone({...entry,holds:group.holds}),to_check:privateChecks},indices,linked,
+      });
     }
   }
   async function selectedTask(index) {

@@ -4,6 +4,7 @@ import { reviewCallCard } from "../../src/callCard.js";
 import { quoteReview } from "../../src/quoteReview.js";
 import { conversationOwnership } from "../../src/conversationOwner.js";
 import { buyerProjects, callSummary } from "../../src/callHistory.js";
+import { dealEvidence } from "../../src/dealEvidence.js";
 import { displayDate } from "./projects";
 
 type Card = {
@@ -24,6 +25,29 @@ function Ownership({alder}:{alder:boolean}) {
         <p className="amber">Handover pending. Confirm acceptance and check the current owner in the CRM before following up.</p>
       </> : <p>No CRM connected. Check the conversation owner in your team records before following up.</p>}
     </div>
+  );
+}
+
+function AwardCheck({at}:{at:string}) {
+  const subject = "main_contract";
+  const review = dealEvidence({
+    project_stage:{subject, outcome:"won", at:"2026-12-10T09:30:00Z"},
+    project_status:{subject, outcome:"expected", at:"2026-12-11T11:00:00Z"},
+  }, {subject, outcome:"disputed", at});
+  const sourceNames: Record<string,string> = {
+    project_stage:"Project stage", project_status:"Project status", phone_call:"Latest conversation",
+  };
+  const outcomes: Record<string,string> = {won:"Won", expected:"Expected", disputed:"Disputed"};
+  return (
+    <section className="rounded-md border p-2 space-y-1" aria-label="Appointment evidence">
+      <strong>To check · Main contractor appointment</strong>
+      {review.evidence.map(item => (
+        <p key={item.source}>{sourceNames[item.source]} · {outcomes[item.outcome]} · {displayDate(item.at)}</p>
+      ))}
+      {review.conflicts.length>0 && <p className="amber">
+        Ask the team for the client’s appointment notice. Keep the callback and check your package separately.
+      </p>}
+    </section>
   );
 }
 
@@ -55,6 +79,7 @@ function History({alder}:{alder:boolean}) {
         <ul>
           {summary.current.map(({at,outcome}) => <li key={at}>{displayDate(at)} · {labels[outcome]}</li>)}
         </ul>
+        {summary.latest_conversation && <AwardCheck at={summary.latest_conversation.at}/>}
         <details>
           <summary className="cursor-pointer">Imported history · {summary.imported?.length}</summary>
           {summary.imported?.map(({at,outcome}) => <p key={at}>{displayDate(at)} · {labels[outcome]}</p>)}

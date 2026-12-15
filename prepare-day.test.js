@@ -995,3 +995,111 @@ test('a legacy task response without a site status leaves a hold, even without a
   const day=await prepareDay(legacy,scope,{...checked,tasks:[{...priced,conversation_owner:ownerEvidence(priced)}]});
   assert.deepEqual(day.sections[1].cards[0].holds,['check_sitefinder_hold']);
 });
+
+const stageFact={subject:'main_contract',outcome:'won',at:'2026-11-09T10:00:00Z'};
+const statusFact={subject:'main_contract',outcome:'expected',at:'2026-11-10T08:00:00Z'};
+const latestStatement={record_id:phone.record_id,subject:'main_contract',outcome:'disputed'};
+function dealFor(row,change={}) {
+  const {mailbox,...invitation}=row.invitation ?? {};
+  return {
+    state:'checked', ...binding,authorised:true,task_id:row.task_id,site_id:row.site_id,person_id:row.person_id,
+    invitation:row.invitation ? invitation : null,
+    checked_at:at,valid_until:checked.valid_until,deal_id:'private-deal',version:'private-version',
+    project_stage:stageFact,project_status:statusFact,latest_statement:latestStatement,...change,
+  };
+}
+test('separate dated stage, status and phone statement remain visible beside a disputed appointment and callback',async t=>{
+  const {agent,requests}=await fixture(t);
+  const row={...priced,deal:dealFor(priced),callback:{window:'late January'},holds:['bounce','leaver']};
+  const other={...task,task_id:'private-second',site_id:'44',holds:['bounce']};
+  const day=await prepareDay(agent,scope,{...checked,tasks:[row,other],call_records:[phone,phone,archive]});
+  const [group]=day.sections[1].cards;
+  const comparison=group.tasks[0].deal_review;
+  assert.deepEqual(comparison.evidence,[
+    {source:'project_stage',...stageFact},{source:'project_status',...statusFact},
+    {source:'phone_call',at,subject:'main_contract',outcome:'disputed'},
+  ]);
+  assert.deepEqual(comparison.conflicts,['main_contract']);
+  assert.equal(comparison.call_comparison,'linked');
+  assert.equal(comparison.package_decision_reported,false);
+  assert.deepEqual(group.to_check.map(item=>item.reason),group.holds);
+  assert.deepEqual(group.to_check.find(c=>c.reason==='bounce').task_indices,[0,1]);
+  assert.match(group.to_check.find(c=>c.reason==='leaver').verification,/employment/);
+  assert.match(group.to_check.find(c=>c.reason==='resolve_award_evidence').verification,/written/);
+  assert.match(group.to_check.find(c=>c.reason==='check_conversation_owner').verification,/owns/);
+  group.to_check.length=0;
+  comparison.evidence.length=0;
+  let card;
+  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+  assert.equal(card.task.deal_review.evidence.length,3);
+  assert.equal(card.task.to_check.length,group.holds.length);
+  assert.deepEqual(card.task.agreed_callback,row.callback);
+  assert.equal(card.timing.basis,'confirm_window');
+  assert.equal(card.task.due,row.due);
+  assert.doesNotMatch(JSON.stringify([requests,receipt]),/project_stage|project_status|disputed|late January|private-/);
+  assert.doesNotMatch(JSON.stringify([day,card.task]),/private-|record_id|quote-a|invitation-a/);
+});
+
+test('a main appointment never implies a package result and unknown evidence cannot count as agreement',async t=>{
+  const {agent}=await fixture(t);
+  const prepared={...priced,conversation_owner:ownerEvidence(priced),due:null};
+  const prefs={...scope,quote_review:{workspace_id:alder,calendar_days:7}};
+  for (const [deal,holds,missing,timing] of [
+    [dealFor(priced,{latest_statement:null,project_status:{...statusFact,subject:'our_package',outcome:'lost'}}),
+      ['check_package_decision'],[],'held'],
+    [dealFor(priced,{latest_statement:null,project_stage:{state:'denied'}}),
+      ['check_deal_fields'],['project_stage'],'held'],
+    [dealFor(priced,{latest_statement:null,project_status:{...statusFact,outcome:'unknown'}}),
+      ['check_deal_fields'],['project_status'],'held'],
+    [{state:'stale'},['check_deal_fields'],['project_stage','project_status'],'held'],
+    [dealFor(priced,{latest_statement:null,project_status:{...statusFact,subject:'our_package'}}),
+      [],[],'internal_review'],
+  ]) {
+    const day=await prepareDay(agent,prefs,{...checked,tasks:[{...prepared,deal}],call_records:[]});
+    const [group]=day.sections[1].cards;
+    assert.deepEqual(group.holds,holds);
+    const comparison=group.tasks[0].deal_review;
+    assert.deepEqual(comparison.conflicts,[]);
+    assert.deepEqual(comparison.missing,missing);
+    assert.equal(comparison.call_comparison,deal.state==='checked'?'no_statement':'unavailable');
+    let details;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{details=c;return true});
+    assert.equal(details.timing.basis,timing);
+    assert.equal(details.contact_authorised,false);
+  }
+});
+
+test('incorrect deal binding, stale revisions, ambiguous and superseded call evidence fail before any agent read',async t=>{
+  const {agent,requests}=await fixture(t);
+  const deal=dealFor(priced);
+  const row={...priced,deal};
+  const second={...priced,task_id:'private-other'};
+  const rival={...second,invitation:{...invite,bidder_id:'private-rival'}};
+  const prior={...phone,at:'2026-11-11T07:59:59.999999Z'};
+  const newer={...phone,event_id:'private-later',record_id:'private-other',outcome:'spoke'};
+  for(const change of [
+    {operator_id:'different'},{provider_workspace_id:'other'},{workspace_id:birch},{authorised:false},
+    {task_id:'different'},{person_id:'different'},{site_id:'44'},{invitation:{...deal.invitation,package_id:'other'}},
+    {invitation:{...deal.invitation,bidder_id:'other'}},{invitation:null},{checked_at:'2026-11-11T07:59:59.999999Z'},
+    {valid_until:now},{project_stage:{...stageFact,at:'2026-11-11T08:00:00.000001Z'}},
+    {project_status:{...statusFact,price:42}},{latest_statement:{...latestStatement,record_id:'wrong'}},
+  ]) await assert.rejects(prepareDay(agent,scope,{...checked,tasks:[{...row,deal:{...deal,...change}}],call_records:[phone]}),/Discard/);
+  for (const call_records of [[],[archive],[{...phone,outcome:'no_answer'}],[prior,newer],[phone,newer]])
+    await assert.rejects(prepareDay(agent,scope,{...checked,tasks:[row],call_records}),/Discard/);
+  for (const tasks of [[{...row,crm_award:stageFact}],[{...row,call_award:statusFact}],
+    [row,{...rival,deal:dealFor(rival,{latest_statement:null})}],
+    [row,{...second,deal:dealFor(second,{version:'other',latest_statement:null})}],
+    [row,{...second,deal:dealFor(second,{project_stage:statusFact,latest_statement:null})}]])
+    await assert.rejects(prepareDay(agent,scope,{...checked,tasks,call_records:[phone]}),/Discard/);
+  assert.deepEqual(requests,[]);
+});
+
+test('a checked deal without current call coverage or verified package scope still needs internal review',async t=>{
+  const {agent}=await fixture(t);
+  const deal=dealFor(task,{latest_statement:null,project_status:{...statusFact,subject:'our_package'}});
+  const day=await prepareDay(agent,scope,{...checked,tasks:[{...task,deal,conversation_owner:ownerEvidence(task)}]});
+  const [group]=day.sections[1].cards;
+  assert.deepEqual(group.holds,['check_current_calls','check_deal_scope']);
+  assert.equal(group.tasks[0].deal_review.call_comparison,'unavailable');
+  assert.match(group.to_check[1].verification,/bidder and package/);
+});
