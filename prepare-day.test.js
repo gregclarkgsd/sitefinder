@@ -1841,3 +1841,169 @@ test('role and register changes invalidate the picker before a second provider r
     assert.equal(link.state,'unavailable');
   }
 });
+
+function campaignTask(person_id=task.person_id,recipient_id='fixture-recipient') {
+  const account_id='fixture-sequence';
+  const routes=[{system:'campaign',account_id},{system:'mail',account_id:'fixture-mail'}];
+  const campaign={campaign_id:'fixture-campaign',audience_revision:'r1',
+    proposal_id:'fixture-plan',proposal_revision:'v1'};
+  const selection={...binding,role:scope.role,account_id,routes,
+    people:[{person_id,recipient_id,campaigns:[campaign]}]};
+  const time={checked_at:at,valid_until:checked.valid_until};
+  const target={...campaign,...binding,provider_workspace_id:account_id};
+  const member={...target,recipient_id};
+  const stop_history={...target,...time,events:[],readbacks:routes.map(route=>({
+    ...member,...route,...time,state:'clear',pending_steps:0,history_complete:true,last_sent_at:null,
+  }))};
+  const snapshot={...target,...time,stop_history,state:'checked',provider_state:'paused',
+    manual_only:true,owner_verified:true,sender_verified:true,history_complete:true,stops_verified:true,
+    holds:[],decisions:[]};
+  const evidence={...binding,...time,role:scope.role,account_id,person_id,recipient_id,
+    state:'checked',authorised:true,complete:true,suppression:'clear',records:[snapshot]};
+  const event={...member,event_id:'fixture-event',occurred_at:'2026-11-10T16:15:00Z',reason:'opt_out'};
+  return {selection,evidence,snapshot,stop_history,event};
+}
+
+test('campaign stops follow the mapped buyer across jobs even after every route is blocked',async t=>{
+  const {agent,requests,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const {selection,evidence,stop_history,event}=campaignTask();
+  const config={...scope,campaign_accounts:[selection],missed_call_review:missed};
+  const input={...checked,tasks:[openTask],campaign_checks:[evidence],call_records:[attempt,message]};
+  const inspect=async()=>{
+    const day=await prepareDay(agent,config,input);
+    let card;
+    const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.doesNotMatch(JSON.stringify([day,receipt,card,requests]),/fixture-|private-|2026-11-10T16:15/);
+    return {day,card};
+  };
+  const clear=await inspect();
+  assert.equal(clear.card.timing.basis,'team_review');
+  assert.equal(clear.card.timing.consider_email_for_approval,true);
+  stop_history.events.push(event,{...event});
+  for(const row of stop_history.readbacks) row.state='blocked';
+  const held=await inspect();
+  assert.deepEqual(held.card.timing,{basis:'held',day:null,contact_authorised:false});
+  assert.deepEqual(held.card.task.holds,['opt_out','suppression']);
+  const second=campaignTask('second-buyer','fixture-other');
+  selection.people.push(second.selection.people[0]);
+  input.campaign_checks.unshift(second.evidence);
+  input.tasks.push({...task,task_id:'job2',site_id:'44',callback:{day:'2027-01-09'}},
+    {...task,task_id:'job3',site_id:'45',person_id:'second-buyer'});
+  const {day,card}=await inspect();
+  const [first,other]=day.sections[1].cards;
+  assert.deepEqual(first.to_check.find(item=>item.reason==='opt_out').task_indices,[0,1]);
+  assert.deepEqual(first.tasks[1].agreed_callback,{day:'2027-01-09'});
+  assert.ok(!other.holds.includes('opt_out') && !other.holds.includes('suppression'));
+  assert.ok(card.task.holds.includes('opt_out'));
+});
+
+test('configured campaign coverage cannot silently lose an account, identity, route or read window',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  for (const patch of [
+    ({source})=>delete source.campaign_checks,
+    ({selection,source})=>{selection.people=[];source.campaign_checks=[]},
+    ({selection})=>selection.people[0].campaigns.push({...selection.people[0].campaigns[0],campaign_id:'another'}),
+    ({config,selection})=>config.campaign_accounts.push({...selection,account_id:'other',
+      routes:[{system:'campaign',account_id:'other'}]}),
+    ({evidence})=>evidence.complete=false,
+    ({evidence})=>evidence.suppression='unknown',
+    ({evidence})=>evidence.suppression='held',
+    ({snapshot})=>snapshot.provider_state='running',
+    ({snapshot})=>snapshot.manual_only=false,
+    ({snapshot})=>snapshot.holds=['parallel_sequence'],
+    ({stop_history})=>stop_history.readbacks.pop(),
+    ({stop_history})=>stop_history.readbacks[1].pending_steps=1,
+    ({stop_history})=>stop_history.readbacks[0].valid_until='2026-11-11T09:59:59.999999Z',
+    ({snapshot})=>snapshot.checked_at='2026-11-11T07:59:59.999999Z',
+  ]) {
+    const data=campaignTask();
+    const config={...scope,campaign_accounts:[data.selection],missed_call_review:missed};
+    const source={...checked,tasks:[openTask],campaign_checks:[data.evidence],call_records:[attempt]};
+    patch({...data,config,source});
+    const day=await prepareDay(agent,config,source);
+    let card;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.equal(card.timing.basis,'held',String(patch));
+    assert.ok(card.task.to_check.length>0);
+  }
+});
+
+test('reject foreign or ambiguous campaign bindings before requesting project details',async t=>{
+  const {agent,requests}=await fixture(t);
+  for (const patch of [
+    ({config})=>delete config.campaign_accounts,
+    ({selection})=>selection.workspace_id=birch,
+    ({selection})=>selection.provider_workspace_id='foreign',
+    ({selection})=>selection.role='admin',
+    ({selection})=>selection.people.push({...selection.people[0],person_id:'other'}),
+    ({evidence})=>evidence.operator_id='foreign',
+    ({evidence})=>evidence.recipient_id='foreign',
+    ({evidence})=>evidence.role='admin',
+    ({snapshot})=>snapshot.provider_workspace_id='foreign',
+    ({snapshot})=>snapshot.audience_revision='old',
+    ({stop_history})=>stop_history.readbacks[1].recipient_id='foreign',
+    ({source})=>source.campaign_checks.push(source.campaign_checks[0]),
+    ({evidence,snapshot})=>evidence.records.push(snapshot),
+  ]) {
+    const data=campaignTask(),config={...scope,campaign_accounts:[data.selection]};
+    const source={...checked,tasks:[openTask],campaign_checks:[data.evidence]};
+    patch({...data,config,source});
+    await assert.rejects(prepareDay(agent,config,source),e=>/Discard/.test(e.message) && !/fixture-|private-/.test(e.message));
+  }
+  assert.equal(requests.length,0);
+});
+
+test('campaign access gaps are distinct and cannot remove task promises or owner checks',async t=>{
+  const {agent,requests}=await fixture(t);
+  const {selection}=campaignTask(),config={...scope,campaign_accounts:[selection]};
+  const callback={day:'2026-11-19'};
+  for(const state of ['denied','revoked','unavailable','stale','unknown','not_configured']) {
+    const campaign_checks=[{...binding,state,role:scope.role,account_id:selection.account_id,
+      person_id:task.person_id,recipient_id:selection.people[0].recipient_id}];
+    const day=await prepareDay(agent,config,{...checked,campaign_checks,tasks:[{...priced,callback}]});
+    let card;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.deepEqual(card.timing,{basis:'callback',day:callback.day,contact_authorised:false});
+    assert.ok(card.task.holds.includes('check_conversation_owner'));
+    assert.ok(card.task.holds.includes('campaign_'+state));
+    assert.equal(card.task.due,task.due);
+    assert.doesNotMatch(JSON.stringify([day,card,requests]),/private-|fixture-/);
+  }
+});
+
+test('campaign send after a stop remains held alongside a separate active campaign and task reply',async t=>{
+  const {agent,requests}=await fixture(t);
+  const {selection,evidence,stop_history,event,snapshot}=campaignTask();
+  const second=structuredClone(snapshot);
+  second.campaign_id='second-campaign';
+  second.stop_history.campaign_id=second.campaign_id;
+  second.provider_state='running';
+  for(const read of second.stop_history.readbacks) read.campaign_id=second.campaign_id;
+  selection.people[0].campaigns.push({...selection.people[0].campaigns[0],campaign_id:second.campaign_id});
+  evidence.records.unshift(second);
+  stop_history.events.push({...event,reason:'objection'});
+  for(const read of stop_history.readbacks) read.state='blocked';
+  stop_history.readbacks[1].last_sent_at=event.occurred_at;
+  const day=await prepareDay(agent,{...scope,campaign_accounts:[selection]},
+    {...checked,tasks:[{...openTask,holds:['reply']}],campaign_checks:[evidence]});
+  const group=day.sections[1].cards[0];
+  for(const reason of ['reply','objection','suppression','send_after_stop','parallel_sequence','check_campaign_stops'])
+    assert.ok(group.holds.includes(reason),reason);
+  assert.equal(group.to_check.filter(c=>c.reason==='send_after_stop').length,1);
+  assert.doesNotMatch(JSON.stringify([day,requests]),/private-|fixture-|second-campaign/);
+});
+
+test('a complete empty campaign history still respects account blocks and earlier CRM evidence',async t=>{
+  const {agent}=await fixture(t);
+  const {selection,evidence}=campaignTask();
+  selection.people[0].campaigns=[];
+  evidence.records=[];
+  for (const suppression of ['clear','held','unknown']){
+    const day=await prepareDay(agent,{...scope,campaign_accounts:[selection]},
+      {...checked,tasks:[{...openTask,holds:['uncertain_send']}],campaign_checks:[{...evidence,suppression}]});
+    assert.deepEqual(day.sections[1].cards[0].holds,['uncertain_send',...(
+      suppression==='clear'?[]:[suppression==='held'?'suppression':'check_campaign_stops'])]);
+  }
+});

@@ -27,9 +27,13 @@ const unavailable = z.strictObject({
 // The authorised caller independently identifies all recipients and systems
 // capable of starting a follow-up. IDs are private, never part of the receipt.
 const route = {system:z.enum(['campaign','crm','mail','other']),account_id:id};
+export const campaignRoute = z.strictObject(route);
+export const campaignRevision = z.strictObject({
+  ...audience, proposal_id:proposal.proposal_id, proposal_revision:proposal.proposal_revision,
+});
 const stopScope = z.strictObject({
   recipients:z.array(id).min(1),
-  routes:z.array(z.strictObject(route)).min(1),
+  routes:z.array(campaignRoute).min(1),
 });
 const member = {...target,recipient_id:id};
 const reasons=['opt_out','objection','suppression','bounce','leaver','reply','uncertain_send','promised_callback'];
@@ -46,7 +50,7 @@ const history = z.strictObject({
   ...target, checked_at:instant, valid_until:instant,
   events:z.array(event), readbacks:z.array(readback),
 });
-const snapshot = z.strictObject({
+export const campaignSnapshot = z.strictObject({
   ...target, state:z.literal('checked'), checked_at:instant, valid_until:instant,
   provider_state:z.enum(['absent','draft','paused','running','unknown']),
   manual_only:z.boolean(), owner_verified:z.boolean(), sender_verified:z.boolean(),
@@ -155,7 +159,7 @@ export function reviewCampaign(expected, evidence, team) {
     ...channel, holds:[absent.data.state,...extra], contact_authorised:false,
   };
   const selection = z.strictObject({...target,stop_scope:stopScope.optional()}).safeParse(expected);
-  const data = snapshot.safeParse(evidence);
+  const data = campaignSnapshot.safeParse(evidence);
   check(selection.success && data.success);
   const scope = selection.data, input = data.data;
   check(Object.keys(target).every(k => scope[k] === input[k]));

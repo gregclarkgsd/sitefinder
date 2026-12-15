@@ -67,6 +67,10 @@ function Calculator({focus}:Context) {
           <option value="verify_invitation_contacts">Unverified buyer on a shared invitation</option>
           <option value="reconcile_callbacks">Conflicting callback dates</option>
           <option value="verify_follow_up_scope">Unclear which bid a task covers</option>
+          <option value="parallel_sequence">Campaign may still be running</option>
+          <option value="check_campaign_stops">Campaign stops unconfirmed</option>
+          <option value="suppression">Contact blocked across channels</option>
+          <option value="send_after_stop">Send recorded after a stop</option>
           <option value="hold">Reply, team activity, hold or uncertainty</option>
           <option value="clear">All checked and clear</option>
         </select>

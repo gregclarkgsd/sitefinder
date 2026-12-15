@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { reviewCampaign } from "../../mcp/campaign-review.js";
+import { followUpAdvice } from "../../src/attemptReview.js";
 import {channelLabels, type Channels} from "./team-focus";
 
 const labels = ["Proposal","Creation","Audience","Enrolment","Launch"];
@@ -8,6 +9,7 @@ const scenarios = [
   ["pending","Follow-up still queued"],
   ["confirmed","Follow-ups stopped"],
   ["missing","Missing confirmation"],
+  ["late","Message sent after a stop"],
   ["running","Campaign running despite its draft name"],
   ["revoked","Launch decision revoked"],
 ];
@@ -40,7 +42,7 @@ function sample(alder:boolean,example:string,channels:Channels) {
   }));
   const readbacks=routes.map((route,index)=>({
     ...member,...route,...timing,state:"blocked",history_complete:true,
-    pending_steps:example==="pending" && index===1?1:0,last_sent_at:at(-12),
+    pending_steps:example==="pending" && index===1?1:0,last_sent_at:at(example==="late" && index===1?-3:-12),
   }));
   const events=[{...member,event_id:"signal",reason:alder?"opt_out":"reply",occurred_at:at(-5)}];
   return reviewCampaign(expected,{
@@ -78,7 +80,9 @@ export function CampaignExample({alder,channels}:{alder:boolean;channels:Channel
         <p>{stops.observed_readbacks} of {stops.expected_readbacks} checks returned · {alder?"Campaign, mail and CRM":"Campaign and mail"}</p>
         {result.holds.includes("pending_approach") && <p className="amber">A follow-up is still queued. Check the queue with the sender.</p>}
         {stops.issues?.includes("missing_readback") && <p className="amber">Missing campaign confirmation. Check that future steps have stopped.</p>}
-        {stops.state==="checked" && <p>All follow-ups stopped for this recipient. The contact hold remains in place.</p>}
+        {result.holds.includes("send_after_stop") && <p className="bad">{followUpAdvice.send_after_stop}</p>}
+        {result.provider_state==="running" && <p className="amber">{followUpAdvice.parallel_sequence}</p>}
+        {stops.state==="checked" && result.provider_state==="paused" && <p>All follow-ups stopped for this recipient. The contact hold remains in place.</p>}
       </div>
       <p className="muted text-xs">These records are fictional. This review cannot approve an audience, enrol anyone or launch a campaign.</p>
     </section>

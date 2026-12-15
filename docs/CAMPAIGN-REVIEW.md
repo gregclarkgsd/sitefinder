@@ -82,7 +82,14 @@ The following evidence belongs only in the authorised caller.
 In the offline demo, choose **Admin**, a fictional team and **Connections**.
 The **Campaign review** example shows how a campaign named “Draft” can
 be running, how a launch decision can be revoked and why one unchecked
-follow-up matters. This example has no provider account or delivery control.
+follow-up matters. Select **Message sent after a stop** to see why a
+returned confirmation alone cannot settle a later delivery. This example
+has no provider account or delivery control.
+
+To carry recipient restrictions into a private morning brief, use the
+[task checks](PREPARE-DAY.md#campaign-stops-on-task-cards) with a separate
+read for each verified person and account. A single buyer's check cannot
+establish coverage or approval for an entire audience.
 
 ### Team restrictions
 

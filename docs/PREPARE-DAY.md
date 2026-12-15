@@ -148,6 +148,50 @@ Conflicting claims on the same conversation require a fresh check.
 Acceptance never removes another hold. The caller must recheck the live
 source before acting. This review cannot assign, accept or contact.
 
+## Campaign stops on task cards
+
+When a contractor has campaign accounts, include the complete account
+selection in the private caller's `campaign_accounts`, even when new
+campaigns are disabled. Check historical holds before suggesting a retry.
+Only omit this option when no campaign comparison is being made. Omission
+leaves the original task checks in place and proves nothing about campaigns.
+
+Use the [campaignTask example](../prepare-day.test.js) for the two inputs.
+The authenticated caller must check every relevant account, permission,
+identity mapping and source page. Never put either input in an MCP request.
+
+1. Pin `workspace_id`, `role`, `operator_id` and the task system's
+   `provider_workspace_id` on every selection and account receipt. For
+   each campaign `account_id`, supply its complete follow-up `routes`
+   and independently verified `people`. Map each task `person_id` to
+   exactly one account `recipient_id`. Include all relevant `campaigns`
+   with campaign ID, audience revision, proposal ID and proposal revision.
+   Leave an unresolved person out of the map to request an identity check.
+2. On the checked task source pass `campaign_checks` for each account
+   and person. Repeat both IDs and the account binding. For missing access
+   give only that binding and a state of `denied`, `revoked`, `stale`,
+   `unavailable`, `unknown` or `not_configured`. A checked result requires
+   `authorised: true`, the task capture time, an expiry covering the task
+   snapshot, a `complete` flag and an independent account suppression
+   check (`clear`, `held` or `unknown`). Check suppression even with no
+   matching campaigns.
+3. Supply one [campaign snapshot](CAMPAIGN-REVIEW.md) per expected
+   campaign in `records`. Inside each record `provider_workspace_id` is
+   the campaign account. Project events, holds and readbacks to the
+   selected recipient only. Include all routes. Never pass an audience's
+   combined restrictions as one person's history. Read no earlier than
+   the tasks and limit the task lifetime to the shortest source grant.
+4. Keep each hold and its affected task positions. A running sequence,
+   missing readback or unconfirmed stop pauses new suggestions across
+   that buyer's jobs. Confirmed stops preserve the underlying restrictions.
+   Preserve any agreed dates. The private review grants no consent to
+   call or send. Review campaign approvals separately for the full audience.
+
+For a manual check in **Morning brief → Review unanswered calls**, choose
+the matching campaign or contact restriction in **Owner, replies and
+commitments**. Review the original evidence with the account owner. This
+form cannot inspect a campaign or change a queue.
+
 ## Call history and retries
 
 For a checked source, optionally supply `call_records` from the authorised

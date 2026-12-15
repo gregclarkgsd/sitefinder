@@ -425,6 +425,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal((await timing.innerText()).includes('email'),!t);
           for (const [state,expected] of [['compare_follow_ups',/one next step/],
             ['coordinate_buyers',/Agree who will follow up/],['verify_invitation_contacts',/Confirm the buyers and owners/],
+            ['parallel_sequence',/second approach/],['check_campaign_stops',/all linked accounts/],
+            ['suppression',/contact block/],['send_after_stop',/investigate with the sender/],
             ['reconcile_callbacks',/original promises/],['verify_follow_up_scope',/separate bids/]]) {
             await commitments.selectOption(state);
             assert.match(await timing.innerText(),expected);

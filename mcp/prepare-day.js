@@ -16,6 +16,7 @@ import { commitmentReview } from '../src/commitmentReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
+import { campaignInputs, campaignTaskHolds } from './campaign-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -23,11 +24,13 @@ const day = z.string().refine(s => siteDate(s) !== null);
 const binding = {
   workspace_id:z.guid(), provider_workspace_id:key, operator_id:key,
 };
+const campaigns=campaignInputs(binding,key);
 const states = ['not_configured','unavailable','denied','stale','unknown'];
 const config = z.strictObject({
   workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
   crm_workspace_id:key.optional(),
+  campaign_accounts:campaigns.accounts.optional(),
   order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
   quote_review:quoteReviewPolicy.optional(),
   missed_call_review:missedCallPolicy.optional(),
@@ -104,7 +107,8 @@ const callRecord = z.discriminatedUnion('kind', [
 const source = z.discriminatedUnion('state', [
   z.strictObject({state:z.enum(states)}),
   z.strictObject({state:z.literal('checked'),...binding,checked_at:instant,
-    valid_until:instant,tasks:z.array(task),call_records:z.array(callRecord).optional()}),
+    valid_until:instant,tasks:z.array(task),call_records:z.array(callRecord).optional(),
+    campaign_checks:campaigns.checks.optional()}),
 ]);
 
 function check(value) {
@@ -336,6 +340,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     check(compareStamp(captured,input.valid_until)<0 && observed(captured) && rows.every(row=>
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
+  const campaignHolds=checked ? campaignTaskHolds(scope,input) : null;
   const history = checked ? taskHistory(input) : null;
   const deals = checked ? verifyDeals(input,history) : null;
   const disputed = checked ? verifyOwnership(input) : null;
@@ -388,6 +393,8 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       const activity=history.get(row.task_id) ?? (input.call_records ? {calls:[],imported:[]} : null);
       const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,
         activity,disputed,deals.get(row.task_id));
+      for (const reason of campaignHolds.get(row.person_id) ?? [])
+        if (!entry.reasons.includes(reason)) entry.reasons.push(reason);
       group.tasks.push(entry);
     }
   }
