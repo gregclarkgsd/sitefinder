@@ -2,7 +2,7 @@ import { companyResearch } from '../src/companyResearch.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
-import { priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
+import { assignmentFilter, priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
@@ -299,7 +299,7 @@ export function createSiteFinderMcpServer(options = {}) {
   server.registerTool('search_projects', {
     title: 'Search SiteFinder projects',
     description: 'Search active CCS projects. Workspace quote reviews sort by team date, otherwise due actions sort earliest first and other searches newest first. Check workspace_coverage before reporting no new jobs or no contact. Unknown history is not uncontacted.',
-    inputSchema: {
+    inputSchema: z.strictObject({
       query: z.string().trim().max(200).optional().describe('Search project, contractor, client, local authority, CCS site ID and, in a workspace, site contact or job title'),
       contractor: z.string().trim().max(200).optional().describe('Exact or partial main-contractor name'),
       client: z.string().trim().max(200).optional().describe('Exact or partial client name'),
@@ -308,6 +308,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        tracking_assignee: assignmentFilter.optional().describe('Recorded SiteFinder project assignment against the current login. Unknown includes missing user IDs. Verify the CRM conversation owner separately.'),
         project_type: projectTypeFilter.optional().describe('Exact, case-sensitive source project type or unknown when missing. Publication date is separate from first seen.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
@@ -340,7 +341,7 @@ export function createSiteFinderMcpServer(options = {}) {
       completion_to: z.string().date().optional().describe('Only projects completing on or before this ISO date (YYYY-MM-DD)'),
       limit: z.number().int().min(1).max(100).default(25).describe('Maximum projects to return'),
       offset: z.number().int().min(0).max(10_000).default(0).describe('Number of matching projects to skip'),
-    },
+    }),
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -357,7 +358,7 @@ export function createSiteFinderMcpServer(options = {}) {
       location,
       site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
       daily_review, daily_review_digest,
-      new_since, updated_since, exact_match, project_type, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+      new_since, updated_since, exact_match, tracking_assignee, project_type, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
       start_from: startFrom,
       start_to: startTo,
       completion_from: completionFrom,
@@ -386,7 +387,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {new_since,updated_since,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
+      const discovery = {tracking_assignee,new_since,updated_since,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);

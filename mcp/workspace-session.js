@@ -208,6 +208,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (!page) return null;
       const rows = page.projects.map(p => ({
         site_id:p?.site_id, project:p?.project_name, contact:p?.project_contact_history,
+        tracking_assignee:p?.tracking_assignee, tracking_updated_at:p?.tracking_updated_at,
+        assignment_hold:p?.assignment_hold,
         needs_review:p?.needs_review, queued:p?.outreach_pending, package_hold:p?.package_hold,
         day:p?.daily_review?.day, reasons:p?.daily_review?.reasons,
       }));

@@ -111,6 +111,8 @@ function reviewTask(row, index, card, operator, today, history) {
   if (!card.matched) reasons.add('check_site_link');
   else {
     const p = card.project;
+    if (p.tracking_assignee==='other' || p.tracking_assignee==='verify')
+      reasons.add('check_project_assignment');
     if (p.contact === 'Reply received' || p.last_contact?.label === 'Reply received')
       reasons.add('review_project_reply');
     if (p.needs_review || p.queued || p.site_check_needed || p.package_hold)

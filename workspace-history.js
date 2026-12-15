@@ -19,9 +19,22 @@ function disputedReferences(...tables) {
   return disputed;
 }
 
+// A tracking row cannot identify the CRM conversation owner. An additional
+// mailbox needs separate identity checks, even alongside a directory ID.
+const account = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function assignment(row,userId,now) {
+  if (row?.assigned_email != null) return {status:'verify'};
+  if (row?.assigned_to == null) return undefined;
+  if (typeof row.assigned_to !== 'string' || !account.test(row.assigned_to) ||
+      typeof userId !== 'string' || !account.test(userId) || !recordedAt(row.updated_at,now))
+    return {status:'verify'};
+  return {status:row.assigned_to.toLowerCase()===userId.toLowerCase() ? 'mine' : 'other',
+    trackingUpdatedAt:row.updated_at};
+}
+
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
-export async function attachProjectHistory({ db, id }, projects, { syntheticOverlay = false } = {}) {
+export async function attachProjectHistory({ db, id, userId }, projects, { syntheticOverlay = false } = {}) {
   async function rows(table, fields, key = "id", predicate) {
     const data = await readPages((options) => {
       const query = db.from(table).select("tenant_id," + fields, options).eq("tenant_id", id);
@@ -53,7 +66,12 @@ export async function attachProjectHistory({ db, id }, projects, { syntheticOver
       ? meta.discovered_after_baseline : undefined;
   }
   const [tracking, leads, communications, suppressions] = await Promise.all([
-    rows("lead_tracking", "project_id,stage,next_action_at", "project_id"),
+    rows("lead_tracking", "project_id,stage,next_action_at,assigned_to,assigned_email,updated_at", "project_id")
+      .catch(error => {
+        // The original synthetic overlay lacks the account and update columns.
+        if (!syntheticOverlay || error?.code !== "42703") throw error;
+        return rows("lead_tracking", "project_id,stage,next_action_at", "project_id");
+      }),
     rows(
       "outreach_leads",
       "id,project_id,status,recipient_email,sent_at,last_reply_at,gmail_message_id,gmail_thread_id,last_bounce_at,last_unsubscribe_at,next_follow_up_at,follow_up_enabled,follow_up_step",
@@ -98,8 +116,11 @@ export async function attachProjectHistory({ db, id }, projects, { syntheticOver
       lead.replyEvidence = true;
     }
   }
-  const stages = index(tracking);
   const now = Date.now();
+  const stages = index(tracking.map(row => ({
+    project_id:row.project_id, stage:row.stage, next_action_at:row.next_action_at,
+    assignment:assignment(row,userId,now),
+  })));
   const contacts = contactIndex({
     projects,
     history,
@@ -109,7 +130,7 @@ export async function attachProjectHistory({ db, id }, projects, { syntheticOver
     suppressions,
     ready: true,
   }, now);
-  const activity = projectActivity({ tracking, leads, communications }, now);
+  const activity = projectActivity({ tracking:Object.values(stages), leads, communications }, now);
   const disputed = disputedReferences(sites, tracking, leads, communications);
   for (const project of projects) {
     let status = contacts.get(project.Id);
@@ -139,8 +160,10 @@ export async function attachProjectHistory({ db, id }, projects, { syntheticOver
     const quoting = stage?.stage === "quoting";
     const packageReview = project.Package?.quote_status && !["won", "lost"].includes(stage?.stage);
     const reviewAt = quoting ? stage.next_action_at : null;
+    const assigned = !disputed.has(project.Id) && stage?.assignment;
     project.Contact = {
       ...status,
+      ...(assigned ? {assignment:assigned} : {}),
       ...(quoting || packageReview
         ? {
             quoteReview: {

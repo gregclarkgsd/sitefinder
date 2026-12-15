@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
-import { buyerResearch, callPreparation, contractorId, checkedConversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
+import { assignmentLabels, assignmentStatus, buyerResearch, callPreparation, contractorId, checkedConversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -246,6 +246,12 @@ export function ProjectDrawer({
   const reference = detail && !refresh && checkedConversationReference(p);
   const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
+  const [previewRequest, setPreviewRequest] = useState(0);
+  function recheckForPreview() {
+    setDetail(null);
+    setFailed(false);
+    setPreviewRequest(value => value + 1);
+  }
   useEffect(() => {
     const request = new AbortController();
     const timeout = setTimeout(() => {
@@ -274,7 +280,7 @@ export function ProjectDrawer({
       clearTimeout(timeout);
       request.abort();
     };
-  }, [team, p.Id, read]);
+  }, [team, p.Id, read, previewRequest]);
   const category = identityChanged ? null : buyerResearch(p);
   const finish = !pendingUpdate && detail?.SiteDetailsAvailable && !checkChanged && finishLabel(p);
   const buyer = category && buyerActions[category];
@@ -308,6 +314,8 @@ export function ProjectDrawer({
           <p role="status">Client, site or programme changed. Refresh the register before drafting.</p>
         ) : changes.contractor || changes.package ? (
           <p role="status">Contractor or package details changed. Refresh the register before drafting.</p>
+        ) : changes.history && assignmentStatus(listed) !== assignmentStatus(p) ? (
+          <p role="status">Project assignment changed. Refresh the register before drafting.</p>
         ) : changes.history && (
           <p role="status">Contact history changed. Refresh the register before drafting.</p>
         )}
@@ -436,6 +444,11 @@ export function ProjectDrawer({
         {prep && (
           <section aria-label="Call preparation" className="my-3 rounded-lg border p-3 text-sm space-y-2">
             <strong>Before a call · Team history not checked</strong>
+            <p>
+              SiteFinder · {assignmentLabels[assignmentStatus(p)]}
+              {p.Contact?.assignment?.trackingUpdatedAt &&
+                " · Tracking updated " + displayDate(p.Contact.assignment.trackingUpdatedAt)}
+            </p>
             <ul className="list-disc pl-4 space-y-1">
               {prep.checks.map(check => <li key={check}>{check}</li>)}
               <li>{prep.handover}</li>
@@ -519,6 +532,8 @@ export function ProjectDrawer({
           <p className="muted">Check the CRM before making contact.</p>
         )}
         <PackageEnquiry
+          recheck={recheckForPreview}
+          checking={previewRequest > 0 && !detail && !failed}
           workspace={workspace}
           project={p}
           detail={detail}

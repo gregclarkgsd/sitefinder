@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachProjectHistory } from './workspace-history.js';
 import { taskProjectContext } from './mcp/bd-brief.js';
-import { matchesContact, registerCoverage, buyerResearch, packageHold, projectInbox, contactIndex } from './src/projectInbox.js';
+import { assignmentStatus, assignmentHold, matchesContact, registerCoverage, buyerResearch, packageHold, projectInbox, contactIndex } from './src/projectInbox.js';
 
 const past = '2025-01-01T12:00:00Z';
 const future = '2999-01-01T12:00:00Z';
@@ -11,7 +11,7 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay}={}) {
+async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
   if (quote) projects[0].Package = {quote_status:quote};
   const data = {
@@ -57,7 +57,7 @@ async function register(id, {leads=[], calls=[], tracking=[], blocks=[], outcome
       },
     };
   }};
-  await attachProjectHistory({id,db},projects,{syntheticOverlay});
+  await attachProjectHistory({id,db,userId},projects,{syntheticOverlay});
   assert.ok(!JSON.stringify(projects).includes(address));
   return projects;
 }
@@ -383,4 +383,45 @@ test('unsubscribed recipients stay blocked on related jobs only within their wor
     assert.equal(registerCoverage(incomplete).missingDiscovery,2);
     assert.ok(incomplete.every(p=>!matchesContact(p,'new_uncontacted')));
   }
+});
+
+test('tracking assignments are personal, tenant-local and independent of contact history',async()=>{
+  const own='10000000-0000-4000-8000-000000000001';
+  const other='10000000-0000-4000-8000-000000000002';
+  const row={stage:'new',assigned_to:own,updated_at:past};
+  for (const [team,userId,expected] of [['Alder',own,'mine'],['Birch',other,'other']]) {
+    const projects=await register(team,{userId,tracking:[row]});
+    const [tracked,untracked]=projects;
+    assert.equal(assignmentStatus(tracked),expected);
+    assert.equal(assignmentStatus(untracked),'unknown');
+    assert.equal(matchesContact(untracked,'other_job'),expected==='other');
+    assert.equal(matchesContact(untracked,'new_uncontacted'),expected==='mine');
+    assert.equal(matchesContact(untracked,'contacted'),false);
+    assert.equal(tracked.Contact.assignment.trackingUpdatedAt,past);
+    assert.equal(matchesContact(tracked,'contacted'),false);
+    assert.equal(matchesContact(tracked,'new_uncontacted'),expected==='mine');
+    assert.equal(Boolean(assignmentHold(tracked)),expected==='other');
+    const context=taskProjectContext({workspace:team,projects},['42','43']);
+    assert.equal(context.results[0].tracking_assignee,expected);
+    assert.equal(context.results[1].tracking_assignee,'unknown');
+    assert.doesNotMatch(JSON.stringify([projects,context]),/10000000-|@example/);
+  }
+  for(const changes of [{assigned_to:'invalid'},{assigned_email:address},{updated_at:future},
+    {assigned_to:null,assigned_email:address},{updated_at:null}]) {
+    const [project]=await register('Alder',{userId:own,tracking:[{...row,...changes}]});
+    assert.equal(assignmentStatus(project),'verify');
+    assert.equal(matchesContact(project,'new_uncontacted'),false);
+    assert.doesNotMatch(JSON.stringify(project),/10000000-|@example/);
+  }
+  const [disputed]=await register('Alder',{userId:own,tracking:[row],calls:[{...phone,project_id:'site42'}]});
+  const shared=contactIndex({projects:[{Id:'43'},{Id:'44'}],tracking:{inactive:{assignment:{status:'verify'}}},
+    history:{inactive:{marker_email:address},43:{marker_email:address.toUpperCase()},44:{marker_email:'else@example.test'}},
+    communications:[],leads:[],suppressions:[],ready:true});
+  assert.equal(shared.get('43').label,'Check other job');
+  assert.equal(shared.get('44').group,'none');
+  assert.equal(assignmentStatus(disputed),'unknown');
+  assert.equal(disputed.Contact.referenceConflict,true);
+  const [stopped]=await register('Alder',{userId:own,tracking:[row],blocks:[{email:address}]});
+  assert.equal(stopped.Contact.label,'Do not contact');
+  assert.equal(matchesContact(stopped,'new_uncontacted'),false);
 });

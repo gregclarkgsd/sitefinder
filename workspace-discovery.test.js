@@ -354,7 +354,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   }]}));
   process.env.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:process.env.VITE_SUPABASE_URL,workspaces:views});
   let outage=false, role='admin', heldTeam, pendingTeam, withTasks=false, queuedCallTeam, changeFault, unresolvedTeam, conflict;
-  let changeReview=false, reviewed=cutoff;
+  let changeReview=false, reviewed=cutoff, withAssignments=false;
   const reviewWrites=[];
   let missingDate=false, empty=false;
   let badJoin=false, researchRoleChange=false, ambiguousDomain=false;
@@ -438,7 +438,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       case '/rest/v1/outreach_suppressions':
         if(outage)return Response.json({message:'offline'},{status:400});
         return rows([]);
-      case '/rest/v1/lead_tracking':return rows(withTasks ? [
+      case '/rest/v1/lead_tracking':return rows(withAssignments ? [
+        {project_id:'site42',stage:'new',assigned_to:team==='Alder'?user:'10000000-0000-4000-8000-000000000002',
+          assigned_email:null,updated_at:now},
+        {project_id:'site43',stage:'new',assigned_email:'private@example.test',updated_at:now},
+      ] : withTasks ? [
         {project_id:'site42',stage:'new',next_action_at:'2026-07-03T23:00:00Z'},
         {project_id:'site44',stage:'new',next_action_at:'2026-07-03T22:59:59Z'},
         {project_id:'site45',stage:'new',next_action_at:'2026-07-01T11:00:00Z'},
@@ -772,6 +776,32 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok((await search(next)).isError);
       heldTeam=undefined;
     }
+    withAssignments=true;
+    const assignee=i?'other':'mine';
+    for (const [tracking_assignee,site] of [[assignee,'42'],['verify','43']]) {
+      const listing=await api({tracking_assignee});
+      const detail=await getProject(site);
+      assert.equal(listing.total,1);
+      assert.deepEqual(listing.projects[0].Contact,detail.Contact);
+      assert.equal(detail.Contact.assignment.status,tracking_assignee);
+      const response=await search({tracking_assignee});
+      assert.ok(!response.isError,response.content[0].text);
+      const found=JSON.parse(response.content[0].text);
+      assert.deepEqual(found.projects.map(p=>p.site_id),[site]);
+      assert.equal(found.projects[0].tracking_assignee,tracking_assignee);
+      assert.equal(Boolean(found.projects[0].assignment_hold),tracking_assignee!=='mine');
+      assert.doesNotMatch(JSON.stringify([found,listing,detail]),/10000000-|@example\.test/);
+    }
+    const recorded=await brief();
+    assert.equal(recorded.new_without_contact.total,0);
+    await api({tracking_assignee:'self'},400);
+    assert.ok((await search({tracking_assignee:'self'})).isError);
+    outage=true;
+    await api({tracking_assignee:'unknown'},503);
+    assert.ok((await search({tracking_assignee:'unknown'})).isError);
+    outage=false;
+    withAssignments=false;
+    assert.ok((await search({task_context_digest:recorded.task_context_digest,expected_workspace_id:id})).isError);
     withTasks=true;
     const morning=await brief({limit:1});
     assert.equal(morning.new_since,'review');
@@ -1040,6 +1070,7 @@ test('legacy list_contractors cannot silently turn a workspace company check int
   await agent.connect(left);
   const call=args=>agent.callTool({name:'list_contractors',arguments:args});
   const response=await call({company_check:{company:'Fictional'},expected_workspace_id:'20000000-0000-4000-8000-000000000001'});
+  assert.ok((await agent.callTool({name:'search_projects',arguments:{tracking_assignee:'mine'}})).isError);
   assert.equal(reads,0);
   assert.ok(response.isError);
   assert.ok(!(await call({query:'Fictional'})).isError);

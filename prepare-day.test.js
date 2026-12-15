@@ -15,7 +15,7 @@ const task = {...binding,task_id:'private-task',site_id:'42',person_id:'private-
   owner_id:binding.operator_id,due:'2026-11-11',callback:null,current_calls:'checked',holds:[]};
 const checked = {...binding,state:'checked',checked_at:at,valid_until:'2026-11-11T10:00:00Z',tasks:[task]};
 
-async function fixture(t,workspace=alder){
+async function fixture(t,workspace=alder,assignment){
   t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
   const requests=[];
   const projects=['42','43','44','45'].map(Id=>({
@@ -23,6 +23,7 @@ async function fixture(t,workspace=alder){
     FirstSeenAt:at,DiscoveredAfterBaseline:true, SiteDetailsCheckedAt:at,
     Contact:Id==='45'?{group:'contacted',label:'Reply received'}:Id==='43'?{group:'review',label:'Do not contact',quoteReview:{at}}:{group:'none',label:'No contact logged'},
   }));
+  if (assignment) projects[0].Contact.assignment=assignment;
   const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,
     identity:async()=>({workspace_id:workspace,role:'viewer'}),
     listProjects:async()=>({workspace,projects,lastImport:{capturedAt:at}})}});
@@ -34,6 +35,16 @@ async function fixture(t,workspace=alder){
   const agent={callTool:request=>{ requests.push(request);return client.callTool(request) }};
   return {agent,requests};
 }
+
+test('a project assigned elsewhere holds the whole buyer card even when both CRM tasks are mine',async t=>{
+  const {agent}=await fixture(t,alder,{status:'other',trackingUpdatedAt:at});
+  const {sections,contact_authorised}=await prepareDay(agent,scope,{...checked,
+    tasks:[task,{...task,task_id:'second',site_id:'44'}]});
+  assert.equal(contact_authorised,false);
+  assert.equal(sections[1].cards.length,1);
+  assert.deepEqual(sections[1].cards[0].holds,['check_project_assignment']);
+  assert.equal(sections[2].new_work.research.length,0);
+});
 
 test('one person with separate tasks, competing evidence and a later promise stays on internal review',async t=>{
   const {agent,requests}=await fixture(t);

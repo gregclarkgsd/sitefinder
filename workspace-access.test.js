@@ -809,6 +809,7 @@ test('daily checks stay visible alongside existing task positions, without imply
     const projects=['42','43','44'].map((Id,i)=>({Id,Name:team+Id,FirstSeenAt:capture,
       DiscoveredAfterBaseline:true,SiteClosed:false,SiteDetailsCheckedAt:capture,
       Contact:{group:'review',label:i?'Check other job':'Do not contact',
+        assignment:{status:'other',trackingUpdatedAt:capture},
         quoteReview:{at:'2025-01-0'+(i+1)+'T10:00:00Z'}}}));
     const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:team,
       identity:async()=>({workspace_id:team,role:'viewer'}),
@@ -829,6 +830,11 @@ test('daily checks stay visible alongside existing task positions, without imply
     const rest=await session.nextDailyPage(refs);
     assert.equal(rest.task_coverage,task_coverage);
     assert.deepEqual(rest.examples.map(p=>p.site_id),['43','44']);
+    for (const p of [...start.examples,...rest.examples]) {
+      assert.equal(p.tracking_assignee,'other');
+      assert.equal(p.tracking_updated_at,capture);
+      assert.match(p.assignment_hold,/Another account/);
+    }
     assert.deepEqual(rest.examples.map(p=>p.task_indices),refs?[[1],[]]:[null,null]);
     assert.ok(rest.examples.every(p=>p.needs_review && p.contact==='Check other job' &&
       p.reasons[0].label==='Quote review' && p.project===team+p.site_id));

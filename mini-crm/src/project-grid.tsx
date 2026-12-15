@@ -26,6 +26,8 @@ import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { buyerActions, day, displayDate, finishLabel, programme, title, type Project } from "./projects";
 import {
+  assignmentLabels,
+  assignmentStatus,
   buyerResearch,
   contractorId,
   dailyReview,
@@ -114,6 +116,9 @@ export function ProjectGrid({
               <small className="muted block max-w-32 md:max-w-52 truncate" title={row.original.ProjectType}>
                 {row.original.ProjectType}
               </small>
+            )}
+            {row.original.Contact?.assignment && (
+              <small className="block muted">{assignmentLabels[assignmentStatus(row.original)]}</small>
             )}
             {priorities && <small className="blue">Priority #{priorities.get(row.original.Id)}</small>}
             {row.original.Contact?.label === "Do not contact" && (

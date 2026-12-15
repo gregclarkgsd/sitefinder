@@ -41,6 +41,8 @@ import { Input } from "@/components/ui/input";
 import { watchRegister } from "../../src/workspaceRegister.js";
 import {
   actionDueBy,
+  assignmentLabels,
+  assignmentStatus,
   dailyReview,
   buyerResearch,
   matchesPackage,
@@ -354,6 +356,7 @@ function useFilters() {
   const [untilSeen, to] = useState("");
   const [firm, setFirm] = useState("");
   const [location, setLocation] = useState("");
+  const [assignee, setAssignee] = useState("");
   const [projectType, setProjectType] = useState("");
   const [finish, setFinish] = useState("");
   const [awardFilter, setAwardFilter] = useState("");
@@ -373,6 +376,7 @@ function useFilters() {
     setFirm("");
     setLocation("");
     setProjectType("");
+    setAssignee("");
     setFinish("");
     setAwardFilter("");
     setTradeStart("");
@@ -409,6 +413,8 @@ function useFilters() {
     setLocation,
     projectType,
     setProjectType,
+    assignee,
+    setAssignee,
     finish,
     setFinish,
     awardFilter,
@@ -698,6 +704,8 @@ function Board({
     setLocation,
     projectType,
     setProjectType,
+    assignee,
+    setAssignee,
     finish,
     setFinish,
     awardFilter,
@@ -852,6 +860,7 @@ function Board({
           (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
+          (!assignee || assignee === assignmentStatus(p)) &&
           (!projectType || projectType === (p.ProjectType ?? "unknown")) &&
           matchesSiteFinish(p, finish) &&
           (view !== "Quotes to review" || !comparison ||
@@ -863,7 +872,7 @@ function Board({
           (projectSearchText(p).includes(query.trim().toLowerCase()) ||
             Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, projectType, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
+    [groups, view, firm, location, projectType, assignee, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -874,7 +883,7 @@ function Board({
   const canCheckChanges = canCompare && !coverage.missingChanges;
   const reviewUnavailable = updates ? !canCheckChanges :
     !canCompare && (view === "Since my review" || (buyers && sinceReview));
-  const historyUnavailable = !hasContacts && (historyViews.has(view) ||
+  const historyUnavailable = !hasContacts && (!!assignee || historyViews.has(view) ||
     ((catchUp || view === "Needs review") && contactFilter !== "all" && contactFilter !== "review"));
   const reviewHolds = view === "Needs review";
   const worklists = useMemo(() => {
@@ -918,7 +927,7 @@ function Board({
     return lists;
   }, [selection, today, view]);
   const unfiltered = !subset && !since && !untilSeen && !firm && !location &&
-    !projectType && !finish && !awardFilter && !tradeStart && !query;
+    !projectType && !assignee && !finish && !awardFilter && !tradeStart && !query;
   const dashboard = [
     ...(cutoff ? [
       ["Since my review", "New since review", CalendarPlus, canCompare],
@@ -1206,6 +1215,17 @@ function Board({
                     <option value="unknown">Type unknown</option>
                   </select>
                   <select
+                    className="field max-w-48"
+                    aria-label="SiteFinder assignment"
+                    value={assignee}
+                    disabled={!hasContacts && !assignee}
+                    onChange={(e) => setAssignee(e.target.value)}
+                  >
+                    <option value="">All assignments</option>
+                    {Object.entries(assignmentLabels).map(([key, label]) =>
+                      <option key={key} value={key}>{key === "other" ? "Assigned elsewhere" : label}</option>)}
+                  </select>
+                  <select
                     className="field max-w-44"
                     aria-label="Site finish quarter"
                     value={finish}
@@ -1287,6 +1307,11 @@ function Board({
                   !pendingUpdate,
                 )}
               />
+              {assignee && hasContacts && (
+                <p className="text-xs muted mt-2">
+                  Showing project assignments recorded in SiteFinder. Check the conversation owner and any agreed callback separately.
+                </p>
+              )}
               {reviewUnavailable && (
                 <p role="alert">
                   {updates ? "Update history is incomplete. Refresh before checking what changed."

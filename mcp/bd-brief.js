@@ -2,13 +2,16 @@ import { checkedViews } from '../workspace-views.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
+  assignmentHold, assignmentStatus, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
   buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 export function sourceSummary(project) {
-  return {publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
+  return {tracking_assignee:assignmentStatus(project),
+    assignment_hold:assignmentHold(project) ?? null,
+    tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
+    publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
 }
 
 // Only include the evidence needed for triage. Open get_project for details.
@@ -89,7 +92,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
     return {
       total: others.length, ...portfolioActivity(others),
       examples: others.slice(0,3).map(p => ({
-        site_id:p.Id.replace(/^site/i,''), project:p.Name, contact:p.Contact.label,
+        site_id:p.Id.replace(/^site/i,''), project:p.Name, contact:p.Contact.label, ...sourceSummary(p),
         needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
         package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
       })),
@@ -119,7 +122,7 @@ function shortlist(matches, limit, cursor, scope) {
   const end = Math.min(matches.length,offset + limit);
   const hash = createHash('sha256').update(JSON.stringify(scope));
   for (const {project,rule,matched_on} of matches)
-    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,project.PublicationDate,project.ProjectType,rule,matched_on]));
+    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,sourceSummary(project),rule,matched_on]));
   const digestAt = position => hash.copy().update(':'+position).digest('hex');
   if (cursor && (digestAt(offset) !== cursor.digest || offset >= matches.length)) changed();
   return {
@@ -208,7 +211,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
         londonDay(lastImport.capturedAt) !== today ? ['No source capture today. Report the capture time.'] : []),
       ...(!packages ? ['Package evidence unavailable. Buyer and award checks paused; quote reviews cover tracked quotes only.'] : []),
     ],
-    guidance: 'Keep assigned tasks in their original system. Lists overlap. Due signals and quotes are internal reviews, not instructions to call. An award check compares names only: verify the winning contractor and buyer, never assume the package was lost. SiteFinder does not know who owns a conversation. Check shared records or ask the team before chasing. Never infer permission from missing contact.',
+    guidance: 'Keep assigned tasks in their original system. Lists overlap. Due signals and quotes are internal reviews, not instructions to call. An award check compares names only: verify the winning contractor and buyer, never assume the package was lost. The recorded project assignee does not establish who owns a conversation. Check shared records or ask the team before chasing. Never infer permission from missing contact.',
     other_job: list({contact:'other_job'}, projects.filter(p => matchesContact(p,'other_job'))),
     email_check: list({contact:'email_check'}, projects.filter(p => matchesContact(p,'email_check'))),
     do_not_contact: list({contact:'do_not_contact'}, projects.filter(p => matchesContact(p,'do_not_contact'))),

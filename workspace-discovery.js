@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter } from './src/projectInbox.js';
+import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','last_week','7','30','90'];
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
@@ -46,12 +46,15 @@ export const legacyDiscoveryQuery = z.object({
   daily_review:z.iso.date().optional(),
   related_activity:z.literal('true').optional(),
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
-export const discoveryQuery = legacyDiscoveryQuery.safeExtend({project_type:projectTypeFilter.optional()});
+export const assignmentFilter = z.enum(Object.keys(assignmentLabels));
+export const discoveryQuery = legacyDiscoveryQuery.safeExtend({
+  project_type:projectTypeFilter.optional(), tracking_assignee:assignmentFilter.optional(),
+});
 
-export function discoveryIssue({new_since,updated_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
+export function discoveryIssue({tracking_assignee,new_since,updated_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
   if (daily_review && daily_review !== today)
     return 'Daily review date changed. Refresh the briefing before continuing.';
-  if ((contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
+  if ((tracking_assignee || contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
     return 'Contact history unavailable. Refresh before filtering.';
   if (updated_since && new_since) return 'Choose new or updated projects, not both.';
   if (new_since !== 'review' && !updated_since) return;
@@ -63,12 +66,13 @@ export function discoveryIssue({new_since,updated_since,contact,action_due_by,re
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({new_since,updated_since,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({tracking_assignee,new_since,updated_since,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
     : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
   return project => {
+    if (tracking_assignee && assignmentStatus(project)!==tracking_assignee) return false;
     if (project_type && (project.ProjectType ?? 'unknown') !== project_type) return false;
     if (main_contractor_id && companySourceId(project.MainContractorId) !== main_contractor_id) return false;
     if (client_id && companySourceId(project.ClientId) !== client_id) return false;

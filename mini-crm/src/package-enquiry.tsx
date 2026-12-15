@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
+import { assignmentHold, packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
 import {
   day,
   programme,
@@ -17,6 +17,8 @@ type Context = {
   detail: Detail | null;
   today: string;
   pendingUpdate: boolean;
+  recheck: () => void;
+  checking: boolean;
 };
 
 function hold({ project: p, detail, today, pendingUpdate }: Context) {
@@ -33,7 +35,7 @@ function hold({ project: p, detail, today, pendingUpdate }: Context) {
     p.Contact.next
   )
     return "First contact on hold.";
-  const reason = packageHold(p);
+  const reason = assignmentHold(p) || packageHold(p);
   if (reason) return reason;
   if (
     !p.DiscoveredAfterBaseline ||
@@ -90,7 +92,9 @@ export function PackageEnquiry(props: Context) {
   const [trade, setTrade] = useState(sample?.trade ?? "");
   const [timing, setTiming] = useState(false);
   const [captured, setCaptured] = useState(() => sample?.captured(project.Id));
-  const [expanded, toggle] = useState(Boolean(captured));
+  const [expanded, toggle] = useState(false);
+  if (props.checking)
+    return <small role="status">Checking the project and team history…</small>;
   const reason = hold(props);
   if (reason) return <small className="muted">{reason}</small>;
   const scope = trade.trim();
@@ -102,7 +106,10 @@ export function PackageEnquiry(props: Context) {
         size="sm"
         className="mt-3"
         variant="outline"
-        onClick={() => toggle(true)}
+        onClick={() => {
+          props.recheck();
+          toggle(true);
+        }}
       >
         <Mail /> Preview package enquiry
       </Button>

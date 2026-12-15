@@ -269,6 +269,14 @@ function previewReader(role: "admin" | "viewer"): Read {
             : date([83, 274, 175, 0, 42, 166, 76, 36, -10, 315, 121, 55][i]),
       }),
     );
+    // Same site number across tenants, with independent tracking evidence.
+    const tracked = projects[2]?.Contact;
+    if (tracked) projects[2]!.Contact = {
+      ...tracked,
+      assignment: {status: admin && id === "alder" ? "mine" : "other", trackingUpdatedAt: date(-2)! + "T09:00:00Z"},
+    };
+    const ambiguous = projects[1]?.Contact;
+    if (ambiguous) projects[1]!.Contact = {...ambiguous, assignment:{status:"verify"}};
     if (path === "projects") {
       const capturedAt = date(-1) + "T02:00:00Z";
       return Response.json({

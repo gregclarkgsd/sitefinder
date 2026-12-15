@@ -200,9 +200,25 @@ export function matchesContact(p, filter) {
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
   if (filter === 'queued') return record?.group === 'queued' || record?.queued === true;
   if (filter === 'review') return !record || record.group === 'review';
-  if (filter === 'new_uncontacted') return newDiscovery(p) && !packageHold(p) && record?.group === 'none' &&
+  if (filter === 'new_uncontacted') return newDiscovery(p) && !assignmentHold(p) && !packageHold(p) && record?.group === 'none' &&
     !record.queued && !record.contacted && !record.last && !record.next && researchEligible(p);
   return false;
+}
+
+export const assignmentLabels = {
+  mine:'Assigned to me', other:'Assigned to another account',
+  verify:'Check assignment', unknown:'Assignment unknown',
+};
+/** @returns {keyof typeof assignmentLabels} */
+export function assignmentStatus(project) {
+  const status = project.Contact?.assignment?.status;
+  if (missingContactHistory(project) || project.Contact.referenceConflict || !status) return 'unknown';
+  return status==='mine' || status==='other' ? status : 'verify';
+}
+export function assignmentHold(project) {
+  const status = assignmentStatus(project);
+  if (status==='other') return 'Another account is assigned. Check with the team before approaching this buyer.';
+  if (status==='verify') return 'Resolve the recorded assignment before approaching this buyer.';
 }
 
 // New discovery and no communication are not sufficient to approach
@@ -269,6 +285,8 @@ export function callPreparation(project) {
   const record = project.Contact;
   const item = project.Package;
   const checks = [];
+  const ownerCheck = assignmentHold(project);
+  if (ownerCheck) checks.push(ownerCheck);
   const held = matchesContact(project, 'review') || missingContactHistory(project);
   if (matchesContact(project, 'do_not_contact'))
     checks.push('Keep the contact block in place. Do not try another channel.');
@@ -618,12 +636,18 @@ const emailReceived = c => c.channel === 'email' && c.direction === 'inbound' &&
 
 // Tenant-scoped input includes inactive jobs. Keep just one source job per
 // address, or null for multiple jobs. Never copy another job's activity.
-function otherJobReview(leads, communications, now) {
+function otherJobReview(leads, communications, now, tracking, history) {
   const sources = new Map();
   const hold = (address, id) => {
     const key = email(address);
     if (key) sources.set(key, sources.has(key) && sources.get(key) !== id ? null : id);
   };
+  // A colleague's recorded assignment can warrant a check across jobs,
+  // even if the other site is inactive. Never infer that a call occurred.
+  for (const [id, row] of Object.entries(tracking)) {
+    if (row?.assignment && row.assignment.status !== 'mine')
+      hold(history[id]?.marker_email, id);
+  }
   const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
   for (const lead of leads) {
     if (pendingLead(lead.status) || ['bounced','followup_due'].includes(lead.status)
@@ -649,7 +673,7 @@ function otherJobReview(leads, communications, now) {
 // Project evidence, never company-wide. This is a work list, not consent to send.
 export function contactIndex({projects,history,tracking,leads,communications,suppressions,ready}, now = Date.now()) {
   const blocked = blockedRecipients(leads,suppressions);
-  const checkOther = otherJobReview(leads,communications,now);
+  const checkOther = otherJobReview(leads,communications,now,tracking,history);
   const records = new Map(projects.map(({Id,SiteClosed})=>[Id,{
     blocked:blocked.has(email(history[Id]?.marker_email)),
     related:checkOther(history[Id]?.marker_email,Id),
