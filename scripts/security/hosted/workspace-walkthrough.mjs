@@ -90,6 +90,14 @@ export async function walkWorkspace(node,accounts,buyers=false){
           };
           result.body=JSON.stringify(resultData);
         }
+        if(outage==='bad-arrival' && (path==='/api/projects'||path==='/api/projects/42') && result.status===200){
+          const data=JSON.parse(result.body);
+          for(const row of data.projects ?? [data]){
+            row.FirstSeenAt='2026-02-29';
+            delete row.DiscoveredAfterBaseline;
+          }
+          result.body=JSON.stringify(data);
+        }
         if((outage==='older-job'||outage==='unknown-update') && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
           for(const row of feed.projects){
@@ -729,6 +737,25 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await backlog.getByText('Change history incomplete',{exact:true}).waitFor();
             assert.equal(await backlog.getByRole('button',{name:/^New /}).count(),1);
             assert.equal(await backlog.getByRole('button',{name:/^(Changed|Updated) /}).count(),0);
+            mark('locate import gaps '+i+':'+t);
+            await backlog.getByRole('button',{name:/Check import history · 1/}).click();
+            await p.locator('tbody').getByText('Check last update',{exact:true}).waitFor();
+            assert.equal(await button('Mark reviewed').count(),0);
+            interrupt('bad-arrival');
+            await button('Refresh').click();
+            await p.locator('tbody').getByText('Check first seen',{exact:true}).waitFor();
+            await p.locator('tbody').getByText('Check initial import status',{exact:true}).waitFor();
+            assert.equal(await p.locator('tbody tr').count(),1);
+            assert.equal(await button(names[1-t]).count(),0);
+            await button(names[t]).click();
+            const problem=p.getByRole('dialog');
+            await problem.getByText(/Check first seen · Check initial import status/).waitFor();
+            assert.equal(await problem.getByRole('button',{name:'Preview package enquiry'}).count(),0);
+            await p.keyboard.press('Escape');
+            await button('Morning brief').click();
+            await backlog.getByText(/Check discovery history/).waitFor();
+            assert.equal(await backlog.getByRole('button',{name:/^New /}).count(),0);
+            console.log('PASS locate missing update, invalid arrival and unknown baseline',i,t);
             interrupt(false);
             await button('Refresh').click();
             await backlog.getByRole('button',{name:/^(Changed|Updated) /}).waitFor();

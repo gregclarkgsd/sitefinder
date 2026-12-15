@@ -35,6 +35,7 @@ import {
   projectActions,
   discoveryTime,
   changeTime,
+  importChecks, importLabels,
   latestChangeFirst,
   earliestAction,
   newestFirst,
@@ -88,7 +89,7 @@ export function ProjectGrid({
   changeSorting?: (value: SortingState) => void;
   caughtUp?: boolean;
   priorities?: Map<string, string>;
-  mode: "register" | "updates" | "due" | "daily" | "prospects" | "quotes" | "buyers";
+  mode: "register" | "imports" | "updates" | "due" | "daily" | "prospects" | "quotes" | "buyers";
   packages?: Map<string, PackagePreview>;
   data: Project[];
   today: string;
@@ -122,6 +123,9 @@ export function ProjectGrid({
             >
               <span>{title(row.original)}</span>
             </button>
+            {mode==="imports" && importChecks(row.original).map((code:string)=>
+              <small key={code} className="block amber whitespace-normal">{importLabels[code as keyof typeof importLabels]}</small>
+            )}
             {row.original.ProjectType && (
               <small className="muted block max-w-32 md:max-w-52 truncate" title={row.original.ProjectType}>
                 {row.original.ProjectType}

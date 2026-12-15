@@ -65,6 +65,16 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       snapshot=digest ?? null;
     }
     if (name==='get_bd_brief' && data.catch_up!=null) verifyCatchUp(data);
+    if (name==='get_bd_brief' && data.import_checks!==undefined) {
+      const link=data.import_checks;
+      const digest=link?.search_projects?.discovery_digest;
+      if (!snapshot || data.catch_up?.changes!==null || !Number.isSafeInteger(link?.total) || link.total<1 ||
+          typeof digest!=='string' || !/^[a-f0-9]{64}$/.test(digest) ||
+          !isDeepStrictEqual(link.search_projects,{
+            expected_workspace_id:workspaceId,task_context_digest:snapshot,import_check:'changes',
+            discovery_digest:digest,...(expectedRevision && {expected_revision:expectedRevision}),
+          })) stop();
+    }
     return data;
   }
   function verifyCatchUp(brief) {
@@ -475,7 +485,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
            (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||
            (request.offset && !request.daily_review_digest))) stop();
       if (name === 'search_projects' &&
-          (request.team_fit || request.new_since || request.updated_since || request.seen_from || request.seen_to ||
+          (request.import_check || request.team_fit || request.new_since || request.updated_since || request.seen_from || request.seen_to ||
             request.discovery_digest !== undefined)) {
         if (typeof data.discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.discovery_digest) ||
             (request.discovery_digest !== undefined && request.discovery_digest !== data.discovery_digest) ||

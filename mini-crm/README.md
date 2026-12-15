@@ -173,6 +173,29 @@ On new arrivals, **No contact logged** keeps the narrower
 filters. An opt-out remains in effect regardless of the history filter.
 No list establishes permission to contact anyone.
 
+### Checking incomplete import history
+
+If the register cannot confirm arrival or update dates, open **Check
+import history** in the morning brief or Projects. The list shows each
+affected project once. Open the project to compare the first sighting,
+publication date and latest recorded update or return. **Missing dates**
+is a separate list for the site programme.
+
+| Check | Evidence to verify |
+| --- | --- |
+| Check first seen | Original import date or timestamp. Invalid and future dates stay unconfirmed. |
+| Check initial import status | Whether the project was already present at the first import. |
+| Check last update | Most recent recorded source change or return. |
+| Update before first seen | Both records, including their exact times and time zones. |
+
+If a source supplied no change history, the whole register may appear
+here. Compare the import receipts with the original source. Refresh after
+the records have been checked. The list makes no edits and never marks
+anything reviewed. Only confirmed arrivals count as new. Missing update
+dates leave the new list available when the arrival history is complete.
+
+### Returning after time away
+
 Returning after a break? Tick **Since my review** alongside **New jobs
 with no contact logged**. This keeps just Alder Mill in the Alder demo.
 The comparison uses the exact saved import for your account in this

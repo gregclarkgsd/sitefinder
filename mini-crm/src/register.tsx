@@ -63,6 +63,7 @@ import {
   quoteTiming,
   siteCheckNeeded,
   newDiscovery,
+  needsImportCheck,
   projectSearchText,
   registerCoverage,
   matchesContact,
@@ -699,6 +700,7 @@ const views = [
   ["Updated projects", CalendarClock, "Projects"],
   ["Finishing in 90 days", CalendarCheck, "People"],
   ["Missing dates", CalendarX, "Opportunities"],
+  ["Import checks", CalendarX, "Projects"],
   ["Site checks needed", Search, "Tasks"],
   ["New, no contact", MailQuestion, "People"],
   ["Buyer research", Users, "People"],
@@ -897,6 +899,7 @@ function Board({
       "Needs review": projects.filter((p) => matchesContact(p, "review")),
       "Buyer research": projects.filter((p) => buyerResearch(p) !== null),
       "All projects": projects,
+      "Import checks": projects.filter(p=>needsImportCheck(p,"any")),
       "Since my review": projects.filter((p) => discoveredAfter(p, cutoff)),
       "Updated since my review": projects.filter((p) => updatedAfter(p, cutoff)),
       "Updated projects": projects.filter((p) => updatedDuring(p, changeStart, changeEnd)),
@@ -1107,6 +1110,7 @@ function Board({
               </NavigationGroup>
               <NavigationGroup groupLabel="Project views">
                 {views
+                  .filter(([label])=>label!=="Import checks" || groups[label].length>0 || view===label)
                   .filter(([label]) => !["Since my review","Updated since my review"].includes(label) || !!cutoff)
                   .map(([label, Icon, page]) => (
                     <SidebarMenuItem key={label}>
@@ -1504,6 +1508,10 @@ function Board({
                   An update does not confirm an award.
                 </p>
               )}
+              {view!=="Import checks" && groups["Import checks"].length>0 && !pendingUpdate &&
+                <Button size="sm" className="mt-2" variant="outline" onClick={()=>{clear();select("Import checks")}}>
+                  <CalendarX/> Check import history · {groups["Import checks"].length}
+                </Button>}
               {(coverage.missingDiscovery > 0 ||
                 coverage.missingHistory > 0) && (
                 <p
@@ -1636,6 +1644,14 @@ function Board({
                 <p role="alert" className="my-4 text-sm">
                   {view} paused. Contact history is incomplete. Select Refresh to try again.
                 </p>
+              ) : view==="Import checks" ? (
+                <section className="my-3 space-y-1 text-sm" aria-label="Import history">
+                  <strong>{filtered.length} of {groups["Import checks"].length} projects to check</strong>
+                  {groups["Import checks"].length ? <p>Check the original import dates and whether each project was in the initial list.
+                    A project with several issues appears once. Refresh after the source is corrected.</p>
+                    : <p>All active projects have usable import dates and initial import status.</p>}
+                  {coverage.missingChanges>0 && <p className="amber">Updates cannot be confirmed for {coverage.missingChanges} of {projects.length} projects.</p>}
+                </section>
               ) : buyers ? (
                 <div className="my-4 space-y-3">
                   {companyChecks && <p className="muted">
@@ -1847,7 +1863,7 @@ function Board({
                   buyer before contacting anyone.
                 </p>
               )}
-              {!reviewUnavailable && !historyUnavailable && !checksPaused && <ProjectGrid
+              {!reviewUnavailable && !historyUnavailable && !checksPaused && (view!=="Import checks" || groups[view].length>0) && <ProjectGrid
                 key={view + ":" + prospects + ":" + viewRevision}
                 sorting={filters.sorting}
                 changeSorting={filters.changeSorting}
@@ -1859,7 +1875,7 @@ function Board({
                   groups["Since my review"].length === 0,
                 )}
                 mode={
-                  updates ? "updates" : buyers
+                  view==="Import checks" ? "imports" : updates ? "updates" : buyers
                     ? "buyers"
                     : view === "Daily review"
                     ? "daily"

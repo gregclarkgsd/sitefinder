@@ -4,7 +4,7 @@ import { channelNeedsReview } from "../../src/teamFocus.js";
 import { channelLabels, type TeamFocus } from "./team-focus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { assignmentHold, packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
+import { assignmentHold, newDiscovery, packageHold, siteCheckNeeded } from "../../src/projectInbox.js";
 import {
   day,
   programme,
@@ -48,11 +48,7 @@ function hold({ project: p, detail, today, pendingUpdate, focus }: Context) {
       ? "Personal email is disabled for this team." : "Check team policy before drafting an email.";
   if (focus && focus.mail!=="external")
     return focus.mail==="not_configured" ? "No team mailbox configured." : "Check the team’s mail setup.";
-  if (
-    !p.DiscoveredAfterBaseline ||
-    !day(p.FirstSeenAt) ||
-    Date.parse(p.FirstSeenAt!) > Date.now()
-  )
+  if (!newDiscovery(p))
     return "Confirm when this project was first seen.";
   if (!p.Name || !p.MainContractor || !p.LaId)
     return "Check the project, contractor and location first.";

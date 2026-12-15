@@ -746,6 +746,26 @@ email route cannot suggest requesting email approval. Team contact rules
 remain visible to members while attempts, intervals and commercial
 amounts stay in the caller.
 
+## Find gaps in the register
+
+Use `search_projects` in a verified workspace with `import_check` set to
+`any` for the full list, `discovery` for first-seen or initial import
+issues, or `changes` for an update that cannot be verified. The workspace
+API accepts the same filter on `/api/projects`. Leave date and contact
+filters off to include every affected project.
+
+Read `import_checks` on each matching agent result, or `ImportChecks` on
+the filtered API rows. The codes are `first_seen`, `baseline`,
+`last_change` and `change_order`. A missing first sighting also prevents
+checking the update sequence. Do not add the two counts together.
+Keep the same workspace, filters and `discovery_digest` when paging.
+
+The brief stops on incomplete discovery. Start a separate verified read
+to check the affected rows. If discovery is complete but the change list
+is unavailable, use `import_checks.search_projects` in the discovery
+section. Refresh the brief after any correction. The checks describe
+recorded history only and cannot prove that every project was imported.
+
 ## Check a supply enquiry
 
 Use [reviewSupply](../mcp/supply-review.js) inside the authorised private

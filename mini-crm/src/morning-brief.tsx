@@ -8,7 +8,7 @@ import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
 import { morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, matchesContact, quoteTiming,
+  assignmentLabels, assignmentStatus, matchesContact, quoteTiming, needsImportCheck,
   quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
 } from "../../src/projectInbox.js";
 import { day, displayDate, title, type Project, type Team } from "./projects";
@@ -21,7 +21,7 @@ export type MorningProfile = {
   order: Section[];
   task_source: "not_configured" | "external" | "unknown";
 };
-type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects" | "Since my review" | "New in last 30 days";
+type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects" | "Since my review" | "New in last 30 days" | "Import checks";
 type Props = {
   workspace: string;
   projects: Project[];
@@ -180,6 +180,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
     };
     return { rows, coverage,
       catchUp: registerCatchUp(projects,today,cutoff,coverage),
+      importChecks: coverage.missingDiscovery || coverage.missingChanges ?
+        projects.filter(p=>needsImportCheck(p,"any")).length : 0,
       holds: projects.filter(p => matchesContact(p,"review")).length,
       changes: (period !== "review" || cutoff) && !coverage.missingDiscovery && !coverage.missingChanges
         ? projects.filter(p => period === "review" ? updatedAfter(p,cutoff) : updatedDuring(p,start,end)).length : null,
@@ -230,6 +232,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
               cutoff ? "All projects since your review on " + displayDate(cutoff) :
               "No saved review. Showing the last 30 days."}</p>
           </div>
+          {summary.importChecks>0 && <Button size="sm" variant="outline" disabled={sample}
+            onClick={()=>visit("Import checks")}>Check import history · {summary.importChecks}</Button>}
           {summary.catchUp && <>
             <Button disabled={sample} size="sm" variant="outline"
               onClick={()=>visit(cutoff ? "Since my review" : "New in last 30 days")}>

@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { needsImportCheck } from './src/projectInbox.js';
 import { sourceProjectType } from './src/teamFocus.js';
 import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter, updatedDuring, validPriorityScoring } from './src/projectInbox.js';
 
@@ -56,7 +57,9 @@ export const legacyDiscoveryQuery = z.object({
   related_activity:z.literal('true').optional(),
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to).refine(validChangeWindow);
 export const assignmentFilter = z.enum(Object.keys(assignmentLabels));
+export const importFilter = z.enum(['any','discovery','changes']);
 export const discoveryQuery = legacyDiscoveryQuery.safeExtend({
+  import_check:importFilter.optional(),
   contact:z.enum(workspaceContacts).optional(),
   project_type:projectTypeFilter.optional(), tracking_assignee:assignmentFilter.optional(),
 });
@@ -82,13 +85,14 @@ export function discoveryIssue({tracking_assignee,new_since,updated_since,contac
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({import_check,tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
   const [start,end] = inboxRange({period:updated_since,since:updated_from,until:updated_to},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
     : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
   return project => {
+    if (import_check && !needsImportCheck(project,import_check)) return false;
     if (tracking_assignee && assignmentStatus(project)!==tracking_assignee) return false;
     if (project_type && (project.ProjectType ?? 'unknown') !== project_type) return false;
     if (main_contractor_id && companySourceId(project.MainContractorId) !== main_contractor_id) return false;

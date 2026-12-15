@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
   assignmentHold, assignmentStatus, awardResearch, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
-  buyerResearch, compareQuotes, contractorId, contractorProjectIndex, earliestAction, londonDay, matchesBuyer, matchesContact,
+  buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -24,7 +24,7 @@ function summary(p, today) {
     site_id: p.Id.replace(/^site/i, ''),
     project: p.Name, contractor: p.MainContractor, location: p.LaId,
     main_contractor_id: contractorId(p) ?? null,
-    ...sourceSummary(p), first_seen_at: p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
+    ...sourceSummary(p), first_seen_at: discoveryTime(p)===undefined?null:p.FirstSeenAt, package_evidence_available: p.Package !== undefined,
     last_changed_at: changeTime(p) === undefined ? null : p.LastChangedAt,
     stage: p.Package?.stage ?? null, awarded_to: p.Package?.awarded_to ?? null,
     priced_for: p.Package?.priced_for ?? null, quote_status: p.Package?.quote_status ?? null,
@@ -96,7 +96,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
     return {
       total: others.length, ...portfolioActivity(others),
       examples: others.slice(0,3).map(p => ({
-        site_id:p.Id.replace(/^site/i,''), project:p.Name, first_seen_at:p.FirstSeenAt ?? null,
+        site_id:p.Id.replace(/^site/i,''), project:p.Name, first_seen_at:discoveryTime(p)===undefined?null:p.FirstSeenAt,
         contact:p.Contact.label, ...sourceSummary(p),
         needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
         package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
@@ -193,7 +193,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const period = new_since ?? (lastImport?.reviewedThrough ? 'review' : '7');
   const issue = discoveryIssue({new_since:period, contact:'new_uncontacted'}, lastImport, coverage);
   if (issue) throw Error(issue);
-  if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Refresh before briefing.');
+  if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Use search_projects with import_check discovery before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
   const version=discoverySnapshot(feed,today);
   const digest=checkTaskSnapshot(version,task_context_digest);
@@ -255,6 +255,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'First firms in the chosen project order. Totals include projects with existing tasks. These are portfolio checks only. Contact or pricing on a listed job does not establish who was contacted or priced. Resolve any identity conflict before relying on a company match.',
     } : null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
+    ...(coverage.missingChanges && {import_checks:registerLink(coverage.missingChanges,{import_check:'changes'})}),
     catch_up:catchUp && {
       reviewed_through:lastImport?.reviewedThrough ?? null,
       arrivals:registerLink(catchUp.arrivals,{new_since:catchUp.period}),

@@ -40,7 +40,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { discoveryFilter, discoveryIssue, discoveryQuery, legacyDiscoveryQuery, newestFirst, latestChangeFirst } from './workspace-discovery.js';
 import { buyerRole, buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
-  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
+  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, importChecks, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 import { loadWorkspaceViews, settingsVersion } from './workspace-views.js';
@@ -675,6 +675,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const award = req.query.quote_award;
     const discovery = (req.workspace ? discoveryQuery : legacyDiscoveryQuery).safeParse(req.query);
     if (!discovery.success || (req.query.tracking_assignee!==undefined && (!req.workspace || !historyEnabled)) ||
+        (req.query.import_check!==undefined && (!req.workspace || !historyEnabled)) ||
         (discovery.data.updated_since && (!req.workspace || !historyEnabled || discovery.data.new_since)) || (!historyEnabled &&
         (discovery.data.contact || discovery.data.new_since || discovery.data.seen_from || discovery.data.seen_to ||
           discovery.data.action_due_by || discovery.data.related_activity || discovery.data.daily_review)) ||
@@ -735,6 +736,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
         && matchesQuoteAward(x,award)
         && withinDateRange(x.SiteEndDate, completionFrom, completionTo);
     });
+    if (req.workspace && discovery.data.import_check)
+      filtered=filtered.map(p=>({...p,ImportChecks:importChecks(p)}));
     if (req.workspace && discovery.data.daily_review) {
       filtered = dailyReviewRows(filtered, reviewDay).map(({project,review})=>({...project,DailyReview:review}));
     } else if (req.workspace) filtered.sort(quote || award ? compareQuotes :

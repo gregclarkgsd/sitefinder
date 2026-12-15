@@ -1,4 +1,6 @@
 import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
+import { importFilter } from '../workspace-discovery.js';
+import { importChecks } from '../src/projectInbox.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
 import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
@@ -85,7 +87,7 @@ function publicProject(project,workspace,related,reviewDay) {
       ...sourceSummary(project),
       first_seen_at: discoveryTime(project) === undefined ? null : project.FirstSeenAt,
       last_changed_at: changeTime(project) === undefined ? null : project.LastChangedAt,
-      discovered_after_baseline: project.DiscoveredAfterBaseline ?? null,
+      discovered_after_baseline: typeof project.DiscoveredAfterBaseline==='boolean'?project.DiscoveredAfterBaseline:null,
       ...contactSummary(project),
       ...(related ? {other_jobs_with_same_main_contractor: {
         jobs_with_contact: related.count,
@@ -344,6 +346,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
         team_fit: z.enum(['match','check','outside']).optional().describe('Match the selected workspace research criteria. Use check for missing evidence, outside for conflicting criteria. Repeat the workspace and task context digest for continuation. Research only.'),
+        import_check: importFilter.optional().describe('Find projects with unreliable first seen or baseline (discovery), update chronology (changes), or either (any). Check these before reporting a complete catch-up. Repeat discovery_digest on later pages.'),
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         tracking_assignee: assignmentFilter.optional().describe('Recorded SiteFinder project assignment against the current login. Unknown includes missing user IDs. Verify the CRM conversation owner separately.'),
         project_type: projectTypeFilter.optional().describe('Exact, case-sensitive source project type or unknown when missing. Publication date is separate from first seen.'),
@@ -408,7 +411,7 @@ export function createSiteFinderMcpServer(options = {}) {
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       if (!validChangeWindow(args)) throw Error('Use updated_since custom with both dates in order through today.');
-      const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit;
+      const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit || args.import_check;
       if (args.discovery_digest && !scopedDiscovery) throw Error('Repeat the original discovery window or fit.');
       if (scopedDiscovery && offset && (!args.discovery_digest || !expected_workspace_id))
         throw Error('Restart discovery at offset zero. Repeat the workspace and discovery_digest on later pages.');
@@ -432,7 +435,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
+      const discovery = {import_check:args.import_check,tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);
@@ -481,6 +484,7 @@ export function createSiteFinderMcpServer(options = {}) {
       const total = daily ? daily.length : matches.length;
       const present = project=>({
         ...publicProject(project,client.workspace,related?.get(project.Id),today),
+        ...(args.import_check && {import_checks:importChecks(project)}),
         ...(focus && {team_focus:focusFor(project,focus)}),
       });
       return result({
@@ -491,6 +495,7 @@ export function createSiteFinderMcpServer(options = {}) {
           workspace_coverage:{
             projects:coverage.projects,
             unknown_discovery:coverage.missingDiscovery,
+            unknown_updates:coverage.missingChanges,
             unknown_contact_history:coverage.missingHistory,
           },
         } : {}),

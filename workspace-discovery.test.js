@@ -10,6 +10,7 @@ import { settingsVersion } from './workspace-views.js';
 import { morningChecks, registerCatchUp } from './src/morning.js';
 import { discoveryFilter, sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
+import * as inbox from './src/projectInbox.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, contractorProjects, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
 test('project contact filters separate uncertain history, positive evidence and a clean older log',()=>{
@@ -32,6 +33,21 @@ test('project contact filters separate uncertain history, positive evidence and 
     const choices=['unknown','no_contact_logged','contacted','queued','new_uncontacted'];
     assert.deepEqual(choices.filter(contact=>discoveryFilter({contact},null,'2026-12-15')(project)),expected);
   }
+});
+
+test('import checks reject rolled dates and preserve separate first sight, initial import and update evidence',()=>{
+  const now=Date.parse('2026-05-01T10:00:00Z');
+  const row={FirstSeenAt:'2026-04-29',LastChangedAt:'2026-04-30T07:10:00Z',DiscoveredAfterBaseline:false};
+  for(const bad of ['2026-02-29','2026-04-31T00:00:00Z','2026','04/30/2026','2026-04-29T12:00:00',123, null, '2026-05-02']){
+    const project={...row,FirstSeenAt:bad,DiscoveredAfterBaseline:true};
+    assert.equal(inbox.discoveryTime(project,now),undefined,String(bad));
+    assert.equal(inbox.newDiscovery(project,now),false);
+    assert.deepEqual(inbox.importChecks(project,now),['first_seen']);
+  }
+  assert.deepEqual(inbox.importChecks(row,now),[]);
+  assert.deepEqual(inbox.importChecks({...row,DiscoveredAfterBaseline:null,LastChangedAt:null},now),['baseline','last_change']);
+  assert.deepEqual(inbox.importChecks({...row,FirstSeenAt:'2026-04-30T08:10:00.000001+01:00'},now),['change_order']);
+  assert.deepEqual(inbox.importChecks({...row,FirstSeenAt:'2026-04-30T08:10:00+01:00'},now),[]);
 });
 
 test('a short discovery period keeps the full personal backlog after a month away',t=>{
@@ -1116,6 +1132,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await markReview(409,cutoff);
     missingDate=true;
     await markReview(422);
+    const discoveryGaps=await api({import_check:'discovery'});
+    assert.deepEqual(discoveryGaps.projects.map(p=>[p.Id,p.ImportChecks]),[['site43',['first_seen']]]);
+    const diagnostic=JSON.parse((await search({import_check:'any'})).content[0].text);
+    assert.deepEqual(diagnostic.projects.map(p=>[p.site_id,p.import_checks]),[['43',['first_seen']]]);
+    assert.equal(diagnostic.workspace_coverage.unknown_updates,1);
+    assert.equal(diagnostic.projects[0].first_seen_at,null);
+    assert.equal(diagnostic.projects[0].last_changed_at,null);
+    assert.ok((await briefing()).isError);
+    await api({import_check:'bad'},400);
+    assert.ok((await search({import_check:'bad'})).isError);
     missingDate=false;
     empty=true;
     await markReview(422);
@@ -1127,6 +1153,21 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok((await search({updated_since:'review'})).isError);
       const partial=await brief();
       assert.equal(partial.updated_since_review,null);
+      const expected=changeFault==='old'?4:1;
+      assert.equal(partial.import_checks.total,expected);
+      const query=partial.import_checks.search_projects;
+      const result=JSON.parse((await search({...query,limit:1})).content[0].text);
+      assert.equal(result.total_matches,expected);
+      assert.equal(result.workspace_coverage.unknown_updates,expected);
+      assert.equal(result.projects[0].import_checks[0],changeFault.startsWith('2026-05')?'change_order':'last_change');
+      assert.equal((await api({import_check:'changes'})).total,expected);
+      assert.equal((await api({import_check:'discovery'})).total,0);
+      if(expected>1){
+        const next={...query,offset:1,limit:1};
+        assert.equal(JSON.parse((await search(next)).content[0].text).returned,1);
+        for(const patch of [{import_check:'any'},{discovery_digest:undefined},{expected_workspace_id:teams[1-i]}])
+          assert.ok((await search({...next,...patch})).isError);
+      }
       await api({updated_since:'30'},503);
       assert.ok((await search(window)).isError);
       assert.equal((await brief({new_since:'30'})).updated_in_period,null);
@@ -1134,6 +1175,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(partial.contacted.total,morning.contacted.total);
     }
     changeFault=undefined;
+    assert.equal((await api({import_check:'any'})).total,0);
     changeReview=true;
     await markReview(409);
     reviewed=cutoff;

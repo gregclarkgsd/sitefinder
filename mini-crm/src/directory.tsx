@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { companyBuyerChecks, companyContactCount, companyGroups, missingSiteContact, portfolioActivity, projectSearchText } from "../../src/projectInbox.js";
+import { companyBuyerChecks, companyContactCount, companyGroups, discoveryTime, missingSiteContact, portfolioActivity, projectSearchText } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -55,7 +55,7 @@ const locations = (entry: Entry) =>
   distinct(entry.projects.map((p) => p.LaId)).join(", ");
 const newest = (entry: Entry) =>
   entry.projects.reduce<string | undefined>((value, p) => {
-    const d = day(p.FirstSeenAt);
+    const d = discoveryTime(p)===undefined?undefined:day(p.FirstSeenAt);
     return d && (!value || d > value) ? d : value;
   }, undefined);
 function buyerChecks(entry: Entry) {

@@ -574,6 +574,32 @@ test('register catch-up links stay in the current operator, period and briefing'
   }
 });
 
+test('a private brief can locate import issues only within its verified register',async t=>{
+  const {agent,projects}=await fixture(t,birch,undefined,local);
+  const read=client=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},{new_since:'7'});
+  const section=(await read(agent)).sections.find(row=>row.name==='discovery');
+  const {total,search_projects}=section.import_checks;
+  assert.equal(total,4);
+  const session=await openWorkspaceSession(agent,birch);
+  const list=await session.read('search_projects',search_projects);
+  assert.equal(list.total_matches,total);
+  assert.ok(list.projects.every(row=>row.import_checks.join()==='last_change'));
+  for(const patch of [{import_check:'any'},{expected_workspace_id:alder},{contact:'contacted'},
+    {task_context_digest:'a'.repeat(64)},{discovery_digest:null}]){
+    await assert.rejects(read({async callTool(request){
+      const response=await agent.callTool(request);
+      if(request.name==='get_bd_brief'){
+        const data=JSON.parse(response.content[0].text);
+        Object.assign(data.import_checks.search_projects,patch);
+        response.content[0].text=JSON.stringify(data);
+      }
+      return response;
+    }}),/Discard/);
+  }
+  projects[0].LastChangedAt=at;
+  await assert.rejects(session.read('search_projects',search_projects),/Discard/);
+});
+
 test('misrouted held quotes and inconsistent morning totals invalidate the cards',async t=>{
   const {agent}=await fixture(t,alder,undefined,external);
   for(const tamper of [

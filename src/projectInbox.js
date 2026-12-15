@@ -162,7 +162,9 @@ export function dailyReviewRows(projects, today) {
 // The agent and the register use the same discovery and contact evidence.
 // A held record can have previous contact; it must never become a new lead.
 export function discoveryTime(project, now = Date.now()) {
-  const time = Date.parse(project.FirstSeenAt);
+  // Date.parse alone rolls impossible days into the following month.
+  const value=project.FirstSeenAt;
+  const time = siteDate(value) ? Date.parse(value) : contactTime(value);
   return time <= now ? time : undefined;
 }
 export function newDiscovery(project, now = Date.now()) {
@@ -186,8 +188,32 @@ export function discoveredAfter(project, cutoff) {
 }
 export function changeTime(project, now = Date.now()) {
   const time=contactTime(project.LastChangedAt);
-  if (time<=now && (siteDate(project.FirstSeenAt) || recordedAt(project.FirstSeenAt,now)) &&
+  if (time<=now && discoveryTime(project,now)!==undefined &&
       compareStamp(project.LastChangedAt,project.FirstSeenAt)>=0) return time;
+}
+
+// Report the underlying gap once. A valid update cannot be compared
+// without a first sighting, but it does not itself need correction.
+export const importLabels={
+  first_seen:'Check first seen',
+  baseline:'Check initial import status',
+  last_change:'Check last update',
+  change_order:'Update before first seen',
+};
+export function importChecks(p,now=Date.now()) {
+  const issues=[];
+  if (discoveryTime(p,now)===undefined) issues.push('first_seen');
+  if (typeof p.DiscoveredAfterBaseline!=='boolean') issues.push('baseline');
+  if (!recordedAt(p.LastChangedAt,now)) issues.push('last_change');
+  else if (!issues.includes('first_seen') && compareStamp(p.LastChangedAt,p.FirstSeenAt)<0)
+    issues.push('change_order');
+  return issues;
+}
+export function needsImportCheck(p,filter) {
+  const gaps=importChecks(p);
+  if(filter==='discovery') return gaps.includes('first_seen') || gaps.includes('baseline');
+  if(filter==='changes') return gaps.some(code=>code!=='baseline');
+  return gaps.length>0;
 }
 // New since review wins even when a second import already changed the job.
 export function updatedAfter(project, cutoff) {

@@ -12,7 +12,7 @@ import { ChannelReview, type TeamFocus } from "./team-focus";
 import { sameSettings } from "../../src/teamProposal.js";
 import {
   assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, checkedConversationReference,
-  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
+  companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
   buyerActions,
@@ -309,6 +309,7 @@ export function ProjectDrawer({
     SiteContact: manager ? { name: manager, role: detail.SiteManagerJobTitle || "Site contact" } : undefined,
   } : listed;
   const changes = projectChanges(listed, detail);
+  const gaps=importChecks(p);
   const sourceChanged = detail !== null && (listed.PublicationDate !== detail.PublicationDate ||
     listed.ProjectType !== detail.ProjectType);
   const identityChanged = changes.contractor || changes.client || changes.site || sourceChanged;
@@ -468,8 +469,17 @@ export function ProjectDrawer({
           </div>
           <div>
             <dt>First seen</dt>
-            <dd>{displayDate(p.FirstSeenAt)}</dd>
+            <dd>{discoveryTime(p)===undefined?"Unconfirmed":displayDate(p.FirstSeenAt)}</dd>
           </div>
+          <div>
+            <dt>Last update or return</dt>
+            <dd>{changeTime(p)===undefined?"Unconfirmed":
+              compareStamp(p.LastChangedAt,p.FirstSeenAt)===0?"No later update recorded":displayDate(p.LastChangedAt)}</dd>
+          </div>
+          {gaps.length>0 && <div>
+            <dt>Import checks</dt>
+            <dd className="amber">{gaps.map((code:string)=>importLabels[code as keyof typeof importLabels]).join(" · ")}</dd>
+          </div>}
           <div>
             <dt>Source publication</dt>
             <dd>{pendingUpdate || identityChanged ? "Refresh to confirm" :
