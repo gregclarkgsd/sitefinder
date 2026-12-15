@@ -356,6 +356,13 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
       assert.equal(coverage.company_check.records,0);
       assert.equal(coverage.company_check.decisions.pending,0);
       assert.doesNotMatch(JSON.stringify(coverage),/example\.test|https?:|fixture/i);
+      const pack=brief.workspace_focus.packages[0];
+      const {company_check}=await call("list_contractors",{...args,company_check:{
+        company:"No recorded candidates",trade:pack.trade}});
+      assert.equal(company_check.before_lookup.lookup_authorised,false);
+      assert.deepEqual(company_check.title_checks.map(row=>row.title),pack.roles);
+      assert.ok(company_check.title_checks.every(row=>row.state==="no_finding"));
+      console.log("PASS configured title checks",version,role,names[t]);
     }
     const firms=await call("list_contractors",args);
     assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");

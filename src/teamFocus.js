@@ -87,6 +87,24 @@ export function targetTrades(title,focus) {
   return focus.packages.filter(pack=>pack.roles.some(role=>normal(title)===normal(role))).map(pack=>pack.trade);
 }
 
+// The coverage endpoint returns the position within the first matching
+// package, never a source title. The same title can serve several trades.
+export function targetPosition(title,focus) {
+  const target_trades=targetTrades(title,focus);
+  const first=focus.packages.find(pack=>pack.trade===target_trades[0]);
+  return {target_trades,target_role_index:first ? first.roles.findIndex(role=>normal(role)===normal(title)) : null};
+}
+
+export function configuredTitle(row,focus) {
+  const {target_trades:trades,target_role_index:index}=row;
+  if (index===null && trades?.length===0) return null;
+  const pack=focus.packages.find(p=>p.trade===trades?.[0]);
+  const title=Number.isInteger(index) && pack?.roles[index];
+  if (!title || JSON.stringify(targetTrades(title,focus))!==JSON.stringify(trades))
+    throw Error('The research results do not match the configured titles. Refresh the workspace.');
+  return title;
+}
+
 // No weights or inferred values. A mismatch remains visible even when
 // another field needs checking. Missing evidence never becomes a match.
 export function focusFor(project,focus) {

@@ -40,6 +40,26 @@ export function findingDay(value, now=Date.now()) {
   return date && date <= londonDay(now) ? date : null;
 }
 
+// Use all matching findings, including decisions hidden by text, role or
+// status filters. Never let a recent rejection refresh older evidence.
+/** @param {{state:string,rows:{title:string|null,decision:string,foundAt:string|null}[]}} scope
+ * @param {string[]} roles */
+export function companyTitleChecks(scope,roles,now=Date.now()) {
+  if (!['matched','unmatched'].includes(scope.state)) return null;
+  return roles.map(title=>{
+    const rows=scope.rows.filter(row=>normal(row.title)===normal(title));
+    const retained=rows.filter(row=>row.decision!=='rejected');
+    const days=retained.map(row=>findingDay(row.foundAt,now)).filter(Boolean).sort();
+    const rejected=rows.length-retained.length;
+    const approved=retained.filter(row=>row.decision==='approved').length;
+    const to_review=retained.length-approved;
+    return {title,approved,to_review,rejected,undated:retained.length-days.length,
+      latest_found_day:days.at(-1) ?? null,
+      state:!rows.length ? 'no_finding' : !retained.length ? 'rejected_only' :
+        to_review ? 'review_required' : 'reviewed'};
+  });
+}
+
 // Count findings, never people or previous charges. Use the entire company
 // before text, role, decision or page filtering. A role change can describe
 // the same person. Do not join on a shared domain or name alone.

@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { LookupDecision } from "./lookup-decision";
 import { BuyerEvidence } from "./buyer-evidence";
 import { heading } from "./project-grid";
-import { companyResearch, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
+import { companyResearch, companyTitleChecks, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
 import { buyerRole, londonDay } from "../../src/projectInbox.js";
 import {
   displayDate,
@@ -389,9 +389,58 @@ function LookupReview({ scope, role, context }: {
   );
 }
 
+function TitleChecks({scope,pack,open}:{
+  scope:ReturnType<typeof companyResearch<Candidate>>;
+  pack:TeamFocus["packages"][number];
+  open:(candidate:Candidate)=>void;
+}) {
+  const checks=companyTitleChecks(scope,pack.roles);
+  if (!checks) return null;
+  return (
+    <section aria-label="Company target titles" className="border-t pt-3 space-y-2 text-xs">
+      <strong className="break-words">{pack.trade} · Target titles</strong>
+      <p className="muted">Includes findings hidden by table filters. Check current employment and buying authority separately.</p>
+      <ul className="divide-y">
+        {checks.map(check=>{
+          const matches=scope.rows.filter(row=>row.decision!=="rejected" &&
+            row.title?.trim().toLowerCase()===check.title.toLowerCase());
+          const available=check.approved+check.to_review;
+          return <li key={check.title} className="py-2 space-y-1 break-words">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <b>{check.title}</b>
+              <span className={available ? "muted" : "amber"}>
+                {check.state==="no_finding" ? "No exact title recorded" :
+                  check.state==="rejected_only" ? check.rejected+" rejected · No other findings" :
+                  check.approved+" approved · "+check.to_review+" to review"}
+                {available>0 && check.rejected>0 && " · "+check.rejected+" rejected"}
+              </span>
+            </div>
+            {!!available && <details>
+              <summary className="cursor-pointer">
+                Review findings{check.latest_found_day && " · Latest "+displayDate(check.latest_found_day)}
+                {!!check.undated && " · "+check.undated+" with dates to check"}
+              </summary>
+              <div className="mt-1 max-h-44 overflow-auto">
+                {matches.map(row=><Button key={row.id} variant="ghost" size="sm"
+                  aria-label={"Review finding for "+row.name}
+                  className="flex w-full h-auto justify-between whitespace-normal text-left"
+                  onClick={()=>open(row)}>
+                  <span className="min-w-0 break-words">{row.name}</span>{decision(row)}
+                </Button>)}
+              </div>
+            </details>}
+          </li>;
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function CompanyCheck({
-  target, change, rows, scope, visible, role, initialTrade, context,
+  target, change, rows, scope, visible, role, initialTrade, context, packages, open,
 }: {
+  packages:TeamFocus["packages"];
+  open:(candidate:Candidate)=>void;
   context: LookupContext;
   target: Target;
   change: (target: Target) => void;
@@ -402,6 +451,7 @@ function CompanyCheck({
   initialTrade: string;
 }) {
   const [trade, setTrade] = useState(initialTrade);
+  const selectedPackage=packages.find(pack=>pack.trade.toLowerCase()===trade.trim().toLowerCase());
   const [relationship, setRelationship] = useState("unknown");
   function changeDomain(domain: string) {
     setRelationship("unknown");
@@ -444,8 +494,12 @@ function CompanyCheck({
         </label>
         <label className="grid gap-1 min-w-0">
           Trade package
-          <input className="field min-w-0 w-full" value={trade} placeholder="e.g. Flooring"
+          <input className="field min-w-0 w-full" value={trade} placeholder="Choose or enter a trade"
+            list={packages.length ? "research-packages" : undefined}
             autoComplete="off" maxLength={100} onChange={(e) => setTrade(e.target.value)} />
+          {packages.length>0 && <datalist id="research-packages">
+            {packages.map(pack=><option key={pack.trade} value={pack.trade}/>)}
+          </datalist>}
         </label>
         <label className="grid gap-1 min-w-0">
           Our relationship
@@ -475,7 +529,7 @@ function CompanyCheck({
               {scope.state === "unmatched"
                 ? "No recorded candidates match those details. Prior research is unknown."
                 : !visible.length
-                  ? "Recorded candidates match the company. Check the other filters or search."
+                  ? "The current filters hide all matching candidates from the table."
                   : (target.domain.trim() ? "Name and domain match only." : "Name match only.") +
                     (latest ? " Latest matching record from " + displayDate(latest) + "." : "")}
             </p>
@@ -489,6 +543,16 @@ function CompanyCheck({
           </>
         )}
       </div>
+      {!["empty","ambiguous"].includes(scope.state) && !context.pendingUpdate && (
+        selectedPackage ? <TitleChecks key={JSON.stringify([target,selectedPackage.trade])}
+          scope={scope} pack={selectedPackage} open={open}/> :
+        !trade.trim() && packages.length>0 && <div className="flex flex-wrap gap-2 items-center text-xs">
+          <span>Check the team’s target titles</span>
+          {packages.map(pack=><Button key={pack.trade} variant="outline" size="sm"
+            className="max-w-full whitespace-normal h-auto break-words"
+            onClick={()=>setTrade(pack.trade)}>{pack.trade}</Button>)}
+        </div>
+      )}
       {!["empty","ambiguous"].includes(scope.state) && (
         <LookupReview key={JSON.stringify([target.company,target.domain,role,trade])}
           scope={scope} role={role} context={context} />
@@ -656,12 +720,18 @@ function Results({
         <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
       )}
       {target && scope && (
-        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data} role={role} initialTrade={trade} context={{projects,crmConfigured,pendingUpdate}} />
+        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data}
+          role={role} initialTrade={trade} packages={focus?.packages ?? []} open={open} context={{projects,crmConfigured,pendingUpdate}} />
+      )}
+      {scope?.state==="matched" && data.length<scope.rows.length && (
+        <p className="mb-2 text-sm font-medium" role="status">
+          Filtered table · Showing {data.length} of {scope.rows.length}
+        </p>
       )}
       {!blocked && <Stats
         hasHydrated
         stats={[
-          { label: "Candidates", value: String(data.length), icon: UserRound },
+          { label: scope ? "In table" : "Candidates", value: String(data.length), icon: UserRound },
           { label: "Awaiting review", value: count("pending"), icon: Clock },
           { label: "Investigate", value: count("investigate"), icon: Eye },
           { label: "Approved", value: count("approved"), icon: CheckCircle2 },

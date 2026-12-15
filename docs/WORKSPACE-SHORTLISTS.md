@@ -185,6 +185,26 @@ first search page. For an existing company, use the configured trade
 label in `list_contractors` under `company_check.trade`. This reports
 matching findings without disclosing names or source job titles.
 
+### Check which target titles have evidence
+
+In **Research**, choose **Check a company** and enter its exact name.
+Resolve any domain ambiguity first. Choose one of the team's suggested
+trades. **Review findings** opens the list of matching records for
+that title. Select a name to inspect its source. The table filters have
+no effect on these totals. Rejected records count separately and the
+latest date excludes them. Counts refer to findings, which may describe
+the same person more than once.
+
+Agents can call `list_contractors` through a verified workspace session
+with `{"company_check":{"company":"Kitebridge Construction","trade":"Decorating"}}`
+in the Alder demo. Read the trade from the selected workspace first.
+`title_checks` covers each exact configured title across the company
+match, even when `role` narrows the main count. A null list means the
+company needs disambiguation. A missing title or a rejection alone
+does not establish a vacancy, an available contact or a reason to spend.
+Check current employment, package involvement and buying authority
+separately. No paid lookup or outreach is authorised by these results.
+
 ## Propose a team shortlist
 
 In **Shortlist**, choose a period, add one to ten distinct priorities

@@ -1,7 +1,7 @@
-import { companyResearch, researchReview } from '../src/companyResearch.js';
+import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
-import { canonical, channelReview, focusFor, validFocus } from '../src/teamFocus.js';
+import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
 import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
@@ -181,6 +181,7 @@ const coverageRows=z.strictObject({
   results:z.array(z.strictObject({
     company:z.string().trim().min(1), domain:z.string().nullable(), role:roleGroup,
     target_trades:z.array(z.string()).optional(),
+    target_role_index:z.number().int().min(0).max(19).nullable().optional(),
     signals:z.strictObject({crm_match:z.boolean(),crm_unresolved:z.boolean(),email_evidence:z.boolean(),
       licensed:z.boolean(),apollo:z.boolean()}),
     decision:z.enum(['approved','rejected','pending','investigate']),
@@ -194,8 +195,12 @@ function companyCoverage(rows,check,focus) {
   const trades=focus?.packages.map(p=>p.trade);
   if ((check.trade && !trades?.includes(check.trade)) ||
       rows.some(row=>focus ? !row.target_trades || row.target_trades.some(t=>!trades.includes(t))
-        : row.target_trades!==undefined)) throw Error('Check the configured trade and workspace.');
+        : row.target_trades!==undefined || row.target_role_index!==undefined)) throw Error('Check the configured trade and workspace.');
   const scope=companyResearch(rows,check.company,check.domain);
+  const pack=check.trade && focus.packages.find(p=>p.trade===check.trade);
+  const titleChecks=pack && companyTitleChecks({state:scope.state,rows:scope.rows.map(row=>({
+    title:configuredTitle(row,focus),decision:row.decision,foundAt:row.foundAt,
+  }))},pack.roles);
   const records=scope.rows.filter(r=>(!check.role || r.role===check.role) &&
     (!check.trade || r.target_trades.includes(check.trade)));
   const available=scope.state!=='ambiguous';
@@ -209,7 +214,8 @@ function companyCoverage(rows,check,focus) {
     }
   }
   return {state:scope.state,records:available ? records.length : null,
-    ...(check.trade && {trade:check.trade,match_basis:'Configured job titles only. Verify the package and buying authority.'}),
+    ...(check.trade && {trade:check.trade,title_checks:titleChecks,
+      match_basis:'Exact configured titles across all decisions and roles for this company match. Latest date excludes rejected findings. Verify employment, package involvement and buying authority.'}),
     before_lookup:researchReview(scope,check.role,check.proposal?.provider,check.proposal?.max_credits),
     decisions:available ? decisions : null,latest_found_day:latest,
     guidance:'Review all company findings across roles before any paid lookup. Counts can overlap and do not identify people or prove charges. Confirm current CRM, exclusions, verified fields, provider history and cost. Check whether Lemlist already tried Lusha. Employment, project involvement and purchasing authority need separate evidence. No lookup, edit or outreach authorised.'};

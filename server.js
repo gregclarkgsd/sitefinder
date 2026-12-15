@@ -34,7 +34,7 @@ import {
 
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { researchSignals } from './src/companyResearch.js';
-import { canonical, targetTrades } from './src/teamFocus.js';
+import { canonical, targetPosition } from './src/teamFocus.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
@@ -618,7 +618,7 @@ if (useWorkspaces) {
           throw Error('Invalid research attribution');
         if (coverage) return {
           company:t.company_name, domain:t.domain, role:buyerRole(c.job_title),
-          ...(focus && {target_trades:targetTrades(c.job_title,focus)}),
+          ...(focus && targetPosition(c.job_title,focus)),
           signals:researchSignals(c.crm_comparison,c.email_status,c.source_kind),
           decision:c.review_status, foundAt:c.created_at,
         };

@@ -77,6 +77,14 @@ export function demoResearch(id, now = Date.now()) {
     name:"Morgan Vale",title:"Quantity surveyor",foundAt:date(-3),
     excerpt:"Fictional staff listing. Check involvement at Old Library and responsibility for decorating.",
   });
+  // Same off-register company, with independent team records.
+  const offRegister={company:"Kitebridge Construction",domain:"kitebridge.test",
+    source:"https://kitebridge.test/team",excerpt:"Fictional listing. No project or package authority confirmed."};
+  if (id==="alder") findings.push({...findings[0],...offRegister,id:"5",name:"Casey Bell",title:"Commercial manager"});
+  else findings.push(
+    {...findings[3],...offRegister,id:"5",name:"Sam Vale",title:"Buyer"},
+    {...findings[1],...offRegister,id:"6",name:"Alex Vale",title:"Site manager"},
+  );
   return findings;
 }
 

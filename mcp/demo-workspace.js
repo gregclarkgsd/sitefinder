@@ -3,7 +3,7 @@
 import { demoDetail, demoRegister, demoResearch } from '../src/demoRegister.js';
 import { buyerRole, londonDay, workspaceSitePattern } from '../src/projectInbox.js';
 import { researchSignals } from '../src/companyResearch.js';
-import { targetTrades } from '../src/teamFocus.js';
+import { targetPosition } from '../src/teamFocus.js';
 import { createSiteFinderMcpServer } from './sitefinder-mcp.js';
 
 const teams=new Map([
@@ -46,7 +46,7 @@ export function demoWorkspace(team,role) {
       current();
       const results=demoResearch(team,now).map(row=>({
         company:row.company,domain:row.domain,role:buyerRole(row.title),
-        target_trades:targetTrades(row.title,focus),decision:row.decision,
+        ...targetPosition(row.title,focus),decision:row.decision,
         foundAt:row.foundAt+'T12:00:00Z',
         signals:researchSignals(row.comparison,row.emailStatus,row.kind),
       }));

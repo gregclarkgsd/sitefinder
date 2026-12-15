@@ -1016,7 +1016,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             if(request.method()!=='GET' || request.headers()['x-sitefinder-workspace']!==
               '20000000-0000-4000-8000-00000000000'+(t+1))return route.abort();
             return route.fulfill({json:{canReview:false,results:[{
-              id:'fixture',company:companyName,name:'Fixture Buyer '+t,title:'Buyer',domain:'name.test',
+              id:'fixture',company:companyName,name:'Fixture Buyer '+t,title:t?'Project manager':'Estimator',domain:'name.test',
               source:'https://name.test',kind:'website',decision:'pending',comparison:'missing_from_both',
               emailStatus:'public_email_found',confidence:0.7,foundAt:'2026-01-02',
             }]}});
@@ -1039,6 +1039,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           console.log('PASS company-only, project and package checks',i,t);
           await button('Check a company').click();
           await companyCheck.getByLabel('Exact company name').fill(companyName);
+          await companyCheck.getByRole('button',{name:t?'Groundworks':'Flooring',exact:true}).click();
+          const titles=companyCheck.getByRole('region',{name:'Company target titles'});
+          assert.match(await titles.innerText(),t?/Project manager/:/Estimator/);
+          assert.match(await titles.innerText(),/1 to review/);
+          await titles.getByText(/Review findings/).click();
+          await titles.getByRole('button',{name:'Review finding for Fixture Buyer '+t}).click();
+          await candidate.waitFor();
+          await p.keyboard.press('Escape');
+          await candidate.waitFor({state:'hidden'});
+          console.log('PASS configured title and finding drawer',i,t);
           await companyCheck.getByText('Before a paid lookup').click();
           const select=(name,value)=>companyCheck.getByRole('combobox',{name,exact:true}).selectOption(value);
           await select('Proposed provider','lusha');

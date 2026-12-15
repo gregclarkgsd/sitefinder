@@ -39,6 +39,17 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (award && (!args.task_context_digest || data.award_site_id!==args.award_site_id ||
         data.award_company!==args.company_check?.company || data.lookup_authorised!==false ||
         data.contact_authorised!==false || data.company_check?.before_lookup?.lookup_authorised!==false)) stop();
+    if (name==='list_contractors' && args.company_check?.trade!==undefined) {
+      const result=data.company_check;
+      const trade=args.company_check.trade;
+      const pack=packages.find(entry=>entry.trade===trade);
+      if (!pack || result?.trade!==trade || result.before_lookup?.lookup_authorised!==false ||
+          !['matched','unmatched','ambiguous'].includes(result.state)) stop();
+      if (result.state==='ambiguous') {
+        if (result.title_checks!==null) stop();
+      } else if (!Array.isArray(result.title_checks) ||
+          !isDeepStrictEqual(result.title_checks.map(row=>row?.title),pack.roles)) stop();
+    }
     if (['get_task_project_context','get_project','search_projects'].includes(name) &&
         !isDeepStrictEqual(data.channel_review,channelReview)) stop();
     if (name==='get_bd_brief' && (settingsKey(data)!==initialPlan ||
@@ -67,6 +78,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     return JSON.stringify([planKey(data.workspace_morning),canonical(focus)]);
   }
   const initialPlan=settingsKey(identity);
+  const packages=structuredClone(identity.workspace_focus?.packages ?? []);
   const channelReview=identity.workspace_focus?.channels ?
     {...identity.workspace_focus.channels,contact_authorised:false} : undefined;
   const scope = {expected_workspace_id:workspaceId,

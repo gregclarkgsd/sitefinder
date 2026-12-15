@@ -667,6 +667,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(targeted.records,i?0:1);
     assert.equal(targeted.before_lookup.company.findings,2);
     assert.equal(targeted.trade,trade);
+    assert.deepEqual(targeted.title_checks,[{title:i?'Buyer':'Estimator',approved:0,to_review:i?0:1,
+      rejected:i?1:0,undated:0,latest_found_day:i?null:'2026-07-03',state:i?'rejected_only':'review_required'}]);
+    assert.equal((await coverage({company:'unlisted',trade})).title_checks[0].state,'no_finding');
     assert.ok((await checkCompany({...criteria,trade:views[1-i].focus.packages[0].trade})).isError);
     const proposal={provider:'lusha',max_credits:2};
     const plan=(await coverage({...criteria,proposal})).before_lookup;
@@ -679,6 +682,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await coverage({company:criteria.company})).decisions.rejected,1);
     assert.equal((await coverage({company:'unlisted'})).state,'unmatched');
     ambiguousDomain=true;
+    assert.equal((await coverage({...criteria,trade})).title_checks,null);
+    assert.equal((await coverage({...criteria,trade,domain:'first.test'})).title_checks[0].state,
+      i?'no_finding':'review_required');
     assert.equal((await coverage(criteria)).decisions,null);
     assert.equal((await coverage(criteria)).before_lookup.company,null);
     const narrowed=(await coverage({...criteria,domain:'first.test'})).before_lookup;

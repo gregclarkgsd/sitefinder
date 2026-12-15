@@ -72,6 +72,13 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.ok(firms.contractors.some(c=>c.contractor===company));
       const coverage=checked(await session.read('list_contractors',{company_check:{company}})).company_check;
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
+      const titleReview=checked(await session.read('list_contractors',{company_check:{
+        company:'Kitebridge Construction',trade:alder?'Decorating':'Roofing'}})).company_check;
+      assert.deepEqual(titleReview.title_checks.map(r=>[r.title,r.state]),alder ?
+        [['Senior quantity surveyor','no_finding'],['Commercial manager','review_required']] :
+        [['Buyer','rejected_only'],['Site manager','review_required']]);
+      assert.doesNotMatch(JSON.stringify(titleReview),/Kitebridge|Casey|Sam Vale|Alex Vale|https?:/i);
+      assert.equal(titleReview.before_lookup.lookup_authorised,false);
       assert.ok(checked(await session.read('list_locations')).returned>0);
       const brief=checked(await session.read('get_bd_brief'));
       const practice=alder?'external':'not_configured';
