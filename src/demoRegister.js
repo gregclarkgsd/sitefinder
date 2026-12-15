@@ -219,12 +219,14 @@ export function demoRegister(id, role, now = Date.now()) {
       workspace_id: id,
       focus: id === "alder" ? {
         locations:["Southwark","Greenwich"],project_types:["Residential"],contractor_ids:[],
+        research_companies:["Kitebridge Construction","Northwick Build"],
         packages:[{trade:"Decorating",roles:["Senior quantity surveyor","Commercial manager"]}],
         time_zone:"Europe/London",crm:"external",mail:"external",
         channels:{phone:"owner_review",personal_email:"manager_review",campaign:"disabled"},
         qualification:{before_invitation:"linked_task",value_rule:"private_minimum",reviewer:"commercial"},
       } : {
         locations:["Leeds","Bradford"],project_types:["Industrial"],contractor_ids:["100"],
+        research_companies:["Kitebridge Construction","Moorfield Works"],
         packages:[{trade:"Roofing",roles:["Buyer","Site manager"]}],
         time_zone:"Europe/London",crm:"not_configured",mail:"external",
         channels:{phone:"manager_review",personal_email:"disabled",campaign:"unknown"},

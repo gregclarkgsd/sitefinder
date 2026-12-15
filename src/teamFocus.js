@@ -10,6 +10,11 @@ const normal = value => typeof value==='string' ? value.trim().toLowerCase() : '
 export const sourceProjectType = value => typeof value==='string' && value.length<=80 &&
   /^[\p{L}][\p{L}\p{M}\p{N} &’'()/–-]*$/u.test(value) && value===value.trim() &&
   value.toLowerCase()!=='unknown';
+// Team-visible company name searches. Never join these to a project or
+// treat them as a verified organisation identifier or a contact list.
+export const researchCompany = value => typeof value==='string' && value.length<=120 &&
+  value===value.trim() && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &’'(),.–+-]*$/u.test(value) &&
+  /\p{L}/u.test(value) && !/^(?:unknown|none|n\/a)$/i.test(value) && !/ {2}/.test(value);
 const label = value => typeof value==='string' && value.trim()===value &&
   /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &’'()/.,–+-]{0,79}$/u.test(value);
 function distinct(list,max,test=label,key=normal) {
@@ -55,11 +60,15 @@ export function channelReview(channels) {
 export function focusIssues(value) {
   const hasRule=value!=null && Object.hasOwn(value,'qualification');
   const hasChannels=value!=null && Object.hasOwn(value,'channels');
+  const hasCompanies=value!=null && Object.hasOwn(value,'research_companies');
   const keys=[...fields];
+  if (hasCompanies) keys.push('research_companies');
   if (hasRule) keys.push('qualification');
   if (hasChannels) keys.push('channels');
   if (!exact(value,keys)) return ['Check the team focus fields.'];
   const issues=[];
+  if (hasCompanies && (!distinct(value.research_companies,25,researchCompany) || !value.research_companies.length))
+    issues.push('Choose 1 to 25 different company names for research. Use up to 120 characters per name, with no links or contact details.');
   if (hasChannels && !validChannels(value.channels))
     issues.push('Choose a review rule for calls, personal email and campaigns.');
   if (hasRule && !validQualification(value.qualification,value.crm))

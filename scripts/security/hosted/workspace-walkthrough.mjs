@@ -394,6 +394,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await p.getByText('Team focus',{exact:true}).click();
           const focus=await p.locator('details').filter({hasText:'Team focus'}).innerText();
           assert.match(focus,t?/Groundworks · Project manager/:/Flooring · Estimator/);
+          assert.ok(focus.includes('Fictional Firm '+t));
+          assert.ok(!focus.includes('Fictional Firm '+(1-t)));
           assert.match(focus,t?/CRM · Not configured.*Mail · Not configured/:/CRM · External.*Mail · External/);
           assert.match(focus,t?/Reviewer · Account owner/:/Reviewer · Manager/);
           assert.doesNotMatch(focus,t?/Check private minimum/:/Watch only/);
@@ -486,6 +488,11 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.equal(await button('Remove team focus').count(),0);
             assert.equal(await choice('Personal email').inputValue(),t?'disabled':'manager_review');
             await choice('Phone calls').selectOption('disabled');
+            await choice('Add research company').selectOption('__manual__');
+            const proposedCompany=p.getByRole('textbox',{name:'Research company 2',exact:true});
+            await proposedCompany.fill('fictional firm '+t);
+            assert.ok(await button('Preview team brief').isDisabled());
+            await proposedCompany.fill('New Company '+t);
             await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
             await button('Preview team brief').click();
             assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
@@ -497,6 +504,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.match(proposal.base_version,/^[0-9a-f]{64}$/);
             assert.deepEqual(proposal.morning,{order:['tasks','discovery','tenders'],task_source:t?'not_configured':'external'});
             assert.deepEqual(proposal.focus.locations,[t?'East':'North']);
+            assert.deepEqual(proposal.focus.research_companies,['Fictional Firm '+t,'New Company '+t]);
+            console.log('PASS team company proposal and duplicate guard',i,t);
             assert.deepEqual(proposal.focus.channels,{phone:'disabled',
               personal_email:t?'disabled':'manager_review',campaign:t?'unknown':'disabled'});
             console.log('PASS contact rules and isolated team proposal',i,t);
@@ -998,9 +1007,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         }else await p.getByText('No research results recorded in this workspace.').waitFor();
         if(origin===app && !renderRevision && !files && !buyers){
           mark('unmatched lookup '+i+':'+t);
-          await button('Check a company').click();
+          const teamCompanies=p.getByRole('combobox',{name:'Companies to research'});
+          assert.deepEqual(await teamCompanies.locator('option').allTextContents(),['Team companies…','Fictional Firm '+t]);
+          await teamCompanies.selectOption('Fictional Firm '+t);
           const companyCheck=p.getByRole('region',{name:'Company check'});
-          await companyCheck.getByLabel('Exact company name').fill('Fictional Firm '+t);
+          assert.equal(await companyCheck.getByLabel('Exact company name').inputValue(),'Fictional Firm '+t);
+          console.log('PASS selected workspace research company',i,t);
           await companyCheck.getByText('Before a paid lookup').click();
           await companyCheck.getByLabel('Proposed provider').selectOption('lusha');
           await companyCheck.getByText(/Verify a person at this company/).waitFor();
@@ -1073,8 +1085,21 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await select('Lookup history for this field','pending');
           await companyCheck.getByText(/unfinished lookup/).waitFor();
           assert.equal(await companyCheck.getByRole('link').count(),0);
+          await p.route(app+'/api/workspace/research',async route=>{
+            const request=route.request();
+            if(request.method()!=='GET' || request.headers()['x-sitefinder-workspace']!==
+              '20000000-0000-4000-8000-00000000000'+(t+1))return route.abort();
+            return route.fulfill({json:{canReview:true,results:null}});
+          },{times:1});
           await button('Refresh').click();
+          await p.getByText(/Research unavailable/).waitFor();
+          assert.equal(await companyCheck.count(),0);
+          assert.equal(await button('Fixture Buyer '+t).count(),0);
+          assert.equal(await teamCompanies.count(),0);
+          await button('Try again').click();
           await p.getByText('No research results recorded in this workspace.').waitFor();
+          await teamCompanies.waitFor();
+          console.log('PASS research refresh discards old review through error and retry',i,t);
           assert.equal(await companyCheck.count(),0);
           console.log('PASS simulated recorded field and pending attempt cleared on refresh',i,t);
           mark('signed-in connections '+i+':'+t);

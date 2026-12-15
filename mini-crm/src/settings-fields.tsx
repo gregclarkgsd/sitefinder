@@ -3,7 +3,7 @@ import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { contractorId } from "../../src/projectInbox.js";
-import { sourceProjectType } from "../../src/teamFocus.js";
+import { researchCompany, sourceProjectType } from "../../src/teamFocus.js";
 import { distinct, type Project } from "./projects";
 import type { MorningProfile, TeamFocus } from "./morning-brief";
 import { channelFields, channelLabels, channelNames, qualificationFields, qualificationKeys, type Channels } from "./team-focus";
@@ -54,6 +54,8 @@ function choices(projects: Project[]) {
   })).sort((a, b) => a.label.localeCompare(b.label));
   return {
     contractors,
+    companies:distinct(projects.map(p=>p.MainContractor?.trim())).filter(researchCompany)
+      .map(value=>({value,label:value})),
     locations: options(projects.map(p => p.LaId?.trim())),
     types: options(projects.map(p => sourceProjectType(p.ProjectType) ? p.ProjectType : undefined)),
     trades: options(projects.map(p => p.Package?.trade?.trim())),
@@ -62,7 +64,7 @@ function choices(projects: Project[]) {
 }
 
 function Choices({ label, item, options, values, change, limit, trade }: {
-  label: string; item: "Location" | "Project type" | "Contractor ID" | "Job title";
+  label: string; item: "Location" | "Project type" | "Contractor ID" | "Job title" | "Research company";
   options: Option[]; values: string[];
   change: (values: string[]) => void; limit: number; trade?: number;
 }) {
@@ -231,6 +233,17 @@ export function SettingsFields({ value, change, projects, retainChannels }: Prop
                 <Choices label="Main contractors" item="Contractor ID" options={items.contractors}
                   values={focus.contractor_ids} change={contractor_ids => update({ contractor_ids })} limit={100} />
               </div>
+            </div>
+            <div className="space-y-2 border-t pt-3">
+              <Choices label="Companies to research" item="Research company" options={items.companies}
+                values={focus.research_companies ?? []} limit={25} change={companies=>{
+                  if (companies.length) update({research_companies:companies});
+                  else {
+                    const {research_companies,...remaining}=focus;
+                    change({...value,focus:remaining});
+                  }
+                }}/>
+              <p className="muted">Add a company even without a project. Everyone in the workspace, including agents, can see these names. Leave out personal details. This list does not affect project ranking.</p>
             </div>
             <div className="space-y-2 border-t pt-3">
               <b>Trade packages and target titles</b>

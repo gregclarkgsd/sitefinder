@@ -270,6 +270,8 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
         assert.deepEqual(result.channel_review,channels && {...channels,contact_authorised:false});
       console.log('PASS team channel restrictions',version,role,names[t]);
       assert.equal(brief.workspace_focus?.packages[0].trade,plan ? (t?"Groundworks":"Flooring") : undefined);
+      assert.deepEqual(brief.workspace_focus?.research_companies,plan ? ["Fictional Firm "+t] : undefined);
+      console.log("PASS team research list",version,role,names[t]);
       assert.equal(brief.workspace_focus?.mail,plan ? (t?"not_configured":"external") : undefined);
       assert.deepEqual(brief.workspace_focus?.qualification,!plan?undefined:t
         ? {before_invitation:'watch',value_rule:'none',reviewer:'account_owner'}
@@ -358,7 +360,8 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
       assert.doesNotMatch(JSON.stringify(coverage),/example\.test|https?:|fixture/i);
       const pack=brief.workspace_focus.packages[0];
       const {company_check}=await call("list_contractors",{...args,company_check:{
-        company:"No recorded candidates",trade:pack.trade}});
+        company:brief.workspace_focus.research_companies[0],trade:pack.trade}});
+      assert.equal(company_check.state,"unmatched");
       assert.equal(company_check.before_lookup.lookup_authorised,false);
       assert.deepEqual(company_check.title_checks.map(row=>row.title),pack.roles);
       assert.ok(company_check.title_checks.every(row=>row.state==="no_finding"));

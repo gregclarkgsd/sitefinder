@@ -30,7 +30,7 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       const target={workspace_id,role,offline_demo:true};
       const alder=team==='alder';
       const other=alder?teams.birch:teams.alder;
-      const foreign=alder?/Birch|Northern Structures|Dales Build|Leeds/:/Alder|Greenbank Build|Phoenix Projects|Southwark/;
+      const foreign=alder?/Birch|Northern Structures|Dales Build|Leeds|Moorfield Works/:/Alder|Greenbank Build|Phoenix Projects|Southwark|Northwick Build/;
       const rejected=error=>/Cannot confirm/.test(error.message) && !/never-use|offline-comparison|de0000/.test(error.message);
       assert.match(client.getInstructions(),/fictional/);
       assert.deepEqual(await checkWorkspaceAgent(client,target),{state:'checked',offline_demo:true,role,
@@ -72,8 +72,13 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.ok(firms.contractors.some(c=>c.contractor===company));
       const coverage=checked(await session.read('list_contractors',{company_check:{company}})).company_check;
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
+      const names=identity.workspace_focus.research_companies;
+      assert.deepEqual(names,['Kitebridge Construction',alder?'Northwick Build':'Moorfield Works']);
       const titleReview=checked(await session.read('list_contractors',{company_check:{
-        company:'Kitebridge Construction',trade:alder?'Decorating':'Roofing'}})).company_check;
+        company:names[0],trade:alder?'Decorating':'Roofing'}})).company_check;
+      const absent=checked(await session.read('list_contractors',{company_check:{company:names[1]}})).company_check;
+      assert.equal(absent.state,'unmatched');
+      assert.equal(absent.before_lookup.lookup_authorised,false);
       assert.deepEqual(titleReview.title_checks.map(r=>[r.title,r.state]),alder ?
         [['Senior quantity surveyor','no_finding'],['Commercial manager','review_required']] :
         [['Buyer','rejected_only'],['Site manager','review_required']]);
@@ -88,6 +93,7 @@ for (const [team,workspace_id] of Object.entries(teams)) {
         tasks:{practice,record_access:'not_checked'},contact_authorised:false,
       });
       assert.deepEqual(brief.workspace_focus.channels,rules);
+      assert.deepEqual(brief.workspace_focus.research_companies,names);
       const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
       assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
       if (alder) {

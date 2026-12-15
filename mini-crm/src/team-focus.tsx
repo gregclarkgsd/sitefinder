@@ -17,6 +17,7 @@ export type TeamFocus = {
   locations: string[];
   project_types: string[];
   contractor_ids: string[];
+  research_companies?: string[];
   packages: { trade: string; roles: string[] }[];
   time_zone: string;
   crm: Practice;
@@ -84,6 +85,7 @@ export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
           <p><b>Locations</b> · {focus.locations.join(", ") || "Any"}</p>
           <p><b>Project types</b> · {focus.project_types.join(", ") || "Any"}</p>
           <p><b>CCS contractor IDs</b> · {focus.contractor_ids.join(", ") || "Any"}</p>
+          {focus.research_companies && <p><b>Companies to research</b> · {focus.research_companies.join(" · ")}</p>}
         </div>
         <div className="space-y-1 min-w-0">
           <b>Target titles by trade</b>

@@ -68,6 +68,7 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
         {workspace_id:'20000000-0000-4000-8000-000000000001',views:[
           {name:'West locations',new_since:'7',priorities:[{location:'Camden',points:2},{client_id:'10',points:5}]}],
           focus:{locations:['North'],project_types:[],contractor_ids:[],time_zone:'Europe/London',
+            research_companies:['Fictional Firm 0'],
             channels:{phone:'owner_review',personal_email:'manager_review',campaign:'disabled'},
             qualification:{before_invitation:'existing_lead',value_rule:'private_minimum',reviewer:'manager'},
             packages:[{trade:'Flooring',roles:['Estimator']}],crm:'external',mail:'external'},
@@ -75,6 +76,7 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
         {workspace_id:'20000000-0000-4000-8000-000000000002',views:[
           {name:'East locations',new_since:'7',priorities:[{location:'Camden',points:8},{client_id:'10',points:3}]}],
           focus:{locations:['East'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
+            research_companies:['Fictional Firm 1'],
             channels:{phone:'manager_review',personal_email:'disabled',campaign:'unknown'},
             qualification:{before_invitation:'watch',value_rule:'none',reviewer:'account_owner'},
             packages:[{trade:'Groundworks',roles:['Project manager']}],crm:'not_configured',mail:'not_configured'},

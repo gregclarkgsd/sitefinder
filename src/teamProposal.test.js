@@ -84,6 +84,27 @@ function fixture(empty=false) {
     }};
   return {entry,args,feed,controller};
 }
+test('company searches are workspace settings independent of project fit and carry no CRM records',async()=>{
+  const {entry,args}=fixture();
+  const research_companies=['O’Neil & Co. Ltd','37 Build','Élan (UK)'];
+  args.draft={morning,focus:{...focus,research_companies}};
+  const raw=JSON.stringify({origin,workspaces:[entry]});
+  const proposal=await prepareTeamProposal(args);
+  const next=reviewTeamProposal(raw,origin,id,proposal);
+  assert.deepEqual(next.focus.research_companies,research_companies);
+  assert.deepEqual(fitImpact(projects,focus,next.focus).changes,[]);
+  assert.notEqual(settingsVersion(origin,id,next),args.version);
+  assert.throws(()=>reviewTeamProposal(JSON.stringify({origin,workspaces:[next]}),origin,id,proposal),/changed/);
+  assert.equal(entry.focus.research_companies,undefined);
+  for (const invalid of [[],null,'Firm',['Firm','FIRM'],[' Firm'],['No  gap'],['Unknown'],['12345'],
+    ['Company\nOther'],['test@example.test'],['https://example.test'],[{name:'Firm',email:'test@example.test'}],
+    ['x'.repeat(121)],Array.from({length:26},(_,i)=>'F'+i)]) {
+    const bad={...focus,research_companies:invalid};
+    assert.ok(teamIssues({morning,focus:bad}).length);
+    assert.throws(()=>reviewTeamProposal(raw,origin,id,{...proposal,focus:bad}),/Cannot verify/);
+  }
+});
+
 test('new work comparison keeps missing evidence distinct and supports first-time setup',()=>{
   const {args:{draft}}=fixture();
   const impact=fitImpact(projects,focus,draft.focus);

@@ -185,6 +185,34 @@ first search page. For an existing company, use the configured trade
 label in `list_contractors` under `company_check.trade`. This reports
 matching findings without disclosing names or source job titles.
 
+### Keep a team list of companies to research
+
+In **Morning brief → Team settings**, an administrator can add an
+existing contractor name or type a company with no listed project.
+Review the proposed team settings before passing them to the operator.
+All workspace members and authorised agents can read these names. Keep
+private information, personal details and account links out of the list.
+
+The optional `focus.research_companies` array holds 1–25 distinct
+names of up to 120 characters. Omit the key to remove the list.
+Use at least one project criterion in team focus as before. Example
+names in the Alder offline workspace are `["Kitebridge Construction",
+"Northwick Build"]`. These searches leave CCS contractor IDs, project
+fit and scoring unchanged. The administrator preview does not publish
+the list. Existing settings work without this field.
+
+Keep the prior settings with the corresponding server version. Older
+versions that validate a fixed set of fields can reject the new key.
+For an authorised rollback, restore the matching settings and server
+together and check both workspace selections before reopening access.
+
+Under **Research**, select a name in **Team companies**. Selecting
+another name clears the company domain, relationship and lookup plan.
+The toolbar filters still apply to the table. Agents can start with
+`get_workspace_context.workspace_focus.research_companies` after
+checking the workspace. Treat every name as a search term. Verify
+the company and domain before relying on any finding.
+
 ### Check which target titles have evidence
 
 In **Research**, choose **Check a company** and enter its exact name.

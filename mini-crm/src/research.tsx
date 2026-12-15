@@ -94,18 +94,19 @@ function source(c: Candidate) {
   return <span className="break-all">{c.source}</span>;
 }
 function useResearch(team: string, read: Read) {
-  const [editable, allow] = useState(false);
-  const [rows, setRows] = useState<Candidate[] | null>(null);
-  const [error, fail] = useState(false);
+  // Match the response to this render before displaying it. A refresh or
+  // team change must invalidate the old review even for an immediate read.
+  const [response, setResponse] = useState<{
+    team:string; read:Read; revision:number; editable:boolean; rows:Candidate[] | null;
+  } | null>(null);
   const [revision, refresh] = useState(0);
   useEffect(() => {
     const request = new AbortController();
+    const failed = () => setResponse({team, read, revision, editable:false, rows:null});
     const timeout = setTimeout(() => {
       request.abort();
-      fail(true);
+      failed();
     }, 20000);
-    fail(false);
-    setRows(null);
     async function fetchResults() {
       try {
         const response = await read(team, "research", request.signal);
@@ -113,11 +114,10 @@ function useResearch(team: string, read: Read) {
         const { results, canReview } = await response.json();
         if (!Array.isArray(results)) throw Error();
         if (!request.signal.aborted) {
-          allow(canReview === true);
-          setRows(results);
+          setResponse({team,read,revision,editable:canReview===true,rows:results});
         }
       } catch {
-        if (!request.signal.aborted) fail(true);
+        if (!request.signal.aborted) failed();
       } finally {
         clearTimeout(timeout);
       }
@@ -128,7 +128,9 @@ function useResearch(team: string, read: Read) {
       clearTimeout(timeout);
     };
   }, [team, read, revision]);
-  return { rows, error, editable, refresh: () => refresh((r) => r + 1) };
+  const current=response?.team===team && response.read===read && response.revision===revision ? response : null;
+  return { rows:current?.rows ?? null, error:current?.rows===null, editable:current?.editable===true,
+    refresh: () => refresh((r) => r + 1) };
 }
 
 export function Research({
@@ -590,6 +592,7 @@ function Results({
   const pack=focus?.packages.find(p=>p.trade===trade);
   const [selected, open] = useState<Candidate | null>(null);
   const [target, check] = useState<Target | null>(null);
+  const [targetRevision,resetTarget]=useState(0);
   const scope = useMemo(
     () => target && companyResearch(rows, target.company, target.domain),
     [rows, target],
@@ -678,6 +681,16 @@ function Results({
           Research results{!blocked && <span>· {data.length}</span>}
         </h1>
         <div className="actions">
+          {!pendingUpdate && !!focus?.research_companies?.length && (
+            <select className="field max-w-48" aria-label="Companies to research" value=""
+              onChange={e=>{
+                check({company:e.target.value,domain:""});
+                resetTarget(n=>n+1);
+              }}>
+              <option value="" disabled>Team companies…</option>
+              {focus.research_companies.map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
           {!!focus?.packages.length && (
             <select className="field max-w-48" aria-label="Target titles by trade"
               value={trade} onChange={event=>setTrade(event.target.value)}>
@@ -720,7 +733,7 @@ function Results({
         <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
       )}
       {target && scope && (
-        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data}
+        <CompanyCheck key={JSON.stringify([trade,targetRevision])} target={target} change={check} rows={rows} scope={scope} visible={data}
           role={role} initialTrade={trade} packages={focus?.packages ?? []} open={open} context={{projects,crmConfigured,pendingUpdate}} />
       )}
       {scope?.state==="matched" && data.length<scope.rows.length && (
