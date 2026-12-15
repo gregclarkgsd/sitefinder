@@ -1,6 +1,7 @@
 // Deployment-managed, team-visible criteria only. No projects, saved results,
 // CRM fields, credentials or per-user data. No default across workspaces.
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod/v4';
 import { discoveryPeriods, priorityRules } from './workspace-discovery.js';
 import { validMorning } from './src/morning.js';
@@ -14,11 +15,13 @@ const uniqueRules = list => {
     ])));
   return new Set(signatures).size===list.length;
 };
-const views = z.array(z.strictObject({
+const shortlistView = z.strictObject({
   name:z.string().trim().max(60).regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &’'()/–-]*$/u),
   new_since:z.enum(discoveryPeriods),
   priorities:priorityRules.refine(list=>list.length<=10 && uniqueRules(list)),
-})).min(1).max(8).refine(rows=>new Set(rows.map(row=>row.name.toLowerCase())).size===rows.length);
+});
+const views = z.array(shortlistView).min(1).max(8)
+  .refine(rows=>new Set(rows.map(row=>row.name.toLowerCase())).size===rows.length);
 const selection = z.strictObject({
   workspace_id:z.uuid(),
   views:z.union([views,z.tuple([])]),
@@ -71,24 +74,45 @@ export function settingsVersion(origin, workspaceId, currentEntry) {
   }
 }
 
-const proposalSchema = z.strictObject({
+const proposalBase = {
   workspace_id:z.uuid(),
   base_version:z.string().regex(/^[a-f0-9]{64}$/),
-  morning:z.custom(validMorning).nullable(),
-  focus:z.custom(validFocus).nullable(),
-});
+};
+const proposalSchema = z.union([
+  z.strictObject({
+    ...proposalBase,
+    morning:z.custom(validMorning).nullable(),
+    focus:z.custom(validFocus).nullable(),
+  }),
+  z.strictObject({
+    ...proposalBase,
+    shortlist:z.strictObject({action:z.enum(['add','replace']),view:shortlistView}),
+  }),
+]);
 
-// Propose a replacement for just the selected entry. Both edited fields
-// must be explicit. Null clears one setting, never the existing named views.
+// Edit either a single named shortlist or both explicit morning/focus fields.
+// Null clears one setting, never the existing named views.
 export function reviewTeamProposal(raw, origin, workspaceId, proposal) {
   let current, proposed, next;
   try {
     if (raw !== undefined && typeof raw !== 'string') throw Error();
     current = loadWorkspaceViews(raw,origin)(workspaceId);
-    proposed = proposalSchema.parse(structuredClone(proposal));
+    const submitted = structuredClone(proposal);
+    proposed = proposalSchema.parse(submitted);
     if (proposed.workspace_id !== workspaceId) throw Error();
-    const views = current?.views ?? [];
-    if (views.length || proposed.morning || proposed.focus) {
+    const views = [...(current?.views ?? [])];
+    if (proposed.shortlist) {
+      const {action,view} = proposed.shortlist;
+      // Legacy configuration trims text. Never silently change submitted criteria.
+      if (!isDeepStrictEqual(submitted,proposed)) throw Error();
+      if (action === 'add') views.push(view);
+      else {
+        const index = views.findIndex(item=>item.name===view.name);
+        if (index < 0) throw Error();
+        views[index] = view;
+      }
+      next = selection.parse({...current,workspace_id:workspaceId,views});
+    } else if (views.length || proposed.morning || proposed.focus) {
       next = selection.parse({
         workspace_id:workspaceId, views,
         ...(proposed.morning && {morning:proposed.morning}),

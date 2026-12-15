@@ -26,6 +26,8 @@ priorities by exact CCS company IDs, location, project type, stage or trade.
 By default the first qualifying priority wins. Choose **Total points** to
 add the points for every matching rule. Ties show the newest project first.
 When configured, choose a [shared team shortlist](docs/WORKSPACE-SHORTLISTS.md).
+Administrators can compare a proposed replacement or name a new team
+shortlist for private operator review. Publishing is a separate step.
 Use **Save view** to keep the time window and ordered priorities while you
 browse other sections of this workspace. Returning to Shortlist recalculates
 the results. Search text stays separate. The view lives in memory and clears

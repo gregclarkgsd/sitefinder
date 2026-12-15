@@ -265,6 +265,48 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               expected_workspace_id:'20000000-0000-4000-8000-00000000000'+(t+1),
               new_since:'7',priorities:[{location:'Camden',points:t?8:2},{client_id:'10',points:t?3:5}],
             });
+            mark('shared shortlist proposal '+i+':'+t);
+            const propose=p.getByText('Propose a team shortlist',{exact:true});
+            const output=p.getByLabel('Team shortlist proposal',{exact:true});
+            if(i!==2){
+              await propose.click();
+              const existing=t?'East locations':'West locations';
+              const change=p.getByRole('combobox',{name:'Proposed change',exact:true});
+              await change.selectOption(existing);
+              await p.getByText('This shortlist already has these settings.',{exact:true}).waitFor();
+              const prepare=button('Prepare shortlist proposal');
+              assert.equal(await prepare.count(),0);
+              const points=p.getByLabel('Points for priority 1',{exact:true});
+              await points.fill('12');
+              mark('verify replacement shortlist '+i+':'+t);
+              await prepare.click();
+              await output.waitFor();
+              const check=async(action,name)=>{
+                const proposal=JSON.parse(await output.inputValue());
+                assert.match(proposal.base_version,/^[a-f0-9]{64}$/);
+                assert.deepEqual(proposal,{
+                  base_version:proposal.base_version,workspace_id:'20000000-0000-4000-8000-00000000000'+(t+1),
+                  shortlist:{action,view:{name,new_since:'7',
+                    priorities:[{location:'Camden',points:12},{client_id:'10',points:t?3:5}]}},
+                });
+              };
+              await check('replace',existing);
+              await change.selectOption('');
+              assert.equal(await output.count(),0);
+              await p.getByLabel('New shortlist name').fill('Local leads');
+              mark('verify new shortlist '+i+':'+t);
+              await prepare.click();
+              await output.waitFor();
+              await check('add','Local leads');
+              assert.doesNotMatch(await picker.innerText(),/Local leads/);
+              await picker.selectOption(existing);
+              assert.equal(await output.count(),0);
+              assert.equal(await points.inputValue(),t?'8':'2');
+            } else {
+              assert.equal(await propose.count(),0);
+              assert.equal(await output.count(),0);
+            }
+            console.log('PASS team shortlist proposal access and original settings',i,t);
             await button('Save view').click();
             await button('Morning brief').click();
             const work=p.getByRole('region',{name:'New work',exact:true});

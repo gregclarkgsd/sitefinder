@@ -227,6 +227,60 @@ test('strict review rejects no-ops, partial edits, sensitive additions and inval
   assert.throws(()=>reviewTeamProposal(raw(current,current),origin,id,unchanged),reject);
 });
 
+const shortlistDraft=(current,action,view)=>({
+  workspace_id:id,base_version:settingsVersion(origin,id,current),shortlist:{action,view},
+});
+
+test('shortlist proposals append or replace in place and retain other team settings',()=>{
+  const sibling={...entry,workspace_id:other};
+  const initial=shortlistDraft(undefined,'add',view);
+  assert.deepEqual(reviewTeamProposal(undefined,origin,id,initial),entry);
+  assert.deepEqual(reviewTeamProposal(raw(sibling),origin,id,initial),entry);
+  const before={...view,name:'Before'}, after={...view,name:'After'};
+  const current={...entry,morning,focus:preferences,views:[before,view,after]};
+  const added={...view,name:'Local work',priorities:[{location:'West'}]};
+  const append=shortlistDraft(current,'add',added);
+  assert.deepEqual(reviewTeamProposal(raw(current,sibling),origin,id,append),
+    {...current,views:[...current.views,added]});
+  const updated={...view,new_since:'last_week',priorities:[{location:'North',points:5},{trade:'Steel',points:2}]};
+  const replace=shortlistDraft(current,'replace',updated);
+  const files={current:raw({...sibling,morning},current),proposal:JSON.stringify(replace)};
+  const result=previewTeamSettings([origin,id,'current','proposal'],name=>files[name]);
+  assert.deepEqual(result,{...current,views:[before,updated,after]});
+  const detached=reviewTeamProposal(files.current,origin,id,replace);
+  updated.priorities[0].points=9;
+  assert.equal(detached.views[1].priorities[0].points,5);
+  assert.throws(()=>reviewTeamProposal(raw(result),origin,id,append),/changed/);
+  assert.throws(()=>reviewTeamProposal(raw(current),origin,other,append),/verify/);
+  assert.throws(()=>reviewTeamProposal(undefined,'https://other.test',id,initial),/changed/);
+});
+
+test('shortlist review rejects ambiguous, mixed, silently trimmed and ineffective proposals',()=>{
+  const replace=shortlistDraft(entry,'replace',view);
+  const add=shortlistDraft(entry,'add',{...view,name:'Another'});
+  const review=proposal=>reviewTeamProposal(raw(entry),origin,id,proposal);
+  assert.throws(()=>review(replace),/no change/);
+  const reject=error=>/verify/.test(error.message) && !/private|secret/.test(error.message);
+  for (const proposal of [
+    {...add,morning:null,focus:null},{...add,focus:preferences},{...add,views:[]},{...add,approval:'secret'},
+    {...add,shortlist:{...add.shortlist,previous_name:view.name}},
+    {...add,shortlist:null},{...add,shortlist:{view}},{...add,shortlist:{action:'add'}},
+    shortlistDraft(entry,'delete',view),shortlistDraft(entry,'add',view),
+    shortlistDraft(entry,'add',{...view,name:'SCHOOL work'}),
+    ...['New name','school work',view.name+' '].map(name=>shortlistDraft(entry,'replace',{...view,name,new_since:'7'})),
+    ...[{name:''},{name:' Another'},{new_since:'today'},{notes:'private'},{priorities:[]},
+      {priorities:[{trade:'Steel '}]},{priorities:[{location:' North'}]},
+      {priorities:[{location:'North',phone:'private'}]},
+      {priorities:[{trade:'Steel',points:1},{trade:'steel',points:2}]},
+      {priorities:[{trade:'Steel'},{location:'North',points:3}]},
+    ].map(patch=>shortlistDraft(entry,'add',{...add.shortlist.view,...patch})),
+  ]) assert.throws(()=>review(proposal),reject);
+  const full={...entry,views:Array.from({length:8},(_,i)=>({...view,name:'View '+i}))};
+  assert.throws(()=>reviewTeamProposal(raw(full),origin,id,shortlistDraft(full,'add',view)),reject);
+  const updated={...full.views[7],new_since:'90'};
+  assert.deepEqual(reviewTeamProposal(raw(full),origin,id,shortlistDraft(full,'replace',updated)).views[7],updated);
+});
+
 test('offline operator preview takes explicit files and emits only the selected entry or null',()=>{
   const current={workspace_id:id,views:[],morning};
   const sibling={...entry,workspace_id:other};

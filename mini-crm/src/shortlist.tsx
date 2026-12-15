@@ -9,6 +9,8 @@ import {
   validPriorityScoring,
 } from "../../src/projectInbox.js";
 import { ProjectGrid } from "./project-grid";
+import { ShortlistProposal } from "./shortlist-proposal";
+import type { AdminSetup } from "./team-settings";
 import { distinct, type Project, type RelatedActivity, type Team } from "./projects";
 
 type Criteria = Partial<
@@ -26,6 +28,8 @@ type Rule = Criteria & {points?: number};
 export type ShortlistView = { period: string; rules: Rule[] };
 export type TeamView = { name: string; new_since: string; priorities: Rule[] };
 type Props = {
+  admin?: AdminSetup;
+  capture?: string;
   teamViews?: TeamView[];
   savedView: ShortlistView | null;
   saveView: (view: ShortlistView | null) => void;
@@ -110,6 +114,8 @@ function AgentSettings({ settings }: { settings: string }) {
 }
 
 export function Shortlist({
+  admin,
+  capture,
   teamViews,
   savedView,
   saveView,
@@ -391,6 +397,10 @@ export function Shortlist({
           Refreshing, leaving the tab or switching workspaces clears the saved view.
           {query.trim() && " Search text is excluded."}
         </p>
+        {admin && rules.length > 0 && ranked && !pending && !choosing && !query.trim() && (
+          <ShortlistProposal admin={admin} current={teamViews ?? []} projects={projects}
+            {...{capture, cutoff, today, period, rules, describe}}/>
+        )}
         {settings && ranked && !pending && !choosing && (
           query.trim() ? <p>Clear search to share the same priorities with your agent.</p>
             : <AgentSettings key={JSON.stringify(settings)} settings={JSON.stringify(settings, null, 2)} />

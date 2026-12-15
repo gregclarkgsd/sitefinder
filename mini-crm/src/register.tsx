@@ -1181,6 +1181,8 @@ function Board({
             <>
               <ImportSummary receipt={receipt} team={team} reload={reload} allowReview={false} reviewCounts={null} />
               <Shortlist teamViews={teamViews} team={preview ? undefined : team} projects={projects} cutoff={cutoff} today={today} query={query}
+                admin={role==="admin" ? {team,read,version:settingsVersion,offline:!!preview} : undefined}
+                capture={receipt?.capturedAt}
                 savedView={savedShortlist} saveView={saveShortlist}
                 pending={pendingUpdate} reload={reload} open={open} company={company} related={related}/>
             </>

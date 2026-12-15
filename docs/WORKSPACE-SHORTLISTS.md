@@ -183,6 +183,29 @@ first search page. For an existing company, use the configured trade
 label in `list_contractors` under `company_check.trade`. This reports
 matching findings without disclosing names or source job titles.
 
+## Propose a team shortlist
+
+In **Shortlist**, choose a period, add one to ten distinct priorities
+and clear any search. Check the matching sites and their order.
+Administrators can expand **Propose a team shortlist** to name a new
+view or select an existing one to replace. Compare the current and
+proposed criteria before choosing **Prepare shortlist proposal**.
+Selecting a replacement keeps the original name and position. A team
+can have up to eight views. There is no delete action here.
+
+Only include information the whole team may see. The proposal contains
+the chosen name, window, priorities, action, workspace ID and settings
+fingerprint. It omits results, notes, search text and personal review
+dates. A review-based shortlist uses each member's own checkpoint.
+Changes to the criteria clear the prepared output. Leaving the page
+clears the proposal. The demo shows only the comparison.
+
+Use the private review command below with the selected workspace and
+current configuration. A shortlist proposal changes a single named
+view in the preview and preserves morning order, focus and other views.
+Review the administrator's identity and authority separately. Sharing a
+proposal does not publish the view.
+
 ## Preview team changes
 
 In **Morning brief → Team settings**, a workspace administrator can set
@@ -208,7 +231,8 @@ node scripts/review-team-settings.mjs https://first.test 20000000-0000-4000-8000
 
 Supply the whole current shortlist configuration as current.json. Use
 `--empty` in its place only when there is no configuration at all. Output
-is the proposed entry for **one** workspace, retaining its named views.
+is the proposed entry for **one** workspace. A morning and focus
+proposal retains all named views.
 A null result means removal of the last settings for this team. Keep
 other entries intact. Never replace the whole configuration with this
 output. A different selection or stale version requires fresh review.

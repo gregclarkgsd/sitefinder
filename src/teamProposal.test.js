@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitImpact, prepareTeamProposal, teamIssues} from './teamProposal.js';
+import {fitImpact, prepareTeamProposal, prepareShortlistProposal, shortlistIssue, teamIssues} from './teamProposal.js';
 import {reviewTeamProposal, settingsVersion} from '../workspace-views.js';
 import {londonDay} from './projectInbox.js';
 
@@ -8,6 +8,66 @@ const id='20000000-0000-4000-8000-000000000001', origin='https://first.test';
 const projects=[{Id:'42',LaId:'North',Note:'private'},{Id:'43',LaId:'East'},{Id:'44'}];
 const focus={locations:['North'],project_types:[],contractor_ids:[],packages:[],crm:'unknown',mail:'not_configured',time_zone:'Europe/London'};
 const morning={order:['tasks','discovery','tenders'],task_source:'external'};
+function shortlistFixture() {
+  const {args,feed,entry,controller}=fixture();
+  const prior={name:'North teams',new_since:'review',priorities:[{location:'North'}]};
+  entry.views=[prior];
+  feed.settingsVersion=args.version=settingsVersion(origin,id,entry);
+  args.current=structuredClone(entry.views);
+  args.draft={action:'replace',view:{name:prior.name,new_since:'30',
+    priorities:[{location:'East',points:5},{client_id:'17',points:2}]}};
+  return {args,feed,entry,controller};
+}
+
+test('a shortlist review shares only the selected criteria, retaining other team policies on operator review',async()=>{
+  const {args,entry}=shortlistFixture();
+  const raw=JSON.stringify({origin,workspaces:[entry]});
+  for (const action of ['replace','add']) {
+    args.draft.action=action;
+    if (action==='add') args.draft.view.name='Client projects';
+    const proposal=await prepareShortlistProposal(args);
+    assert.deepEqual(proposal,{workspace_id:id,base_version:args.version,shortlist:args.draft});
+    assert.deepEqual(reviewTeamProposal(raw,origin,id,proposal),
+      {...entry,views:[...(action==='add'?entry.views:[]),args.draft.view]});
+    assert.doesNotMatch(JSON.stringify(proposal),/private|Note|capturedAt|reviewedThrough|morning|focus/);
+  }
+  const empty=fixture(true);
+  const first=await prepareShortlistProposal({...empty.args,current:[],draft:args.draft});
+  assert.deepEqual(reviewTeamProposal(undefined,origin,id,first),{workspace_id:id,views:[args.draft.view]});
+});
+
+test('shortlist review rejects duplicate, unchanged, oversized and unrelated inputs before reading',async()=>{
+  const {args}=shortlistFixture();
+  const {view}=args.draft;
+  const change=values=>({action:'replace',view:{...view,...values}});
+  let reads=0;
+  for (const draft of [null, {action:'add',view},{action:'delete',view},{action:'replace',view:args.current[0]},
+    {...args.draft,focus},change({name:'North teams '}),change({name:'north teams'}),change({new_since:'365'}),
+    change({owner:'private'}),...[[{location:'East'},{location:'east'}],[{location:'West',note:'private'}],
+      [{client_id:'0'}],[{main_contract_stage:'unknown'}],[{project_type:'unknown'}],[{points:1}],
+      [{trade:'Finishes',points:1},{location:'East'}],[],Array.from({length:11},(_,i)=>({client_id:String(i+1)}))]
+      .map(priorities=>change({priorities}))]) {
+    assert.ok(shortlistIssue(args.current,draft));
+    await assert.rejects(prepareShortlistProposal({...args,draft,read:()=>{reads++}}),/Refresh/);
+  }
+  assert.equal(reads,0);
+});
+
+test('a shortlist proposal stops on lost access, drift, navigation and pending changes',async()=>{
+  for (const drift of [{role:'viewer'},{workspace:'other'},{stale:true},{settingsVersion:'a'.repeat(64)},
+    {projects:[]},{shortlistProfile:{workspace_id:id,views:[]}},{lastImport:null}]) {
+    const {args,feed}=shortlistFixture();
+    Object.assign(feed,drift);
+    await assert.rejects(prepareShortlistProposal(args),/Refresh/);
+  }
+  for (const abort of [true,false]) {
+    const {args,controller}=shortlistFixture();
+    const pending=prepareShortlistProposal(args);
+    if (abort) controller.abort();
+    else args.draft.view.priorities[0].points++;
+    await assert.rejects(pending,/Refresh/);
+  }
+});
 function fixture(empty=false) {
   const current=empty?{focus:null,morning:null}:{focus,morning};
   const entry=empty?undefined:{workspace_id:id,views:[],focus,morning};
