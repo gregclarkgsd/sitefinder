@@ -910,6 +910,20 @@ function Board({
     }
     return lists;
   }, [selection, today, view]);
+  const unfiltered = !subset && !since && !untilSeen && !firm && !location &&
+    !projectType && !finish && !awardFilter && !tradeStart && !query;
+  const dashboard = [
+    ...(cutoff ? [
+      ["Since my review", "New since review", CalendarPlus, canCompare],
+      ["Updated since my review", "Updated since review", CalendarClock, canCheckChanges],
+    ] as const : [
+      ["New yesterday", "Added yesterday", CalendarPlus, !coverage.missingDiscovery],
+      ["New in last 30 days", "Added in 30 days", CalendarClock, !coverage.missingDiscovery],
+    ] as const),
+    ["Daily review", "Actions or quotes due", CalendarCheck, hasContacts],
+    // Unknown histories belong in this list even while daily work is paused.
+    ["Needs review", "Contact checks", Ban, true],
+  ] as const;
   const filtered = buyers ? buyerLists[buyerFilter]
     : view === "Quotes to review" && quoteFilter ? quoteLists[quoteFilter]
     : worklists.get(contactFilter) ?? selection;
@@ -1229,18 +1243,7 @@ function Board({
                   </Button>
                   <Button
                     variant="ghost"
-                    disabled={
-                      !subset &&
-                      !since &&
-                      !untilSeen &&
-                      !firm &&
-                      !location &&
-                      !projectType &&
-                      !finish &&
-                      !awardFilter && !tradeStart &&
-                      !query &&
-                      view === "All projects"
-                    }
+                    disabled={unfiltered && view === "All projects"}
                     onClick={clear}
                   >
                     <SlidersHorizontal />
@@ -1264,15 +1267,7 @@ function Board({
                   !stagingLabel &&
                   team.markReviewed &&
                   role !== "viewer" &&
-                  !subset &&
-                  !since &&
-                  !untilSeen &&
-                  !firm &&
-                  !location &&
-                  !projectType &&
-                  !finish &&
-                  !awardFilter && !tradeStart &&
-                  !query &&
+                  unfiltered &&
                   (view === "All projects" ||
                     (view === "Since my review" &&
                       !!cutoff &&
@@ -1603,6 +1598,30 @@ function Board({
                     },
                   ]}
                 />
+              ) : view === "All projects" && unfiltered ? (
+                <div className="metrics" role="group" aria-label="Project review shortcuts">
+                  {dashboard.map(([target, label, Icon, available]) => {
+                    const ready = available && !pendingUpdate;
+                    return (
+                      <Button
+                        key={target}
+                        variant="outline"
+                        className="h-auto min-w-0 justify-between items-start rounded-xl p-3 text-left shadow-none"
+                        disabled={!ready}
+                        onClick={() => {
+                          clear();
+                          select(target);
+                        }}
+                      >
+                        <span className="space-y-1 whitespace-normal">
+                          <span className="block text-muted-foreground">{label}</span>
+                          <span className="block text-2xl font-semibold">{ready ? groups[target].length : "—"}</span>
+                        </span>
+                        <Icon className="text-muted-foreground" />
+                      </Button>
+                    );
+                  })}
+                </div>
               ) : (
                 <Stats
                   hasHydrated
