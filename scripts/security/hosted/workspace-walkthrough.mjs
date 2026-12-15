@@ -128,6 +128,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
     const p=await context.newPage();
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
+    if (origin===app) p.on('request',request=>{
+      if ((request.url()+(request.postData() ?? '')).includes('PrivateTenderFixture')) failed=true;
+    });
     await p.goto(origin+'/workspace/');
     const button=name=>p.getByRole('button',{name,exact:true});
     for(const [i,account] of accounts.entries()){
@@ -551,6 +554,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await prep.getByText(t ? /different bidder/ : /another tender round/).waitFor();
           assert.doesNotMatch(await prep.locator('details').innerText(),/Alder|Birch|Fenbrook|Hillmere|@/);
           assert.equal((await prep.innerText()).includes('bidder'),t===1);
+          if (origin===app) {
+            mark('private tender comparison '+i+':'+t);
+            await button('Compare tenders').click();
+            const comparison=drawer.getByRole('region',{name:'Tender comparison'});
+            const bidder=comparison.getByLabel('Bidder',{exact:true});
+            assert.equal(await bidder.inputValue(),'');
+            await bidder.fill('PrivateTenderFixture'+t);
+            await comparison.getByLabel('Quote ref and revision').fill('Q12 R1');
+            await comparison.getByLabel('Quote status').selectOption('received');
+            await comparison.getByLabel('Record checked').fill('2026-01-02');
+            await button('Check awards').click();
+            await comparison.getByText('Award checks',{exact:true}).waitFor();
+            assert.match(await comparison.innerText(),t?/Different award name/:/Main award unconfirmed/);
+            assert.match(await comparison.innerText(),/Our package · Unknown/);
+            await button('Clear and close').click();
+            assert.equal(await comparison.count(),0);
+            console.log('PASS private tender comparison',i,t);
+          }
         }
         if(origin===app){
           const drawer=await p.getByRole('dialog').innerText();

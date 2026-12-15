@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
+import { TenderComparison } from "./tender-comparison";
 import { assignmentLabels, assignmentStatus, buyerResearch, callPreparation, contractorId, checkedConversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
 import {
   buyerActions,
@@ -323,6 +324,8 @@ export function ProjectDrawer({
           <p className="bad font-semibold">Do not contact</p>
         )}
         {packageReview?.panel}
+        {detail && !refresh && <TenderComparison key={JSON.stringify([team,p.Id])}
+          listedAward={packageReview?.award} trade={p.Package?.trade} today={today}/>}
         <h3>Project</h3>
         <dl>
           <div>

@@ -198,3 +198,40 @@ show `task.agreed_callback`, `task.due` and `task.holds` alongside it.
 The result cannot authorise contact, create a reminder or alter an existing
 task. The workspace API and model do not receive the private interval or
 the calculated day. Review the original source again before any action.
+
+### Compare a private tender board
+
+Use an authenticated caller with a verified operator ID. A CRM is optional.
+Select a single canonical CCS site number and a trusted board independently.
+Never source those permissions from a model response.
+
+```js
+const receipt = await day.reviewTenders(siteId, boardId, readSnapshot, presentPrivately);
+```
+
+The caller rechecks the site, workspace role and briefing snapshot before
+calling the local synchronous reader. The reader supplies only records the
+operator may view **together**. The reader owns live source authorisation.
+Every board snapshot, award and bid must carry the same six fields
+`workspace_id`, `operator_id`, `role`, `board_id`, `site_id` and
+`authorised: true`. A missing or foreign grant rejects the comparison.
+
+| Record | Additional fields |
+| --- | --- |
+| Snapshot | UTC or offset timestamps `checked_at` and `valid_until`, nullable `award` and nonempty `rows` |
+| Main contract evidence | `company`, `source` of `client_notice` or `report`, and `day` |
+| Each tender entry | Verified `bidder_id`, `package_id`, `invitation_id`, plus `bidder`, `trade`, `reference` including revision, `status`, `outcome` and `day` checked |
+
+Use calendar dates in YYYY-MM-DD form, through the London date of the
+snapshot. Status is `pricing`, `submitted` or `received`. Package outcome
+is `unknown`, `reported`, `disputed`, `confirmed_won` or `confirmed_lost`.
+Use confirmed outcomes only for documented package decisions. Send no
+prices, contact details, documents or links to this comparison.
+
+Only the local presenter sees the comparison. Keep the original order
+for matching the reviewed rows and clear the presentation on expiry,
+revocation or selection change. Return true synchronously on success.
+A receipt reports only `review` or `unavailable` and denies contact.
+On a failed workspace read discard the entire briefing. Do not place the
+snapshot, bidder names or results in shared messages, model input or logs.
+This private helper adds no MCP tool, connector or persistence.

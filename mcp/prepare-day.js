@@ -9,6 +9,7 @@ import { morningSections, validOrder } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
 import { reviewCallCard, submission } from '../src/callCard.js';
 import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
+import { compareTenders } from '../src/tenderReview.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -69,6 +70,42 @@ function check(value) {
 
 function bound(scope, record) {
   return Object.keys(binding).every(k => record[k] === scope[k]);
+}
+
+// The board may be independent of any CRM. Every record must carry its
+// own grant for this operator, board and exact site, including the award.
+function presentTenders(scope, card, boardId, read, present, active) {
+  const grant = {
+    workspace_id:z.literal(scope.workspace_id), operator_id:z.literal(scope.operator_id),
+    role:z.literal(scope.role), board_id:z.literal(boardId), site_id:z.literal(card.site_id),
+    authorised:z.literal(true),
+  };
+  const notice = z.strictObject({...grant,company:key,source:z.enum(['client_notice','report']),day})
+    .transform(({company,source,day})=>({company,source,day}));
+  const bid = z.strictObject({...grant,bidder_id:key,package_id:key,invitation_id:key,
+    bidder:key,trade:key,reference:key,day,
+    status:z.enum(['pricing','submitted','received']),
+    outcome:z.enum(['unknown','reported','disputed','confirmed_won','confirmed_lost']),
+  });
+  try {
+    const board = z.strictObject({...grant,checked_at:instant,valid_until:instant,
+      award:notice.nullable(),rows:z.array(bid)}).parse(read());
+    const capturedDay = londonDay(board.checked_at);
+    const fresh = ()=>active() && !observed(board.valid_until);
+    if (!observed(board.checked_at) || !fresh() || board.award?.day > capturedDay ||
+        board.rows.some(row=>row.day > capturedDay)) return false;
+    const scopes = board.rows.map(r=>JSON.stringify([r.bidder_id,r.package_id,r.invitation_id]));
+    const rows = board.rows.map(({bidder,trade,reference,day,status,outcome})=>
+      ({bidder,trade,reference,day,status,outcome}));
+    const comparison = compareTenders({
+      listedAward:card.project.awarded_to ?? null, award:board.award,
+      rows, today:londonDay(Date.now()),
+    },scopes);
+    return fresh() && present(comparison)===true && fresh();
+  } catch {
+    // No private source, comparison or presenter errors leave the caller.
+    return false;
+  }
 }
 
 function taskHistory(input) {
@@ -258,6 +295,20 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         channel=>expired() ? null : read(channel)).states : null;
       check(!expired());
       return {reference:card.manual_reference, states, contact_authorised:false};
+    },
+    async reviewTenders(siteId, boardId, read, present) {
+      const unavailable = {state:'unavailable',contact_authorised:false};
+      if (!scope.operator_id || typeof siteId!=='string' || workspaceSitePattern.exec(siteId)?.[1]!==siteId ||
+          !boardId || !invitation.shape.board_id.safeParse(boardId).success ||
+          typeof read!=='function' || typeof present!=='function') return unavailable;
+      // Only the canonical site number is sent. Role and briefing snapshot
+      // checks must succeed before asking the private board for any rows.
+      const {cards:[card]} = await verified(()=>session.taskCards([siteId]));
+      if (!card.matched || card.site_id!==siteId) return unavailable;
+      const active = ()=>!refs || !expired();
+      const shown = presentTenders(scope,card,boardId,read,present,active);
+      check(active());
+      return shown ? {state:'review',contact_authorised:false} : unavailable;
     },
     async reviewCall(index, read, present) {
       const {row,card,target}=await selectedTask(index);

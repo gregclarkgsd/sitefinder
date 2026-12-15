@@ -102,3 +102,28 @@ names, records, personal review markers or provider connections should carry ove
 Measure time to an owned next step, overdue submissions, unresolved handovers,
 duplicate chases and conversion by scope. Compare within a workspace, not
 across unrelated trades. Do not count multiple bidders as separate project wins.
+
+## Checking several tender returns on one project
+
+Open the project and choose **Compare tenders**. Use only records you
+can review together privately. Enter a bidder, trade or scope, quote
+reference including revision, status, package outcome and date checked.
+Add an entry for each further bidder or revision. Keep references distinct
+within each bidder and trade. When two invitations share a label, include
+their separate tender references. Leave amounts, personal data and links
+in the authorised source. This manual comparison is available without a CRM.
+
+**Check awards** compares the register's main award with any additional
+evidence you entered. A report alone leaves the appointment unconfirmed.
+Different names require a client check, even when one record is newer.
+A name match still needs verification. If the appointment names someone
+else, check the winning firm's package buyer, scope and buying deadline
+separately. Never forward the original quote.
+
+A receipt describes delivery. Only record a documented win or loss from a
+decision on that package. Check conflicting revisions with the owner.
+The comparison never alters a record, starts a chase or counts project
+wins. The register keeps its existing single package summary. Closing the
+comparison or drawer discards the entries. The tender board remains the
+record of each invitation, revision and decision. See the
+[private caller equivalent](PREPARE-DAY.md#compare-a-private-tender-board).

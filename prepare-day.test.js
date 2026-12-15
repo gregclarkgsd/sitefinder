@@ -586,3 +586,87 @@ test('the private review honours existing dates, callbacks, windows, holds and s
     assert.equal(shown.timing.day,null);
   }
 });
+
+const tenderGrant={workspace_id:alder,operator_id:scope.operator_id,role:'viewer',
+  board_id:'private-board',site_id:'42',authorised:true};
+const tenderRow={...tenderGrant,bidder_id:'private-1',package_id:'private-scope',invitation_id:'private-invite',
+  bidder:'Private North',trade:'Steel',reference:'Revision A',
+  status:'received',outcome:'unknown',day:'2026-11-09'};
+const tenderNotice={...tenderGrant,company:'Private North',source:'client_notice',day:'2026-11-10'};
+const tenders={...tenderGrant,checked_at:at,valid_until:checked.valid_until,award:tenderNotice,
+  rows:[tenderRow,{...tenderRow,bidder_id:'private-2',bidder:'Private South',status:'submitted'}]};
+
+test('a private board works without a CRM and only its presenter sees competing bidders',async t=>{
+  const {agent,requests,projects}=await fixture(t,alder,undefined,local);
+  projects[0].Package={awarded_to:'Listed contractor'};
+  const day=await prepareDay(agent,{workspace_id:alder,role:'viewer',operator_id:scope.operator_id},
+    {state:'not_configured'});
+  requests.length=0;
+  let shown;
+  const receipt=await day.reviewTenders('42',tenders.board_id,()=>tenders,review=>{shown=review;return true});
+  assert.deepEqual(receipt,{state:'review',contact_authorised:false});
+  assert.deepEqual(requests.map(r=>r.name),['get_task_project_context','get_workspace_context']);
+  assert.deepEqual(requests[0].arguments.site_ids,['42']);
+  assert.equal(shown.listedAward,'Listed contractor');
+  assert.equal(shown.main,'conflict');
+  assert.equal(shown.award_name,null);
+  assert.deepEqual(shown.rows.map(r=>[r.bidder,r.comparison,r.outcome]),[
+    ['Private North','unresolved','unknown'],['Private South','unresolved','unknown']]);
+  assert.doesNotMatch(JSON.stringify(shown),/workspace_id|operator_id|board_id|bidder_id|package_id|invitation_id|private-/);
+  assert.doesNotMatch(JSON.stringify([requests,day,receipt]),/private-|Private North|Private South|Revision A/);
+  await day.reviewTenders('42',tenders.board_id,()=>({...tenders,award:null}),review=>{shown=review;return true});
+  assert.equal(shown.main,'recorded');
+  assert.equal(shown.award,null);
+});
+
+test('every tender and award requires an exact grant before presentation, including the same site at another contractor',async t=>{
+  const {agent}=await fixture(t);
+  const day=await prepareDay(agent,scope,checked);
+  let presentations=0;
+  const attempt=async read=>assert.deepEqual(
+    await day.reviewTenders('42',tenders.board_id,read,()=>{presentations++;return true}),
+    {state:'unavailable',contact_authorised:false});
+  for (const change of [{workspace_id:birch},{operator_id:'other'},{role:'admin'},
+    {site_id:'43'},{board_id:'another'},{authorised:false},{amount:123},{contact:'private'}]){
+    await attempt(()=>({...tenders,...change}));
+    await attempt(()=>({...tenders,award:{...tenderNotice,...change}}));
+    await attempt(()=>({...tenders,rows:[tenderRow,{...tenders.rows[1],...change}]}));
+  }
+  const earlier='2026-11-09T10:00:00Z';
+  await attempt(()=>({...tenders,checked_at:earlier}));
+  await attempt(()=>({...tenders,checked_at:earlier,award:null,rows:[{...tenderRow,day:'2026-11-10'}]}));
+  await attempt(()=>({...tenders,checked_at:'2026-11-11T09:00:00.000001Z'}));
+  await attempt(()=>({...tenders,valid_until:now}));
+  await attempt(()=>({...tenders,rows:[tenderRow,tenderRow]}));
+  await attempt(()=>({...tenders,rows:[tenderRow,{...tenderRow,bidder:'Wrong bidder',reference:'Revision B'}]}));
+  await attempt(()=>({...tenders,rows:[{...tenderRow,package_id:undefined}]}));
+  await attempt(()=>{throw Error('private')});
+  assert.equal(presentations,0);
+  assert.equal((await day.reviewTenders('42',tenders.board_id,()=>tenders,()=>{throw Error('private')})).state,'unavailable');
+  await assert.rejects(day.reviewTenders('42',tenders.board_id,()=>{
+    t.mock.timers.tick(3600000);
+    return {...tenders,valid_until:'2026-11-11T11:00:00Z'};
+  },()=>{presentations++;return true}),/Discard/);
+  assert.equal(presentations,0);
+});
+
+test('missing operator, ambiguous site, missing board, unknown site and role drift never open a private board',async t=>{
+  const {agent}=await fixture(t);
+  let changed=false,reads=0;
+  const guarded={async callTool(request){
+    const reply=await agent.callTool(request);
+    if(changed && request.name==='get_workspace_context')
+      reply.content[0].text=JSON.stringify({workspace_id:alder,role:'admin'});
+    return reply;
+  }};
+  const bare=await prepareDay(agent,{workspace_id:alder,role:'viewer',order:scope.order},{state:'not_configured'});
+  const day=await prepareDay(guarded,scope,checked);
+  const read=()=>{reads++;return tenders};
+  for(const [session,site,board] of [[bare,'42',tenders.board_id],[day,'042',tenders.board_id],
+    [day,'42',null],[day,'42',''],[day,'404',tenders.board_id]]){
+    assert.equal((await session.reviewTenders(site,board,read,()=>true)).state,'unavailable');
+  }
+  changed=true;
+  await assert.rejects(day.reviewTenders('42',tenders.board_id,read,()=>true),/Discard/);
+  assert.equal(reads,0);
+});

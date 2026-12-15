@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { compareTenders } from './tenderReview.js';
+
+const bid={bidder:'Crown Works',trade:'Groundworks',reference:'Q4 R1',
+  status:'received',day:'2026-12-09',outcome:'unknown'};
+const notice={company:'Barton Civil',source:'client_notice',day:'2026-12-01'};
+const input={listedAward:null,award:notice,today:'2026-12-15',rows:[
+  bid,{...bid,bidder:'Barton Civil',status:'submitted'},
+  {...bid,bidder:'Barton Civil',trade:'Drainage',status:'pricing'}]};
+
+test('one project can have competing bidders, separate packages, revision history and no package decision',()=>{
+  const result=compareTenders(input);
+  assert.equal(result.main,'notice');
+  assert.equal(result.award_name,'Barton Civil');
+  assert.deepEqual(result.rows.map(r=>[r.comparison,r.outcome,r.status]),[
+    ['different','unknown','received'],['same','unknown','submitted'],['same','unknown','pricing']]);
+  assert.equal(result.contact_authorised,false);
+  result.rows[0].reference='changed';
+  assert.equal(bid.reference,'Q4 R1');
+});
+test('unconfirmed appointment, conflicting award names and missing decisions never settle an award',()=>{
+  for (const [listedAward,award,main] of [
+    [null,null,'unknown'],[null,{...notice,source:'report'},'reported'],['Other',notice,'conflict'],
+    ['Other',{...notice,source:'report'},'conflict']]){
+    const result=compareTenders({...input,listedAward,award});
+    assert.equal(result.main,main);
+    assert.equal(result.award_name,null);
+    assert.ok(result.rows.every(r=>r.comparison==='unresolved' && r.outcome==='unknown'));
+  }
+  const same=compareTenders({...input,listedAward:' BARTON   Civil '});
+  assert.equal(same.main,'notice');
+  assert.equal(same.award_name,notice.company);
+});
+test('opposed decisions on revisions stay visible only for their bidder and scope',()=>{
+  const result=compareTenders({...input,rows:[
+    {...bid,outcome:'confirmed_won'},{...bid,reference:'R2',outcome:'confirmed_lost'},
+    {...bid,trade:'Drainage'},{...bid,bidder:'Another'},{...bid,trade:'Roads',outcome:'disputed'},
+    {...bid,bidder:'New',outcome:'reported'},
+  ]});
+  assert.deepEqual(result.rows.map(r=>r.check_outcome),[true,true,false,false,true,true]);
+  assert.deepEqual(result.rows.map(r=>r.outcome),['confirmed_won','confirmed_lost','unknown','unknown','disputed','reported']);
+});
+test('reject duplicate revisions, malformed evidence, future dates, private fields and prices',()=>{
+  for (const patch of [{rows:[]},{rows:[bid,{...bid,reference:'q4   r1',bidder:'CROWN Works',status:'submitted'}]},
+    {award:{...notice,day:'2027-01-01'}},{award:{...notice,source:'guessed'}},{client:'private'},
+    ...[{day:'2026-02-30'},{day:'2026-12-16'},{price:5000},{reference:'private@example.test'},
+      {outcome:'won'},{bidder:'   '},{status:'emailed'}].map(change=>({rows:[{...bid,...change}]}))])
+    assert.throws(()=>compareTenders({...input,...patch}),/Cannot verify/);
+});
+
+test('two private invitations with identical labels and references remain independent',()=>{
+  const rows=[{...bid,outcome:'confirmed_won'},{...bid,outcome:'confirmed_lost'}];
+  const result=compareTenders({...input,rows},['first','second']);
+  assert.deepEqual(result.rows.map(r=>r.check_outcome),[false,false]);
+  assert.doesNotMatch(JSON.stringify(result),/first|second/);
+  assert.throws(()=>compareTenders({...input,rows},['first']),/Cannot verify/);
+});
