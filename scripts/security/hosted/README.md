@@ -100,6 +100,23 @@ old → new → old. Reject interrupted and mixed-version reads, old daily
 digests and stale shortlist pages. Verify a new session can restart.
 This does not rehearse database, UI or hosting changes.
 
+## Personal register views · disposable fixture only
+
+The isolated `--workspace` runner loads [local-register-views.sql](local-register-views.sql)
+and enables the private preference endpoint on its loopback API. Both
+admins save, encounter a stale second session, sign out, restore filters
+and order on a phone layout and confirm removal. The viewer retains
+temporary filters. No view contents are sent to the agent or saved in
+browser storage.
+
+Run `node scripts/security/hosted/local-expiry.mjs --private-views` for
+direct PostgREST and API checks in a separate disposable fixture. It
+changes the fictional viewer to member in Alder only, checks same-team
+privacy and stale sessions, removes the membership, verifies cascading
+removal and restores the original viewer. The hosted schema, launch
+settings and read-only staging behaviour are unchanged. The SQL file
+is a fixture and must stay outside the migration and deployment paths.
+
 ## Open tabs during deployment · disposable fixture only
 
 Run `SF_STANDARD_UI=1 npm run build:workspace`, then

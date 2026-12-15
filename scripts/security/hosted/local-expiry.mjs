@@ -21,8 +21,9 @@ const replyEvidence=process.argv[2]==='--reply-evidence';
 const buyers=agentOnly||replyEvidence||process.argv[2]==='--shared-buyers';
 const stageBrowser=process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
-const workspaceApp=staging||buyers||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+const viewsOnly=process.argv[2]==='--private-views';
+const workspaceApp=staging||buyers||viewsOnly||process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --private-views, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -40,6 +41,8 @@ function run(args,input,extra={},cmd='docker'){
     const diagnostic=(result.stderr||'')+(result.stdout||'');
     const hint=diagnostic.match(/ERROR:\s+(?:relation|column|function|schema|role|type) "[\w. ]+" does not exist|permission denied for \w+ \w+|Cannot find (?:module|package) '[\w@./-]+'|Expected isolated staging baseline|no such image|connection refused|invalid mount config|Review staging identity state|already exists/i);
     if(hint)console.error(hint[0]);
+    if(viewsOnly && phase==='local view ownership and session checks')
+      console.error(diagnostic.match(/Stopped at [a-z.-]+\.mjs:\d+/)?.[0]??'Local view check failed');
     if(staging && phase.startsWith('isolated '))console.error(diagnostic.match(/Stopped at [a-z.-]+(?:\.m?js)?[:0-9, -]*/)?.[0]??'Fixture setup failed');
     if(phase==='expiry'||phase==='subscription recovery')console.error(diagnostic.split('\n').filter(l=>/^(CHECK |Unexpected response |Stopped at )/.test(l)).join('\n'));
     throw Error('Local command failed');
@@ -97,6 +100,8 @@ try {
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js','workspace-files.js',
     'deploy/supabase/functions/staging-private-file/handler.js'];
   if(staging) files.push('deploy/staging.mjs','deploy/staging-environment.mjs','deploy/staging-profiles.mjs','mini-crm/dist');
+  const personalViews=workspaceApp && !staging && !agentOnly;
+  if(personalViews) files.push('src/registerPreferences.js');
   start(node,registry+'postgres-meta:v0.99.0',{},['--no-healthcheck','--entrypoint','node','-w','/fixture',
     ...files.flatMap(f=>['--mount','type=bind,source='+root+f+',target=/fixture/'+f+',readonly'])],
     ['-e','setInterval(()=>{},60000)']);
@@ -179,6 +184,7 @@ try {
     sql(fixture('register-history.sql')+'\n'+fixture('package-evidence.sql')+'\n'+fixture('workspace-note.sql'));
   }
   if(staging)sql(fixture('register-catchup.sql'));
+  if(personalViews)sql(fixture('local-register-views.sql'));
   if(workspaceApp && !staging){
     // This disposable overlay, never the hosted seed, has a named person
     // for the same project number in each contractor's register.
@@ -278,6 +284,18 @@ try {
       if(baseline()!=='0\n0\n2')throw Error();
       console.log('PASS isolated launcher',mode,'unchanged runs, no sessions or workers');
     }
+  }else if(viewsOnly){
+    phase='local view ownership and session checks';
+    const membership="tenant_id='20000000-0000-4000-8000-000000000001' and user_id='"+identities.viewer+"'";
+    if(sql("update public.tenant_members set role='member' where "+membership+" and role='viewer' returning role;")!=='member')throw Error();
+    console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--private-views'],
+      JSON.stringify(accounts.slice(0,3))));
+    if(sql('select count(*) from public.workspace_personal_views;')!=='3')throw Error();
+    if(sql('delete from public.tenant_members where '+membership+" and role='member' returning role;")!=='member' ||
+       sql('select count(*) from public.workspace_personal_views;')!=='2')throw Error();
+    sql(fixture('restore-viewer.sql').replace('{viewer}',identities.viewer));
+    if(sql('select count(*) from public.workspace_personal_views;')!=='2')throw Error();
+    console.log('PASS removing local membership clears its view and restoring viewer does not restore the view');
   }else if(workspaceApp){
     if(rollback){
       phase='agent rollback';

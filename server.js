@@ -90,6 +90,8 @@ const packageEnabled = Boolean(stagingRevision) || (useWorkspaces && supabaseUrl
 const fileReader = useWorkspaces && workspaceFiles(supabaseUrl,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,stagingRevision);
 const personalReviews = historyEnabled && receiptsEnabled && !stagingRevision &&
   process.env.SITEFINDER_WORKSPACE_REVIEWS === 'enabled';
+const privateViews = useWorkspaces && supabaseUrl==='http://127.0.0.1:57981' &&
+  process.env.SITEFINDER_LOCAL_REGISTER_VIEWS==='enabled';
 const stagingCatchup = Boolean(stagingRevision && historyEnabled && receiptsEnabled &&
   process.env.SITEFINDER_STAGING_CATCHUP === 'read-only');
 const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -562,6 +564,35 @@ if (useWorkspaces) {
       return res.status(204).end();
     } catch { return res.status(502).json({error:'Review could not be confirmed'}); }
   });
+  if (privateViews) {
+    const {validViewList,validViewChange}=await import('./src/registerPreferences.js');
+    async function personalViewList(req,res) {
+      res.set('Cache-Control','private, no-store');
+      const {db,id,userId,role}=req.workspace;
+      const writing=req.method==='PUT';
+      if (!['admin','member'].includes(role) || req.get('X-SiteFinder-Workspace')!==id ||
+          (writing && req.get('origin')!==siteFinderOrigin)) return res.sendStatus(403);
+      if (Object.keys(req.query).length || (writing && !validViewChange(req.body))) return res.sendStatus(400);
+      try {
+        const table=db.from('workspace_personal_views');
+        const own=query=>query.eq('tenant_id',id).eq('user_id',userId).eq('workspace_role',role);
+        const fields='tenant_id,user_id,workspace_role,revision,entries';
+        const query=!writing ? own(table.select(fields)) : req.body.revision===null
+          ? table.insert({tenant_id:id,workspace_role:role,entries:req.body.entries}).select(fields)
+          : own(table.update({entries:req.body.entries})).eq('revision',req.body.revision).select(fields);
+        const {data,error}=await query.maybeSingle();
+        if (error?.code==='42501' || !await stillSelected(req.workspace)) return res.sendStatus(403);
+        if (writing && (error?.code==='23505' || (!error && !data))) return res.sendStatus(409);
+        if (error || (data && (data.tenant_id!==id || data.user_id!==userId || data.workspace_role!==role)))
+          throw Error();
+        const result=data ? {revision:data.revision,entries:data.entries} : {revision:null,entries:[]};
+        if (!validViewList(result)) throw Error();
+        return res.json({workspace:id,role,...result});
+      } catch { return res.status(502).json({error:'Could not confirm personal views'}); }
+    }
+    app.get('/api/workspace/my-views',requireSiteFinderAuth,personalViewList);
+    app.put('/api/workspace/my-views',requireSiteFinderAuth,personalViewList);
+  }
   // Team notes are private. Never append them to public CCS detail or MCP output.
   app.get('/api/workspace/notes/:id',requireSiteFinderAuth,async(req,res)=>{
     const {id,db}=req.workspace;
@@ -749,6 +780,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : legacy.updatedAt,
       ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage,
+        ...(privateViews && ['admin','member'].includes(req.workspace.role) && {privateViews:true}),
         ...registerSettings(req.workspace),
         shortlistProfile:workspaceViews(req.workspace.id)} : {}),
       stale: req.workspace ? null : legacy.stale,

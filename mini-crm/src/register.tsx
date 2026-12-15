@@ -499,6 +499,7 @@ function Selected({
   const [revision, refresh] = useState(0);
   const [projects, show] = useState<Project[] | null>(null);
   const [role, setRole] = useState("");
+  const [privateViews, enablePrivateViews] = useState(false);
   const [roleChanged, notifyRoleChange] = useState(false);
   const lastRole = useRef("");
   const [teamViews, setTeamViews] = useState<TeamView[]>();
@@ -598,6 +599,7 @@ function Selected({
         plan?: MorningProfile,
         teamFocus?: TeamFocus,
         version?: string,
+        canKeepViews?: boolean,
       ) => {
         if (lastRole.current && lastRole.current !== currentRole) {
           clearFilters();
@@ -605,6 +607,7 @@ function Selected({
         }
         lastRole.current = currentRole;
         setRole(currentRole);
+        enablePrivateViews(canKeepViews===true);
         setTeamViews(views);
         setMorning(plan);
         setFocus(teamFocus);
@@ -673,6 +676,7 @@ function Selected({
           morning,
           focus,
           settingsVersion,
+          privateViews,
           receipt,
           team,
           read,
@@ -735,6 +739,7 @@ function SelectionStats({rows, arrivals, finishing}: {
 }
 function Board({
   role,
+  privateViews,
   roleChanged,
   dismissNotice,
   teamViews,
@@ -764,6 +769,7 @@ function Board({
   morning?: MorningProfile;
   focus?: TeamFocus;
   settingsVersion?: string;
+  privateViews:boolean;
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -1459,6 +1465,7 @@ function Board({
                 </div>
               </div>
               {viewsOpen && <RegisterViews current={filters.criteria} saved={filters.saved} update={filters.saveViews}
+                storage={privateViews ? {read,workspace:team.id,role} : undefined}
                 paused={!!(reviewUnavailable || historyUnavailable || checksPaused || pendingUpdate ||
                   (since && untilSeen && since > untilSeen))}
                 apply={item=>{

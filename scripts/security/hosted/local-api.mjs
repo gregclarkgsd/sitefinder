@@ -62,6 +62,8 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
       settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify(preset);
     }
     if(history&&!files)settings.SITEFINDER_WORKSPACE_NOTES='enabled';
+    if(history&&!files && ['--workspace','--private-views'].includes(process.argv[2]) && url==='http://127.0.0.1:57981')
+      settings.SITEFINDER_LOCAL_REGISTER_VIEWS='enabled';
     if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
     if(history && !files && url==='http://127.0.0.1:57981') {
       settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:url,workspaces:[

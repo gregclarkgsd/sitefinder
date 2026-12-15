@@ -184,6 +184,19 @@ register, including older jobs and company portfolios. Save the filters
 in **My views** for this workspace selection. The same evidence is available
 in the workspace API and the agent's `search_projects` tool.
 
+In the isolated signed-in fixture, members and administrators also have
+**Save for next sign-in**. Enter a name in **My views** and use this
+second option to keep up to 20 views per workspace and role. Open a
+private view to apply the filters and sort order to the current register.
+Keep confidential text out of names and searches. The shared viewer,
+offline demo and hosted application retain temporary views only.
+
+If a different tab saves first, reload the private list before making
+another change. A failed or interrupted save may already have reached
+the database. Check the list before trying again. Removing a private
+view requires confirmation. Removing a workspace membership clears
+that person's private views in the local fixture.
+
 | Register | Contact filter | Meaning |
 |---|---|---|
 | Contact unknown | `unknown` | Missing history or an unresolved record without confirmed contact. The agent reports `contact_logged: null`. Check with the team. |

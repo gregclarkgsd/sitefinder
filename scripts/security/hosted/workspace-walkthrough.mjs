@@ -42,7 +42,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
         'access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
       try{
         const login=path==='/auth/v1/token'?req.postDataJSON():undefined;
-        const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
+        const edit=['/api/workspace/notes/42','/api/workspace/my-views'].includes(path)&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
         const yardDetails={MainContractor:'Example Build',MainContractorId:27,LaId:'Camden',
@@ -129,6 +129,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
+    if(!buyers)await verifyPrivateViews(context,accounts,v=>{phase=v});
     await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
     if(!buyers){
       outage=false;
@@ -164,6 +165,86 @@ export async function walkWorkspace(node,accounts,buyers=false){
   }
   // Browser routes above intercept all requests; Auth only runs inside Docker.
   function authOrigin(){return switchMode?'https://ezkqrrufvstfvbtrdjao.supabase.co':project}
+}
+
+// The disconnected local API is the only fixture with personal view writes.
+async function verifyPrivateViews(context,accounts,mark){
+  const button=(p,name)=>p.getByRole('button',{name,exact:true});
+  const draft=p=>p.getByLabel('View name',{exact:true});
+  const save=p=>button(p,'Save for next sign-in');
+  const login=async (i,t,width=1366)=>{
+    const p=await context.newPage();
+    await p.setViewportSize({width,height:940});
+    await p.goto(app+'/workspace/');
+    await p.getByLabel('Email').fill(accounts[i].email);
+    await p.getByLabel('Password').fill(accounts[i].password);
+    await button(p,'Sign in').click();
+    await p.getByText('Choose a workspace').waitFor({timeout:26000});
+    await button(p,teams[t]).click();
+    await button(p,names[t]).waitFor();
+    await button(p,'My views').click();
+    await draft(p).waitFor();
+    return p;
+  };
+  const logout=async p=>{
+    if(p.viewportSize().width<768)await button(p,'Toggle navigation').click();
+    await button(p,'Sign out').click();
+    await p.getByText('Signed out.').waitFor();
+    assert.equal(await p.getByRole('region',{name:'Private views'}).count(),0);
+    await p.close();
+  };
+  for(const t of [0,1]){
+    const name='Priority '+t;
+    const kept=p=>button(p,'Open private view '+name);
+    mark('private view selection '+t);
+    const first=await login(t,t);
+    const second=await login(t,t);
+    await draft(second).fill('Older selection');
+    await save(second).click({trial:true});
+    assert.equal(await first.getByRole('button',{name:/Open private view/}).count(),0);
+    await first.getByLabel('Main contract',{exact:true}).selectOption(t?'check':'Tender');
+    await button(first,'Trade start').click();
+    const order=p=>p.locator('th').filter({has:button(p,'Trade start')}).getAttribute('aria-sort');
+    const direction=await order(first);
+    assert.ok(['ascending','descending'].includes(direction));
+    await draft(first).fill(name);
+    mark('keep private filters '+t);
+    await save(first).click();
+    await kept(first).waitFor();
+    mark('reject concurrent private views '+t);
+    await save(second).click();
+    await second.getByText(/Another session changed/).waitFor();
+    mark('reload private views '+t);
+    await button(second,'Reload private views').click();
+    await kept(second).waitFor();
+    assert.equal(await button(second,'Open private view Older selection').count(),0);
+    mark('exit first private views session '+t);
+    await logout(first);
+    mark('exit second private views session '+t);
+    await logout(second);
+    mark('viewer cannot read private filters '+t);
+    const viewer=await login(2,t);
+    assert.equal(await save(viewer).count(),0);
+    assert.equal(await kept(viewer).count(),0);
+    await logout(viewer);
+    mark('reopen private filters after sign-in '+t);
+    const fresh=await login(t,t,390);
+    mark('reapply private filters '+t);
+    await kept(fresh).click();
+    assert.equal(await fresh.getByLabel('Main contract',{exact:true}).inputValue(),t?'check':'Tender');
+    assert.equal(await order(fresh),direction);
+    await button(fresh,'My views').click();
+    mark('remove private view '+t);
+    await button(fresh,'Remove private view '+name).click();
+    await button(fresh,'Cancel').click();
+    await button(fresh,'Remove private view '+name).click();
+    await button(fresh,'Confirm removal').click();
+    await kept(fresh).waitFor({state:'hidden'});
+    assert.equal(await button(fresh,'Reload private views').count(),0);
+    mark('exit mobile session '+t);
+    await logout(fresh);
+    console.log('PASS private view across sessions, stale tab, role boundary, phone restore and removal',t);
+  }
 }
 
 export async function visit(context,accounts,{interrupt,mark,origin=app,files=false,history=true,renderRevision,profiles=false,catchup=false,buyers=false,updates=false}){

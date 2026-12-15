@@ -65,7 +65,7 @@ export type Read = (
   id: string,
   path: string,
   signal: AbortSignal,
-  edit?: { previous: string | null; note: string },
+  edit?: { previous: string | null; note: string } | {revision:string|null; entries:unknown[]},
 ) => Promise<Response>;
 export type Project = {
   Package?: {

@@ -134,7 +134,7 @@ function previewReader(role: "admin" | "viewer"): Read {
       const key = id + ":" + path;
       const current = notes.get(key) ?? note;
       if (edit) {
-        if (edit.previous !== current)
+        if (!("previous" in edit) || edit.previous !== current)
           return new Response(null, { status: 409 });
         notes.set(key, edit.note);
         return new Response(null, { status: 204 });

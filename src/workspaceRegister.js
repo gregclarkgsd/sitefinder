@@ -76,7 +76,7 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
     let response;
     try {
       response=await read(id,'projects',signal);
-      const {projects,lastImport,workspace,role,shortlistProfile,settingsVersion,profileDigest}=await loadProjectFeed(response);
+      const {projects,lastImport,workspace,role,shortlistProfile,settingsVersion,profileDigest,privateViews}=await loadProjectFeed(response);
       if(signal.aborted)return;
       if(requireRole && (workspace!==id || !validRole(role)))throw Error();
       if (profileDigest!==undefined && (typeof profileDigest!=='string' || !/^[a-f0-9]{64}$/.test(profileDigest))) throw Error();
@@ -86,7 +86,7 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
           !Array.isArray(shortlistProfile.views) ||
           (shortlistProfile.focus!==undefined && !validFocus(shortlistProfile.focus)) ||
           (shortlistProfile.morning!==undefined && !validMorning(shortlistProfile.morning)))) throw Error();
-      show(projects,lastImport,role,shortlistProfile?.views,shortlistProfile?.morning,shortlistProfile?.focus,settingsVersion);
+      show(projects,lastImport,role,shortlistProfile?.views,shortlistProfile?.morning,shortlistProfile?.focus,settingsVersion,privateViews);
       schedule(signal,role,lastImport,settingsVersion,profileDigest);
     } catch {
       unavailable(signal,retryable(response));

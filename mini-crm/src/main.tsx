@@ -493,10 +493,10 @@ function Workspace({
   const read = useCallback<import("./projects").Read>(
     async (team, path, signal, edit) => {
       if (
-        (edit && !path.startsWith("notes/")) ||
+        (edit && ("entries" in edit ? path!=="my-views" : !path.startsWith("notes/"))) ||
         team !== selected ||
         !teams?.some((t) => t.id === team) ||
-        !/^(?:access|file|research|connections(?:\/attio\/compare|\/(?:attio|gmail)\/verify|\/(?:gmail|attio)\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
+        !/^(?:access|file|research|my-views|connections(?:\/attio\/compare|\/(?:attio|gmail)\/verify|\/(?:gmail|attio)\/pair\/(?:start|cancel|finish|disconnect))?|notes\/(?:site)?\d+|projects(?:\/(?:site)?\d+)?)$/.test(
           path,
         )
       )

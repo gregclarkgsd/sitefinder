@@ -38,6 +38,7 @@ export async function loadProjectFeed(response) {
   return {projects:data.projects,stale:data.stale===true,
     ...(data.workspace===undefined && 'scheduleComparison' in data ? {scheduleComparison:checkedSchedule(data)} : {}),
     ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),
+    ...(data.workspace && data.privateViews===true && ['admin','member'].includes(data.role) ? {privateViews:true} : {}),
     ...(data.shortlistProfile !== undefined ? {shortlistProfile:data.shortlistProfile} : {}),
     ...(data.profileDigest!==undefined ? {profileDigest:data.profileDigest} : {}),
     ...(data.role==='admin' && typeof data.settingsVersion==='string' &&

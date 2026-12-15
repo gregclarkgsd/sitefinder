@@ -66,14 +66,18 @@ try {
     api=await (routes?.startExpiryApi??startExpiryApi)(key,true);
     const {localBuyers}=await import('./shared-buyers.mjs');
     await localBuyers({base:api.base,client,accounts,version,replyEvidence:process.argv[2]==='--reply-evidence'});
+  }else if(process.argv[2]==='--private-views'){
+    api=await startExpiryApi(key,true);
+    const {verifyPrivateViews}=await import('./local-private-views.mjs');
+    await verifyPrivateViews(api.base,client,accounts);
   }else if(process.argv[2]==='--workspace'){
     api=await startExpiryApi(key,true);
     for await(const line of lines){
       const {id,path,token,team,login,edit}=JSON.parse(line);
-      if(edit&&path!=='/api/workspace/notes/42')throw Error();
+      if(edit&&!['/api/workspace/notes/42','/api/workspace/my-views'].includes(path))throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
       const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
-      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|research|access|connections))$/.test(path);
+      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|my-views|research|access|connections))$/.test(path);
       if(!app&&!auth&&!rest)throw Error();
       const headers={'Content-Type':'application/json'};
       if(token)headers.Authorization=token;
@@ -105,7 +109,7 @@ try {
     await verifyExpiry({base:api.base,accounts,client,mark:label=>console.log('CHECK',label)});
   }
 } catch(error) {
-  const location=error.stack?.match(/(?:isolated-release|render|profile-checks|shared-buyers|surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner)\.mjs:\d+/)?.[0];
+  const location=error.stack?.match(/(?:isolated-release|render|profile-checks|shared-buyers|surfaces|verify-private-file|verify-expiry|verify-recovery|expiry-runner|local-private-views)\.mjs:\d+/)?.[0];
   const missing=error.code==='ERR_MODULE_NOT_FOUND'
     ? error.message.match(/Cannot find module '\/fixture\/([a-z0-9_./-]+)'/i)?.[1] : null;
   console.error('Stopped at',missing ? 'missing fixture module '+missing : location||'local runner');
