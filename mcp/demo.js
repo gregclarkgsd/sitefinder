@@ -5,7 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { checkWorkspaceAgent } from './agent-readiness.js';
 import { demoWorkspace } from './demo-workspace.js';
-import { quoteAwardLabels } from '../src/projectInbox.js';
+import { assignmentLabels, quoteAwardLabels, londonDay } from '../src/projectInbox.js';
 import { prepareDay } from './prepare-day.js';
 
 function formatBrief(name,role,day) {
@@ -13,6 +13,13 @@ function formatBrief(name,role,day) {
   const lines=[
     '# '+name+' · Fictional morning brief',
     '',review.london_day+' · '+role+' · Offline demo · Internal review only',
+    '',review.captured_at
+      ? 'Source captured '+review.captured_at+(londonDay(review.captured_at)===review.london_day?'':' · No capture today')
+      : 'Source capture unconfirmed',
+    '', 'New projects · '+review.new_projects.total+' · Changed since last review · '+
+      (review.updated_since_review?.total ?? 'Unknown')+' · Contact checks · '+review.review.total,
+    ...(review.do_not_contact.total ? ['','**Do not contact** · '+
+      review.do_not_contact.examples.map(p=>p.project+' (CCS '+p.site_id+')').join(', ')] : []),
     '', 'No external tasks, mail or tender board were read. No contact or changes authorised.',
   ];
   function show(rows) {
@@ -20,13 +27,13 @@ function formatBrief(name,role,day) {
       const checks=[
         p.needs_review && 'Hold',p.contact,p.queued && 'Check queue',
         ['pricing','different','same','pending'].includes(p.quote_award) && quoteAwardLabels[p.quote_award],
-        p.tracking_assignee==='mine' && 'Assigned to me',
-        p.tracking_assignee==='other' && 'Assigned elsewhere',
-        p.tracking_assignee==='verify' && 'Verify owner',
+        assignmentLabels[p.tracking_assignee] ?? assignmentLabels.unknown,
         p.site_check_needed && 'Check site',p.package_hold && 'Check package',
       ].filter(Boolean);
+      const timing=p.reasons?.map(r=>r.label+' '+r.day).join(' / ') ??
+        (p.quote_timing==='No date'?'Check date':'First seen '+p.first_seen_at);
       lines.push('- **'+p.project+'** · '+p.contractor+' · CCS '+p.site_id+
-        ' · '+(p.day ?? p.quote_review_day ?? (p.quote_timing==='No date'?'Check date':'First seen '+p.first_seen_at))+
+        ' · '+(p.day && p.day<review.london_day?'Overdue · ':'')+timing+
         ' · '+checks.join(' · '));
     }
   }
@@ -37,7 +44,8 @@ function formatBrief(name,role,day) {
           'External task list unavailable. Check assignments and callbacks first.','');
       show(section.sitefinder.examples);
     } else if (section.name==='tenders') {
-      lines.push('','## Tenders · '+section.due.total+' due · '+section.undated.total+' undated','');
+      lines.push('','## Tenders · '+section.due.total+' due · '+section.undated.total+' undated','',
+        ...(section.award_checks?.total ? ['Check the winning contractor and package buyer before chasing a different bidder. The package outcome remains unknown.',''] : []));
       show([...section.due.examples,...section.undated.examples]);
     } else {
       lines.push('','## New work · '+section.new_work.register_total+' to research','',

@@ -139,3 +139,29 @@ test('demo inputs are separate on repeated reads, including the UK clock change'
   assert.throws(()=>demoRegister('birch','unknown'));
   assert.throws(()=>demoResearch('other'));
 });
+
+test('fictional CLI brief names overdue work, owner uncertainty, exclusions and capture gaps',()=>{
+  for (const [team,role] of [['alder','admin'],['birch','viewer']]) {
+    const result=local('--brief',team,role);
+    assert.equal(result.status,0);
+    const report=result.stdout;
+    assert.match(report,/Fictional morning brief/);
+    assert.match(report,/No capture today/);
+    assert.match(report,/Overdue · Team action/);
+    assert.match(report,/Assignment unknown/);
+    assert.doesNotMatch(report,/undefined|never-use-this|https?:|@/);
+    if (team==='alder') {
+      assert.match(report,/Do not contact\*\* · Market Yard/);
+      assert.match(report,/Changed since last review · 3/);
+      assert.match(report,/Old Library.*Different award name/);
+      assert.match(report,/New Wharf Studios.*Still pricing/);
+      assert.match(report,/Station Quarter.*Check date/);
+      assert.doesNotMatch(report,/Birch/);
+    } else {
+      assert.match(report,/Changed since last review · Unknown/);
+      assert.match(report,/Civic Exchange.*Same award name/);
+      assert.match(report,/No CRM task list configured/);
+      assert.doesNotMatch(report,/Alder|Phoenix Projects|Market Yard/);
+    }
+  }
+});
