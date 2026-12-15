@@ -174,3 +174,60 @@ test('award evidence after task capture is rejected even within a millisecond', 
   await assert.rejects(prepareDay(agent,scope,input),/Discard/);
   assert.equal(requests.length,0);
 });
+
+const phone={...binding,kind:'phone_call',task_id:task.task_id,person_id:task.person_id,
+  record_id:'private-record',event_id:'private-event',outcome:'callback_agreed',at};
+const archive={...binding,kind:'imported_activity',task_id:task.task_id,person_id:task.person_id,
+  record_id:'private-record',outcome:'no_answer',at:'2025-08-01T12:15:00Z'};
+
+test('transcript retry preserves one native call and one existing promise alongside the archive',async t=>{
+  const {agent,requests}=await fixture(t);
+  const callback={window:'late January'};
+  const result=await prepareDay(agent,scope,{...checked,tasks:[{...task,callback}],
+    call_records:[archive,phone,{...phone,at:'2026-11-11T09:00:00+01:00'}]});
+  const [card]=result.sections[1].cards;
+  assert.equal(card.tasks.length,1);
+  assert.deepEqual(card.tasks[0].call_history,{
+    calls:[{at,outcome:'callback_agreed'}],
+    imported:[{at:archive.at,outcome:'no_answer'}],
+  });
+  assert.deepEqual(card.tasks[0].agreed_callback,callback);
+  assert.deepEqual(card.holds,['confirm_callback_window']);
+  assert.doesNotMatch(JSON.stringify([card,requests]),/private-/);
+  assert.doesNotMatch(JSON.stringify(requests),/callback_agreed|no_answer|late January/);
+});
+
+test('imported history cannot clear denied calls or imply an award, holds reach the same person',async t=>{
+  const {agent}=await fixture(t);
+  const result=await prepareDay(agent,scope,{...checked,tasks:[{...task,current_calls:'denied'},
+    {...task,task_id:'next',site_id:'44'}],call_records:[{...archive,outcome:'opt_out'},
+      {...phone,task_id:'next',outcome:'price_acknowledged'}]});
+  const [card]=result.sections[1].cards;
+  assert.deepEqual(card.holds,['opt_out','check_current_calls','check_quote_outcome']);
+  assert.equal(card.tasks[0].current_calls,'denied');
+  assert.equal(card.tasks[0].call_history.calls,null);
+  assert.equal(card.tasks[1].call_award,undefined);
+  assert.equal(result.contact_authorised,false);
+});
+
+test('ambiguous call links and conflicting retries fail before task references leave the caller',async t=>{
+  const {agent,requests}=await fixture(t);
+  for(const patch of [{workspace_id:birch},{operator_id:'other'},{provider_workspace_id:'other'},
+    {person_id:'other'},{task_id:'other'},{at:now},{outcome:'spoke'},{record_id:'different'},
+    {event_id:'different'},{transcript:'private'}]){
+    await assert.rejects(prepareDay(agent,scope,{...checked,call_records:[phone,{...phone,...patch}]}),/Discard/);
+  }
+  await assert.rejects(prepareDay(agent,scope,{...checked,tasks:[{...task,current_calls:'denied'}],
+    call_records:[phone]}),/Discard/);
+  assert.equal(requests.length,0);
+});
+
+test('an earlier task deadline cannot account for a later callback promise',async t=>{
+  const {agent}=await fixture(t);
+  const callback={day:'2026-11-10'};
+  const day=await prepareDay(agent,scope,{...checked,tasks:[{...task,callback}],call_records:[phone]});
+  const [card]=day.sections[1].cards;
+  assert.deepEqual(card.holds,['check_callback']);
+  assert.deepEqual(card.tasks[0].agreed_callback,callback);
+  assert.equal(card.tasks[0].call_history.calls[0].at,at);
+});

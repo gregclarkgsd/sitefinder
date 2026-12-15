@@ -2,7 +2,7 @@
 // in an API response. The caller owns the authenticated CRM and access checks.
 import { z } from 'zod/v4';
 import { compareStamp, instant, observed } from './evidence-time.js';
-import { siteDate, workspaceSitePattern } from '../src/projectInbox.js';
+import { londonDay, siteDate, workspaceSitePattern } from '../src/projectInbox.js';
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 
@@ -38,10 +38,22 @@ const task = z.strictObject({
     'pending_approach','disputed_owner','unknown_history','stale_evidence'])),
   crm_award:award.optional(), call_award:award.optional(),
 });
+// Only accept structured, task-linked evidence from the authorised caller.
+// Native event IDs identify a call across retries. Imported rows are a
+// separate history, never a substitute for checking the current source.
+const activity = z.strictObject({
+  ...binding, task_id:key, person_id:key, record_id:key, at:instant,
+  outcome:z.enum(['spoke','no_answer','voicemail','callback_agreed',
+    'price_acknowledged','opt_out','leaver','objection','unknown']),
+});
+const callRecord = z.discriminatedUnion('kind', [
+  activity.extend({kind:z.literal('phone_call'), event_id:key}),
+  activity.extend({kind:z.literal('imported_activity')}),
+]);
 const source = z.discriminatedUnion('state', [
   z.strictObject({state:z.enum(states)}),
   z.strictObject({state:z.literal('checked'),...binding,checked_at:instant,
-    valid_until:instant,tasks:z.array(task)}),
+    valid_until:instant,tasks:z.array(task),call_records:z.array(callRecord).optional()}),
 ]);
 
 function check(value) {
@@ -52,8 +64,46 @@ function bound(scope, record) {
   return Object.keys(binding).every(k => record[k] === scope[k]);
 }
 
-function reviewTask(row, index, card, operator, today) {
+function taskHistory(input) {
+  const tasks = new Map(input.tasks.map(row=>[row.task_id,row]));
+  const history = new Map(), records = new Map(), events = new Map();
+  for (const record of input.call_records ?? []) {
+    const row = tasks.get(record.task_id);
+    const current = record.kind==='phone_call';
+    check(bound(input,record) && row?.person_id===record.person_id &&
+      compareStamp(record.at,input.checked_at)<=0 && (!current || row.current_calls==='checked'));
+    const key = record.kind + ':' + record.record_id;
+    // A different record for the same event is a possible duplicate already
+    // in the source. Never count it twice or silently pick one.
+    const previous = records.get(key);
+    if (previous) {
+      check(previous.task_id===row.task_id && previous.event_id===record.event_id &&
+        previous.outcome===record.outcome && compareStamp(previous.at,record.at)===0);
+      continue;
+    }
+    records.set(key,record);
+    if (current) {
+      check(!events.has(record.event_id));
+      events.set(record.event_id,key);
+    }
+    if (!history.has(row.task_id)) history.set(row.task_id,{calls:[],imported:[]});
+    const group = history.get(row.task_id);
+    (current ? group.calls : group.imported).push({at:record.at,outcome:record.outcome});
+  }
+  for (const {calls,imported} of history.values()) {
+    for (const items of [calls,imported]) items.sort((a,b)=>compareStamp(b.at,a.at));
+  }
+  return history;
+}
+
+function reviewTask(row, index, card, operator, today, history) {
   const reasons = new Set(row.holds);
+  for (const {outcome,at} of [...(history?.calls ?? []),...(history?.imported ?? [])]) {
+    if (['objection','opt_out','leaver'].includes(outcome)) reasons.add(outcome);
+    if (outcome==='callback_agreed' && (!row.callback || row.callback.day < londonDay(at)))
+      reasons.add('check_callback');
+    if (outcome==='price_acknowledged') reasons.add('check_quote_outcome');
+  }
   if (!row.person_id) reasons.add('verify_person');
   if (row.current_calls !== 'checked') reasons.add('check_current_calls');
   if (!row.owner_id) reasons.add('check_owner');
@@ -75,6 +125,9 @@ function reviewTask(row, index, card, operator, today) {
   if (row.callback?.day>today) reasons.add('wait_for_callback');
   return {
     task_index:index, due:row.due, agreed_callback:row.callback,
+    ...(history && {call_history:{
+      calls:row.current_calls==='checked' ? history.calls : null, imported:history.imported,
+    }}),
     current_calls:row.current_calls, reasons:[...reasons],
     ...(crm && {crm_award:crm}), ...(call && {call_award:call}),
   };
@@ -98,6 +151,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     check(compareStamp(captured,input.valid_until)<0 && observed(captured) && rows.every(row=>
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
+  const history = checked ? taskHistory(input) : null;
   const expired = () => checked && observed(input.valid_until);
   const state = expired() ? 'stale' : input.state;
   const refs = state==='checked' ? rows.map(row=>row.site_id) : undefined;
@@ -135,7 +189,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         if (row.person_id) people.set(row.person_id, group);
         cards.push(group);
       }
-      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day);
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,history.get(row.task_id));
       group.tasks.push(entry);
       group.holds = [...new Set([...group.holds,...entry.reasons])];
     }

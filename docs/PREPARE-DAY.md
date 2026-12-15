@@ -60,3 +60,22 @@ revocation and field permissions. The helper checks consistency of supplied
 evidence, workspace and role. It cannot authenticate an external account,
 detect a different operator with the same workspace role or establish
 real provider coverage. No result grants permission to contact anyone.
+
+## Call history and retries
+
+For a checked source, optionally supply `call_records` from the authorised
+client. See the [synthetic examples](../prepare-day.test.js). Each record
+requires the exact workspace, provider workspace, operator, task and verified
+person. Keep free text, recordings, phone numbers and prices in the source.
+
+- Map current native phone calls to `phone_call` with both the original event
+  ID and the canonical provider record ID. Keep a single writer in the CRM.
+  A matching retry collapses into one entry. A different record for the same
+  event or conflicting information requires reconciliation at source.
+- Use `imported_activity` only for distinct archive records. Keep those rows
+  separate even if dates coincide. Inaccessible current calls stay unknown
+  and have no list of current results. An omitted history conveys no coverage.
+- Read each task's dated outcomes and all holds on the grouped card. Check a
+  missing callback or one predating the promise. Acknowledgement of a price
+  calls for an internal outcome check. It proves neither appointment nor loss.
+  This helper never schedules a task, writes a call or changes a deadline.
