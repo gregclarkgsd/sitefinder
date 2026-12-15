@@ -70,7 +70,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     return Array.from(references, value =>
       typeof value === 'string' ? workspaceSitePattern.exec(value)?.[1] ?? null : null);
   }
-  function separate(rows, slots, seen = new Set()) {
+  function separate(rows, slots, seen) {
     const research = [], already_assigned = [];
     for (const row of rows) {
       const id = row?.site_id;
@@ -106,13 +106,23 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const linked = references !== undefined;
       const ids = taskReferences(references);
       const order = JSON.stringify(ids);
-      // One starting page per session. Ranked pages must not reset the
-      // ordinary list, including while the first read is still pending.
-      if (stopped || (options.shortlist_cursor ? !worklist || taskOrder !== order : taskOrder !== undefined)) stop();
+      const {new_since, priorities, limit, shortlist_cursor:cursor, task_context_digest} = options;
+      // Consume the private cursor before either read. A parallel retry,
+      // replay or skipped page invalidates the whole briefing.
+      if (stopped) stop();
+      let shortlist_cursor;
+      if (cursor !== undefined) {
+        const next = worklist?.ranked?.next;
+        if (!next || taskOrder !== order || !priorities ||
+            cursor?.offset !== next.offset || cursor.digest !== next.digest ||
+            Object.keys(cursor).length !== 2) stop();
+        shortlist_cursor = next;
+        worklist.ranked.next = null;
+      } else if (taskOrder !== undefined) stop();
       taskOrder = order;
-      const {new_since, priorities, limit, shortlist_cursor, task_context_digest} = options;
       const tasks = linked ? await session.taskCards(ids) : null;
       const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest});
+      if (stopped) stop();
       const slots = new Map();
       let unresolved = 0;
       tasks?.cards.forEach((card,index) => {
@@ -159,10 +169,31 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const current = worklist.daily;
       if (current.total !== checks.total || current.filters.daily_review_digest !== daily_review_digest) stop();
       daily.next_offset = current.seen.size < current.total ? current.seen.size : null;
+      // A missing package feed may return null on the first page only.
+      // Rank and count all sites, including those matched to existing tasks.
+      const page = brief.new_business_shortlist;
+      if ((!priorities && page !== undefined) || (priorities && page === undefined) ||
+          (shortlist_cursor && page === null)) stop();
+      let ranked = page;
+      if (page != null) {
+        const list = worklist.ranked ??= {seen:new Set(),total:page.total};
+        const offset = list.seen.size;
+        if (!Number.isSafeInteger(list.total) || list.total > total ||
+            page.total !== list.total || page.offset !== offset ||
+            !Array.isArray(page.examples) || page.examples.length !== Math.min(limit ?? 5,list.total-offset)) stop();
+        ranked = compare(page,list.seen);
+        const next = page.next_cursor;
+        if (list.seen.size === list.total) {
+          if (next !== null) stop();
+        } else {
+          if (next?.offset !== list.seen.size || typeof next.digest !== 'string' ||
+              !/^[a-f0-9]{64}$/.test(next.digest)) stop();
+          list.next = {offset:next.offset,digest:next.digest};
+        }
+      }
       return {
         tasks,...coverage,
-        review: {...brief,new_without_contact:ordinary,
-          new_business_shortlist:compare(brief.new_business_shortlist)},
+        review: {...brief,new_without_contact:ordinary,new_business_shortlist:ranked},
       };
     },
     async nextDailyPage(references, limit = 25) {

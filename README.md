@@ -75,8 +75,11 @@ was assigned, not that the list has ended. Later pages use search rows
 (`project_name` instead of the summary's `project`); join by `site_id`.
 Check `task_coverage` before describing results: only supplied links were
 checked, and missing links or unavailable tasks are not proof of no owner.
-Ranked pages repeat the ordinary preview; don't append it again. Start
-a new session to restart the briefing.
+Ranked pages repeat the ordinary preview. Append only the new ranked results.
+Pass the latest ranked `next_cursor` once as `shortlist_cursor` to
+`morningReview` with the same priorities and task references. Wait for each
+page before requesting the next. A retry, skipped page or duplicate site
+invalidates the session. Discard the list and start a new briefing.
 
 For today's internal checks start with `review.daily_review.examples`,
 then call `await session.nextDailyPage(references, 25)` until

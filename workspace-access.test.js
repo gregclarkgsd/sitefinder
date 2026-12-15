@@ -904,6 +904,54 @@ test('morning review separates tasks from research per workspace, even across ra
     assert.equal(end.next_offset,null);
     assert.deepEqual(end.research.map(p=>p.site_id),['44']);
     assert.equal(await session.nextResearchPage(refs),null);
+    // A valid server cursor still belongs to one particular step in this
+    // session. Retrying an earlier page must not repeat a research suggestion.
+    const last={...prefs,shortlist_cursor:second.next_cursor};
+    const final=(await session.morningReview(refs,last)).review.new_business_shortlist;
+    assert.deepEqual(final.research.map(p=>p.site_id),['44']);
+    assert.equal(final.next_cursor,null);
+    await assert.rejects(session.morningReview(refs,last),/discard/i);
+    await assert.rejects(session.read('get_bd_brief'),/discard/i);
+
+    const skipped=await openWorkspaceSession(agent,team);
+    const start=(await skipped.morningReview(refs,prefs)).review.new_business_shortlist;
+    Object.assign(start.next_cursor,last.shortlist_cursor);
+    await assert.rejects(skipped.morningReview(refs,last),/discard/i);
+
+    const parallel=await openWorkspaceSession(agent,team);
+    await parallel.morningReview(refs,prefs);
+    await Promise.all([1,2].map(()=>assert.rejects(parallel.morningReview(refs,next),/discard/i)));
+    await assert.rejects(parallel.nextResearchPage(refs),/discard/i);
+    // No package evidence is a valid unknown, distinct from zero matches.
+    for (const [rule,missing] of [[{trade:'Roofing'},true],[{main_contractor_id:'8'},false]]) {
+      const plain=await openWorkspaceSession(agent,team);
+      const {review}=await plain.morningReview(refs,{priorities:[rule]});
+      if (missing) assert.equal(review.new_business_shortlist,null);
+      else {
+        assert.equal(review.new_business_shortlist.register_total,0);
+        assert.equal(review.new_business_shortlist.next_cursor,null);
+      }
+    }
+    for (const corrupt of [
+      list=>{ list.examples[0].site_id='42' },
+      list=>{ list.offset++ },
+      list=>{ list.total-- },
+      list=>{ list.next_cursor.offset++ },
+      list=>{ list.next_cursor=null },
+    ]) {
+      const faulty=await openWorkspaceSession({async callTool(request) {
+        const reply=await agent.callTool(request);
+        if(request.arguments.shortlist_cursor){
+          const data=JSON.parse(reply.content[0].text);
+          corrupt(data.new_business_shortlist);
+          reply.content[0].text=JSON.stringify(data);
+        }
+        return reply;
+      }},team);
+      await faulty.morningReview(refs,prefs);
+      await assert.rejects(faulty.morningReview(refs,next),/discard/i);
+      await assert.rejects(faulty.read('get_bd_brief'),/discard/i);
+    }
     for (const corrupt of [
       p=>{ p.projects[0].site_id='42' },
       p=>{ p.total_matches++ },
