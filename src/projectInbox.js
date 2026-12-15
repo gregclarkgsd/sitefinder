@@ -390,33 +390,89 @@ export function checkedConversationReference(project) {
   return conversationReference(project.Id);
 }
 
+const priorityFields=['main_contractor_id','client_id','location','project_type','trade','main_contract_stage'];
+const normalCriterion=(field,value)=>field==='project_type' ? value : value.trim().toLowerCase();
+const criteria=rule=>Object.keys(rule).filter(k=>k!=='points' && rule[k]!==undefined);
+
+// A points list has one explicit weight per rule. Never score the same
+// combination twice, even when its fields arrive in a different order.
+export function validPriorityScoring(rules) {
+  if (!Array.isArray(rules) || rules.some(rule=>!rule || typeof rule!=='object' || Array.isArray(rule))) return false;
+  if (!rules.some(rule=>Object.hasOwn(rule,'points'))) return true;
+  const seen=new Set();
+  return rules.length<=50 && rules.every(rule=>{
+    const keys=criteria(rule).sort();
+    if (!Number.isInteger(rule.points) || rule.points<1 || rule.points>1000 || !keys.length ||
+        keys.some(k=>!priorityFields.includes(k) || typeof rule[k]!=='string' || !rule[k].trim())) return false;
+    const signature=JSON.stringify(keys.map(k=>[k,normalCriterion(k,rule[k])]));
+    if (seen.has(signature)) return false;
+    seen.add(signature);
+    return true;
+  });
+}
+
 // Copy only explicit criteria. Never serialise the team, project rows or credentials.
 export function shortlistArguments(team, period, rules) {
   if (!team || !rules.length) return null;
+  const priorities=rules.map(rule=>Object.fromEntries(
+    [...priorityFields,'points'].filter(key=>Object.hasOwn(rule,key)).map(key=>[key,rule[key]])));
+  if (!validPriorityScoring(priorities)) return null;
   return {
     expected_workspace_id: team.id,
     ...(team.stagingRevision ? {expected_revision:team.stagingRevision} : {}),
-    new_since: period,
-    priorities: rules.map(rule => Object.fromEntries(
-      ['main_contractor_id','client_id','location','project_type','trade','main_contract_stage']
-        .filter(key=>rule[key]).map(key=>[key,rule[key]]))),
+    new_since: period, priorities,
   };
 }
 
-// Same ordered research selection in the project register and the agent.
-// Callers supply one authorised feed. Never rank incomplete history as fresh.
+function compilePriorities(priorities) {
+  const scored=priorities[0]?.points!==undefined;
+  const tests=priorities.map((rule,index)=>({
+    rule:index+1, points:rule.points, fields:criteria(rule).map(key=>[key,rule[key]]),
+  }));
+  return facts=>{
+    const contributions=[];
+    let score=0;
+    for (const {rule,points,fields} of tests) {
+      if (!fields.length || !fields.every(([key,value])=>typeof facts[key]==='string' &&
+          typeof value==='string' && value.trim() &&
+          normalCriterion(key,facts[key])===normalCriterion(key,value))) continue;
+      const matched_on=Object.fromEntries(fields.map(([key])=>[key,facts[key]]));
+      if (!scored) return {rule,matched_on};
+      score+=points;
+      contributions.push({rule,points,matched_on});
+    }
+    if (!contributions.length) return null;
+    const {rule,matched_on}=contributions[0];
+    return {rule,matched_on,score,contributions};
+  };
+}
+
+// The SDK can independently reconstruct a scored result from the evidence.
+export function priorityMatch(facts,priorities) {
+  return validPriorityScoring(priorities) ? compilePriorities(priorities)(facts) : null;
+}
+
+// Apply scoring only after discovery and contact eligibility. Scores
+// express research preferences, never a probability or authority to call.
 export function rankOpportunities(projects, priorities, period, cutoff, today) {
   const coverage = registerCoverage(projects);
-  if (coverage.missingDiscovery || coverage.missingHistory ||
+  if (!validPriorityScoring(priorities) || coverage.missingDiscovery || coverage.missingHistory ||
       (period === 'review' && !Number.isFinite(Date.parse(cutoff)))) return null;
   if (priorities.some(rule => rule.trade || rule.main_contract_stage) &&
       projects.some(p => p.Package === undefined)) return null;
   const [start,end] = inboxRange({period},today);
   const matches = [];
+  const scored=priorities[0]?.points!==undefined;
+  const requested=scored ? [...new Set(priorities.flatMap(criteria))] : [];
+  const evaluate=compilePriorities(priorities);
   for (const project of projects) {
     if (!matchesContact(project,'new_uncontacted')) continue;
     const day = londonDay(project.FirstSeenAt);
     if (period === 'review' ? !discoveredAfter(project,cutoff) : !start || day < start || day > end) continue;
+    if (!priorities.length) {
+      matches.push({project,rule:0,matched_on:{}});
+      continue;
+    }
     const facts = {
       main_contractor_id: contractorId(project),
       client_id: companySourceId(project.ClientId),
@@ -425,16 +481,13 @@ export function rankOpportunities(projects, priorities, period, cutoff, today) {
       main_contract_stage: project.Package?.stage?.toLowerCase(),
       trade: project.Package?.trade,
     };
-    const index = priorities.findIndex(rule => Object.keys(rule).length &&
-      Object.entries(rule).every(([field,value]) => typeof facts[field] === 'string' &&
-        typeof value === 'string' && value.trim() && (field === 'project_type'
-          ? facts[field] === value
-          : facts[field].trim().toLowerCase() === value.trim().toLowerCase())));
-    if (priorities.length && index === -1) continue;
-    const matched_on = Object.fromEntries(Object.keys(priorities[index] ?? {}).map(key => [key,facts[key]]));
-    matches.push({project, rule:index+1, matched_on});
+    const match=evaluate(facts);
+    if (!match) continue;
+    matches.push({project,...match,...(scored && {
+      ranking_facts:Object.fromEntries(requested.map(key=>[key,facts[key] ?? null])),
+    })});
   }
-  return matches.sort((a,b) => a.rule-b.rule || newestFirst(a.project,b.project));
+  return matches.sort((a,b) => (scored ? b.score-a.score : a.rule-b.rule) || newestFirst(a.project,b.project));
 }
 
 // A detail read may have overtaken the list even within a single import.

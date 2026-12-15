@@ -12,6 +12,37 @@ to the next brief along with the checked workspace, revision and original
 task context digest. Discard stale pages and restart on a change. The
 profile never grants access or clears a hold.
 
+## Choosing how to rank projects
+
+By default, a project appears under its first matching priority. Choose
+**Total points** to count several reasons for investigating the same site.
+Each rule starts at one point. Set a whole number from 1 to 1000 for
+every rule. Each distinct rule contributes once if all its fields match.
+Missing evidence earns no points. Sites with no match stay off this list.
+The highest total comes first, then the most recently discovered site.
+
+For example, a fictional team could use the following priorities in a
+named view or in a brief request.
+
+```json
+[
+  {"location": "Southwark", "points": 3},
+  {"project_type": "Residential", "points": 5}
+]
+```
+
+A residential scheme in Southwark scores 8. Another residential scheme
+scores 5. To require both conditions, put them together in one rule.
+The score sets research order only. It cannot override a contact hold,
+clear an assignment, authorise a lookup or change an agreed callback.
+
+The shortlist refers to the numbered rules. Save the view to see each
+contribution in the morning brief. Agents receive `scoring: "points"`
+on a weighted shortlist. Each result includes `score`, `contributions`
+and the requested `ranking_facts`. The SDK checks the calculation and
+order across pages. Restart from the first page when the priorities or
+supporting evidence change. Omit points on every rule for ordered mode.
+
 ## Local configuration example
 
 The optional server setting `SITEFINDER_SHORTLIST_VIEWS` accepts JSON in

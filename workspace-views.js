@@ -7,9 +7,11 @@ import { validMorning } from './src/morning.js';
 import { validFocus, canonical } from './src/teamFocus.js';
 
 const uniqueRules = list => {
-  const signatures = list.map(rule=>JSON.stringify(Object.keys(rule).sort().map(field=>[
-    field, field==='project_type' ? rule[field] : rule[field].toLowerCase(),
-  ])));
+  // Named presets also require unique criteria in the legacy ordered mode.
+  const signatures = list.map(rule=>JSON.stringify(Object.keys(rule)
+    .filter(field=>field!=='points' && rule[field]!==undefined).sort().map(field=>[
+      field, field==='project_type' ? rule[field] : rule[field].toLowerCase(),
+    ])));
   return new Set(signatures).size===list.length;
 };
 const views = z.array(z.strictObject({

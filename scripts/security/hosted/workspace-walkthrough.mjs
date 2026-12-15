@@ -255,6 +255,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               expected_workspace_id:'20000000-0000-4000-8000-00000000000'+(t+1),
               new_since:'7',priorities:[{location:'Camden'}],
             });
+            mark('shared buyer scored view '+i+':'+t);
+            const picker=p.getByLabel('Use team shortlist');
+            assert.doesNotMatch(await picker.innerText(),t?/West locations/:/East locations/);
+            await picker.selectOption(t?'East locations':'West locations');
+            await table.getByText(t?'11 pts · #1 +8 · #2 +3':'7 pts · #1 +2 · #2 +5',{exact:true}).waitFor();
+            await p.getByText('Use these priorities with my agent',{exact:true}).click();
+            assert.deepEqual(JSON.parse(await settings.inputValue()),{
+              expected_workspace_id:'20000000-0000-4000-8000-00000000000'+(t+1),
+              new_since:'7',priorities:[{location:'Camden',points:t?8:2},{client_id:'10',points:t?3:5}],
+            });
+            await button('Save view').click();
+            await button('Morning brief').click();
+            const work=p.getByRole('region',{name:'New work',exact:true});
+            await work.getByText(t?/11 pts · \+8 location Camden/:/7 pts · \+2 location Camden/).waitFor();
+            assert.ok(!(await work.innerText()).includes(held));
+            await work.getByRole('button',{name:'Shortlist',exact:true}).click();
+            assert.equal(await p.getByLabel('Rank by',{exact:true}).inputValue(),'points');
+            console.log('PASS points, held buyer and agent settings',i,t);
             assert.equal(await button(held).count(),0);
             assert.equal(await button(names[t]).count(),0);
             await button(fresh).waitFor();

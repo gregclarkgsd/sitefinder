@@ -161,12 +161,18 @@ function Brief({ projects, today, profile, focus, personal, choose, saved, cutof
       tenders: checks ? [...checks.tenders.map(due), ...checks.undated.map((project: Project) => ({
         project, evidence: "Confirm the next review with estimating",
       }))] : null,
-      discovery: ranked ? ranked.map(({project, rule, matched_on}) => ({
+      discovery: ranked ? ranked.map(match => {
+        const {project,rule,matched_on}=match;
+        return {
         project,
         focusResult: focus ? focusFor(project, focus) : undefined,
-        evidence: rule ? "Priority " + rule + " · " + Object.entries(matched_on).map(([field,value]) =>
+        evidence: "score" in match && match.contributions ?
+          match.score+" pts · "+match.contributions.map(c=>
+            "+"+c.points+" "+Object.entries(c.matched_on).map(([k,v])=>k.replaceAll("_"," ")+" "+v).join(", ")).join(" · ")
+          : rule ? "Priority " + rule + " · " + Object.entries(matched_on).map(([field,value]) =>
           field.replaceAll("_", " ") + " " + value).join(" · ") : "First seen " + displayDate(project.FirstSeenAt),
-      })) : null,
+        };
+      }) : null,
     };
     return { rows, coverage,
       holds: projects.filter(p => matchesContact(p,"review")).length,

@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
 import { sourceProjectType } from './src/teamFocus.js';
-import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter } from './src/projectInbox.js';
+import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter, validPriorityScoring } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','last_week','7','30','90'];
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
@@ -16,8 +16,10 @@ export const priorityRules = z.array(z.strictObject({
   location: z.string().trim().min(1).max(200).optional(),
   main_contract_stage: z.enum(['tender','live']).optional(),
   trade: z.string().trim().min(1).max(120).optional(),
-}).refine(rule=>Object.values(rule).some(Boolean),'Choose at least one priority criterion.'))
-  .min(1).max(50);
+  points: z.number().int().min(1).max(1000).optional()
+    .describe('Whole points per match. Supply for every distinct rule or omit for ordered priorities.'),
+}).refine(({points,...criteria})=>Object.values(criteria).some(Boolean),'Choose at least one priority criterion.'))
+  .min(1).max(50).refine(validPriorityScoring,'Score every rule or none. Scored criteria must be distinct.');
 
 // Only an explicit marker can supply these facts. Never substitute a visit,
 // an import timestamp, a guessed sector or a retained detail record.

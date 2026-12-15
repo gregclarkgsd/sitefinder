@@ -303,7 +303,7 @@ export function createSiteFinderMcpServer(options = {}) {
       task_context_digest: taskSnapshot,
       team_fit: z.enum(['match','check','outside']).optional().describe('Filter new research and related firms using workspace focus. Leaves tasks, quotes and the full arrivals list intact. Repeat on every shortlist page.'),
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
-      priorities: priorityRules.optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. If the user chooses a workspace_shortlists entry, repeat its new_since and priorities. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, exact supplied project type, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
+      priorities: priorityRules.optional().describe('Optional rules for a separate new-business shortlist. Use only confirmed workspace preferences. Repeat the chosen workspace_shortlists entry’s new_since and priorities. Match every criterion within a rule using CCS IDs, local authority, exact project type, main stage or recorded trade. The first matching rule wins by default. To score instead, supply integer points from 1 to 1000 on every distinct rule. All matching rules add once. Rank by total descending, newest first on ties. Never infer a relationship.'),
       shortlist_cursor: z.strictObject({
         offset:z.number().int().positive(),
         digest:z.string().regex(/^[a-f0-9]{64}$/),

@@ -77,7 +77,7 @@ export function ProjectGrid({
   caughtUp = false,
 }: {
   caughtUp?: boolean;
-  priorities?: Map<string, number>;
+  priorities?: Map<string, string>;
   mode: "register" | "updates" | "due" | "daily" | "prospects" | "quotes" | "buyers";
   packages?: Map<string, PackagePreview>;
   data: Project[];
@@ -120,7 +120,7 @@ export function ProjectGrid({
             {row.original.Contact?.assignment && (
               <small className="block muted">{assignmentLabels[assignmentStatus(row.original)]}</small>
             )}
-            {priorities && <small className="blue">Priority #{priorities.get(row.original.Id)}</small>}
+            {priorities && <small className="blue whitespace-normal">{priorities.get(row.original.Id)}</small>}
             {row.original.Contact?.label === "Do not contact" && (
               <small className="bad">Do not contact</small>
             )}

@@ -115,7 +115,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
 
 // Rank only after applying contact and discovery checks, before taking examples.
 // One result per job even if multiple rules match. No cross-request preferences.
-function shortlist(matches, limit, cursor, scope, focus) {
+function shortlist(matches, limit, cursor, scope, focus, scored) {
   const changed = () => { throw Error('Shortlist changed. Restart the briefing with the verified workspace and original priorities.'); };
   if (!matches) return cursor ? changed() : null;
   // A cursor checks continuity, never grants access. Recompute from the
@@ -123,20 +123,24 @@ function shortlist(matches, limit, cursor, scope, focus) {
   const offset = cursor?.offset ?? 0;
   const end = Math.min(matches.length,offset + limit);
   const hash = createHash('sha256').update(JSON.stringify(scope));
-  for (const {project,rule,matched_on} of matches)
+  for (const {project,rule,matched_on,score,contributions,ranking_facts} of matches)
     hash.update(JSON.stringify([project.Id,project.FirstSeenAt,sourceSummary(project),rule,matched_on,
+      ...(scored ? [score,contributions,ranking_facts] : []),
       ...(focus ? [focusFor(project,focus)] : [])]));
   const digestAt = position => hash.copy().update(':'+position).digest('hex');
   if (cursor && (digestAt(offset) !== cursor.digest || offset >= matches.length)) changed();
   return {
     total:matches.length, offset, next_cursor:end < matches.length ? {offset:end,digest:digestAt(end)} : null,
-    examples:matches.slice(offset,end).map(({project:p, rule, matched_on}) => ({
+    ...(scored && {scoring:'points'}),
+    examples:matches.slice(offset,end).map(({project:p, rule, matched_on,score,contributions,ranking_facts}) => ({
       site_id: p.Id.replace(/^site/i,''), project:p.Name, location:p.LaId,
       contractor:p.MainContractor, client:p.Client, first_seen_at:p.FirstSeenAt,
       ...sourceSummary(p), rule, matched_on,
+      ...(scored && {score,contributions,ranking_facts}),
       ...(focus && {team_focus:focusFor(p,focus)}),
     })),
-    guidance:'Subset of new_without_contact for research only. Show matched fields and check ownership, contact history and external tasks before proposing a next step. Not proof of a relationship or permission to contact.',
+    guidance:(scored ? 'Sum points from each matching rule once. Show the breakdown and rank highest first, newest on ties. Missing evidence earns no points. Scores are research preferences only. ' : '') +
+      'Subset of new_without_contact for research only. Show matched fields and check ownership, contact history and external tasks before proposing a next step. Not proof of a relationship or permission to contact.',
   };
 }
 
@@ -213,7 +217,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const ranked = priorities && shortlist(
     ordered,limit,shortlist_cursor,
     [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,
-      ...(views ? [views] : []),...(morning ? [morning] : []),...(focus ? [focus,team_fit] : [])],focus);
+      ...(views ? [views] : []),...(morning ? [morning] : []),...(focus ? [focus,team_fit] : [])],focus,priorities[0]?.points!==undefined);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);

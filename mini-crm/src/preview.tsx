@@ -310,6 +310,10 @@ function previewReader(role: "admin" | "viewer"): Read {
           views: [
             { name: id === "alder" ? "Residential finishes" : "Industrial roofs",
               new_since: "30", priorities: [{ project_type: id === "alder" ? "Residential" : "Industrial" }] },
+            { name: "Scored opportunities", new_since: "30", priorities: [
+              { location: id === "alder" ? "Southwark" : "Leeds", points:id === "alder" ? 3 : 6 },
+              { project_type: id === "alder" ? "Residential" : "Industrial", points:id === "alder" ? 5 : 4 },
+            ] },
             { name: "Local arrivals", new_since: "review", priorities: [{ location: id === "alder" ? "Southwark" : "Leeds" }] },
           ],
         },

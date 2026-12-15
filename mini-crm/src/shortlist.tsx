@@ -6,11 +6,12 @@ import {
   projectSearchText,
   rankOpportunities,
   shortlistArguments,
+  validPriorityScoring,
 } from "../../src/projectInbox.js";
 import { ProjectGrid } from "./project-grid";
 import { distinct, type Project, type RelatedActivity, type Team } from "./projects";
 
-type Rule = Partial<
+type Criteria = Partial<
   Record<
     | "main_contractor_id"
     | "client_id"
@@ -21,6 +22,7 @@ type Rule = Partial<
     string
   >
 >;
+type Rule = Criteria & {points?: number};
 export type ShortlistView = { period: string; rules: Rule[] };
 export type TeamView = { name: string; new_since: string; priorities: Rule[] };
 type Props = {
@@ -124,10 +126,20 @@ export function Shortlist({
 }: Props) {
   const defaultPeriod = cutoff ? "review" : "7";
   const [period, setPeriod] = useState(savedView?.period ?? defaultPeriod);
-  const [rules, setRules] = useState<Rule[]>(savedView?.rules ?? []);
-  const [choice, setChoice] = useState<Rule>({});
+  const [draft, setDraft] = useState<Rule[]>(savedView?.rules ?? []);
+  const [scored, setScored] = useState(savedView?.rules[0]?.points !== undefined);
+  // Switching ranking modes temporarily should preserve any edited weights.
+  const rules = useMemo<Rule[]>(() => draft.map(({points,...other})=>
+    scored ? {...other,points:points ?? 1} : other), [draft,scored]);
+  const validScores = validPriorityScoring(rules);
+  const loadRules = (items: Rule[]) => {
+    setDraft(items);
+    setScored(items[0]?.points !== undefined);
+    setChoice({});
+  };
+  const [choice, setChoice] = useState<Criteria>({});
   const options = useMemo(() => optionsFor(projects), [projects]);
-  const fields = Object.keys(options) as (keyof Rule)[];
+  const fields = Object.keys(options) as (keyof Criteria)[];
   const describe = (rule: Rule) =>
     fields
       .filter((k) => rule[k])
@@ -145,24 +157,29 @@ export function Shortlist({
   );
   const results = useMemo(() => {
     const rows: Project[] = [];
-    const reasons = new Map<string, number>();
+    const reasons = new Map<string, string>();
     const filter = query.trim().toLowerCase();
-    for (const { project, rule } of ranked ?? []) {
+    for (const match of ranked ?? []) {
+      const {project,rule}=match;
       if (!projectSearchText(project).includes(filter)) continue;
       rows.push(project);
-      if (rule) reasons.set(project.Id, rule);
+      if (rule) reasons.set(project.Id, "score" in match && match.contributions
+        ? match.score + " pts · " + match.contributions.map(c=>"#"+c.rule+" +"+c.points).join(" · ")
+        : "Priority #"+rule);
     }
     return { rows, reasons };
   }, [ranked, query]);
   const choosing = fields.some((k) => choice[k]);
-  const sameRule = (a: Rule, b: Rule) => fields.every((k) => a[k] === b[k]);
+  const sameCriteria = (a: Criteria, b: Criteria) => fields.every(k =>
+    k==="project_type" ? a[k]===b[k] : a[k]?.trim().toLowerCase()===b[k]?.trim().toLowerCase());
+  const sameRule = (a: Rule, b: Rule) => a.points===b.points && sameCriteria(a,b);
   const saved = savedView?.period === period &&
     savedView.rules.length === rules.length &&
     rules.every((rule, i) => sameRule(rule, savedView.rules[i]));
   const matchingView = teamViews?.find((view) =>
     view.new_since === period && view.priorities.length === rules.length &&
     rules.every((rule, i) => sameRule(rule, view.priorities[i])));
-  const valid = choosing && !rules.some((rule) => sameRule(rule, choice));
+  const valid = choosing && !rules.some((rule) => sameCriteria(rule, choice));
   const packages = projects.every((p) => p.Package !== undefined);
   const settings = shortlistArguments(team, period, rules);
   return (
@@ -205,6 +222,14 @@ export function Shortlist({
       >
         <div className="flex flex-wrap items-center gap-2">
           <strong className="mr-auto">What should come first?</strong>
+          <label className="flex gap-2 items-center text-xs">
+            Rank by
+            <select aria-label="Rank by" className="field" disabled={pending}
+              value={scored?"points":"order"} onChange={event=>setScored(event.target.value==="points")}>
+              <option value="order">First matching priority</option>
+              <option value="points">Total points</option>
+            </select>
+          </label>
           {teamViews?.length ? (
             <select className="field max-w-full sm:max-w-48" aria-label="Use team shortlist"
               value={matchingView?.name ?? ""} disabled={pending || choosing}
@@ -212,7 +237,7 @@ export function Shortlist({
                 const view = teamViews.find((v) => v.name === event.target.value);
                 if (!view || (view.new_since === "review" && !cutoff)) return;
                 setPeriod(view.new_since);
-                setRules(view.priorities);
+                loadRules(view.priorities);
               }}>
               <option value="" disabled>Use team shortlist…</option>
               {teamViews.map((view) => (
@@ -238,8 +263,7 @@ export function Shortlist({
                 disabled={pending || (saved && !choosing)}
                 onClick={() => {
                   setPeriod(savedView.period);
-                  setRules(savedView.rules);
-                  setChoice({});
+                  loadRules(savedView.rules);
                 }}
               >
                 Restore view
@@ -250,8 +274,7 @@ export function Shortlist({
                 onClick={() => {
                   saveView(null);
                   setPeriod(defaultPeriod);
-                  setRules([]);
-                  setChoice({});
+                  loadRules([]);
                 }}
               >
                 Clear saved view
@@ -260,7 +283,9 @@ export function Shortlist({
           )}
         </div>
         <p className="muted">
-          Only matching jobs appear, newest first within each priority. Company numbers are CCS IDs.
+          {scored
+            ? "Each matching priority adds its points once. Highest total first, newest first on ties. Missing criteria earn no points."
+            : "Only matching jobs appear, newest first within each priority."} Company numbers are CCS IDs.
         </p>
         <div className="flex gap-2 flex-wrap items-center">
           {fields.map((k) => (
@@ -291,7 +316,7 @@ export function Shortlist({
           <Button
             disabled={!valid || rules.length >= 50 || pending}
             onClick={() => {
-              setRules([...rules, choice]);
+              setDraft([...draft, choice]);
               setChoice({});
             }}
           >
@@ -301,7 +326,7 @@ export function Shortlist({
           <Button
             variant="ghost"
             onClick={() => {
-              setRules([]);
+              setDraft([]);
               setChoice({});
             }}
           >
@@ -319,20 +344,30 @@ export function Shortlist({
         {rules.map((rule, i) => (
           <div
             className="flex gap-2 items-center border-t pt-2"
-            key={JSON.stringify(rule)}
+            key={JSON.stringify(fields.map(k=>rule[k]))}
           >
             <span className="font-medium">#{i + 1}</span>
             <span className="flex-1 break-words min-w-0">{describe(rule)}</span>
-            {i > 0 && (
+            {scored && <label className="flex items-center gap-1 text-xs">
+              <input className="field w-20 text-right" type="number" inputMode="numeric" min={1} max={1000} step={1} autoComplete="off"
+                aria-label={"Points for priority "+(i+1)} aria-invalid={!rule.points || !Number.isInteger(rule.points) || rule.points<1 || rule.points>1000}
+                value={rule.points || ""}
+                onChange={e=>{
+                  const value=e.target.value;
+                  setDraft(draft.map((r,j)=>j===i?{...r,points:Number(value)}:r));
+                }}/>
+              pts
+            </label>}
+            {!scored && i > 0 && (
               <Button
                 size="icon"
                 variant="ghost"
                 aria-label={"Move priority " + (i + 1) + " up"}
                 onClick={() => {
-                  const next = [...rules];
+                  const next = [...draft];
                   next.splice(i, 1);
-                  next.splice(i - 1, 0, rule);
-                  setRules(next);
+                  next.splice(i - 1, 0, draft[i]);
+                  setDraft(next);
                 }}
               >
                 <ArrowUp />
@@ -342,24 +377,26 @@ export function Shortlist({
               size="icon"
               variant="ghost"
               aria-label={"Remove priority " + (i + 1)}
-              onClick={() => setRules(rules.filter((r) => r !== rule))}
+              onClick={() => setDraft(draft.filter((_,j)=>j!==i))}
             >
               <X />
             </Button>
           </div>
         ))}
+        {!validScores && <p role="alert" className="amber">Give each distinct priority 1 to 1,000 whole points.</p>}
+        {choosing && !valid && <p className="muted">This priority is already on the list.</p>}
         <p className="muted text-xs" role="status">
           {choosing ? "Add the priority or reset its fields before saving." :
             saved ? "View saved for this workspace." : savedView ? "Unsaved changes." : "Save the period and priorities for this workspace."}{" "}
           Refreshing, leaving the tab or switching workspaces clears the saved view.
           {query.trim() && " Search text is excluded."}
         </p>
-        {settings && ranked && !pending && (
+        {settings && ranked && !pending && !choosing && (
           query.trim() ? <p>Clear search to share the same priorities with your agent.</p>
             : <AgentSettings key={JSON.stringify(settings)} settings={JSON.stringify(settings, null, 2)} />
         )}
       </section>
-      {pending || !ranked ? (
+      {!validScores ? null : pending || !ranked ? (
         <p role="status">
           Shortlist paused. Refresh the register to check discovery, contact
           history and package evidence.

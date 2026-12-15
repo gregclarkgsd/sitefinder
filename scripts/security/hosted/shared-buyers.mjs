@@ -244,6 +244,14 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
       assert.equal(brief.workspace_focus?.packages[0].trade,plan ? (t?"Groundworks":"Flooring") : undefined);
       assert.equal(brief.workspace_focus?.mail,plan ? (t?"not_configured":"external") : undefined);
       if(plan){
+        const priorities=[{location:'Camden',points:t?8:2},{client_id:'10',points:t?3:5}];
+        assert.deepEqual(brief.workspace_shortlists,[{name:t?'East locations':'West locations',new_since:'7',priorities}]);
+        const scored=await call("get_bd_brief",{...args,new_since:"7",priorities});
+        // Location and client are browser-only fixture values. The agent's
+        // unmodified source must never score a missing field.
+        assert.equal(scored.new_business_shortlist.scoring,'points');
+        assert.equal(scored.new_business_shortlist.total,0);
+        console.log("PASS scoped points and absent evidence",role,names[t]);
         assert.equal(brief.morning_counts.external_tasks,null);
         assert.equal(brief.morning_counts.team_actions,t);
         assert.equal(brief.morning_counts.undated_quotes,0);

@@ -58,11 +58,13 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
     if(history&&!files)settings.SITEFINDER_SYNTHETIC_PACKAGES='enabled';
     if(history && !files && url==='http://127.0.0.1:57981') {
       settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:url,workspaces:[
-        {workspace_id:'20000000-0000-4000-8000-000000000001',views:[],
+        {workspace_id:'20000000-0000-4000-8000-000000000001',views:[
+          {name:'West locations',new_since:'7',priorities:[{location:'Camden',points:2},{client_id:'10',points:5}]}],
           focus:{locations:['North'],project_types:[],contractor_ids:[],time_zone:'Europe/London',
             packages:[{trade:'Flooring',roles:['Estimator']}],crm:'external',mail:'external'},
           morning:{order:['tasks','tenders','discovery'],task_source:'external'}},
-        {workspace_id:'20000000-0000-4000-8000-000000000002',views:[],
+        {workspace_id:'20000000-0000-4000-8000-000000000002',views:[
+          {name:'East locations',new_since:'7',priorities:[{location:'Camden',points:8},{client_id:'10',points:3}]}],
           focus:{locations:['East'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
             packages:[{trade:'Groundworks',roles:['Project manager']}],crm:'not_configured',mail:'not_configured'},
           morning:{order:['discovery','tenders','tasks'],task_source:'not_configured'}},

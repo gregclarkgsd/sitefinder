@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadWorkspaceViews,checkedViews,settingsVersion,reviewTeamProposal} from './workspace-views.js';
 import {previewTeamSettings} from './scripts/review-team-settings.mjs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import {createSiteFinderMcpServer} from './mcp/sitefinder-mcp.js';
+import {priorityRules} from './workspace-discovery.js';
 import {bdBrief} from './mcp/bd-brief.js';
 import {focusFor,targetTrades} from './src/teamFocus.js';
 
@@ -234,4 +238,67 @@ test('offline operator preview takes explicit files and emits only the selected 
   assert.deepEqual(preview('--empty','first.json'),current);
   assert.throws(()=>preview('current.json'),/Usage/);
   assert.throws(()=>preview('current.json','private-file'),e=>/files/.test(e.message) && !/private/.test(e.message));
+});
+
+test('optional points require actual criteria, consistent scoring and unique scored matches',()=>{
+  const low={location:'North',trade:'Steel',points:1};
+  const high={location:'West',points:1000};
+  const profile=priorities=>({...entry,views:[{...view,priorities}]});
+  assert.deepEqual(priorityRules.parse([low,high]),[low,high]);
+  for(const priorities of [
+    [{points:5}], [{points:5,location:undefined}], [low,{location:'East'}], [{trade:'Steel'},high],
+    [low,{points:2,trade:'steel',location:' NORTH '}],
+    [high,{points:1,location:'west',trade:undefined}],
+    ...[0,-1,1.5,1001,null,true,'10',Infinity,NaN].map(points=>[{location:'North',points}]),
+  ]){
+    assert.equal(priorityRules.safeParse(priorities).success,false);
+    assert.throws(()=>checkedViews(profile(priorities),id),/Cannot verify/);
+  }
+  const ordered=[{location:'North'},{location:'north'}];
+  assert.deepEqual(priorityRules.parse(ordered),ordered);
+  assert.throws(()=>profiles([profile(ordered)]),/configuration/);
+  const exact=profile([{project_type:'Office',points:4},{project_type:'office',points:4}]);
+  assert.deepEqual(profiles([exact])(id),exact);
+  const rules=Array.from({length:50},(_,i)=>({main_contractor_id:String(i+1),points:i+1}));
+  assert.equal(priorityRules.parse(rules).length,50);
+  assert.equal(priorityRules.safeParse([...rules,{location:'West',points:1}]).success,false);
+  assert.throws(()=>profiles([profile(rules.slice(0,11))]),/configuration/);
+  const views=Array.from({length:8},(_,i)=>({...view,name:'View '+i,priorities:rules.slice(0,10)}));
+  assert.deepEqual(profiles([{...entry,views}])(id).views,views);
+  assert.throws(()=>profiles([{...entry,views:[...views,view]}]),/configuration/);
+});
+
+test('the SDK preserves scoped points, ordered behaviour and a weight change invalidates review',async t=>{
+  const priorities=[{location:'North',points:1},{location:'West',points:5}];
+  const weighted={...entry,views:[{...view,priorities}]};
+  const changed={...entry,views:[{...view,priorities:[{location:'North',points:8},priorities[1]]}]};
+  const teams=profiles([weighted,{...entry,workspace_id:other}]);
+  assert.deepEqual(teams(other).views,[view]);
+  assert.throws(()=>reviewTeamProposal(raw(changed),origin,id,draft(weighted)),/changed/);
+  assert.deepEqual(reviewTeamProposal(raw(weighted),origin,id,draft(weighted)).views,weighted.views);
+  const now=new Date().toISOString();
+  const projects=['North','West'].map((LaId,i)=>({
+    Id:String(i+1),Name:LaId,LaId,FirstSeenAt:now,DiscoveredAfterBaseline:true,
+    SiteClosed:false,SiteDetailsCheckedAt:now,Contact:{group:'none',label:'No contact logged'},
+  }));
+  const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:id,
+    listProjects:async()=>({workspace:id,projects,shortlistProfile:teams(id)})}});
+  const agent=new Client({name:'scoring',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  t.after(async()=>{await agent.close();await server.close()});
+  await server.connect(right);
+  await agent.connect(left);
+  const {tools}=await agent.listTools();
+  const schema=tools.find(tool=>tool.name==='get_bd_brief').inputSchema.properties.priorities.items;
+  const {type,minimum,maximum}=schema.properties.points;
+  assert.deepEqual([type,minimum,maximum],['integer',1,1000]);
+  async function rank(rules){
+    const reply=await agent.callTool({name:'get_bd_brief',arguments:{expected_workspace_id:id,priorities:rules}});
+    assert.ok(!reply.isError,reply.content[0].text);
+    const brief=JSON.parse(reply.content[0].text);
+    assert.deepEqual(brief.workspace_shortlists,weighted.views);
+    return brief.new_business_shortlist.examples.map(row=>row.site_id);
+  }
+  assert.deepEqual(await rank(priorities),['2','1']);
+  assert.deepEqual(await rank(priorities.map(({location})=>({location}))),['1','2']);
 });

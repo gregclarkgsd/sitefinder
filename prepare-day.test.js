@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { prepareDay } from './mcp/prepare-day.js';
+import { openWorkspaceSession } from './mcp/workspace-session.js';
 
 const alder = '20000000-0000-4000-8000-000000000001';
 const birch = '20000000-0000-4000-8000-000000000002';
@@ -178,6 +179,134 @@ test('grouped cards keep distinct awards and ordinary and ranked discovery have 
   assert.equal(await day.nextResearchPage(),null);
   assert.equal(await day.nextDailyPage(),null);
   await assert.rejects(day.nextRankedPage(cursor),/Discard/);
+});
+
+function changeShortlist(agent,change) {
+  return {async callTool(request) {
+    const reply=await agent.callTool(request);
+    if (request.name==='get_bd_brief') {
+      const data=JSON.parse(reply.content[0].text);
+      change(data.new_business_shortlist);
+      reply.content[0].text=JSON.stringify(data);
+    }
+    return reply;
+  }};
+}
+
+const scored=[{location:'fixture',points:1},{project_type:'Education',points:9}];
+
+test('date-only discoveries and blank locations can still match explicit project types',async t=>{
+  const {agent,projects}=await fixture(t);
+  Object.assign(projects[0],{FirstSeenAt:'2026-11-10',LaId:'',ProjectType:'Education'});
+  const day=await prepareDay(agent,scope,{state:'not_configured'},{priorities:scored});
+  const [first,second]=day.sections[2].ranked.research;
+  assert.deepEqual(first.contributions,[{rule:2,points:9,matched_on:{project_type:'Education'}}]);
+  assert.equal(first.score,9);
+  assert.equal(second.score,1);
+});
+
+test('scored pages rank before task separation and keep a private copy of the priorities and cursor',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].ProjectType='Education';
+  projects[2].FirstSeenAt='2026-11-11T08:01:00Z';
+  const priorities=structuredClone(scored);
+  const day=await prepareDay(agent,scope,checked,{limit:1,priorities});
+  const first=day.sections[2].ranked;
+  assert.equal(first.scoring,'points');
+  assert.deepEqual(first.research,[]);
+  assert.deepEqual(first.already_assigned,[{site_id:'42',task_indices:[0]}]);
+  priorities[0].points=500;
+  const next=await day.nextRankedPage(first.next_cursor);
+  assert.equal(next.scoring,'points');
+  assert.equal(next.next_cursor,null);
+  assert.equal(next.research[0].site_id,'44');
+  assert.equal(next.research[0].score,1);
+  assert.deepEqual(next.research[0].ranking_facts,{location:'Fixture',project_type:null});
+  assert.deepEqual(next.research[0].contributions,[{rule:1,points:1,matched_on:{location:'Fixture'}}]);
+  await assert.rejects(day.nextRankedPage(first.next_cursor),/Discard/);
+  await assert.rejects(day.nextResearchPage(),/Discard/);
+});
+
+test('validate every scored row even when the first page belongs entirely to existing tasks',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].ProjectType='Education';
+  for (const change of [
+    page=>{delete page.scoring},
+    page=>{page.scoring=true},
+    page=>{page.scoring='ordered'},
+    (page,row)=>{delete row.score},
+    (page,row)=>{delete row.contributions},
+    (page,row)=>{delete row.ranking_facts},
+    (page,row)=>{row.ranking_facts.extra='discard'},
+    (page,row)=>{row.ranking_facts.location=123},
+    (page,row)=>{row.location='East'},
+    (page,row)=>{row.project_type='education'},
+    (page,row)=>{row.rule=2},
+    (page,row)=>{row.matched_on={project_type:'Education'}},
+    (page,row)=>{row.contributions.reverse()},
+    (page,row)=>{row.contributions[0].points++; row.score++},
+    (page,row)=>{row.contributions.push(row.contributions[0]); row.score++},
+    (page,row)=>{row.contributions.pop(); row.score=1},
+    (page,row)=>{row.contributions[1].matched_on.project_type='education'},
+    (page,row)=>{row.score++},
+    (page,row)=>{row.first_seen_at='invalid'},
+  ]) {
+    const corrupt=changeShortlist(agent,page=>change(page,page.examples[0]));
+    await assert.rejects(prepareDay(corrupt,scope,checked,{limit:1,priorities:scored}),/Discard/);
+  }
+});
+
+test('reject mixed, duplicate and invalid weights before any read, and unrequested scoring from the server',async t=>{
+  const {agent,requests}=await fixture(t);
+  for (const priorities of [
+    [scored[0],{trade:'Roofing'}], [{points:1}], [scored[0],{location:'Fixture',points:3}],
+    ...[0,-1,0.5,1001,'2'].map(points=>[{location:'Fixture',points}]),
+  ]) await assert.rejects(prepareDay(agent,scope,checked,{priorities}),/Discard/);
+  assert.equal(requests.length,0);
+  for (const change of [p=>{p.scoring='points'},p=>{p.examples[0].score=1}]) {
+    await assert.rejects(prepareDay(changeShortlist(agent,change),scope,checked,
+      {priorities:[{location:'Fixture'}]}),/Discard/);
+  }
+  const none=await prepareDay(agent,scope,checked,{priorities:[{location:'East',points:1000}]});
+  assert.equal(none.sections[2].ranked.scoring,'points');
+  assert.equal(none.sections[2].ranked.register_total,0);
+  const missing=await prepareDay(agent,scope,checked,{priorities:[{trade:'Roofing',points:1}]});
+  assert.equal(missing.sections[2].ranked,null);
+});
+
+test('a scored continuation cannot switch rules, even when only a nonmatching weight changed',async t=>{
+  const {agent,requests}=await fixture(t);
+  const session=await openWorkspaceSession(agent,alder);
+  const priorities=structuredClone(scored);
+  const {review}=await session.morningReview(['42'],{priorities,limit:1});
+  priorities[1].points++;
+  const count=requests.length;
+  await assert.rejects(session.morningReview(['42'],{priorities,limit:1,
+    shortlist_cursor:review.new_business_shortlist.next_cursor}),/Discard/);
+  assert.equal(requests.length,count);
+});
+
+test('score and microsecond tie order hold within and across pages, including assigned sites',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].FirstSeenAt='2026-11-11T08:00:00.000011Z';
+  projects[2].FirstSeenAt='2026-11-11T08:00:00.000010Z';
+  const reversed=changeShortlist(agent,page=>page.examples.reverse());
+  await assert.rejects(prepareDay(reversed,scope,checked,{limit:2,priorities:scored}),/Discard/);
+  for (const change of [
+    page=>{delete page.scoring},
+    (page,row)=>{row.site_id='42'},
+    (page,row)=>{row.first_seen_at='2026-11-11T08:00:00.000012Z'},
+    (page,row)=>{
+      row.project_type=row.ranking_facts.project_type='Education';
+      row.contributions.push({rule:2,points:9,matched_on:{project_type:'Education'}});
+      row.score=10;
+    },
+  ]) {
+    const corrupt=changeShortlist(agent,page=>{if(page.offset)change(page,page.examples[0])});
+    const day=await prepareDay(corrupt,scope,checked,{limit:1,priorities:scored});
+    await assert.rejects(day.nextRankedPage(day.sections[2].ranked.next_cursor),/Discard/);
+    await assert.rejects(day.nextDailyPage(),/Discard/);
+  }
 });
 
 test('award evidence after task capture is rejected even within a millisecond', async t=>{

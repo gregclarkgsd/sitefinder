@@ -208,6 +208,40 @@ test('brief ranks all eligible jobs by explicit priorities without changing the 
   assert.deepEqual(more.new_business_shortlist.examples.map(p=>p.site_id),['2','1']);
   assert.equal(more.new_business_shortlist.next_cursor,null);
   assert.equal(more.new_without_contact.examples[0].site_id,'1');
+  // Give the newest site a different weight from the two overlapping
+  // criteria. Held, queued and previously priced jobs remain excluded.
+  const scored=[{location:'north',points:2},{main_contractor_id:'3',points:7},
+    {main_contract_stage:'tender',trade:'steelwork',points:8}];
+  const scoreArgs=shortlistArguments({id:workspace},'7',scored);
+  assert.deepEqual(scoreArgs.priorities,scored);
+  const scoring=await read({...scoreArgs,limit:2});
+  const first=scoring.new_business_shortlist;
+  assert.equal(first.scoring,'points');
+  assert.equal(first.total,3);
+  assert.deepEqual(first.examples.map(p=>[p.site_id,p.score]),[['3',10],['1',9]]);
+  assert.deepEqual(first.examples[0].ranking_facts,{
+    location:'North',main_contractor_id:'7',main_contract_stage:'tender',trade:'Steelwork',
+  });
+  assert.deepEqual(first.examples[0].contributions,[
+    {rule:1,points:2,matched_on:{location:'North'}},
+    {rule:3,points:8,matched_on:{main_contract_stage:'tender',trade:'Steelwork'}},
+  ]);
+  const final=(await read({...scoreArgs,shortlist_cursor:first.next_cursor})).new_business_shortlist;
+  assert.deepEqual(final.examples.map(p=>[p.site_id,p.score]),[['2',2]]);
+  assert.equal(final.next_cursor,null);
+  const ui=rankOpportunities(rows,scored,'7',null,scoring.london_day);
+  assert.deepEqual(ui.map(({project,score})=>[project.Id,score]),[['site3',10],['site1',9],['site2',2]]);
+  assert.deepEqual(ui.map(r=>r.contributions),[...first.examples,...final.examples].map(r=>r.contributions));
+  assert.equal(scoring.new_without_contact.examples[0].site_id,'1');
+  assert.equal(scoring.daily_review.total,limited.daily_review.total);
+  assert.equal(scoring.quotes_due.total,limited.quotes_due.total);
+  for(const changed of [scored.map(r=>({...r,points:r.points+1})),[...scored].reverse(),priorities])
+    assert.ok((await call({priorities:changed,shortlist_cursor:first.next_cursor})).isError);
+  rows[1].Contact.group='queued';
+  assert.ok((await call({...scoreArgs,shortlist_cursor:first.next_cursor})).isError);
+  rows[1].Contact.group='none';
+  assert.equal(rankOpportunities(rows,[scored[0],priorities[1]],'7',null,scoring.london_day),null);
+  assert.equal(shortlistArguments({id:workspace},'7',[{points:6,email:'private'}]),null);
   for(const options of [{},{priorities:[...priorities].reverse()},{priorities,new_since:'30'},
     {priorities,shortlist_cursor:{...shortlist_cursor,offset:2}}])
     assert.ok((await call({shortlist_cursor,...options})).isError);

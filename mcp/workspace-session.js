@@ -1,6 +1,8 @@
-import {siteDate, workspaceSitePattern} from '../src/projectInbox.js';
+import {isDeepStrictEqual} from 'node:util';
+import {compareStamp, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning} from '../src/morning.js';
-import {validFocus} from '../src/teamFocus.js';
+import {sourceProjectType, validFocus} from '../src/teamFocus.js';
+import {priorityRules} from '../workspace-discovery.js';
 
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
 // can silently ignore expected_revision; check the reply before returning it.
@@ -59,6 +61,56 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
   let taskOrder, worklist;
+  function checkedRules(value) {
+    if (value===undefined) return;
+    const parsed=priorityRules.safeParse(value);
+    if (!parsed.success) stop();
+    return parsed.data;
+  }
+  function checkOrder(previous,row) {
+    if (previous && (row.score>previous.score || (row.score===previous.score &&
+        compareStamp(row.first_seen_at,previous.first_seen_at)>0))) stop();
+  }
+  // Check all criteria, not just the server's claimed matches. Otherwise a
+  // missing contribution could make a perfectly summed score misleading.
+  function checkScoring(page,rules) {
+    const scored=rules?.[0]?.points!==undefined;
+    if (page==null) {
+      if (scored && (page!==null || !rules.some(r=>r.trade || r.main_contract_stage))) stop();
+      return;
+    }
+    if (page.scoring!==(scored?'points':undefined) || !Array.isArray(page.examples)) stop();
+    const fields=new Set((rules ?? []).flatMap(rule=>Object.keys(rule).filter(k=>k!=='points' && rule[k]!==undefined)));
+    let previous;
+    for (const row of page.examples) {
+      if (!row || typeof row!=='object' || Array.isArray(row)) stop();
+      if (!scored) {
+        if (['score','contributions','ranking_facts'].some(k=>Object.hasOwn(row,k))) stop();
+        continue;
+      }
+      const {ranking_facts:facts,rule,matched_on,score,contributions}=row;
+      const seen=row.first_seen_at;
+      if (!facts || typeof facts!=='object' || Array.isArray(facts) ||
+          Object.keys(facts).length!==fields.size ||
+          !(siteDate(seen) ? Date.parse(seen)<=Date.now() : recordedAt(seen,Date.now()))) stop();
+      for (const key of fields) {
+        const value=facts[key];
+        if (!Object.hasOwn(facts,key) ||
+            ((key==='location' || key==='project_type') && value!==(row[key] ?? null))) stop();
+        if (value===null) continue;
+        // An explicitly blank location can never match a non-empty rule,
+        // but another criterion can still qualify that site for research.
+        if (typeof value!=='string' || (key!=='location' && !value.trim()) ||
+            (key.endsWith('_id') && !/^[1-9]\d*$/.test(value)) ||
+            (key==='project_type' && !sourceProjectType(value)) ||
+            (key==='main_contract_stage' && !['live','tender'].includes(value))) stop();
+      }
+      const computed=priorityMatch(facts,rules);
+      if (!isDeepStrictEqual(computed,{rule,matched_on,score,contributions})) stop();
+      checkOrder(previous,row);
+      previous=row;
+    }
+  }
   // Internal reviews remain visible even for assigned or suppressed sites.
   // Matching a site does not establish the same bidder, scope or commitment.
   function dailyRows(rows, list) {
@@ -145,14 +197,15 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const linked = references !== undefined;
       const ids = taskReferences(references);
       const order = JSON.stringify(ids);
-      const {new_since, priorities, limit, shortlist_cursor:cursor, task_context_digest, team_fit} = options;
+      const {new_since, limit, shortlist_cursor:cursor, task_context_digest, team_fit} = options;
+      const priorities=checkedRules(options.priorities);
       // Consume the private cursor before either read. A parallel retry,
       // replay or skipped page invalidates the whole briefing.
       if (stopped) stop();
       let shortlist_cursor;
       if (cursor !== undefined) {
         const next = worklist?.ranked?.next;
-        if (!next || taskOrder !== order || !priorities ||
+        if (!next || taskOrder !== order || !priorities || !isDeepStrictEqual(priorities,worklist.ranked.priorities) ||
             cursor?.offset !== next.offset || cursor.digest !== next.digest ||
             Object.keys(cursor).length !== 2) stop();
         shortlist_cursor = next;
@@ -233,11 +286,18 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (shortlist_cursor && page === null)) stop();
       let ranked = page;
       if (page != null) {
-        const list = worklist.ranked ??= {seen:new Set(),total:page.total};
+        const list = worklist.ranked ??= {seen:new Set(),total:page.total,priorities};
         const offset = list.seen.size;
         if (!Number.isSafeInteger(list.total) || list.total > total ||
             page.total !== list.total || page.offset !== offset ||
             !Array.isArray(page.examples) || page.examples.length !== Math.min(limit ?? 5,list.total-offset)) stop();
+        if (page.scoring==='points' && page.examples.length) {
+          // Keep the boundary privately, including assigned sites that will
+          // be removed from research and rows the caller may later edit.
+          checkOrder(list.last,page.examples[0]);
+          const {score,first_seen_at}=page.examples.at(-1);
+          list.last={score,first_seen_at};
+        }
         ranked = compare(page,list.seen);
         const next = page.next_cursor;
         if (list.seen.size === list.total) {
@@ -335,7 +395,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (args.expected_workspace_id !== undefined && args.expected_workspace_id !== workspaceId) ||
           (args.expected_revision !== undefined && args.expected_revision !== expectedRevision)) stop();
       const request = {...args,...scope};
+      const rules=name==='get_bd_brief' ? checkedRules(request.priorities) : undefined;
+      if (rules) request.priorities=structuredClone(rules);
       const data = await receive(name, request);
+      if (name==='get_bd_brief') checkScoring(data.new_business_shortlist,rules);
       if (name === 'search_projects' && request.daily_review &&
           (typeof data.daily_review_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.daily_review_digest) ||
            (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||
