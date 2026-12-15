@@ -298,6 +298,8 @@ begin
   end loop;
 end $$;
 
+\ir register-integrity.sql
+
 -- Same number of exclusions, but the wrong project. No partial writes.
 update sitefinder_authz.ccs_history_holds set site_number='99' where site_number='42';
 set session authorization sf_alder_import;

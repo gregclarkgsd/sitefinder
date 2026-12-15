@@ -33,3 +33,41 @@ create policy review_latest on public.workspace_register_reviews for insert to a
       order by i.captured_at desc limit 1
     )
   );
+
+-- Called only after the insert policy has checked the caller, team, role
+-- and selected capture. Compare private receipt data without granting
+-- members access to licence rows, batch identifiers or historical digests.
+create function sitefinder_authz.check_register_review() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare
+  batch uuid;
+  expected bytea;
+  minimum integer;
+  actual bytea;
+  active_count bigint;
+begin
+  if new.user_id is distinct from auth.uid() or
+      sitefinder_authz.is_tenant_member(new.tenant_id,'member') is not true
+    then raise exception 'Review unavailable' using errcode='42501'; end if;
+
+  -- The importer takes this same licence row for update. Do not wait
+  -- on a publishing batch or acknowledge a superseded capture.
+  select i.batch_id,i.active_digest,i.accepted into batch,expected,minimum
+    from sitefinder_authz.ccs_licences l join public.workspace_imports i
+      on i.tenant_id=l.tenant_id and i.batch_id=l.last_batch and i.captured_at=l.refreshed_at
+    where l.tenant_id=new.tenant_id and i.captured_at=new.captured_at
+    for share of l nowait;
+  if not found then raise exception 'Review unavailable' using errcode='42501'; end if;
+  select count(*),sha256(convert_to(new.tenant_id::text||':'||batch::text||':active:'||
+      string_agg(project_id,',' order by project_id collate "C"),'UTF8'))
+    into active_count,actual
+    from public.ccs_projects where tenant_id=new.tenant_id and is_active;
+  if active_count<minimum or actual is distinct from expected
+    then raise exception 'Review unavailable' using errcode='42501'; end if;
+  return new;
+exception when lock_not_available then
+  raise exception 'Review unavailable' using errcode='42501';
+end $$;
+revoke all on function sitefinder_authz.check_register_review() from public,anon,authenticated,service_role;
+create trigger verify_register_review after insert on public.workspace_register_reviews
+  for each row execute function sitefinder_authz.check_register_review();

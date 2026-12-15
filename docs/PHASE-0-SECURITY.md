@@ -100,6 +100,34 @@ the user acknowledged a batch, not that every row was opened.
   it does not prove source coverage. Current design is append-only with
   one receipt per acknowledged batch per member, deleted on removal.
 
+## 15 December · Checking a personal review at the database
+
+On the blank offline overlay the importer also saves a private SHA-256
+digest of all active project references with each receipt. The input is
+the workspace UUID, batch UUID, the word `active` and the comma-separated
+stored keys in C order, separated by colons and encoded as UTF-8. This
+covers older active projects omitted from a smaller update. The importer's
+separate catalogue check includes inactive history.
+
+The insert policy checks the user, membership, role and latest capture.
+An after-insert trigger checks the same actor and membership, takes a
+shared lock on the matching licence and verifies the current batch and
+active set. The trigger reads private receipt fields with owner rights
+and a fixed search path. API roles have no direct execution rights or
+access to the digest. An import in progress, a superseded capture or a
+different active set blocks the review. Refresh the register and check
+the source before retrying. The trigger only checks project references.
+The application still checks discovery, changes and contact history.
+
+Run `bash scripts/security/hosted/offline.sh` with PostgreSQL 17 to run
+the [personal review cases](../scripts/security/staging/register-integrity.sql)
+inside the two-login import exercise. These cases cover real fixture
+imports, missing and replaced projects, earlier receipts, a member with
+viewer access elsewhere, administrators and removal of a membership.
+Hosted review writes remain disabled. The isolated schema requires both
+updated overlays. Existing installations need separate compatibility and
+release review.
+
 ## 13 December · 00:28 UTC · register and agent catch-up
 
 Compiled browser and in-memory MCP, synthetic responses only. For each

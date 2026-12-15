@@ -112,6 +112,8 @@ create table public.workspace_imports (
   imported_at timestamptz not null,
   baseline boolean not null,
   accepted integer not null check (accepted>0),
+  -- For the optional review trigger only. No API role reads this field.
+  active_digest bytea not null check(octet_length(active_digest)=32),
   new_projects integer not null check (new_projects between 0 and accepted),
   changed_projects integer not null check (changed_projects between 0 and accepted-new_projects),
   primary key (tenant_id,batch_id),
@@ -144,6 +146,7 @@ declare
   prior_keys text[];
   new_keys text[];
   actual_keys text[];
+  active_keys text[];
   expected_keys text[];
 begin
   select * into licence from sitefinder_authz.ccs_licences
@@ -330,9 +333,11 @@ begin
   -- independently reread storage before advancing either receipt.
   select array_agg(k order by k collate "C") into expected_keys
     from unnest(prior_keys||new_keys) k;
-  select array_agg(project_id order by project_id collate "C") into actual_keys
+  select array_agg(project_id order by project_id collate "C"),
+    array_agg(project_id order by project_id collate "C") filter(where is_active)
+    into actual_keys,active_keys
     from public.ccs_projects where tenant_id=workspace;
-  if actual_keys is distinct from expected_keys
+  if actual_keys is distinct from expected_keys or coalesce(cardinality(active_keys),0)<total
     then raise exception 'Stored project references require reconciliation' using errcode='42501'; end if;
   update sitefinder_authz.ccs_licences set last_batch=batch,refreshed_at=captured_at,
     catalogue_digest=sha256(convert_to(workspace::text||':'||batch::text||':'||
@@ -340,8 +345,9 @@ begin
     where tenant_id=workspace;
   if not found then raise exception 'CCS binding changed'; end if;
   insert into public.workspace_imports(tenant_id,batch_id,captured_at,imported_at,
-      baseline,accepted,new_projects,changed_projects)
-    values(workspace,batch,captured_at,clock_timestamp(),licence.last_batch is null,total,added,changed);
+      baseline,accepted,new_projects,changed_projects,active_digest)
+    values(workspace,batch,captured_at,clock_timestamp(),licence.last_batch is null,total,added,changed,
+      sha256(convert_to(workspace::text||':'||batch::text||':active:'||array_to_string(active_keys,','),'UTF8')));
   return jsonb_build_object('baseline',licence.last_batch is null,'accepted',total,'new',added,
     'changed',changed,'withheld',withheld);
 end $$;
