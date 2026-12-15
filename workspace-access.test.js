@@ -166,8 +166,9 @@ test('company and site lists use consistent buyer titles without promoting gener
     qs: ['Senior QS','SQS','Q.S.', 'Quantity-Surveyor'],
     commercial: ['Head of Commercial','Commercial Manager'],
     project: ['Senior Project Manager','Project-Manager'],
+    estimating: ['Senior Estimator','Estimator – Fit Out','Pre-construction Estimating Manager','Head of Estimating'],
     procurement: ['Buyer','Head of Procurement','Purchasing Officer'],
-    other: ['Land Surveyor','Surveyor','Commercial Assistant', 'Site Manager', '', undefined],
+    other: ['Estimating Assistant','Estimates Administrator','Land Surveyor','Surveyor','Commercial Assistant', 'Site Manager', '', undefined],
   })) for (const title of titles) {
     assert.equal(buyerRole(title), role);
     const project = {SiteClosed:false, SiteDetailsCheckedAt:'2025-09-01', Contact:{group:'none'},

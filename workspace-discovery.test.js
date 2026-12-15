@@ -5,7 +5,7 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
-import { callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
+import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
@@ -59,6 +59,27 @@ test('daily review counts sites before paging, preserves both reasons and never 
   assert.equal(dailyReview(later,'2026-07-02'),null);
   held.Contact.label='History unavailable';
   assert.throws(()=>read(1),/history/i);
+});
+
+test('last week is the previous complete UK Monday to Sunday for briefing and ranking', t=>{
+  const week=today=>inboxRange({period:'last_week'},today);
+  assert.deepEqual(week('2026-01-05'),['2025-12-29','2026-01-04']);
+  assert.deepEqual(week('2026-01-11'),week('2026-01-05'));
+  assert.deepEqual(week('2026-10-26'),['2026-10-19','2026-10-25']);
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-03-29T23:05:00Z')});
+  const projects=['2026-03-22T23:59:59Z','2026-03-23T00:00:00Z','2026-03-29T22:59:59Z',
+    '2026-03-29T23:00:00Z','2026-03-27T12:00:00Z'].map((FirstSeenAt,i)=>({
+      Id:String(40+i),FirstSeenAt,DiscoveredAfterBaseline:i!==4,LaId:'Leeds',
+      Contact:{group:'none',label:'No contact logged'},SiteClosed:false,SiteDetailsCheckedAt:FirstSeenAt,
+    }));
+  const lastImport=Object.freeze({reviewedThrough:'2026-03-28T09:00:00Z'});
+  const read=new_since=>bdBrief({projects,lastImport},{new_since,limit:5,priorities:[{location:'Leeds'}]});
+  const brief=read('last_week');
+  for(const list of [brief.new_projects,brief.new_business_shortlist])
+    assert.deepEqual(list.examples.map(p=>p.site_id),['42','41']);
+  assert.equal(brief.new_projects.search_projects.new_since,'last_week');
+  assert.equal(brief.reviewed_through,lastImport.reviewedThrough);
+  assert.deepEqual(read('7').new_projects.examples.map(p=>p.site_id),['43','42']);
 });
 
 test('shortlists preserve review precision, missing evidence and manual search boundaries',()=>{
@@ -608,6 +629,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       [{main_contractor_id:'1',new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
       [{location:'Camden',exact_match:true,seen_from:'2026-07-02',seen_to:'2026-07-02'},[2]],
       [{new_since:'7'},[2,1,0]],
+      [{new_since:'last_week'},[]],
     ]){
       const names=expected.map(n=>team+n);
       assert.deepEqual((await api(args)).projects.map(p=>p.Name),names);

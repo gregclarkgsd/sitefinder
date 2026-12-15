@@ -162,7 +162,7 @@ is a local follow-up. No browser storage or shared team cutoff.
 
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
-are examples in the preview. In **New yesterday** or **New in last 30 days**,
+are examples in the preview. In **New yesterday**, **New last week** (Monday through Sunday) or **New in last 30 days**,
 compare All new, No contact logged, In queue, Contacted and Needs review.
 An earlier call and a later hold can put a project in both of the last two.
 Do not sum the counts. For another interval, use **New, no contact** and
@@ -197,7 +197,7 @@ example, `GET /api/projects?new_since=review&contact=new_uncontacted`
 returns eligible discoveries after the caller's saved import, newest first.
 Combine with `contractor`, `location`, `exact_match=true`, `seen_from` and
 `seen_to` (inclusive UK calendar dates). For a fixed period replace
-`review` with `yesterday`, `7`, `30` or `90`. Invalid or repeated values
+`review` with `yesterday`, `last_week`, `7`, `30` or `90`. Invalid or repeated values
 return 400. Contact history unavailable or no personal review for a
 requested comparison returns 503, not an empty shortlist. The unfiltered
 register remains readable. Inspect `coverage.missingDiscovery` and

@@ -169,7 +169,10 @@ to contact anyone.
 For step 4 use the signed-in workspace MCP tool `get_bd_brief` with the
 same `expected_workspace_id`. It reads one
 register snapshot. Report the capture time, warnings and discovery period;
-without a personal review the default is seven UK calendar days. An explicit
+without a personal review the default is seven UK calendar days. For the previous complete
+UK calendar week (Monday through Sunday), use `{"new_since":"last_week"}`
+in either `get_bd_brief` or `search_projects`. The rolling `"7"` window
+includes today. Neither changes the personal review. An explicit
 `{"new_since":"review"}` never falls back. In review mode, report
 `updated_since_review` separately: already-known active sites whose source
 changed or returned, latest change first. Continue with its supplied

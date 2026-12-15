@@ -240,7 +240,7 @@ export function createSiteFinderMcpServer(options = {}) {
     inputSchema: {
       ...briefingScope,
       task_context_digest: taskSnapshot,
-      new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
+      new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
       priorities: z.array(z.strictObject({
         main_contractor_id: companyIdFilter,
         client_id: companyIdFilter,
@@ -276,7 +276,7 @@ export function createSiteFinderMcpServer(options = {}) {
       ...(client.workspace ? {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
-        new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
+        new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         exact_match: z.boolean().optional().describe('Match contractor and location exactly as selected in the register instead of partial names'),
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
@@ -291,7 +291,7 @@ export function createSiteFinderMcpServer(options = {}) {
           .describe('Trade programme quarter, e.g. 2027-Q2. Not site finish or permission to call.'),
         site_finish_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()
           .describe('Checked open site completion, e.g. 2027-Q2. Use unknown for missing or unverified finish dates on non-closed sites. Not a trade start, tender outcome or follow-up date.'),
-        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named project manager, QS, commercial or purchasing role to verify, other = other named site contact, missing = no name. Never permission to contact.'),
+        buyer_research: z.enum(buyerFilters).optional().describe('Checked open sites outside contact holds. needs_check = all research except recorded. Recheck = award differs from listing or quote; confirm with winner. Recorded = sourced package buyer. Otherwise possible = named project manager, QS, estimator, commercial or purchasing role to verify, other = other named site contact, missing = no name. Never permission to contact.'),
         quote_review: z.enum(quoteFilters).optional().describe('Open quotes by London team review date: overdue, today, upcoming or undated. Due combines overdue and today. Keep held quotes for internal review only, never outreach.'),
         quote_award: z.enum(quoteAwards).optional().describe('Open quote reviews only. Compare returned quote recipient with main award: same or different names, pending award, still pricing or unknown quote details. Not a package outcome.'),
         related_activity: z.literal(true).optional().describe('Only jobs where another project with the same main contractor ID has logged contact. Not evidence of who was contacted.'),

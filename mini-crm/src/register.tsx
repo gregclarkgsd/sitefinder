@@ -606,6 +606,7 @@ const views = [
   ["Since my review", CalendarCheck, "Projects"],
   ["Updated since my review", CalendarClock, "Projects"],
   ["New yesterday", CalendarPlus, "Companies"],
+  ["New last week", CalendarClock, "Projects"],
   ["New in last 30 days", CalendarClock, "Tasks"],
   ["Finishing in 90 days", CalendarCheck, "People"],
   ["Missing dates", CalendarX, "Opportunities"],
@@ -708,6 +709,10 @@ function Board({
     { period: "yesterday", since: "", until: "" },
     today,
   );
+  const [weekStart, weekEnd] = inboxRange(
+    { period: "last_week", since: "", until: "" },
+    today,
+  );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const cutoff = receipt?.reviewedThrough;
   const updates = view === "Updated since my review";
@@ -717,6 +722,7 @@ function Board({
     updates ||
     view === "Since my review" ||
     view === "New yesterday" ||
+    view === "New last week" ||
     view === "New in last 30 days";
   const prospects =
     view === "New, no contact" ||
@@ -761,6 +767,10 @@ function Board({
       "New yesterday": projects.filter(
         (p) => newDiscovery(p) && day(p.FirstSeenAt) === yesterday,
       ),
+      "New last week": projects.filter((p) => {
+        const date = day(p.FirstSeenAt);
+        return newDiscovery(p) && date && date >= weekStart && date <= weekEnd;
+      }),
       "New in last 30 days": projects.filter((p) => {
         const date = day(p.FirstSeenAt);
         return newDiscovery(p) && date && date >= month && date <= today;
@@ -777,7 +787,7 @@ function Board({
       ),
       "Site checks needed": projects.filter(siteCheckNeeded),
     }),
-    [projects, today, yesterday, month, until, cutoff],
+    [projects, today, yesterday, weekStart, weekEnd, month, until, cutoff],
   );
   const companies = useMemo(
     () => distinct(projects.map((p) => p.MainContractor)),
@@ -1315,7 +1325,7 @@ function Board({
                 <div className="tools filters pb-3 text-xs">
                   <b>First seen</b>
                   {!catchUp &&
-                    (["yesterday", "7", "30", "90"] as const).map((period) => {
+                    (["yesterday", "last_week", "7", "30", "90"] as const).map((period) => {
                       const [start, end] = inboxRange(
                         { period, since: "", until: "" },
                         today,
@@ -1334,7 +1344,9 @@ function Board({
                         >
                           {period === "yesterday"
                             ? "Yesterday"
-                            : "Last " + period + " days"}
+                            : period === "last_week"
+                              ? "Last week (Mon–Sun)"
+                              : "Last " + period + " days"}
                         </Button>
                       );
                     })}

@@ -177,7 +177,7 @@ function previewReader(role: "admin" | "viewer"): Read {
               "Commercial manager",
               "Senior quantity surveyor",
               "Buyer",
-              "Project lead",
+              "Senior estimator",
             ][i],
             source: "https://" + id + ".test/team",
             domain: id + ".test",

@@ -319,6 +319,7 @@ export function buyerRole(title) {
   if (/\b(?:commercial (?:manager|director|lead|head)|head of commercial)\b/i.test(role)) return 'commercial';
   if (/\bproject manager\b/i.test(role)) return 'project';
   if (/\b(?:buyer|(?:procurement|purchasing) (?:manager|director|lead|officer|specialist|head)|head of (?:purchasing|procurement))\b/i.test(role)) return 'procurement';
+  if (/\b(?:estimator|estimating (?:manager|director|lead)|head of estimating)\b/i.test(role)) return 'estimating';
   return 'other';
 }
 
@@ -529,6 +530,11 @@ export function inboxRange({period,since,until}, today) {
   if (period==='custom') return [since,until];
   if (period==='review') return ['',''];
   if (period==='yesterday') return [ago(1),ago(1)];
+  if (period==='last_week') {
+    // today is already a UK calendar date. Use date-only arithmetic across clock changes.
+    const sinceMonday = (new Date(today).getUTCDay()+6)%7;
+    return [ago(sinceMonday+7),ago(sinceMonday+1)];
+  }
   if (period) return [ago(Number(period)-1),today];
   return ['',''];
 }

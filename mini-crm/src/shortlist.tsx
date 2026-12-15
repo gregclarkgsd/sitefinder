@@ -162,6 +162,7 @@ export function Shortlist({
           >
             {cutoff && <option value="review">Since my review</option>}
             <option value="yesterday">Yesterday</option>
+            <option value="last_week">Last week (Mon–Sun)</option>
             {[7, 30, 90].map((n) => (
               <option key={n} value={n}>
                 Last {n} days

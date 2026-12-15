@@ -44,7 +44,7 @@ export const buyerActions = {
   },
   possible: {
     label: "Possible buyer",
-    action: "Ask the project manager or QS who buys this package. A job title alone is not confirmation.",
+    action: "Confirm who buys this package. A job title alone does not establish buying authority.",
     tone: "tone3",
   },
   other: {
