@@ -8,6 +8,7 @@ import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
 import { reviewCallCard, submission } from '../src/callCard.js';
+import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -19,6 +20,7 @@ const config = z.strictObject({
   workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
   order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
+  quote_review:quoteReviewPolicy.optional(),
 });
 const preferences = z.strictObject({
   expected_workspace_id:z.guid().optional(),
@@ -149,6 +151,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   const settings = preferences.safeParse(options);
   check(parsed.success && supplied.success && settings.success);
   const scope = parsed.data, input = supplied.data;
+  check(!scope.quote_review || scope.quote_review.workspace_id===scope.workspace_id);
   const checked = input.state === 'checked';
   const rows = checked ? input.tasks : [];
   if (checked) {
@@ -267,7 +270,12 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
       const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
         person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
-        details=>present({...details,task:{...structuredClone(entry),
+        details=>present({...details,timing:quoteReview({
+          workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
+          callback:entry.agreed_callback,due:entry.due,
+          held:!details.buyer || entry.holds.length>0 || indices.length>1 ||
+            [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
+        }),task:{...structuredClone(entry),
           related_task_indices:indices.filter(i=>i!==index)},listing,
           site_checks:card.checks}),()=>!expired());
       check(!expired());

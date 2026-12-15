@@ -1,12 +1,33 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { reviewCallCard } from "../../src/callCard.js";
+import { quoteReview } from "../../src/quoteReview.js";
 import { displayDate } from "./projects";
 
 type Card = {
   buyer: { name: string; job_title: string; direct_number: string | null; company: string; verified_at: string } | null;
   price: { amount: string; currency: string; submitted_at: string; acknowledged_at: string | null } | null;
 };
+
+function Timing({alder,card}:{alder:boolean;card:Card}) {
+  // Separate examples from the fictional CRM and the contractor's own
+  // tender notes. Neither schedule is a product default.
+  const workspace=alder?"alder":"birch";
+  const callback=alder?{window:"Late January"}:{day:"2027-01-27"};
+  const due=alder?"2026-12-17":null;
+  const policy={workspace_id:workspace,calendar_days:alder?14:7};
+  const timing=quoteReview({workspace,policy,callback,due,held:true,submittedAt:card.price?.submitted_at});
+  return (
+    <div className="border-t pt-2 space-y-1">
+      <strong>Agreed callback · {timing.day ? displayDate(timing.day) : callback.window}</strong>
+      {due && <p>CRM task · {displayDate(due)} · Internal review only</p>}
+      <p>{timing.basis==="confirm_window"
+        ? "Confirm the date with the owner. Keep the existing task and leave the callback window open."
+        : "The buyer asked to wait. Keep the promised date and check the contact hold with the owner."}</p>
+      <p className="muted">Team rule · Review submitted quotes after {policy.calendar_days} calendar days. The callback takes priority.</p>
+    </div>
+  );
+}
 
 // Two independent examples from the fictional tender files. Access to the
 // project or its site telephone number alone grants no access to this panel.
@@ -58,6 +79,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
               <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>
             </>
           ) : <p>No verified submission. Check the reply and the estimator’s return deadline.</p>}
+          <Timing alder={alder} card={card}/>
         </section>
       )}
     </div>

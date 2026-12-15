@@ -546,3 +546,43 @@ test('undated team-fit search binds pages to the original criteria as well as th
   plan.focus={...fit,locations:['Other']};
   assert.ok((await search(next)).isError);
 });
+
+test('the private review honours existing dates, callbacks, windows, holds and separate contractor policies',async t=>{
+  const {agent,requests}=await fixture(t);
+  const policy={workspace_id:alder,calendar_days:7};
+  const preferences={...scope,quote_review:policy};
+  for (const bad of [{...policy,workspace_id:birch},{...policy,calendar_days:0},{...policy,send:true}])
+    await assert.rejects(prepareDay(agent,{...scope,quote_review:bad},checked),/Cannot verify/);
+  assert.deepEqual(requests,[]);
+  const undated={...priced,due:null};
+  for (const [row,basis,expected,others=[]] of [
+    [undated,'internal_review','2026-11-09'],
+    [priced,'existing_task',task.due],
+    [{...priced,callback:{day:'2027-01-27'}},'callback','2027-01-27'],
+    [{...priced,callback:{window:'late January'}},'confirm_window',null],
+    [{...undated,owner_id:null},'held',null],
+    [{...undated,holds:['uncertain_send']},'held',null],
+    [{...undated,crm_award:{subject:'our_package',outcome:'lost',at}},'held',null],
+    [{...undated,crm_award:{subject:'main_contract',outcome:'won',at},
+      call_award:{subject:'main_contract',outcome:'disputed',at}},'held',null],
+    [undated,'held',null,[{...task,site_id:'44',task_id:'another'}]],
+    [undated,'held',null,[{...task,site_id:'44',task_id:'another',holds:['opt_out']}]],
+  ]) {
+    const prepared=await prepareDay(agent,preferences,{...checked,tasks:[row,...others]});
+    let card;
+    const receipt=await prepared.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.deepEqual(card.timing,{basis,day:expected,contact_authorised:false});
+    assert.equal(card.task.due,row.due);
+    assert.deepEqual(card.task.agreed_callback,row.callback);
+    assert.doesNotMatch(JSON.stringify([requests,prepared,receipt]),/calendar_days|"quote_review":\{|internal_review|private-board|17849/);
+  }
+  for(const [config,read,basis] of [[scope,k=>k==='person'?person:quote,'no_policy'],
+    [preferences,k=>k==='person'?person:null,'check_submission'],
+    [preferences,k=>k==='person'?null:quote,'held']]) {
+    const prepared=await prepareDay(agent,config,{...checked,tasks:[undated]});
+    let shown;
+    await prepared.reviewCall(0,read,c=>{shown=c;return true});
+    assert.equal(shown.timing.basis,basis);
+    assert.equal(shown.timing.day,null);
+  }
+});

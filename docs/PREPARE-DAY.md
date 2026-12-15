@@ -172,3 +172,29 @@ identify other tasks for that verified person. The site listing is
 separate and its bidder match is unverified. Look up the company portfolio
 in the morning review, never as evidence of a personal relationship.
 All actions remain internal review. No task, stage or contact history changes.
+
+### Quote review timing in the private call card
+
+The authorised caller can supply an optional contractor preference in the
+second argument to `prepareDay`. Use `quote_review: { workspace_id:
+verifiedWorkspaceId, calendar_days: selectedInterval }` only with an
+explicitly chosen positive whole calendar-day interval for this team.
+Omit the preference when unknown or when the team uses working days.
+Mismatched selections fail before contacting SiteFinder.
+
+Only the private presenter for `reviewCall` receives `timing`. Always
+show `task.agreed_callback`, `task.due` and `task.holds` alongside it.
+
+- A specific callback takes precedence. Keep a window verbatim for
+  confirmation with its owner. Never turn “late January” into a date.
+- An existing task keeps its deadline. If it falls before the callback,
+  use it for internal review only.
+- With no commitment or deadline, the caller may calculate an internal
+  check from the London date of this verified submission. A receipt or
+  later award does not start a new interval. Unresolved contact holds,
+  a related task, missing buyer evidence or a concluded package suppress
+  the calculation.
+
+The result cannot authorise contact, create a reminder or alter an existing
+task. The workspace API and model do not receive the private interval or
+the calculated day. Review the original source again before any action.
