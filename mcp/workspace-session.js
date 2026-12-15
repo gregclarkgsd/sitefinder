@@ -24,7 +24,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (stopped) stop();
     const award=name==='list_contractors' && args.award_site_id!==undefined;
     const portfolio=name==='list_contractors' && args.portfolio_role!==undefined;
-    const briefing=award || portfolio || name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
+    const briefing=award || portfolio || name==='get_project' || name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
     if (briefing && snapshot !== undefined) {
       if (!snapshot || (args.task_context_digest !== undefined && args.task_context_digest !== snapshot)) stop();
       args={...args,task_context_digest:snapshot};
@@ -55,10 +55,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     }
     if (['get_task_project_context','get_project','search_projects'].includes(name) &&
         !isDeepStrictEqual(data.channel_review,channelReview)) stop();
-    if (name==='get_project' && data.conversation_lookup!=null) {
+    if (name==='get_project') {
       const id=workspaceSitePattern.exec(args.site_id)?.[1];
       if (!id || data.site_id!==id) stop();
-      checkLookup(data.conversation_lookup,id);
+      if (data.conversation_lookup!=null) checkLookup(data.conversation_lookup,id);
     }
     if (name==='get_task_project_context') {
       const requested=new Set((Array.isArray(args.site_ids)?args.site_ids:[]).map(site=>workspaceSitePattern.exec(site)?.[1]));

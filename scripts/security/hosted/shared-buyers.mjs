@@ -207,8 +207,12 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
         ["get_task_project_context","get_bd_brief"].includes(tool.name));
     }
     const {identity,read}=await openWorkspaceSession(agent,team,revision);
+    const legacyDetail=version==="previous" || version==="restored";
     async function call(name,args) {
-      const item=await read(name,args);
+      // The old release has no register digest on details. Verify its
+      // standalone read separately and prove a combined read stops below.
+      const lookup=legacyDetail && name==="get_project" ? await openWorkspaceSession(agent,team,revision) : {read};
+      const item=await lookup.read(name,args);
       const text=JSON.stringify(item);
       assert.doesNotMatch(text,t?/Alder/:/Birch/);
       assert.doesNotMatch(text,/joint-buyer-v1|@example\.test|Yard 45/);
@@ -224,6 +228,16 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
     assert.equal(tasks.results[0].quote_status,t?"Returned":null);
     assert.equal(tasks.results[0].quote_award,t?"different":null);
     const project=await call("get_project",{...args,site_id:"42"});
+    if (legacyDetail) {
+      assert.equal(project.task_context_digest,undefined);
+      const mixed=await openWorkspaceSession(agent,team,revision);
+      await mixed.read("search_projects");
+      await assert.rejects(mixed.read("get_project",{site_id:"42"}),/Discard/);
+      console.log("PASS older release refuses combined project read",version,role,names[t]);
+    } else {
+      assert.equal(project.task_context_digest,tasks.task_context_digest);
+      console.log("PASS project detail matches task register",role,names[t]);
+    }
     assert.deepEqual(tasks.call_preparation_by_site["42"],project.call_preparation);
     assert.equal(project.call_preparation.external_history,"not_checked");
     assert.equal(project.call_preparation.checks.some(check=>check.includes("bidder")),t===1);

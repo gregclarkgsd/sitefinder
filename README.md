@@ -234,7 +234,7 @@ to contact anyone.
    `{"expected_workspace_id":"20000000-0000-4000-8000-000000000001","site_ids":["site42","999999","42"]}`
    (fictional; 25 max per call). Never retry using a different workspace ID.
    Repeat the first `task_context_digest` on subsequent calls to
-   `get_task_project_context`, `get_bd_brief` and `search_projects` in
+   `get_task_project_context`, `get_bd_brief`, `get_project` and `search_projects` in
    any order. This includes every page of a contractor portfolio, contact
    holds, quotes and buyer checks. Use the supplied search arguments; retain
    any daily or discovery digest as well. The SDK
@@ -427,6 +427,10 @@ send remains in the history. A stronger block takes precedence, and a
 related site alone is not evidence that the buyer replied on that site.
 
 Use `get_project` to verify each site ID before recommending a next step.
+For a briefing, pass the original `task_context_digest` and check it in the reply.
+A verified workspace lookup reads the register again after loading the detail.
+If you start with that lookup, keep its digest for subsequent calls. Older
+versions that omit it can only provide a separate standalone lookup.
 Include `expected_workspace_id` on all follow-ups: `get_project`,
 `search_projects`, `list_contractors`, `list_locations` and
 `sitefinder_status` (optional only for standalone lookups). Stop if any

@@ -5,6 +5,7 @@ import express from 'express';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
+import { openWorkspaceSession } from './mcp/workspace-session.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
 import { settingsVersion } from './workspace-views.js';
 import { morningChecks, registerCatchUp } from './src/morning.js';
@@ -449,6 +450,72 @@ test('page a large shortlist without losing jobs or mixing contractors on a matc
     current=current.next_cursor && page(current.next_cursor);
   }
   assert.deepEqual(ids,projects.map((_,i)=>i+1).sort((a,b)=>a%2-b%2 || a-b));
+});
+
+test('agent detail and morning list cannot mix imports, reviews or contact holds',async t=>{
+  for(const n of [1,2]){
+    const workspace='20000000-0000-4000-8000-00000000000'+n;
+    const revision=String(n).repeat(40);
+    const scope={expected_workspace_id:workspace,expected_revision:revision};
+    const stamp='2026-01-01T00:00:00Z';
+    const job={Id:'site42',Name:'Private yard '+n,MainContractorId:n,SiteClosed:false,
+      FirstSeenAt:stamp,LastChangedAt:stamp,DiscoveredAfterBaseline:true,SiteDetailsCheckedAt:stamp,
+      SiteContact:{name:'Private manager',role:'Surveyor'},Contact:{group:'none',label:'No contact logged'}};
+    const receipt={capturedAt:stamp,importedAt:stamp,reviewedThrough:null};
+    const feed={workspace,projects:[job,{...job,Id:'site43'}],lastImport:receipt};
+    let override={},reads=0;
+    const client={workspace:true,workspaceId:workspace,revision,
+      identity:()=>({workspace_id:workspace,role:'viewer'}),
+      listProjects:()=>structuredClone(feed),
+      getProject:()=>{
+        reads++;
+        return {...job,SiteDetailsAvailable:true,SiteManagerFirstName:'Private',SiteManagerLastName:'manager',
+          SiteManagerJobTitle:'Surveyor',SiteManagerPhone:'01234',...override};
+      }};
+    const server=createSiteFinderMcpServer({client});
+    const agent=new Client({name:'register-detail',version:'1'});
+    const [left,right]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await agent.close();await server.close()});
+    await server.connect(right);
+    await agent.connect(left);
+    const open=()=>openWorkspaceSession(agent,workspace,revision);
+    const session=await open();
+    const morning=await session.read('get_bd_brief');
+    feed.lastImport={...receipt,capturedAt:'2026-01-02T00:00:00Z',importedAt:'2026-01-02T00:00:00Z'};
+    await assert.rejects(session.read('get_project',{site_id:'42'}),/Discard/);
+    await assert.rejects(session.read('search_projects'),/Discard/);
+    feed.lastImport=receipt;
+    const first=await open();
+    const detail=await first.read('get_project',{site_id:'site42'});
+    assert.equal(detail.task_context_digest,morning.task_context_digest);
+    assert.equal(detail.telephone,'01234');
+    assert.equal((await first.read('search_projects')).task_context_digest,detail.task_context_digest);
+    feed.lastImport={...receipt,reviewedThrough:stamp};
+    await assert.rejects(first.read('get_bd_brief'),/Discard/);
+    feed.lastImport=receipt;
+    const args={...scope,site_id:'42',task_context_digest:morning.task_context_digest};
+    async function refused(input){
+      const reply=await agent.callTool({name:'get_project',arguments:input});
+      assert.equal(reply.isError,true);
+      assert.doesNotMatch(reply.content[0].text,/Private|01234/);
+    }
+    const before=reads;
+    await refused({...args,expected_workspace_id:undefined});
+    await refused({...args,expected_revision:undefined});
+    assert.equal(reads,before);
+    feed.projects[1].Contact={group:'review',label:'Do not contact'};
+    await refused(args);
+    feed.projects[1].Contact=job.Contact;
+    for (override of [{Contact:{group:'review',label:'Do not contact'}},{MainContractorId:n+10},
+        {SiteManagerLastName:'New'}, {SiteClosed:true},{SiteDetailsCheckedAt:null},{ProjectType:'Education'},
+        {PublicationDate:'2025-02-01'},{Package:{stage:'Tender'}},{LastChangedAt:'2026-01-03T00:00:00Z'}])
+      await refused(args);
+    override={};
+    feed.projects.push({...job,Id:'42'});
+    await refused(args);
+    feed.projects=feed.projects.slice(1,2);
+    await refused(args);
+  }
 });
 
 test('opening a job requires fresh client, site, programme and activity evidence before drafting',()=>{

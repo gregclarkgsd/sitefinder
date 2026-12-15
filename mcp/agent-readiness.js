@@ -38,6 +38,7 @@ export async function checkWorkspaceAgent(client,selection) {
       } else {
         check(schema.properties?.expected_workspace_id?.type==='string' &&
           schema.properties?.expected_revision?.type==='string');
+        if (name==='get_project') check(schema.properties.task_context_digest?.type==='string');
         if (name==='get_task_project_context' || name==='get_bd_brief')
           check(Array.isArray(schema.required) && schema.required.includes('expected_workspace_id') &&
             schema.properties.task_context_digest?.type==='string');

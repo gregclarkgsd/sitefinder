@@ -57,8 +57,9 @@ globalThis.fetch=async(input,init)=>{
       baseline:false,accepted:2,new_projects:2,changed_projects:0}]);
     case '/rest/v1/tenants':return rows([{id:team,name}]);
     case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
-    case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:missingDiscovery && id==='43' ? null : now,
-      discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
+    case '/rest/v1/ccs_projects':return rows(['42','43'].filter(id=>!searchParams.get('project_id')?.startsWith('in.') ||
+      searchParams.get('project_id').split(/[(),]/).includes('site'+id)).map(id=>({project_id:'site'+id,first_seen_at:missingDiscovery && id==='43' ? null : now,
+      discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,detail_data:{SiteClosed:false},
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7,
         Client:name+' Client '+id,ClientId:Number(id)},package:null})));
     case '/rest/v1/lead_tracking':return rows(dueQuotes ? ['42','43'].map((id,i)=>({
@@ -105,6 +106,18 @@ try {
       console.log('PASS workspace agent selection, role, release and mode');
       const session=await openWorkspaceSession(client,team,revision);
       const morning=await session.read('get_bd_brief');
+      const detail=await session.read('get_project',{site_id:'site42'});
+      assert.equal(detail.task_context_digest,morning.task_context_digest);
+      assert.equal(detail.project_name,session.identity.workspace_name+' Works');
+      for (const step of [1,2]) {
+        const changed=await openWorkspaceSession(client,team,revision);
+        await changed.read('get_bd_brief');
+        holdOnRead=step;
+        await assert.rejects(changed.read('get_project',{site_id:'42'}),/Discard/);
+        assert.equal(holdOnRead,0);
+        await assert.rejects(changed.read('search_projects'),/Discard/);
+      }
+      console.log('PASS contact hold during detail or register confirmation stops briefing:',session.identity.workspace_name);
       const directory=await session.read('list_contractors',{portfolio_role:'client',limit:1});
       assert.equal(directory.total_matches,2);
       const companyPage=await session.read('list_contractors',{portfolio_role:'client',portfolio_cursor:directory.next_cursor});

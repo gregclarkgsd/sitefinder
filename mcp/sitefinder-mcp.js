@@ -1,10 +1,10 @@
 import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
-import { importChecks, validImportTimes } from '../src/projectInbox.js';
+import { importChecks, projectChanges, validImportTimes } from '../src/projectInbox.js';
 import { identityFacts, portfolioMembers, portfolioPage } from './company-portfolios.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
-import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
+import { canonical, channelReview, configuredTitle, correspondencePractice, focusFor, validFocus } from '../src/teamFocus.js';
 import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
@@ -34,6 +34,23 @@ const errorResult = error => ({
 const clean = value => String(value || '').trim();
 const lower = value => clean(value).toLowerCase();
 const siteNumber = value => clean(value).replace(/^site/i, '');
+
+// A detail can be older than the follow-up register read, even if the
+// register still matches the caller's digest. Check both projections.
+function matchesListing(feed,detail,manager) {
+  const matches=feed.projects.filter(p=>conversationReference(p.Id)===conversationReference(detail.Id));
+  const listed=matches[0];
+  if (matches.length!==1 || listed.Id!==detail.Id ||
+      Object.values(projectChanges(listed,detail)).some(Boolean)) return false;
+  const focus=feed.shortlistProfile?.focus;
+  return ['ProjectType','PublicationDate','Latitude','Longitude','SiteClosed',
+    'SiteDetailsCheckedAt','PreviousSiteCheckAt'].every(key=>(listed[key] ?? null)===(detail[key] ?? null)) &&
+    (listed.SiteContact?.name ?? '')===manager &&
+    (!manager || listed.SiteContact.role===(detail.SiteManagerJobTitle || 'Site contact')) &&
+    JSON.stringify(canonical(detail.contactChannels))===JSON.stringify(canonical(focus?.channels)) &&
+    JSON.stringify(canonical(detail.correspondencePractice ?? correspondencePractice()))===
+      JSON.stringify(canonical(correspondencePractice(focus)));
+}
 export const inDateRange = (value, from, to) => {
   if (!from && !to) return true;
   if (!value) return false;
@@ -293,7 +310,7 @@ export function createSiteFinderMcpServer(options = {}) {
   });
 
   const taskSnapshot = z.string().regex(/^[a-f0-9]{64}$/).optional()
-    .describe('Repeat the first task_context_digest across all task batches, get_bd_brief and search_projects in this briefing. Discard the briefing if missing or changed.');
+    .describe('Repeat the first task_context_digest across all task batches, get_bd_brief, search_projects and get_project in this briefing. Discard the briefing if missing or changed.');
   if (client.workspace) server.registerTool('get_task_project_context', {
     title: 'Check projects for existing CRM tasks',
     description: 'For existing CRM tasks, use linked projects’ exact ccs_site_id strings in task order, not CRM record IDs, task text, people or guesses. Returns SiteFinder context, other jobs by main contractor ID (not buyer identity), and manual correspondence references, not verified threads. Keep task ownership, order, deadlines and completion in the CRM. Never authorises contact.',
@@ -529,10 +546,11 @@ export function createSiteFinderMcpServer(options = {}) {
 
   server.registerTool('get_project', {
     title: 'Get verified CCS project',
-    description: 'Retrieve published site details, contact name, phone, address and dates for one project. Workspace results omit email addresses.',
+    description: 'Retrieve published site details, contact name, phone, address and dates for one project. Workspace results omit email addresses. For a briefing include the verified workspace, revision when present and original task_context_digest. Keep standalone reads separate.',
     inputSchema: {
       site_id: (client.workspace ? z.string().regex(workspaceSitePattern) : z.string().trim().regex(/^(?:site)?\d+$/i))
         .describe('CCS site ID, with or without the "site" prefix'),
+      ...(client.workspace && {task_context_digest:taskSnapshot}),
       ...optionalWorkspace,
     },
     annotations: {
@@ -541,18 +559,28 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ site_id, expected_workspace_id, expected_revision }) => {
+  }, async ({ site_id, expected_workspace_id, expected_revision, task_context_digest }) => {
     try {
+      if (task_context_digest && !expected_workspace_id) throw Error('Project briefing requires a verified workspace.');
       if (expected_workspace_id) checkWorkspace(expected_workspace_id);
-      checkRevision(expected_revision);
+      checkRevision(expected_revision,Boolean(expected_workspace_id));
       const detail = await client.getProject(site_id);
-      checkRevision(expected_revision);
+      checkRevision(expected_revision,Boolean(expected_workspace_id));
       if (client.workspace && (!conversationReference(detail.Id) ||
           conversationReference(detail.Id) !== conversationReference(site_id)))
         throw Error('Project reference mismatch. Refresh before continuing.');
       const manager = clean([detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' '));
+      let digest;
+      if (expected_workspace_id) {
+        const feed=await readRegister(expected_workspace_id,expected_revision,true);
+        checkedViews(feed.shortlistProfile,feed.workspace);
+        digest=checkTaskSnapshot(discoverySnapshot(feed,londonDay(Date.now())),task_context_digest);
+        if (!matchesListing(feed,detail,manager))
+          throw Error('Project changed. Discard the briefing and refresh before continuing.');
+      }
       return result({
         site_id: siteNumber(site_id),
+        ...(digest && {task_context_digest:digest}),
         project_name: clean(detail.Name || detail.SiteName),
         address: clean(detail.Address),
         local_authority: clean(detail.LocalAuthority || detail.LaId),

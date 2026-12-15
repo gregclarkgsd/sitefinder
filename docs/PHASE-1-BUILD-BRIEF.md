@@ -174,7 +174,10 @@ bidder and scope for each task. No thread, sender or contact is inferred.
 **One morning briefing (local follow-up):** Linked tasks, new business
 and the full worklists opened from either now share a register snapshot.
 Carry the first `task_context_digest` across `get_task_project_context`,
-`get_bd_brief` and `search_projects`, including subsequent batches.
+`get_bd_brief`, `get_project` and `search_projects`, including subsequent batches.
+For a workspace detail, verify the site against the full register after
+loading it. Stop if the project, contact checks or register have changed.
+Keep standalone details from older versions separate from the briefing.
 The same check applies if a search came first. Keep the daily or discovery
 digest where supplied; these check list-specific continuity separately.
 If a new contact block appears between reads, start again. A fresh brief

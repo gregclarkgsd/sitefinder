@@ -225,6 +225,7 @@ for (const [team,workspace_id] of Object.entries(teams)) {
           c=>c.tools.pop(), c=>c.tools.push(c.tools[1]), c=>{c.nextCursor='next'},
           c=>{c.tools[1].annotations.readOnlyHint=false}, c=>{c.tools[2].annotations.destructiveHint=true},
           c=>{c.tools.find(t=>t.name==='get_bd_brief').inputSchema.required=[]},
+          c=>{delete c.tools.find(t=>t.name==='get_project').inputSchema.properties.task_context_digest},
           c=>{c.tools.push({name:'write'})},
         ]) {
           const altered=structuredClone(catalog);
