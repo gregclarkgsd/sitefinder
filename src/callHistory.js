@@ -1,6 +1,25 @@
 // Caller-only projections of already permission-checked records. Never
 // treat an imported activity or a missed attempt as a conversation.
 import { compareStamp } from './projectInbox.js';
+import { teamCallDay } from './attemptReview.js';
+
+// Input is deduplicated native history for this task and verified person.
+// Only inspect activity since the start of the agreed local calendar day.
+export function callbackActivity(calls,day,zone) {
+  if (!Array.isArray(calls)) return 'unavailable';
+  const evidence=new Set();
+  for (const {at,outcome,direction} of calls) {
+    const date=teamCallDay(at,zone);
+    if (!date) { evidence.add('verify'); continue; }
+    if (date<day) continue;
+    if (['objection','opt_out','leaver'].includes(outcome)) return 'restricted';
+    if (['spoke','price_acknowledged'].includes(outcome)) evidence.add('conversation');
+    else if (outcome==='callback_agreed') evidence.add('agreement');
+    else if (direction==='outgoing' && ['no_answer','voicemail'].includes(outcome)) evidence.add('attempt');
+    else evidence.add('verify');
+  }
+  return evidence.size>1?'verify':evidence.values().next().value ?? 'none_recorded';
+}
 
 export function callSummary(state, history) {
   const calls=state==='checked' && Array.isArray(history?.calls) ? history.calls : null;

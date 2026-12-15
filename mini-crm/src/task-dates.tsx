@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { readTaskDates, taskDateReview, taskProjectRows } from "../../src/taskDates.js";
+import { callbackFollowUp } from "../../src/commitmentReview.js";
 import { assignmentLabels, assignmentStatus, matchesContact } from "../../src/projectInbox.js";
 import { displayDate, title, type Project } from "./projects";
 import { useTeamCalendar } from "./use-team-calendar";
@@ -9,6 +10,46 @@ const deadlines:Record<string,string>={overdue:"Overdue",today:"Due today",later
 const promises:Record<string,string>={today:"Today",past:"Check outcome",future:"Wait until",window:"Confirm window"};
 
 type Props={zone?:string; projects:Project[]; openProject:(project:Project)=>void};
+
+function CallbackReview({row,day}:{row:number;day:string}) {
+  const [open,toggle]=useState(false);
+  const [owner,assign]=useState("unknown");
+  const [activity,record]=useState("unavailable");
+  const review=callbackFollowUp(owner,activity);
+  return <div className="col-start-2 col-span-2 mt-1 min-w-0">
+    <button type="button" aria-expanded={open} className="blue font-semibold py-2"
+      onClick={()=>{toggle(!open);assign("unknown");record("unavailable")}}>
+      {open?"Close callback check":"Check callback"} · Row {row}
+    </button>
+    {open && <section aria-label={"Callback check for row "+row} className="grid gap-2 bg-muted p-3 rounded-md">
+      <p>Check the original task and buyer. The project assignee may be different.</p>
+      <label className="grid gap-1 min-w-0">Conversation owner
+        <select className="field min-w-0 w-full" autoComplete="off" value={owner}
+          onChange={e=>{assign(e.target.value);record("unavailable")}}>
+          <option value="unknown">Owner unconfirmed</option>
+          <option value="colleague">A colleague</option>
+          <option value="pending">Handover pending</option>
+          <option value="mine">I own this conversation</option>
+        </select>
+      </label>
+      <label className="grid gap-1 min-w-0">Calls since {displayDate(day)} inclusive
+        <select className="field min-w-0 w-full" autoComplete="off" value={activity}
+          onChange={e=>record(e.target.value)}>
+          <option value="unavailable">Current calls unchecked</option>
+          <option value="none_recorded">Checked, no linked call</option>
+          <option value="attempt">No answer or voicemail</option>
+          <option value="conversation">Spoke to the buyer</option>
+          <option value="agreement">Agreed a callback</option>
+          <option value="restricted">Contact restricted</option>
+          <option value="verify">Mixed or unclear records</option>
+        </select>
+      </label>
+      <p className="muted">Use current calls on this task. Exclude imported history. Count missed attempts only for outgoing calls.</p>
+      <p role="status" className={activity==="restricted"?"bad font-semibold":"amber"}>{review.advice}</p>
+      <p>Keep all contact restrictions in place. Closing clears these answers.</p>
+    </section>}
+  </div>;
+}
 
 function DateList({zone,projects,openProject}:Props) {
   const calendar=useTeamCalendar(zone);
@@ -100,6 +141,8 @@ function DateList({zone,projects,openProject}:Props) {
                 </button>
               </>}
             </div>}
+            {promised && (callback==="today" || callback==="past") &&
+              <CallbackReview key={calendar.day+filter} row={row} day={promised}/>}
             {selected?.row===row && comparison && <section aria-label={"Other tasks for "+reference}
               className="col-span-3 bg-muted rounded-md px-2 pb-1">
               <h4 className="font-semibold py-2">Other rows for {reference} · All dates</h4>

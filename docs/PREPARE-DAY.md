@@ -44,6 +44,17 @@ even when another row is filtered out. Use **Compare rows** to see the
 other deadlines and callbacks for that reference across all dates. The
 warning shows the first other callback in list order. Check each promise
 with the owner. The tasks may involve different buyers.
+
+For a callback due today or already past, choose **Check callback** on
+the relevant row. Confirm who owns this conversation, even if the project
+is assigned to you. Check current phone calls linked to this buyer and
+task from the start of the promised day in the team calendar. A missed
+incoming call belongs under mixed or unclear records. An agreement could
+be the original promise. Verify what was actually discussed before
+planning a retry. The browser uses only your answers. Changing the owner
+clears the activity. Closing the check, changing the filter or crossing
+team midnight clears both answers.
+
 A missing or disputed match leaves the row and its dates visible. Missing
 history or conflicting site numbers disable project links across the list.
 The same project checks apply to agent task context, which requires a
@@ -103,6 +114,30 @@ Respect all card restrictions, including those about the same buyer
 on another job. Discard the review at `valid_until`. For a nonempty
 list this is no later than midnight in the team's time zone, with
 London as the fallback when the workspace has no setting.
+
+For an undisputed callback due today or earlier, read `follow_up` on its
+date row or under the private card's `callback_check`. It summarises the
+conversation owner and the checked phone records linked to this task
+since the start of the promised day. A pending transfer displays
+`pending`. The card retains both owners and the handover status.
+
+| Activity | What to verify |
+| --- | --- |
+| `unavailable` | Verify the buyer and access to current calls. |
+| `none_recorded` | No linked native call in that period. Check other sources. |
+| `attempt` | Outgoing voicemail or no answer. Check before retrying. |
+| `conversation` | Confirm whether the discussion covered this promise. |
+| `agreement` | Check the latest promised date. |
+| `restricted` | Keep the contact hold and check the original restriction. |
+| `verify` | Reconcile mixed results, unclear direction or an unknown outcome. |
+
+Any linked current call in this period adds `review_existing_call` to
+the buyer's checks. Imported activity and another task's calls stay
+separate. Keep the original deadline and callback. Neither the manual
+check nor a recorded conversation establishes completion or permission
+to contact. Check the full card for all restrictions and ownership
+conflicts. The private summary uses supplied records and reads no live
+account. A pasted list alone contains no call evidence.
 
 On the full workspace schema, `project_task_check` warns that a SiteFinder
 project task is open (`open`) or that its completion needs checking (`verify`).

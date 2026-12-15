@@ -38,6 +38,7 @@ const checks={
   confirm_callback_window:'Keep the promised window and confirm the precise date internally.',
   wait_for_callback:'Keep the agreed callback date ahead of any default review interval.',
   check_callback_outcome:'Check whether the agreed callback happened, its outcome and the current owner before planning another task.',
+  review_existing_call:'A phone record falls on or after the promised day. Confirm what happened with the conversation owner before another approach.',
   resolve_conversation_owner:'Confirm the current owner and accepted handover in the source.',
   await_handover:'Check acceptance with the proposed new owner before following up.',
   conversation_with_colleague:'Ask the conversation owner to confirm who will follow up.',

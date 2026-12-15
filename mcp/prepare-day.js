@@ -11,8 +11,8 @@ import { callFields, reviewCallCard, submission } from '../src/callCard.js';
 import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders, tenderDates } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
-import { buyerProjects, callSummary } from '../src/callHistory.js';
-import { commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
+import { buyerProjects, callSummary, callbackActivity } from '../src/callHistory.js';
+import { callbackFollowUp, commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
 import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
 import { readTaskDates, taskDateReview, taskOverlaps } from '../src/taskDates.js';
 import { dealEvidence } from '../src/dealEvidence.js';
@@ -492,6 +492,16 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       }
       if (entry.callback_check?.state==='conflict' && entry.project_action_checks)
         for (const action of entry.project_action_checks) action.position=null;
+      if (['today','past'].includes(entry.callback_check?.state)) {
+        const row=rows[entry.task_index];
+        const calls=row.person_id && input.call_records && row.current_calls==='checked'
+          ? history.get(row.task_id)?.calls ?? [] : null;
+        const activity=callbackActivity(calls,row.callback.day,calendar.time_zone);
+        if (!['unavailable','none_recorded'].includes(activity)) entry.reasons.push('review_existing_call');
+        const owner=entry.ownership;
+        entry.callback_check.follow_up=callbackFollowUp(
+          owner.handover==='pending'?'pending':owner.conversation,activity);
+      }
     }
     group.to_check=taskChecks(group.tasks,followUps);
     group.holds=[...new Set(group.to_check.map(item=>item.reason))];
@@ -587,9 +597,10 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   // Grouping by buyer can interleave the original task positions. Keep
   // one separate date index in source order, including unmatched tasks.
   const date_review=refs ? rows.map(({due,callback},task_index)=>{
-    const reasons=privateTasks.get(task_index).entry.reasons;
+    const {reasons,callback_check}=privateTasks.get(task_index).entry;
     const disputed=reasons.includes('check_callback') || reasons.includes('reconcile_callbacks');
-    return {task_index,...taskDateReview(calendar.day,due,callback,disputed)};
+    return {task_index,...taskDateReview(calendar.day,due,callback,disputed),
+      ...(callback_check?.follow_up && {follow_up:{...callback_check.follow_up}})};
   }) : null;
   const personalTasks={source:state,cards:refs ? cards : null,date_review,
     ...(calendar && {callback_calendar:{...calendar},valid_until:validUntil})};

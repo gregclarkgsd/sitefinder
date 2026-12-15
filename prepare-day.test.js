@@ -1178,7 +1178,10 @@ test('task date review preserves original positions across buyer groups without 
     {task_index:0,deadline:'overdue',callback:'future'},
     {task_index:1,deadline:'undated',callback:'window'},
     {task_index:2,deadline:'today',callback:null},
-    {task_index:3,deadline:'later',callback:'today'},
+    {task_index:3,deadline:'later',callback:'today',follow_up:{
+      conversation:'unknown',activity:'unavailable',contact_authorised:false,
+      advice:'Check current calls in the original account. Confirm who owns the conversation and any handover.',
+    }},
     {task_index:4,deadline:'later',callback:null},
   ]);
   assert.equal(day.source_coverage.crm.practice,'not_configured');
@@ -2410,6 +2413,9 @@ test('callback day and agreement evidence follow the selected team even when the
     assert.equal(result.morning.review.london_day,'2026-11-11');
     assert.equal(entry.callback_check.state,state);
     assert.equal(tasks.callback_calendar.day,day);
+    const review=tasks.date_review[0].follow_up;
+    if (state==='conflict') assert.equal(review,undefined);
+    else assert.equal(review.activity,'agreement');
     assert.equal(tasks.callback_calendar.time_zone,zone);
     assert.equal(tasks.valid_until,zone==='Pacific/Marquesas'?'2026-11-11T09:30:00.000Z':checked.valid_until);
     assert.deepEqual(entry.reasons.filter(r=>r.includes('callback')),reason?[reason]:[]);
@@ -2455,6 +2461,64 @@ test('team midnight during an agent read discards the unfinished callback review
   }};
   await assert.rejects(prepareDay(delayed,scope,{...checked,tasks:[{...priced,callback:{day:task.due}}]}),/Discard/);
   assert.deepEqual(requests.map(r=>r.name),['get_workspace_context','get_task_project_context']);
+});
+
+test('callback review keeps a current call separate from an imported event, another job and the conversation owner',async t=>{
+  const {agent,requests}=await fixture(t);
+  const callback={day:task.due};
+  const row={...task,callback,conversation_owner:ownerEvidence(task,{owner_id:'private-colleague'})};
+  const other={...task,task_id:'other',site_id:'44',callback};
+  const earlier={...phone,at:'2026-11-10T23:59:00Z',outcome:'spoke'};
+  const missed={...phone,direction:'outgoing',outcome:'voicemail'};
+  const linked={...phone,task_id:'other',event_id:'second',record_id:'second-record',outcome:'spoke'};
+  for(const [records,activity] of [
+    [undefined,'unavailable'],[[],'none_recorded'],[[earlier],'none_recorded'],
+    [[{...archive,at,outcome:'spoke'}],'none_recorded'],
+    [[missed,missed],'attempt'],[[{...missed,direction:'incoming'}],'verify'],
+    [[phone],'agreement'],[[{...phone,outcome:'spoke'}],'conversation'],
+    [[{...phone,outcome:'objection'}],'restricted'],
+    [[missed,{...phone,event_id:'tie',record_id:'tie',outcome:'spoke'}],'verify'],
+  ]) {
+    const input={...checked,tasks:[row,other],...(records && {call_records:[...records,linked]})};
+    const result=await prepareDay(agent,scope,input);
+    const section=result.sections[1],entry=section.cards[0].tasks[0];
+    const check=section.date_review[0].follow_up;
+    assert.equal(check.activity,activity);
+    assert.equal(check.conversation,'colleague');
+    assert.equal(check.contact_authorised,false);
+    assert.match(check.advice,/colleague/i);
+    assert.deepEqual(check,entry.callback_check.follow_up);
+    assert.equal(section.date_review[1].follow_up.activity,records?'conversation':'unavailable');
+    assert.equal(entry.reasons.includes('review_existing_call'),!['unavailable','none_recorded'].includes(activity));
+    assert.deepEqual(entry.agreed_callback,callback);
+    assert.doesNotMatch(JSON.stringify(section.date_review),/private-|2026-11-|second-record|other-job/);
+  }
+  assert.doesNotMatch(JSON.stringify(requests),/private-|review_existing_call|voicemail|conversation_owner/);
+});
+
+test('callback activity uses team midnight and respects missing access and pending ownership',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  const handover={from_id:binding.operator_id,to_id:'private-new',requested_at:at,
+    base_version:'private-version',accepted:null};
+  const row={...task,callback:{day:task.due},conversation_owner:ownerEvidence(task,{handover})};
+  const call={...phone,at:'2026-11-10T19:00:00Z',outcome:'spoke'};
+  for (const [zone,activity] of [['Asia/Tokyo','conversation'],['Europe/London','none_recorded']]) {
+    plan.focus={...fit,crm:'external',time_zone:zone};
+    const day=await prepareDay(agent,scope,{...checked,tasks:[row],call_records:[call]});
+    const section=day.sections[1];
+    const check=section.date_review[0].follow_up;
+    assert.equal(check.activity,activity);
+    assert.equal(check.conversation,'pending');
+    assert.match(check.advice,/handover to be accepted/);
+    assert.ok(section.cards[0].holds.includes('await_handover'));
+    assert.equal(section.cards[0].holds.includes('review_existing_call'),activity==='conversation');
+    check.activity='modified';
+    assert.equal(section.cards[0].tasks[0].callback_check.follow_up.activity,activity);
+  }
+  for(const change of [{current_calls:'denied'},{person_id:null,conversation_owner:undefined}]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[{...row,...change}],call_records:[]});
+    assert.equal(day.sections[1].date_review[0].follow_up.activity,'unavailable');
+  }
 });
 
 test('callback comparison preserves task dates and never attributes an unrelated site quote to a bidder',async t=>{

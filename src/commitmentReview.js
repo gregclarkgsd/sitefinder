@@ -1,6 +1,26 @@
 import { recordedAt, siteDate } from './projectInbox.js';
 import { teamCallDay } from './attemptReview.js';
 
+// A call on the promised day might be the agreement itself. The task
+// source remains responsible for completion, exact time and ownership.
+export function callbackFollowUp(conversation,activity) {
+  const action=conversation==='colleague' ? 'Check with the colleague who owns this conversation.'
+    : conversation==='pending' ? 'Wait for the handover to be accepted and confirm the owner.'
+    : conversation==='mine' ? 'Confirm the agreed time and any replies before acting.'
+    : 'Confirm who owns the conversation and any handover.';
+  const detail={
+    unavailable:'Check current calls in the original account.',
+    none_recorded:'No linked call found for this period. Check other records before following up.',
+    attempt:'An unanswered call or voicemail is recorded. Check the outcome before retrying.',
+    conversation:'A conversation is recorded. Confirm whether it covered this promise.',
+    agreement:'A callback was agreed. Verify the latest promise before planning another call.',
+    restricted:'Keep contact on hold. Check the restriction in the original record.',
+    verify:'Check the call order, direction and outcome before planning another call.',
+  };
+  const code=Object.hasOwn(detail,activity)?activity:'verify';
+  return {conversation,activity:code,advice:detail[code]+' '+action,contact_authorised:false};
+}
+
 // An explicit date has no time of day to convert. Preserve the calendar
 // label and only translate a timestamp carrying an offset.
 export function callbackReviewDay(value,zone) {
