@@ -16,7 +16,7 @@ function formatBrief(name,role,day) {
     '',review.captured_at
       ? 'Source captured '+review.captured_at+(londonDay(review.captured_at)===review.london_day?'':' · No capture today')
       : 'Source capture unconfirmed',
-    '', 'New projects · '+review.new_projects.total+
+    '', 'New projects · '+(review.new_projects?.total ?? 'Unknown')+
       (review.new_since==='review' ? ' · Changed since last review · ' : ' · Updated in the same period · ')+
       ((review.updated_since_review ?? review.updated_in_period)?.total ?? 'Unknown')+' · Contact checks · '+review.review.total,
     ...(review.do_not_contact.total ? ['','**Do not contact** · '+
@@ -48,6 +48,8 @@ function formatBrief(name,role,day) {
       lines.push('','## Tenders · '+section.due.total+' due · '+section.undated.total+' undated','',
         ...(section.award_checks?.total ? ['Check the winning contractor and package buyer before chasing a different bidder. The package outcome remains unknown.',''] : []));
       show([...section.due.examples,...section.undated.examples]);
+    } else if (section.discovery_unavailable) {
+      lines.push('','## New work unavailable','', 'Check import history for '+section.import_checks.total+' projects.');
     } else {
       lines.push('','## New work · '+section.new_work.register_total+' to research','',
         review.new_since==='review'?'Since the saved review.':'Last '+review.new_since+' UK calendar days.',

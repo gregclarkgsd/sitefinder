@@ -46,6 +46,9 @@ export async function walk(agent,team,switchBack){
   const args={limit:1,priorities:[{main_contractor_id:'7'}]};
   switchBack(true);
   const before=await open(previous);
+  assert.equal(before.identity.supports_partial_discovery,undefined);
+  const older=await (await open(previous)).morningReview(undefined,{limit:1});
+  assert.equal(older.review.new_without_contact.register_total,2);
   const start=await before.read('get_bd_brief',args);
   assert.equal(start.source_coverage,undefined);
   const cursor=start.new_business_shortlist.next_cursor;
@@ -53,6 +56,7 @@ export async function walk(agent,team,switchBack){
   switchBack(false);
   await assert.rejects(before.read('get_bd_brief',args),/discard/i);
   const fresh=await open(candidate);
+  assert.equal(fresh.identity.supports_partial_discovery,true);
   const brief=await fresh.read('get_bd_brief',args);
   assert.equal(brief.source_coverage.contact_authorised,false);
   for (const system of ['tasks','mail','crm'])

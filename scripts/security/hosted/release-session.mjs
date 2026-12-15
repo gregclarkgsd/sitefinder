@@ -23,7 +23,7 @@ await once(server,'listening');
 const port=String(server.address().port);
 const base='http://127.0.0.1:'+port;
 let mode='normal',reads=0,legacy=false;
-let holdOnRead=0, dueQuotes=false;
+let holdOnRead=0, dueQuotes=false, missingDiscovery=false;
 globalThis.fetch=async(input,init)=>{
   const {origin,pathname,searchParams}=new URL(input.url??input);
   const headers=new Headers(init?.headers??input.headers);
@@ -57,7 +57,7 @@ globalThis.fetch=async(input,init)=>{
       baseline:false,accepted:2,new_projects:2,changed_projects:0}]);
     case '/rest/v1/tenants':return rows([{id:team,name}]);
     case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
-    case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:now,
+    case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:missingDiscovery && id==='43' ? null : now,
       discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
       source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
     case '/rest/v1/lead_tracking':return rows(dueQuotes ? ['42','43'].map((id,i)=>({
@@ -137,6 +137,19 @@ try {
       assert.equal(last.examples[0].project,checks.identity.workspace_name+' Works Annex');
       assert.equal(last.examples[0].reasons[0].label,'Quote review');
       assert.ok(last.examples[0].needs_review);
+      missingDiscovery=true;
+      const limited=await openWorkspaceSession(client,team,revision);
+      const {review}=await limited.morningReview(refs,{limit:1});
+      assert.equal(review.discovery_unavailable,'incomplete_dates');
+      assert.equal(review.new_projects,null);
+      assert.equal(review.import_checks.search_projects.expected_revision,revision);
+      const diagnostic=await limited.read('search_projects',review.import_checks.search_projects);
+      assert.equal(diagnostic.total_matches,review.import_checks.total);
+      assert.ok(diagnostic.projects.find(row=>row.site_id==='43').import_checks.includes('first_seen'));
+      assert.deepEqual((await limited.nextDailyPage(refs)).examples,last.examples);
+      missingDiscovery=false;
+      await assert.rejects(limited.read('search_projects',review.import_checks.search_projects),/discard/i);
+      console.log('PASS due quotes with incomplete discovery and stale diagnostics:',checks.identity.workspace_name);
       dueQuotes=false;
       console.log('PASS quote reviews alongside supplied tasks:',checks.identity.workspace_name);
       const heldList=await openWorkspaceSession(client,team,revision);

@@ -5,7 +5,7 @@ import { morningChecks, morningCompanies, registerCatchUp, reviewSection, source
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  assignmentHold, assignmentStatus, awardResearch, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
+  assignmentHold, assignmentStatus, awardResearch, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
   buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -182,7 +182,7 @@ export function checkTaskSnapshot(version,expected) {
   return digest;
 }
 
-export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest, team_fit}) {
+export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest, team_fit, allow_partial_discovery}) {
   const {projects, lastImport} = feed;
   const views=checkedViews(feed.shortlistProfile,feed.workspace);
   const morning=feed.shortlistProfile?.morning;
@@ -192,9 +192,13 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
   const period = new_since ?? (lastImport?.reviewedThrough ? 'review' : '7');
-  const issue = discoveryIssue({new_since:period, contact:'new_uncontacted'}, lastImport, coverage);
+  // Only the discovery lists may be omitted. Contact history, saved review
+  // and snapshot checks still apply. Never continue a partial shortlist.
+  const paused = coverage.missingDiscovery>0 && allow_partial_discovery===true && !shortlist_cursor;
+  const issue = discoveryIssue({new_since:period, contact:'new_uncontacted'}, lastImport,
+    paused ? {...coverage,missingDiscovery:0} : coverage);
   if (issue) throw Error(issue);
-  if (coverage.missingDiscovery) throw Error('Discovery dates incomplete. Use search_projects with import_check discovery before briefing.');
+  if (coverage.missingDiscovery && !paused) throw Error('Discovery dates incomplete. Use search_projects with import_check discovery before briefing.');
   const packages = projects.every(p => p.Package !== undefined);
   const version=discoverySnapshot(feed,today);
   const digest=checkTaskSnapshot(version,task_context_digest);
@@ -209,20 +213,20 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const catchUp=registerCatchUp(projects,today,lastImport?.reviewedThrough,coverage);
   const registerLink=(total,filters)=>total===null ? null : {total,
     search_projects:{...searchScope(feed,digest),...filters,discovery_digest:version(filters)}};
-  const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
-  const eligible = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
-  const candidates = eligible.filter(selected);
+  const arrivals = paused ? null : projects.filter(discoveryFilter({new_since:period}, lastImport, today));
+  const eligible = arrivals?.filter(p => matchesContact(p,'new_uncontacted'));
+  const candidates = eligible?.filter(selected);
   const changes = {updated_since:period};
   const unavailable = discoveryIssue(changes,lastImport,coverage);
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
-  const allRanked = priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
+  const allRanked = !paused && priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
   const ordered = allRanked && allRanked.filter(({project})=>selected(project));
   const totals = {match:0,check:0,outside:0};
-  if (focus) {
+  if (focus && !paused) {
     const base=priorities ? allRanked?.map(r=>r.project) : eligible;
     for (const p of base ?? []) totals[focusFor(p,focus).fit]++;
   }
-  const ranked = priorities && shortlist(
+  const ranked = paused ? null : priorities && shortlist(
     ordered,limit,shortlist_cursor,
     [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,
       ...(views ? [views] : []),...(morning ? [morning] : []),...(focus ? [focus,team_fit] : [])],focus,priorities[0]?.points!==undefined);
@@ -230,7 +234,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
   const checks = morningChecks(projects,today,daily);
-  const firms=morningCompanies(projects,priorities ? ordered?.map(r=>r.project) : candidates.sort(newestFirst));
+  const firms=paused ? null : morningCompanies(projects,priorities ? ordered?.map(r=>r.project) : candidates.sort(newestFirst));
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
     ...(feed.workspace && {source_coverage:sourceCoverage(focus,morning)}),
@@ -238,12 +242,12 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     ...(views && {workspace_shortlists:views}),
     ...(morning && {workspace_morning:morning}),
     ...(focus && {workspace_focus:focus,research_fit:{
-      selected:team_fit ?? 'all',counts:priorities && !allRanked ? null : totals,
+      selected:team_fit ?? 'all',counts:paused || (priorities && !allRanked) ? null : totals,
       guidance:'Counts before the fit filter for the chosen shortlist or new work. A job title match is a research lead only. Check the buyer, evidence and active permissions. Dates use the UK register calendar. CRM and mail settings describe team practice only.',
     }}),
     morning_counts:{
       team_actions:checks.tasks.length, due_quotes:checks.tenders.length, undated_quotes:checks.undated.length,
-      research:priorities ? ranked?.total ?? null : candidates.length,
+      research:priorities ? ranked?.total ?? null : candidates?.length ?? null,
       external_tasks:null, tender_board:null,
       guidance:'Follow workspace_morning.order when configured. Route daily_review by morning_section and add only morning_undated to tenders. Each site appears once. Research counts include sites already linked to external tasks. Check external tasks, the tender board and ownership separately.',
     },
@@ -256,7 +260,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'First firms in the chosen project order. Totals include projects with existing tasks. These are portfolio checks only. Contact or pricing on a listed job does not establish who was contacted or priced. Resolve any identity conflict before relying on a company match.',
     } : null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
-    ...(coverage.missingChanges && {import_checks:registerLink(coverage.missingChanges,{import_check:'changes'})}),
+    ...(paused ? {
+      discovery_unavailable:'incomplete_dates',
+      import_checks:registerLink(projects.filter(p=>needsImportCheck(p,'any')).length,{import_check:'any'}),
+    } : coverage.missingChanges && {import_checks:registerLink(coverage.missingChanges,{import_check:'changes'})}),
     catch_up:catchUp && {
       reviewed_through:lastImport?.reviewedThrough ?? null,
       arrivals:registerLink(catchUp.arrivals,{new_since:catchUp.period}),
@@ -264,9 +271,9 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'Whole active register, including held and assigned projects. Without a personal review use the last 30 UK calendar days. Overlaps the shortlist and selected date lists. Do not add their totals.',
     },
     warnings: [
-      ...(unavailable ? [unavailable] : []),
-      ...(ranked === null ? ['Shortlist unavailable: requested stage or trade evidence is unavailable.'] : []),
-      ...(!new_since && period === '7' ? ['No saved review. Showing the last 7 UK calendar days.'] : []),
+      ...(paused ? ['New and changed projects unavailable. Check import history before comparing projects.'] : unavailable ? [unavailable] : []),
+      ...(!paused && ranked === null ? ['Shortlist unavailable: requested stage or trade evidence is unavailable.'] : []),
+      ...(!paused && !new_since && period === '7' ? ['No saved review. Showing the last 7 UK calendar days.'] : []),
       ...(!lastImport ? ['No confirmed import. Saved register only.'] :
         londonDay(lastImport.capturedAt) !== today ? ['No source capture today. Report the capture time.'] : []),
       ...(!packages ? ['Package evidence unavailable. Buyer and award checks paused; quote reviews cover tracked quotes only.'] : []),
@@ -276,12 +283,12 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     email_check: list({contact:'email_check'}, projects.filter(p => matchesContact(p,'email_check'))),
     bounce_check: list({contact:'bounce'}, projects.filter(p => matchesContact(p,'bounce'))),
     do_not_contact: list({contact:'do_not_contact'}, projects.filter(p => matchesContact(p,'do_not_contact'))),
-    new_projects: list({new_since:period}, arrivals),
-    [period==='review' ? 'updated_since_review' : 'updated_in_period']:unavailable ? null : {
+    new_projects: paused ? null : list({new_since:period}, arrivals),
+    [period==='review' ? 'updated_since_review' : 'updated_in_period']:paused || unavailable ? null : {
       ...list(changes,projects.filter(discoveryFilter(changes,lastImport,today)),latestChangeFirst),
       guidance:'Existing active sites by latest change or return only. Earlier changes are unavailable. No award or permission to contact implied.',
     },
-    new_without_contact: {
+    new_without_contact: paused ? null : {
       ...list({new_since:period,contact:'new_uncontacted',...(team_fit && {team_fit})}, candidates),
       guidance:'Register evidence only. On every page, including ranked examples, compare exact site IDs with the supplied active tasks. Keep assigned sites with those tasks, not in new outreach. Flag missing links and unavailable task history. Never treat these counts as permission to contact.',
     },

@@ -713,12 +713,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'admin',workspace_morning:views[i].morning,workspace_focus:views[i].focus});
+      {workspace_id:id,workspace_name:'Same name',role:'admin',supports_partial_discovery:true,workspace_morning:views[i].morning,workspace_focus:views[i].focus});
     changeRole=true;
     assert.ok((await identity(id)).isError);
     changeRole=false;
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'viewer',workspace_morning:views[i].morning,workspace_focus:views[i].focus});
+      {workspace_id:id,workspace_name:'Same name',role:'viewer',supports_partial_discovery:true,workspace_morning:views[i].morning,workspace_focus:views[i].focus});
     role='admin';
     wrongIdentity=true;
     assert.ok((await identity(id)).isError);
@@ -1146,6 +1146,16 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(diagnostic.projects[0].first_seen_at,null);
     assert.equal(diagnostic.projects[0].last_changed_at,null);
     assert.ok((await briefing()).isError);
+    const paused=await brief({allow_partial_discovery:true,new_since:'review'});
+    assert.equal(paused.discovery_unavailable,'incomplete_dates');
+    assert.equal(paused.updated_since_review,null);
+    assert.equal(paused.catch_up,null);
+    assert.equal(paused.import_checks.total,1);
+    assert.deepEqual(paused.import_checks.search_projects.import_check,'any');
+    assert.equal(paused.import_checks.search_projects.expected_workspace_id,id);
+    assert.ok((await search({new_since:'review'})).isError);
+    assert.ok((await briefing({allow_partial_discovery:true,priorities:[{location:'Camden'}],
+      shortlist_cursor:{offset:1,digest:'1'.repeat(64)}})).isError);
     await api({import_check:'bad'},400);
     assert.ok((await search({import_check:'bad'})).isError);
     missingDate=false;

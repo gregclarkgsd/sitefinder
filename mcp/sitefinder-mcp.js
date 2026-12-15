@@ -282,7 +282,7 @@ export function createSiteFinderMcpServer(options = {}) {
         throw Error('Cannot verify workspace morning settings.');
       if (workspace_focus!==undefined && !validFocus(workspace_focus))
         throw Error('Cannot verify workspace research criteria.');
-      return result({workspace_id,workspace_name,role,workspace_morning,workspace_focus});
+      return result({workspace_id,workspace_name,role,workspace_morning,workspace_focus,supports_partial_discovery:true});
     } catch (error) {
       return errorResult(error);
     }
@@ -315,6 +315,7 @@ export function createSiteFinderMcpServer(options = {}) {
     inputSchema: {
       ...briefingScope,
       task_context_digest: taskSnapshot,
+      allow_partial_discovery:z.literal(true).optional().describe('Keep due reviews and contact holds if discovery dates are incomplete. When discovery_unavailable is present, show import_checks and treat all new and changed lists as unknown. Never infer zero or continue research.'),
       team_fit: z.enum(['match','check','outside']).optional().describe('Filter new research and related firms using workspace focus. Leaves tasks, quotes and the full arrivals list intact. Repeat on every shortlist page.'),
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
       priorities: priorityRules.optional().describe('Optional rules for a separate new-business shortlist. Use only confirmed workspace preferences. Repeat the chosen workspace_shortlists entry’s new_since and priorities. Match every criterion within a rule using CCS IDs, local authority, exact project type, main stage or recorded trade. The first matching rule wins by default. To score instead, supply integer points from 1 to 1000 on every distinct rule. All matching rules add once. Rank by total descending, newest first on ties. Never infer a relationship.'),

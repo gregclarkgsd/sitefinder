@@ -801,11 +801,20 @@ the filtered API rows. The codes are `first_seen`, `baseline`,
 checking the update sequence. Do not add the two counts together.
 Keep the same workspace, filters and `discovery_digest` when paging.
 
-The brief stops on incomplete discovery. Start a separate verified read
-to check the affected rows. If discovery is complete but the change list
-is unavailable, use `import_checks.search_projects` in the discovery
-section. Refresh the brief after any correction. The checks describe
-recorded history only and cannot prove that every project was imported.
+When first-seen dates or baseline flags are missing, `prepareDay` keeps
+verified task cards, tender reviews and contact holds available. Show
+`discovery_unavailable: incomplete_dates` as “Check import history”.
+New work, changes, catch-up, rankings and related company totals are
+unknown. Do not page research or substitute zero. Use the discovery
+section’s `import_checks.search_projects` to find affected sites once
+each. If only change history is incomplete, the link covers changes
+and verified arrivals stay available. Refresh after any correction.
+
+The SDK opts in with `allow_partial_discovery: true` only when the
+workspace advertises `supports_partial_discovery`. Older servers and
+direct brief calls without opt-in still stop on discovery gaps.
+Missing contact history and invalid review requests still stop the
+brief. These checks cannot prove every project was imported.
 
 ## Check a supply enquiry
 

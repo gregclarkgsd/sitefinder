@@ -586,6 +586,63 @@ test('register catch-up links stay in the current operator, period and briefing'
   }
 });
 
+test('an invalid discovery date pauses research while preserving private tasks, quotes and holds',async t=>{
+  const {agent,projects,requests}=await fixture(t);
+  for (const row of projects) row.LastChangedAt=at;
+  projects[1].FirstSeenAt='2026-02-29';
+  delete projects[2].DiscoveredAfterBaseline;
+  projects[0].Contact.next={at:'2026-11-10',label:'Team action'};
+  for(const index of [2,3]) projects[index].Contact.quoteReview={at:null};
+  const day=await prepareDay(agent,scope,checked,{limit:1,priorities:scored});
+  const {review}=day.morning;
+  const [tenders,tasks,section]=day.sections;
+  assert.equal(day.contact_authorised,false);
+  assert.equal(tasks.cards[0].tasks[0].task_index,0);
+  assert.equal(tasks.sitefinder.total,1);
+  assert.equal(tenders.due.total,1);
+  assert.equal(tenders.undated.total,2);
+  assert.equal((await day.nextUndatedPage()).examples.length,1);
+  const due=(await day.nextDailyPage()).examples[0];
+  assert.equal(due.contact,'Do not contact');
+  assert.equal(due.site_id,'43');
+  assert.equal(section.discovery_unavailable,'incomplete_dates');
+  for (const field of [section.new_work,section.ranked,section.companies,section.catch_up,section.changed,
+    review.new_projects,review.morning_counts.research]) assert.equal(field,null);
+  assert.equal(section.import_checks.total,2);
+  const list=await agent.callTool({name:'search_projects',arguments:section.import_checks.search_projects});
+  assert.deepEqual(JSON.parse(list.content[0].text).projects.map(p=>p.site_id).sort(),['43','44']);
+  const before=requests.length;
+  await assert.rejects(day.nextResearchPage(),/Discard/);
+  assert.ok(!requests.slice(before).some(r=>r.name==='search_projects'));
+});
+
+test('a partial no-CRM brief rejects false totals, altered diagnostics and missing contact history',async t=>{
+  const {agent,projects}=await fixture(t,birch,undefined,local);
+  delete projects[0].DiscoveredAfterBaseline;
+  const read=(client,options={})=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},options);
+  const day=await read(agent);
+  assert.equal(day.sections[0].import_checks.total,4);
+  assert.equal(day.morning.review.new_without_contact,null);
+  assert.equal(day.morning.review.do_not_contact.total,1);
+  for (const change of [
+    b=>{b.morning_counts.research=0}, b=>{b.new_projects={total:0}}, b=>{b.morning_companies={total:0}},
+    b=>{delete b.import_checks}, b=>{delete b.discovery_unavailable}, b=>{b.import_checks.total=0},
+    b=>{b.import_checks.search_projects.import_check='changes'}, b=>{b.import_checks.search_projects.new_since='7'},
+    b=>{b.import_checks.search_projects.expected_workspace_id=alder}, b=>{b.import_checks.search_projects.task_context_digest='0'.repeat(64)},
+  ]) await assert.rejects(read({async callTool(request){
+    const result=await agent.callTool(request);
+    if(request.name==='get_bd_brief'){
+      const data=JSON.parse(result.content[0].text);
+      change(data);
+      result.content[0].text=JSON.stringify(data);
+    }
+    return result;
+  }}),/Discard/);
+  await assert.rejects(read(agent,{new_since:'review'}),/Discard/);
+  delete projects[2].Contact;
+  await assert.rejects(read(agent),/Discard/);
+});
+
 test('a private brief can locate import issues only within its verified register',async t=>{
   const {agent,projects}=await fixture(t,birch,undefined,local);
   const read=client=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},{new_since:'7'});

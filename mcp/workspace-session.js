@@ -2,7 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {compareStamp, dailyReview, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
-import {priorityRules} from '../workspace-discovery.js';
+import {discoveryPeriods, priorityRules} from '../workspace-discovery.js';
 
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
 // can silently ignore expected_revision; check the reply before returning it.
@@ -64,14 +64,28 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (snapshot !== undefined && (!snapshot || snapshot !== digest))) stop();
       snapshot=digest ?? null;
     }
+    const paused=name==='get_bd_brief' && data.discovery_unavailable!==undefined;
+    if (paused) {
+      const period=args.new_since ?? (data.reviewed_through ? 'review' : '7');
+      const updates=period==='review' ? 'updated_since_review' : 'updated_in_period';
+      if (identity.supports_partial_discovery!==true || args.allow_partial_discovery!==true || args.shortlist_cursor ||
+          data.discovery_unavailable!=='incomplete_dates' || !data.import_checks ||
+          data.new_since!==period || !discoveryPeriods.includes(period) ||
+          (period==='review' && !siteDate(data.reviewed_through) && !recordedAt(data.reviewed_through,Date.now())) ||
+          data.catch_up!==null || data.new_projects!==null || data.new_without_contact!==null ||
+          data[updates]!==null || data[period==='review'?'updated_in_period':'updated_since_review']!==undefined ||
+          data.new_business_shortlist!==(args.priorities ? null : undefined) ||
+          data.morning_companies!==null || data.morning_counts?.research!==null ||
+          (data.workspace_focus ? data.research_fit?.counts!==null : data.research_fit!==undefined)) stop();
+    }
     if (name==='get_bd_brief' && data.catch_up!=null) verifyCatchUp(data);
     if (name==='get_bd_brief' && data.import_checks!==undefined) {
       const link=data.import_checks;
       const digest=link?.search_projects?.discovery_digest;
-      if (!snapshot || data.catch_up?.changes!==null || !Number.isSafeInteger(link?.total) || link.total<1 ||
+      if (!snapshot || (!paused && data.catch_up?.changes!==null) || !Number.isSafeInteger(link?.total) || link.total<1 ||
           typeof digest!=='string' || !/^[a-f0-9]{64}$/.test(digest) ||
           !isDeepStrictEqual(link.search_projects,{
-            expected_workspace_id:workspaceId,task_context_digest:snapshot,import_check:'changes',
+            expected_workspace_id:workspaceId,task_context_digest:snapshot,import_check:paused?'any':'changes',
             discovery_digest:digest,...(expectedRevision && {expected_revision:expectedRevision}),
           })) stop();
     }
@@ -257,7 +271,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     identity,
     async confirmRole() {
       const current = await receive('get_workspace_context',{});
-      if (!initialRole || current.role !== initialRole || settingsKey(current)!==initialPlan) stop();
+      if (!initialRole || current.role !== initialRole || settingsKey(current)!==initialPlan ||
+          current.supports_partial_discovery!==identity.supports_partial_discovery) stop();
     },
     // Do not send CRM task data to discovery. Compare exact references locally
     // and keep task positions (including repeats) for the caller to join.
@@ -285,6 +300,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       taskOrder = order;
       const tasks = linked ? await session.taskCards(ids) : null;
       const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest,
+        ...(identity.supports_partial_discovery===true && !shortlist_cursor && {allow_partial_discovery:true}),
         ...(team_fit!==undefined && {team_fit})});
       if (stopped || settingsKey(brief)!==initialPlan) stop();
       if (team_fit!==undefined && (!brief.workspace_focus || brief.research_fit?.selected!==team_fit)) stop();
@@ -317,18 +333,22 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const seen = new Set();
       const ordinary = compare(brief.new_without_contact,seen);
       const total = ordinary?.register_total;
-      if (!Number.isSafeInteger(total) || seen.size !== Math.min(total, limit ?? 5)) stop();
-      // Never copy arbitrary server arguments into the next request.
-      const {discovery_digest,contact,new_since:period} = ordinary.search_projects ?? {};
-      if (ordinary.search_projects?.team_fit!==team_fit || contact !== 'new_uncontacted' || typeof period !== 'string' || period !== brief.new_since ||
-          (new_since !== undefined && new_since !== period) ||
-          typeof discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(discovery_digest)) stop();
-      if (shortlist_cursor) {
-        if (worklist.total !== total || worklist.filters.discovery_digest !== discovery_digest) stop();
+      if (brief.discovery_unavailable) {
+        worklist = {paused:true};
       } else {
-        worklist = {filters:{new_since:period,contact,discovery_digest,...(team_fit && {team_fit})},slots,coverage,seen,total};
+        if (!Number.isSafeInteger(total) || seen.size !== Math.min(total, limit ?? 5)) stop();
+        // Never copy arbitrary server arguments into the next request.
+        const {discovery_digest,contact,new_since:period} = ordinary.search_projects ?? {};
+        if (ordinary.search_projects?.team_fit!==team_fit || contact !== 'new_uncontacted' || typeof period !== 'string' || period !== brief.new_since ||
+            (new_since !== undefined && new_since !== period) ||
+            typeof discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(discovery_digest)) stop();
+        if (shortlist_cursor) {
+          if (worklist.total !== total || worklist.filters.discovery_digest !== discovery_digest) stop();
+        } else {
+          worklist = {filters:{new_since:period,contact,discovery_digest,...(team_fit && {team_fit})},slots,coverage,seen,total};
+        }
+        ordinary.next_offset = worklist.seen.size < total ? worklist.seen.size : null;
       }
-      ordinary.next_offset = worklist.seen.size < total ? worklist.seen.size : null;
       const daily = brief.daily_review;
       const {daily_review, daily_review_digest} = daily?.search_projects ?? {};
       if (!siteDate(daily_review) || daily_review !== brief.london_day ||
@@ -420,6 +440,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     // stays in this session; no task text or IDs are sent to search.
     async nextResearchPage(references, limit = 25) {
       const list = worklist;
+      if (list?.paused) stop();
       const page = await nextPage(list,references,limit);
       if (stopped) stop();
       if (!page) return null;
@@ -479,7 +500,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const rules=name==='get_bd_brief' ? checkedRules(request.priorities) : undefined;
       if (rules) request.priorities=structuredClone(rules);
       const data = await receive(name, request);
-      if (name==='get_bd_brief') checkScoring(data.new_business_shortlist,rules);
+      if (name==='get_bd_brief' && !data.discovery_unavailable) checkScoring(data.new_business_shortlist,rules);
       if (name === 'search_projects' && request.daily_review &&
           (typeof data.daily_review_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.daily_review_digest) ||
            (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||

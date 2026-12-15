@@ -525,6 +525,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
       companies:review.morning_companies,catch_up:review.catch_up ?? null,
+      ...(review.discovery_unavailable && {discovery_unavailable:review.discovery_unavailable}),
       ...(review.import_checks && {import_checks:review.import_checks}),
       ...(review.bounce_check && {bounce_check:review.bounce_check}),
       buyer_checks:review.buyer_checks,changed:review.new_since==='review' ? review.updated_since_review : review.updated_in_period},

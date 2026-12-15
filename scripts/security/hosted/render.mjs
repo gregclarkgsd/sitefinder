@@ -389,7 +389,7 @@ async function exercise({
         assert.equal(access.reviewedThrough, receipt.reviewedThrough);
         const identity = await request(t, "/mcp", 200, identityRpc);
         assert.deepEqual(JSON.parse(identity.result.content[0].text), {
-          workspace_id:teams[t], role:feed.role, staging_revision:revision,
+          workspace_id:teams[t], role:feed.role, staging_revision:revision, supports_partial_discovery:true,
           ...(profile && {workspace_morning:profile.morning,workspace_focus:profile.focus}),
           workspace_name:t ? "Birch Roofing (synthetic)" : "Alder Finishes (synthetic)",
         });
