@@ -69,6 +69,12 @@ export async function walkWorkspace(node,accounts,buyers=false){
           }
           result.body=JSON.stringify(detail);
         }
+        if((outage==='packages' || outage==='viewer-role') && path==='/api/projects' && result.status===200){
+          const feed=JSON.parse(result.body);
+          if(outage==='packages') for(const project of feed.projects)delete project.Package;
+          else feed.role='viewer';
+          result.body=JSON.stringify(feed);
+        }
         if(outage==='history' && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
           for(const project of feed.projects)delete project.Contact;
@@ -556,6 +562,42 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await stage.selectOption(t===0?'Tender':'check');
           await start.selectOption(t===0?'unknown':'2027-Q2');
           await button(names[t]).waitFor();
+          if(origin===app){
+            mark('saved project filters '+i+':'+t);
+            const open=button('Open view Package check');
+            await button('My views').click();
+            assert.equal(await open.count(),0);
+            await p.getByLabel('View name',{exact:true}).fill('Package check');
+            await button('Save filters').click();
+            await open.waitFor();
+            await button('Projects').click();
+            interrupt('packages');
+            await button('Refresh').click();
+            await button('My views').click();
+            await open.click();
+            await p.getByText(/Project filters paused/).waitFor();
+            assert.equal(await p.locator('table').count(),0);
+            interrupt(false);
+            await button('Refresh').click();
+            await button(names[t]).waitFor();
+            assert.equal(await stage.inputValue(),t===0?'Tender':'check');
+            assert.equal(await start.inputValue(),t===0?'unknown':'2027-Q2');
+            if(i<2){
+              interrupt('viewer-role');
+              await button('Refresh').click();
+              await p.getByText(/changed to viewer/).waitFor();
+              await button('My views').click();
+              assert.equal(await open.count(),0);
+              assert.equal(await stage.inputValue(),'');
+              assert.equal(await start.inputValue(),'');
+              interrupt(false);
+              await button('Refresh').click();
+              await p.getByText(/changed to admin/).waitFor();
+              await button('Dismiss').click();
+              await stage.selectOption(t===0?'Tender':'check');
+            }
+            console.log('PASS saved filters, package interruption and access boundary',i,t);
+          }
           await button('Reset').click();
           assert.equal(await stage.inputValue(),'');
           assert.equal(await start.inputValue(),'');

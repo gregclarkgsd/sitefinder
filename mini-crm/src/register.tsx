@@ -21,6 +21,7 @@ import {
   Moon,
   Sun,
   Table2,
+  Bookmark,
   ListOrdered,
   SlidersHorizontal,
 } from "lucide-react";
@@ -68,6 +69,7 @@ import {
   updatedAfter,
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
+import { RegisterViews } from "./register-views";
 import { Research } from "./research";
 import { MorningBrief, type MorningProfile, type TeamFocus } from "./morning-brief";
 import { Connections } from "./connections";
@@ -364,6 +366,33 @@ function useFilters() {
   const [finish, setFinish] = useState("");
   const [awardFilter, setAwardFilter] = useState("");
   const [tradeStart, setTradeStart] = useState("");
+  const criteria = {
+    view, subset, query, range, contactFilter, buyerFilter, quoteFilter, comparison,
+    sinceReview, since, untilSeen, firm, location, assignee, projectType, finish, awardFilter, tradeStart,
+  };
+  type Criteria = typeof criteria;
+  const [saved, saveViews] = useState<{name:string; filters:Criteria}[]>([]);
+  function restore(item: Criteria) {
+    navigate("Projects");
+    select(item.view);
+    scope(item.subset);
+    search(item.query);
+    showRange(item.range || !!item.since || !!item.untilSeen);
+    setContactFilter(item.contactFilter);
+    setBuyerFilter(item.buyerFilter);
+    setQuoteFilter(item.quoteFilter);
+    setComparison(item.comparison);
+    setSinceReview(item.sinceReview);
+    from(item.since);
+    to(item.untilSeen);
+    setFirm(item.firm);
+    setLocation(item.location);
+    setAssignee(item.assignee);
+    setProjectType(item.projectType);
+    setFinish(item.finish);
+    setAwardFilter(item.awardFilter);
+    setTradeStart(item.tradeStart);
+  }
   const clear = useCallback(() => {
     scope(null);
     navigate("Projects");
@@ -385,7 +414,12 @@ function useFilters() {
     setTradeStart("");
     select("All projects");
   }, []);
+  const clearAccess = useCallback(() => {
+    clear();
+    saveViews([]);
+  }, [clear]);
   return {
+    criteria, restore, saved, saveViews, clearAccess,
     section,
     navigate,
     subset,
@@ -439,7 +473,7 @@ function Selected({
   stagingLabel,
 }: Omit<Props, "teams"> & { team: Team; change: () => void }) {
   const filters = useFilters();
-  const clearFilters = filters.clear;
+  const clearFilters = filters.clearAccess;
   const [revision, refresh] = useState(0);
   const [projects, show] = useState<Project[] | null>(null);
   const [role, setRole] = useState("");
@@ -543,8 +577,10 @@ function Selected({
         teamFocus?: TeamFocus,
         version?: string,
       ) => {
-        if (lastRole.current && lastRole.current !== currentRole)
+        if (lastRole.current && lastRole.current !== currentRole) {
+          clearFilters();
           notifyRoleChange(true);
+        }
         lastRole.current = currentRole;
         setRole(currentRole);
         setTeamViews(views);
@@ -741,6 +777,8 @@ function Board({
   // This board unmounts when the selection, access or role changes.
   // Keep only the chosen criteria while navigating its sections.
   const [savedShortlist, saveShortlist] = useState<ShortlistView | null>(null);
+  const [viewsOpen, showViews] = useState(false);
+  const [viewRevision, resetGrid] = useState(0);
   const [personalOrder, setPersonalOrder] = useState<MorningProfile["order"] | null>(null);
   const [chosen, choose] = useState<Project | null>(null);
   const open = useCallback(
@@ -903,7 +941,8 @@ function Board({
   const hasDates = coverage.missingDiscovery < projects.length;
   const hasContacts = coverage.missingHistory === 0;
   const hasPackages = preview || projects.every(p => p.Package !== undefined);
-  const checksPaused = Boolean(companyChecks && !hasPackages);
+  const filtersPaused = Boolean((comparison || tradeStart || awardFilter) && (!hasPackages || !packages));
+  const checksPaused = filtersPaused || Boolean(companyChecks && !hasPackages);
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
   const canCheckChanges = canCompare && !coverage.missingChanges;
   const reviewUnavailable = updates ? !canCheckChanges :
@@ -1124,7 +1163,7 @@ function Board({
             >
               <span>
                 Your role in {team.name} changed to {role}. Open records were
-                closed. Unsaved changes were not kept.
+                closed. Unsaved changes and personal filters were cleared.
               </span>
               <Button size="sm" variant="outline" onClick={dismissNotice}>
                 Dismiss
@@ -1234,6 +1273,7 @@ function Board({
                     onChange={(e) => setFirm(e.target.value)}
                   >
                     <option value="">{packages ? "All CCS contractors" : "All contractors"}</option>
+                    {firm && !companies.includes(firm) && <option value={firm}>{firm} · no matches</option>}
                     {companies.map((name) => (
                       <option key={name}>{name}</option>
                     ))}
@@ -1245,6 +1285,7 @@ function Board({
                     onChange={(e) => setLocation(e.target.value)}
                   >
                     <option value="">All locations</option>
+                    {location && !locations.includes(location) && <option value={location}>{location} · no matches</option>}
                     {locations.map((name) => (
                       <option key={name}>{name}</option>
                     ))}
@@ -1300,6 +1341,8 @@ function Board({
                   {recorded && (
                     <select className="field" aria-label="Trade start quarter" value={tradeStart} onChange={e => setTradeStart(e.target.value)}>
                       <option value="">All trade starts</option>
+                      {tradeStart && tradeStart !== "unknown" && !tradeQuarters.includes(tradeStart) &&
+                        <option value={tradeStart}>{tradeStart} · no matches</option>}
                       {tradeQuarters.map(key => (
                         <option key={key} value={key}>Start {key.slice(5)} {key.slice(0, 4)}</option>
                       ))}
@@ -1324,12 +1367,24 @@ function Board({
                     <SlidersHorizontal />
                     Reset
                   </Button>
+                  <Button variant="outline" aria-expanded={viewsOpen} aria-label="My views"
+                    onClick={()=>showViews(!viewsOpen)}>
+                    <Bookmark /> My views{filters.saved.length ? " · "+filters.saved.length : ""}
+                  </Button>
                   <Button onClick={reload}>
                     <RefreshCw />
                     Refresh
                   </Button>
                 </div>
               </div>
+              {viewsOpen && <RegisterViews current={filters.criteria} saved={filters.saved} update={filters.saveViews}
+                paused={!!(reviewUnavailable || historyUnavailable || checksPaused || pendingUpdate ||
+                  (since && untilSeen && since > untilSeen))}
+                apply={item=>{
+                  filters.restore(item);
+                  resetGrid(n=>n+1);
+                  showViews(false);
+                }} />}
               <ImportSummary
                 receipt={receipt}
                 team={team}
@@ -1494,7 +1549,7 @@ function Board({
                 </div>
               )}
               {checksPaused ? (
-                <p role="alert">Buyer checks paused. Package evidence unavailable. Select Refresh to try again.</p>
+                <p role="alert">{filtersPaused ? "Project filters paused." : "Buyer checks paused."} Package evidence unavailable. Select Refresh to try again.</p>
               ) : reviewUnavailable && !buyers ? null : historyUnavailable ? (
                 <p role="alert" className="my-4 text-sm">
                   {view} paused. Contact history is incomplete. Select Refresh to try again.
@@ -1745,7 +1800,7 @@ function Board({
                 </p>
               )}
               {!reviewUnavailable && !historyUnavailable && !checksPaused && <ProjectGrid
-                key={view + ":" + prospects}
+                key={view + ":" + prospects + ":" + viewRevision}
                 caughtUp={Boolean(
                   (view === "Since my review" || (buyers && sinceReview)) &&
                   cutoff &&

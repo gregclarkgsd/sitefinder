@@ -103,6 +103,28 @@ Measure time to an owned next step, overdue submissions, unresolved handovers,
 duplicate chases and conversion by scope. Compare within a workspace, not
 across unrelated trades. Do not count multiple bidders as separate project wins.
 
+## Keeping several register filters to hand
+
+In Projects, choose a list, narrow the results, then open **My views**.
+Name the search and select **Save filters**. For example, keep one view
+for yesterday's arrivals in your area and another for returned quotes
+where the main award went elsewhere. Reopen either from **My views**.
+Reset clears the active filters. The cross beside a name removes just
+that saved view.
+
+Each view reapplies its filters to the current list in the default order.
+“New yesterday” follows the calendar. A date entered in First seen stays
+fixed. Changing the review point changes the results of “Since my review”.
+Saving or opening a view never marks a project reviewed. If required
+package evidence disappears, refresh the register or reset the filters.
+
+These personal filters live in memory for the selected workspace.
+They survive a register refresh and navigation within it. Switching
+workspaces, signing out, reloading the page, changing roles or losing
+access clears them. They are separate from the team's shared shortlist.
+Agents can apply the underlying search filters in `search_projects`.
+They cannot read a person's saved names or search text from the browser.
+
 ## Researching a different main contractor
 
 If the main award differs from the CCS listing or the firm you priced
