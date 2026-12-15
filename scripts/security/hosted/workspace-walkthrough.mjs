@@ -402,7 +402,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           }
           mark('held project evidence '+i+':'+t);
           assert.ok(await checked.isVisible());
-          await drawer.getByText(/The same email address has recent activity/).waitFor();
+          await drawer.getByText(/The same address appears on another job/).waitFor();
+          await drawer.getByText(/any promised callback before following up/).waitFor();
           await prep.getByText(/other job with its owner/).waitFor();
           await prep.getByText('Questions for your team').click();
           await prep.getByText(/Who owns the other conversation/).waitFor();

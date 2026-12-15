@@ -50,6 +50,9 @@ insert into public.outreach_reply_outcomes(outreach_lead_id,project_id,provider_
   where project_id='fiction-9';
 -- Only the external party matters. Include a normal inbound message to
 -- a mailbox matching the suppression and preserve it as a negative control.
+update public.outreach_communications
+  set direction='inbound',sender_email=U&'\202fSITE-1916@EXAMPLE.TEST\feff',recipient_email='team@example.test'
+  where project_id='fiction-10' and channel='phone';
 insert into public.outreach_communications(project_id,direction,channel,status,sender_email,recipient_email) values
   ('fiction-12','inbound','email','received',U&'\00a0OTHER@example.test\feff','team@example.test'),
   ('fiction-13','outbound','email','sent','team@example.test',E'\tLEFT@example.test\n'),

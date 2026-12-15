@@ -166,6 +166,10 @@ insert into source_members values
   -- Internal email rows can carry an unresolved recipient without a lead.
   update public.outreach_communications set recipient_email='nobody@example.test'
     where project_id='mail-only' and :'shared_history'='internal';
+  -- No lead or email evidence. Keep only the fact that the address appears
+  -- on an inbound call, even when that call has no assigned project.
+  update public.outreach_communications set direction='inbound',sender_email='nobody@example.test'
+    where project_id is null and channel='phone' and :'shared_history'='call';
 \endif
 -- A child and a separate review can carry non-ASCII or tab-padded aliases.
 -- Neither should let a site escape its original hold on the next feed.

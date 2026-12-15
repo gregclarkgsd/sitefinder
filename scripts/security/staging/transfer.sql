@@ -102,8 +102,9 @@ update pg_temp.transfer p set hold='dependent history pending',ownership=null
 where p.kind='project' and p.ownership is not null and exists(
   select from pg_temp.transfer c where c.project_id=p.source_id and c.hold is not null
 );
--- Same-project leads and emails already vetoed their parent above. A
--- remaining match is elsewhere or unassigned, not proof of local contact.
+-- Leads and emails already vetoed their parent above. After masking,
+-- a phone address may also match this site. Require a review before
+-- restoring it without its original buyer link.
 update pg_temp.transfer set hold='other buyer history',ownership=null
 where kind='project' and ownership is not null and buyer_history;
 

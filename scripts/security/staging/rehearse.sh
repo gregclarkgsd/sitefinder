@@ -279,7 +279,7 @@ result=$("${restore[@]}" -v split_optout=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: split opt-out withheld'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"
 echo 'HOLD: split opt-out withheld without sharing the suppression'
-for history in queued draft reply unassigned internal; do
+for history in queued draft reply unassigned internal call; do
   result=$("${restore[@]}" -v shared_history="$history" -f "$stage/transfer-test.sql")
   [[ "$result" == *'HOLD: shared buyer withheld with dependants'* ]] || exit 1
   "${restore[@]}" -f "$stage/check-interruption.sql"

@@ -423,6 +423,59 @@ for (const team of ['Alder','Birch']) {
     ]) assert.ok(matchesContact((await register(team,input))[1],'new_uncontacted'));
   });
 
+  test(team+': recent phone records protect a shared address without borrowing another job’s call',async t=>{
+    const now=Date.parse('2026-09-04T12:00:00Z');
+    t.mock.timers.enable({apis:['Date'],now});
+    const recipient_email='\u202fBUYER@example.test\ufeff';
+    const original={id:'private-link',project_id:'inactive',recipient_email,status:'sent',sent_at:past,gmail_message_id:'older'};
+    const call={...phone,project_id:'inactive',occurred_at:new Date(now-86400000).toISOString()};
+    const linked={...call,outreach_lead_id:original.id};
+    const direct={...call,direction:'outbound',recipient_email};
+    const inbound={...call,direction:'inbound',sender_email:recipient_email,recipient_email:'team@example.test'};
+    for(const event of [linked,direct,inbound,{...linked,occurred_at:null},{...direct,occurred_at:future},
+        {...inbound,status:'failed',occurred_at:past}]){
+      const jobs=await register(team,{leads:[original],calls:[event]});
+      const cards=taskProjectContext({workspace:team,projects:jobs},['42','43']);
+      for (const job of jobs) {
+        assert.equal(job.Contact.label,'Check other job');
+        assert.equal(job.Contact.last,undefined);
+        assert.equal(job.Contact.next,undefined);
+        assert.equal(matchesContact(job,'new_uncontacted'),false);
+        assert.equal(matchesContact(job,'contacted'),false);
+      }
+      assert.ok(cards.results.every(row=>row.contact==='Check other job' && row.last_contact===null));
+      assert.doesNotMatch(JSON.stringify([jobs,cards]),/private-link|@example|Call logged|inactive/);
+    }
+    for(const event of [call,{...linked,occurred_at:new Date(now-86400001).toISOString()},
+        {...linked,channel:'note'},{...linked,project_id:'different'},{...linked,outreach_lead_id:'missing'},
+        {...inbound,sender_email:'other@example.test',recipient_email}]){
+      const jobs=await register(team,{leads:[original],calls:[event]});
+      assert.ok(jobs.every(p=>matchesContact(p,'new_uncontacted')));
+    }
+    const [called,held]=await register(team,{calls:[{...direct,project_id:'42'}]});
+    assert.equal(called.Contact.last.label,'Call logged');
+    assert.equal(called.Contact.label,'Call logged');
+    assert.equal(held.Contact.label,'Check other job');
+    const [blocked]=await register(team,{calls:[direct],blocks:[{email:address}]});
+    assert.equal(blocked.Contact.label,'Do not contact');
+  });
+
+  test(team+': colleague ownership holds an older linked buyer even when the site has no marker',async()=>{
+    const mine='10000000-0000-4000-8000-000000000001';
+    const other='10000000-0000-4000-8000-000000000002';
+    const tracking=[{project_id:'inactive',assigned_to:mine,updated_at:past,stage:'new'}];
+    const old={project_id:'inactive',recipient_email:address,status:'sent',sent_at:past,gmail_message_id:'earlier'};
+    for (const evidence of [{leads:[old]},{calls:[{...phone,project_id:'inactive',recipient_email:address}]},
+        {calls:[{...phone,channel:'email',direction:'inbound',project_id:'inactive',sender_email:address,status:'received'}]}]){
+      const [held]=await register(team,{tracking,userId:other,...evidence});
+      assert.equal(held.Contact.label,'Check other job');
+      assert.equal(held.Contact.assignment,undefined);
+      assert.equal(held.Contact.last,undefined);
+      const [free]=await register(team,{tracking,userId:mine,...evidence});
+      assert.ok(matchesContact(free,'new_uncontacted'));
+    }
+  });
+
   test(team+': matching buyer on another job needs review, not borrowed contact history', async () => {
     const recipient_email='\u202fBUYER@example.test\ufeff';
     const old={project_id:'inactive',recipient_email,status:'sent',sent_at:past,gmail_message_id:'older'};

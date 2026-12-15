@@ -151,9 +151,13 @@ in the workspace API or agent search. When a delivery event omits the
 address, a matching lead on the same project can still flag other jobs
 for review without disclosing the delivery record on those jobs.
 
-**Check other job** means a matching address has recent email activity
+**Check other job** means a matching address has recent email or phone activity
 (within 24 hours), an outstanding draft, queue entry, approval, pending
-follow-up or unresolved history elsewhere in this workspace. A pending
+follow-up or unresolved history elsewhere in this workspace. Another
+colleague's assignment or an unverified owner can also prompt this check,
+including for older activity. A call can be linked by an explicit address
+or a lead on the same job. Confirm whom the caller actually reached and
+what was agreed. The original job keeps the call record. A pending
 enquiry, failed or bounced email does not expire like a completed send.
 The buyer can appear only on an email rather than a lead or site marker.
 Resolve competing entries
@@ -162,6 +166,11 @@ also has its own evidence of contact. Refresh the register to re-evaluate
 the time window. Opt-outs take priority and do not expire after 24 hours.
 This is a review signal, not an identity match or permission to send.
 No external search, enrichment, CRM write or message is triggered.
+
+To try it as an admin in the offline demo, open **Connections**.
+Choose **Save to test inbox** and **Simulate colleague call**.
+The first job shows **Call logged**. Sample Yard shows **Check other job**.
+Choose **Simulate opt-out** to block both, then **Reset exercise**.
 
 The register requires both the initial send time and a non-blank message
 ID on the same lead, not a status flag or the last edit time. Separate

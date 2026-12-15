@@ -18,13 +18,14 @@ const browser=process.argv[2]==='--browser';
 const rollback=process.argv[2]==='--rollback-agent';
 const agentOnly=rollback||process.argv[2]==='--shared-buyers-agent';
 const replyEvidence=process.argv[2]==='--reply-evidence';
-const buyers=agentOnly||replyEvidence||process.argv[2]==='--shared-buyers';
+const callEvidence=process.argv[2]==='--call-evidence';
+const buyers=agentOnly||replyEvidence||callEvidence||process.argv[2]==='--shared-buyers';
 const stageBrowser=process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
 const viewsOnly=process.argv[2]==='--private-views';
 const imported=process.argv[2]==='--imported-changes';
 const workspaceApp=staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -220,6 +221,24 @@ try {
   if(buyers){
     phase='install shared buyers';
     sql(fixture('shared-buyers.sql'));
+    if(callEvidence){
+      phase='install local shared calls';
+      // Both sends are old and complete. Only the recent phone record
+      // prompts review. Birch has an inbound address but no lead link.
+      if(sql(`with old as (
+        update public.outreach_leads set gmail_message_id='joint-buyer-v1-held'
+        where project_id='45' and gmail_message_id is null
+        returning tenant_id,project_id,id,recipient_email
+      )
+      insert into public.outreach_communications(tenant_id,project_id,channel,direction,status,occurred_at,
+          outreach_lead_id,sender_email,recipient_email)
+        select tenant_id,project_id,'phone',case when slug='alder-test' then 'internal' else 'inbound' end,
+          'logged',now()-interval '2 hours',case when slug='alder-test' then old.id end,
+          case when slug='birch-test' then old.recipient_email end,
+          case when slug='birch-test' then 'review-43@example.test' end
+        from old join public.tenants t on t.id=tenant_id returning project_id;`)!=='45\n45')throw Error();
+      console.log('PASS local calls on inactive jobs, two complete older receipts per team');
+    }
     if(replyEvidence){
       // Local disposable cluster only. All four sends now have a receipt.
       // Hold Alder via the parent and Birch via the child alone.
@@ -362,7 +381,7 @@ try {
     }else if(buyers){
       phase='shared buyer API and MCP';
       console.log(run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
-        replyEvidence?'--reply-evidence':'--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
+        callEvidence?'--call-evidence':replyEvidence?'--reply-evidence':'--shared-buyers'],JSON.stringify(accounts.slice(0,3))));
     }
     if(!agentOnly){
       phase='signed-in workspace';
@@ -380,6 +399,16 @@ try {
   phase='close workers';
   if(buyers){
     phase='restore shared buyer baseline';
+    if(callEvidence){
+      if(sql(`delete from public.outreach_communications c using public.outreach_leads l
+        where c.project_id='45' and c.tenant_id=l.tenant_id and l.project_id=c.project_id
+          and l.gmail_message_id='joint-buyer-v1-held' and c.channel='phone' and c.status='logged'
+          and ((c.direction='internal' and c.outreach_lead_id=l.id)
+            or (c.direction='inbound' and c.sender_email=l.recipient_email and c.outreach_lead_id is null))
+        returning c.project_id;
+        update public.outreach_leads set gmail_message_id=null
+          where project_id='45' and gmail_message_id='joint-buyer-v1-held' returning project_id;`)!=='45\n45\n45\n45')throw Error();
+    }
     if(replyEvidence){
       if(sql(`delete from public.outreach_reply_outcomes returning project_id;
         update public.outreach_leads set gmail_message_id=null,reply_message_id=null

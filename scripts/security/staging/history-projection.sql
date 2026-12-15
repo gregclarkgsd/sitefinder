@@ -107,7 +107,7 @@ trim_chars as (
   union
   select nullif(lower(btrim(case when direction='inbound' then sender_email
     else recipient_email end,ws)),'')
-  from public.outreach_communications cross join trim_chars where channel='email'
+  from public.outreach_communications cross join trim_chars where channel in ('email','phone')
 ), references_seen as (
   -- Count spellings, not rows. An unlinked child or a review can be the
   -- only surviving evidence that a site has a second spelling.

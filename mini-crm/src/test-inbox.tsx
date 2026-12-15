@@ -6,12 +6,13 @@ import { testEmail } from "../../src/attioComparison.js";
 import type { Team } from "./projects";
 import { packageDraft } from "./package-enquiry";
 
-type Stage = "draft" | "saved" | "queued" | "reply" | "stop" | "stopAfterReply";
+type Stage = "draft" | "saved" | "queued" | "reply" | "call" | "stop" | "stopAfterReply" | "stopAfterCall";
 
 // Run the same contact classification as the register, with no actual project,
 // recipient, provider or persistence. Both jobs share one fictional buyer.
 function exampleHistory(stage: Stage) {
   const replied = stage === "reply" || stage === "stopAfterReply";
+  const called = stage === "call" || stage === "stopAfterCall";
   const jobs = ["first", "other"];
   return contactIndex({
     projects: jobs.map((Id) => ({ Id, SiteClosed: false })),
@@ -22,7 +23,16 @@ function exampleHistory(stage: Stage) {
     leads: stage === "queued"
       ? [{ project_id: "first", status: "queued", recipient_email: testEmail }]
       : [],
-    communications: replied
+    communications: called
+      ? [{
+          project_id: "first",
+          channel: "phone",
+          direction: "outbound",
+          status: "logged",
+          occurred_at: new Date().toISOString(),
+          recipient_email: testEmail,
+        }]
+      : replied
       ? [
           {
             project_id: "first",
@@ -35,7 +45,7 @@ function exampleHistory(stage: Stage) {
         ]
       : [],
     suppressions:
-      stage === "stop" || stage === "stopAfterReply"
+      stage.startsWith("stop")
         ? [{ email: testEmail }]
         : [],
     ready: true,
@@ -114,10 +124,11 @@ export function TestInbox({ team }: { team: Team }) {
                 ? "Nothing sent. Check the existing queue before approaching this buyer about Sample Yard."
               : stage === "reply"
                 ? "The buyer asked for a call about this job. The same address is on Sample Yard, so check the reply before approaching them there."
-                : "The buyer opted out. Both jobs are blocked for this address." +
-                  (history.get("first")?.contacted
-                    ? " The earlier reply still counts as contact."
-                    : "")}
+                : stage === "call"
+                  ? "A colleague logged a call today. Before following up on Sample Yard, check who answered and whether a callback was agreed."
+                  : "The buyer opted out. Both jobs are blocked for this address." +
+                    (stage === "stopAfterCall" ? " The original call stays on " + project.Name + "."
+                      : history.get("first")?.contacted ? " The earlier reply still counts as contact." : "")}
         </p>
       </div>
       <div className="flex gap-2 flex-wrap">
@@ -136,12 +147,17 @@ export function TestInbox({ team }: { team: Team }) {
             Simulate buyer reply
           </Button>
         )}
-        {captured && stage !== "stop" && stage !== "stopAfterReply" && (
+        {stage === "saved" && (
+          <Button size="sm" variant="outline" onClick={() => setStage("call")}>
+            Simulate colleague call
+          </Button>
+        )}
+        {captured && !stage.startsWith("stop") && (
           <Button
             size="sm"
             variant="outline"
             onClick={() =>
-              setStage(stage === "reply" ? "stopAfterReply" : "stop")
+              setStage(stage === "call" ? "stopAfterCall" : stage === "reply" ? "stopAfterReply" : "stop")
             }
           >
             Simulate opt-out

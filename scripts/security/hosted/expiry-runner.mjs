@@ -58,14 +58,15 @@ try {
     const {isolatedRelease}=await import('./isolated-release.mjs');
     await isolatedRelease(accounts,'a'.repeat(40),process.argv[2]!=='--stage-default',
       process.argv[2]==='--stage-browser'?lines:null);
-  }else if(['--shared-buyers','--reply-evidence'].includes(process.argv[2])){
+  }else if(['--shared-buyers','--reply-evidence','--call-evidence'].includes(process.argv[2])){
     const version=process.argv[3];
     const routes=version==='previous'||version==='restored' ? await import('../../../previous/scripts/security/hosted/local-api.mjs')
       : version==='candidate' ? await import('../../../candidate/scripts/security/hosted/local-api.mjs') : null;
     if(version && !routes)throw Error('Unknown rollback slot');
     api=await (routes?.startExpiryApi??startExpiryApi)(key,true);
     const {localBuyers}=await import('./shared-buyers.mjs');
-    await localBuyers({base:api.base,client,accounts,version,replyEvidence:process.argv[2]==='--reply-evidence'});
+    await localBuyers({base:api.base,client,accounts,version,replyEvidence:process.argv[2]==='--reply-evidence',
+      callEvidence:process.argv[2]==='--call-evidence'});
   }else if(process.argv[2]==='--private-views'){
     api=await startExpiryApi(key,true);
     const {verifyPrivateViews}=await import('./local-private-views.mjs');

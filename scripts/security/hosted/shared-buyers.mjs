@@ -5,7 +5,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { openWorkspaceSession } from "../../../mcp/workspace-session.js";
 
 const names = ["Alder Mill", "Birch Hall"];
-export async function checkBuyerHistory(reader, active, selected, teams, replyEvidence=false) {
+export async function checkBuyerHistory(reader, active, selected, teams, replyEvidence=false,callEvidence=false) {
+  if(callEvidence){
+    const events=await reader.from("outreach_communications").select("tenant_id,direction")
+      .eq("project_id","45").eq("channel","phone").order("tenant_id");
+    if(!active && events.status===401) assert.equal(events.data,null);
+    else assert.deepEqual(events.data,active?selected.map(t=>({tenant_id:teams[t],direction:t?"inbound":"internal"})):[]);
+  }
   if(replyEvidence){
     const outcomes=await reader.from("outreach_reply_outcomes").select("tenant_id,project_id");
     if(!active && outcomes.status===401) assert.equal(outcomes.data,null);
@@ -24,7 +30,7 @@ export async function checkBuyerHistory(reader, active, selected, teams, replyEv
       active
         ? selected
             .flatMap((t) => [
-              [teams[t], "45", replyEvidence?"joint-buyer-v1-held":null],
+              [teams[t], "45", replyEvidence||callEvidence?"joint-buyer-v1-held":null],
               [teams[t], "45", "joint-buyer-v1-" + (44 - t)],
             ])
             .sort()
@@ -427,7 +433,7 @@ async function verifyRollbackNote(base,token,team,t,role,version,request){
 }
 
 // Only called from inside the network-disabled, disposable Docker stack.
-export async function localBuyers({ base, client, accounts, version, replyEvidence }) {
+export async function localBuyers({ base, client, accounts, version, replyEvidence, callEvidence }) {
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   const teams = [
     "20000000-0000-4000-8000-000000000001",
@@ -466,7 +472,7 @@ export async function localBuyers({ base, client, accounts, version, replyEviden
       );
     };
     try {
-      await checkBuyerHistory(reader, true, selected, teams, replyEvidence);
+      await checkBuyerHistory(reader, true, selected, teams, replyEvidence,callEvidence);
       if (i < 2) await request(1 - i, "/api/projects", 403);
       for (const t of selected) {
         const feed = await request(t, "/api/projects");
@@ -479,7 +485,7 @@ export async function localBuyers({ base, client, accounts, version, replyEviden
     } finally {
       assert.equal((await db.auth.signOut({ scope: "local" })).error, null);
     }
-    await checkBuyerHistory(reader, false, selected, teams, replyEvidence);
+    await checkBuyerHistory(reader, false, selected, teams, replyEvidence,callEvidence);
     for (const t of selected) await request(t, "/api/projects", [401, 403]);
   }
 }

@@ -405,11 +405,11 @@ the controlled client, not a replacement for reviewing source roles,
 policies, the view definition, and the actual schema before any real use.
 
 The single-operator projection checks the marker against lead recipients
-and email counterparties before removing addresses. Only a boolean
-buyerHistory travels to the sealed review. Of 66 matching markers, 62
-also have opt-out evidence; one has its own send and three have no local
-activity. The three match a prior send, queued lead or inbound sender
-elsewhere. Do not mark them contacted or suppressed from that match.
+and email or phone counterparties before removing addresses. Only a boolean
+buyerHistory travels to the sealed review. Of 67 matching fictional markers, 62
+also have opt-out evidence. One has its own send and four have no local
+activity. The four match a prior send, queued lead, inbound email or inbound
+phone record elsewhere. Do not mark them contacted or suppressed from that match.
 Swapping two history flags fails the source digest despite equal totals.
 No cross-contractor lookup or automated release is authorised.
 

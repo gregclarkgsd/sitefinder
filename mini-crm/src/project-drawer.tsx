@@ -667,9 +667,9 @@ export function ProjectDrawer({
         )}
         {p.Contact?.label === "Check other job" && (
           <p className="text-sm muted">
-            The same email address has recent activity, a draft, queued email,
-            follow-up or unresolved history on another job. Confirm who is
-            handling it and the agreed next step. A draft or queue entry is not a sent email.
+            The same address appears on another job. Check recent calls, emails,
+            pending work and who owns the conversation. Confirm who was reached
+            and any promised callback before following up.
           </p>
         )}
         {(p.Contact?.last || p.Contact?.next) && (

@@ -37,10 +37,10 @@ begin
     or (select count(*) from pg_temp.held where missing_creator and kind='communication')<>83
     or (select count(*) from pg_temp.held where missing_creator and kind='suppression')<>82
     then raise exception 'Unexpected unassigned links or authors'; end if;
-  if (select count(*) from pg_temp.held where buyer_history)<>66
+  if (select count(*) from pg_temp.held where buyer_history)<>67
     or (select count(*) from pg_temp.held p where p.buyer_history and not p.marker_hold
       and not exists(select from pg_temp.held l where l.project=p.token
-        and l.kind in ('lead','communication')))<>3
+        and l.kind in ('lead','communication')))<>4
     then raise exception 'Unexpected buyer review signals'; end if;
   if (select count(*) from pg_temp.held where dispatch_review)<>5
     or (select count(*) from pg_temp.held where dispatch_review and paired)<>3

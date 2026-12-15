@@ -120,8 +120,8 @@ function verifyFixture(rows) {
   const history = of('project').filter(p => p.flags.buyerHistory);
   const activity = new Set([...leads, ...of('communication')].map(row => row.project));
   const reviewOnly = history.filter(p => !p.flags.markerHold && !activity.has(p.token));
-  check(history.length === 66 && markers.every(p => p.flags.buyerHistory) &&
-    reviewOnly.length === 3 && reviewOnly.every(p => !sent.has(p.token) && !held.has(p.token)),
+  check(history.length === 67 && markers.every(p => p.flags.buyerHistory) &&
+    reviewOnly.length === 4 && reviewOnly.every(p => !sent.has(p.token) && !held.has(p.token)),
     'buyer warning must not invent contact or suppression');
   check(markers.length === 62 && markers.filter(p=>!held.has(p.token)).length === 2, 'marker-only contact holds');
   check(held.size === 85 && [...sent].filter(key => held.has(key)).length === 82, 'alternate recipient or unsubscribe');

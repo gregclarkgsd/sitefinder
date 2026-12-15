@@ -918,15 +918,15 @@ function otherJobReview(leads, communications, now, tracking, history) {
   };
   // A colleague's recorded assignment can warrant a check across jobs,
   // even if the other site is inactive. Never infer that a call occurred.
-  for (const [id, row] of Object.entries(tracking)) {
-    if (row?.assignment && row.assignment.status !== 'mine')
-      hold(history[id]?.marker_email, id);
+  const assignedElsewhere = id => tracking[id]?.assignment && tracking[id].assignment.status !== 'mine';
+  for (const id of Object.keys(tracking)) {
+    if (assignedElsewhere(id)) hold(history[id]?.marker_email, id);
   }
   const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
   const byLead = new Map();
   for (const lead of leads) {
     if (present(lead.id)) byLead.set(lead.id, lead);
-    if (pendingLead(lead.status) || ['bounced','followup_due'].includes(lead.status)
+    if (assignedElsewhere(lead.project_id) || pendingLead(lead.status) || ['bounced','followup_due'].includes(lead.status)
         || lead.last_bounce_at != null || lead.next_follow_up_at != null
         || needsHistoryReview(lead, now) || (lead.sent_at != null && recent(lead.sent_at))
         || (lead.last_reply_at != null && recent(lead.last_reply_at))) {
@@ -934,12 +934,14 @@ function otherJobReview(leads, communications, now, tracking, history) {
     }
   }
   for (const c of communications) {
-    if (c.channel !== 'email') continue;
-    // Only confirmed sends and replies age out. A draft, failure or
-    // ambiguous delivery needs review regardless of when it was logged.
-    if (recent(c.occurred_at) || !(emailSent(c) || emailReceived(c))) {
+    if (c.channel !== 'email' && c.channel !== 'phone') continue;
+    // A call log can reference a lead without recording whom the caller
+    // reached. Use the link only to pause a chase. Never guess from a site
+    // marker, a company or the existence of another lead on that project.
+    const logged = c.channel === 'phone' ? c.status === 'logged' : emailSent(c) || emailReceived(c);
+    if (assignedElsewhere(c.project_id) || recent(c.occurred_at) || !logged) {
       hold(communicationParty(c), c.project_id);
-      // Delivery events may omit the address. Only follow a link within the same project.
+      // Events may omit the address. Only follow a link within the same project.
       const linked = byLead.get(c.outreach_lead_id);
       if (linked && present(c.project_id) && linked.project_id === c.project_id)
         hold(linked.recipient_email, c.project_id);
@@ -990,7 +992,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     if (c.channel==='note') continue;
     const party = communicationParty(c);
     r.blocked ||= blocked.has(email(party));
-    if (c.channel==='email') r.related ||= checkOther(party,c.project_id);
+    if (c.channel==='email' || c.channel==='phone') r.related ||= checkOther(party,c.project_id);
     if (pendingEmail(c)) r.queued=true;
     else if (!recordedAt(c.occurred_at, now)) r.review=true;
     else if (c.channel==='phone'&&c.status==='logged') r.call=true;
