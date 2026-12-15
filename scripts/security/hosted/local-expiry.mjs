@@ -23,11 +23,12 @@ const buyers=agentOnly||replyEvidence||callEvidence||process.argv[2]==='--shared
 const firstMorning=process.argv[2]==='--first-morning';
 const stageBrowser=firstMorning||process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
-const viewsOnly=process.argv[2]==='--private-views';
+const viewRollback=process.argv[2]==='--view-rollback';
+const viewsOnly=viewRollback||process.argv[2]==='--private-views';
 const imported=process.argv[2]==='--imported-changes';
 const sameNames=process.argv[2]==='--workspace-names';
 const workspaceApp=sameNames||staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --first-morning, --workspace, --workspace-names, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --first-morning, --workspace, --workspace-names, --imported-changes, --private-views, --view-rollback, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -43,6 +44,10 @@ function run(args,input,extra={},cmd='docker'){
       if(failed)console.error(failed[0]);
     }
     const diagnostic=(result.stderr||'')+(result.stdout||'');
+    if(viewRollback && diagnostic.includes('ERROR:  View fallback source changed'))
+      throw Error('View fallback source changed');
+    if(viewRollback)for(const line of diagnostic.split('\n'))
+      if(/^View (?:HTTP (?:GET|insert|update) \d{3} expected \d{3}|read \d{3} [A-Z0-9]{5,10})$/.test(line))console.error(line);
     const hint=diagnostic.match(/ERROR:\s+(?:relation|column|function|schema|role|type) "[\w. ]+" does not exist|permission denied for \w+ \w+|Cannot find (?:module|package) '[\w@./-]+'|Expected isolated staging baseline|no such image|connection refused|invalid mount config|Review staging identity state|already exists/i);
     if(hint)console.error(hint[0]);
     if(viewsOnly && phase==='local view ownership and session checks')
@@ -115,6 +120,11 @@ try {
     phase='pin isolated application revisions';
     const {installRevisions}=await import('./rollback-agent.mjs');
     installRevisions(root,node,files);
+  }
+  if(viewRollback){
+    phase='pin previous register reader';
+    const {installViewReader}=await import('./local-view-rollback.mjs');
+    installViewReader(root,node,files);
   }
   phase='local roles';
   const authPassword=secret(),restPassword=secret(),jwt=secret();
@@ -359,6 +369,13 @@ try {
           !validViewRevision(row.revision) || !validPrivateViews(row.entries))throw Error();
       return row.revision;
     });
+    if(viewRollback){
+      const {checkViewFallback}=await import('./local-view-rollback.mjs');
+      const visit=(mode,prior)=>run(['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',
+        '--private-views',mode],JSON.stringify(accounts.slice(0,3))+'\n'+JSON.stringify(prior)+'\n');
+      await checkViewFallback(sql,fixture('local-view-fallback.sql'),visit,previous,receipt,source,
+        node,accounts.slice(0,3));
+    }
     const outcomes=sql(fixture('local-view-recovery.sql')
       .replace('{receipt}',receipt).replace('{payload}',Buffer.from(body).toString('base64')));
     if(outcomes!==['recovered 0','bad copy','bad copy','access changed','access changed','access changed',

@@ -68,12 +68,17 @@ try {
     await localBuyers({base:api.base,client,accounts,version,replyEvidence:process.argv[2]==='--reply-evidence',
       callEvidence:process.argv[2]==='--call-evidence'});
   }else if(process.argv[2]==='--private-views'){
-    api=await startExpiryApi(key,true);
+    const mode=process.argv[3];
+    const legacy=mode==='unadapted'||mode==='fallback';
+    const start=legacy?(await import('../../../old-reader/scripts/security/hosted/local-api.mjs')).startExpiryApi:startExpiryApi;
+    api=await start(key,true);
     const {verifyPrivateViews}=await import('./local-private-views.mjs');
     const prior=await lines.next();
-    await verifyPrivateViews(api.base,client,accounts,prior.done?undefined:JSON.parse(prior.value));
+    await verifyPrivateViews(api.base,client,accounts,prior.done?undefined:JSON.parse(prior.value),mode);
   }else if(process.argv[2]==='--workspace'){
-    api=await startExpiryApi(key,true);
+    const start=process.argv[3]==='old-reader'
+      ?(await import('../../../old-reader/scripts/security/hosted/local-api.mjs')).startExpiryApi:startExpiryApi;
+    api=await start(key,true);
     for await(const line of lines){
       const {id,path,token,team,login,edit}=JSON.parse(line);
       if(edit&&!['/api/workspace/notes/42','/api/workspace/my-views'].includes(path))throw Error();

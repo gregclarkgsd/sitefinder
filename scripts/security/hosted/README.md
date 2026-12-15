@@ -162,6 +162,30 @@ Only the disposable fixture simulates loss. Keep every test isolated
 from live records. The [recovery limits](../../../docs/PHASE-0-RECOVERY.md#personal-register-views)
 still apply.
 
+### Reopen personal views with an earlier release
+
+Run `node scripts/security/hosted/local-expiry.mjs --view-rollback` from
+a Git checkout with the same offline dependencies as `9db6a53`. This adds
+a switch to the earlier server before the recovery exercise. For browser
+coverage set `SF_TEST_VIEW_DIST` to that revision’s independently rebuilt
+standard `mini-crm/dist` directory. The runner checks the eight files
+against the pinned digest and uses the verified bytes in memory.
+
+The earlier reader rejects an unmodified list with a date shortcut.
+The [local SQL exercise](local-view-fallback.sql) checks for an idle
+fixture and the original digest before each switch. It temporarily
+moves the original table out of the API schema with row policies in
+force. A read-only view resolves each shortcut on the UK day of the
+read, keeps explicit dates and ordering and supplies temporary revisions.
+Reopen the list after midnight in the old app. Edits are unavailable
+during this interval. An old tab cannot use a temporary revision to
+overwrite the current list after the original table is back.
+
+This is a test fixture only. The runner has no hosted destination.
+It exercises the previous personal-view reader, not the staging service,
+which has no persistent private views enabled. Never run the SQL against
+a hosted database.
+
 ## Open tabs during deployment · disposable fixture only
 
 Run `SF_STANDARD_UI=1 npm run build:workspace`, then

@@ -798,6 +798,13 @@ Before restoring private views or rolling back to an older reader, verify
 the destination accepts the complete list. Preserve any incompatible
 copy for review without overwriting it or dropping its filters.
 
+The [local fallback rehearsal](../scripts/security/hosted/README.md#reopen-personal-views-with-an-earlier-release)
+checks a read-only option for the earlier reader. A fresh read resolves
+the dates for that UK day. Verify the original list and revision after
+switching back. The earlier screen cannot update a loaded range overnight.
+Hosted fallback, changes to the database schema and edits to shared
+records remain outside this exercise.
+
 This exercise does not address loss of the membership table, a backup
 from a second environment, or changes to preferences between the last
 trusted digest and a real incident. Before a hosted rollout, establish

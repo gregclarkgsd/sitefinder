@@ -11,11 +11,11 @@ const names=['Alder Mill','Birch Hall'];
 const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
 const notes=['Alder review','Birch review'];
 
-export async function walkWorkspace(node,accounts,buyers=false,imported=false,sameNames=false){
+export async function walkWorkspace(node,accounts,buyers=false,imported=false,sameNames=false,fallbackAssets=null){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
-  const pipe=bridge(node,accounts,'--workspace');
+  const pipe=bridge(node,accounts,'--workspace',!!fallbackAssets);
   let phase='start',outage=false;
   const reviewTime=Date.now();
   const pinned='a'.repeat(40);
@@ -28,6 +28,13 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false,sa
       const req=route.request(),url=new URL(req.url());
       const path=url.pathname;
       if(url.origin===app){
+        if(fallbackAssets && (path==='/workspace/' || path.startsWith('/workspace/assets/'))) {
+          const file=path==='/workspace/'?'index.html':path.slice(11);
+          if(!fallbackAssets.has(file))return route.abort();
+          const contentType=file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':
+            file.endsWith('.woff2')?'font/woff2':'text/html';
+          return route.fulfill({body:fallbackAssets.get(file),contentType});
+        }
         if(path==='/workspace/')return route.fulfill({path:dist+'index.html'});
         if(/^\/workspace\/assets\/[\w.-]+\.(js|css|woff2)$/.test(path))
           return route.fulfill({path:dist+path.slice(11)});
@@ -143,6 +150,10 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false,sa
       }
     });
     if(sameNames)return await verifyChoices(context,accounts,v=>{phase=v});
+    if(fallbackAssets) {
+      const {openOldViews}=await import('./local-view-rollback.mjs');
+      return await openOldViews(context,accounts,app,teams,names,v=>{phase=v});
+    }
     if(imported)return await verifyImports(context,accounts,v=>{phase=v});
     if(!buyers)await verifyPrivateViews(context,accounts,v=>{phase=v});
     await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
