@@ -385,10 +385,10 @@ test('API and agent: two contractors catch up without misclassifying old or cont
           const flag=q.get('or')==='(reply_message_id.not.is.null,reply_outcome.not.is.null)'?'reply':'dispatch';
           if(flag==='dispatch')assert.equal(q.get('or'),'(send_claimed_at.not.is.null,send_error.not.is.null)');
           assert.equal(q.get('select'),'tenant_id,id');
-          return rows(conflict===flag && unresolvedTeam===tenant_id?[{id:'older'}]:[]);
+          return rows((conflict===flag || conflict==='local') && unresolvedTeam===tenant_id?[{id:'older'}]:[]);
         }
         if(unresolvedTeam)return rows([{
-          id:'older',project_id:'inactive',recipient_email:'Buyer@example.test',status:'sent',
+          id:'older',project_id:conflict==='local'?'site42':'inactive',recipient_email:'Buyer@example.test',status:'sent',
           sent_at:'2026-06-01T12:00:00Z',gmail_message_id:'private-receipt',
         }]);
         if(queuedCallTeam===tenant_id)return rows([{
@@ -810,7 +810,25 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       const summary=await brief({priorities});
       assert.equal(summary.new_business_shortlist.total,expected.length);
       assert.equal(summary.other_job.total,unresolvedTeam===id?4:0);
+      assert.equal(summary.email_check.total,0);
       assert.doesNotMatch(JSON.stringify(summary),/private-receipt|buyer@example.test|inactive/i);
+    }
+    conflict='local';
+    for (unresolvedTeam of [id,teams[1-i]]) {
+      const summary=await brief({priorities});
+      const expected=unresolvedTeam===id?['42']:[];
+      const emails=summary.email_check;
+      assert.equal(emails.total,expected.length);
+      assert.deepEqual(emails.examples.map(p=>p.site_id),expected);
+      assert.deepEqual((await api({contact:'email_check'})).projects.map(p=>p.Id),expected.map(n=>'site'+n));
+      const page=JSON.parse((await search(emails.search_projects)).content[0].text);
+      assert.deepEqual(page.projects.map(p=>p.site_id),expected);
+      if (expected.length) {
+        await open('42','Check send & reply',true,true);
+        assert.equal(summary.other_job.total,3);
+        assert.equal(page.projects[0].last_contact.label,'Email sent');
+      }
+      assert.doesNotMatch(JSON.stringify([page,emails]),/private-receipt|buyer@example.test/i);
     }
     unresolvedTeam=undefined;
     for (pendingTeam of [id,teams[1-i]]) {
@@ -849,7 +867,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await api({contact:'new_uncontacted'},503);
     await api({daily_review:daily.daily_review},503);
     assert.ok((await search(daily)).isError);
-    for(const contact of ['other_job','do_not_contact']) {
+    for(const contact of ['other_job','do_not_contact','email_check']) {
       await api({contact},503);
       assert.ok((await search({contact})).isError);
     }

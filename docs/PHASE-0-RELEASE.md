@@ -11,6 +11,39 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 15 December 2026 · Reply and send checks · local only
+
+At e3c1ebf, a partial reply on an earlier job keeps the same buyer out
+of the fresh list, even if a send receipt exists. Do not infer that a
+reply happened on the new project. Retain the original send, not an
+automatic next step. A completed, dated reply can age out normally.
+The register checks tenant, lead and site keys without reading reply
+content. A permission error or missing page stops the history read.
+
+Node 22 and PostgreSQL 17, synthetic data:
+
+- `bash scripts/security/hosted/offline.sh`: 136 simulated handoff cases
+  per exercise. All 11,182 historical records held, independent restore
+  matched, a swapped reply flag rejected.
+- `node scripts/security/hosted/local-expiry.mjs --reply-evidence`: signed-in
+  browser, API and eight MCP tools with both admins and both viewer
+  selections. Alder lead-only and Birch outcome-only evidence. Cleanup
+  restored two projects, zero leads, sessions or active workers.
+- Repeat with `--rollback-agent` instead, plus
+  `node scripts/security/hosted/release-session.mjs --rollback`:
+  d8c02fb → e3c1ebf → d8c02fb, notes preserved, interrupted lists
+  discarded. Different fixtures. Do not use the old version for chases.
+
+Follow-up: **Needs review → Email checks** and the agent's `email_check`
+list distinguish uncertain sends from possible replies. Earlier send
+receipts stay visible. A contact block takes priority. This is a subset
+of reviews, not an exhaustive inbox search or a new task queue.
+`npm test`: 248 passed. `SF_STANDARD_UI=1 npm run build:workspace`
+passed with a bundle-size warning. `npm --prefix mini-crm run demo` then
+`node scripts/security/hosted/finish-preview.mjs` passed for both
+fictional contractors on desktop and mobile after opening the mobile
+navigation first. No real accounts, production reads or deployments.
+
 ## 14 December 2026 · Legacy CRM destination and schema · local only
 
 Previously a wrong-workspace lead token reached CRM queries and a reused

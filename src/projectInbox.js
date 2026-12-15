@@ -194,6 +194,7 @@ export function registerCoverage(projects) {
 }
 export function matchesContact(p, filter) {
   const record = p.Contact;
+  if (filter === 'email_check') return record?.group === 'review' && mailChecks.has(record.label);
   if (filter === 'other_job') return record?.group === 'review' && record.label === 'Check other job';
   if (filter === 'do_not_contact') return record?.group === 'review' && record.label === 'Do not contact';
   if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
@@ -212,6 +213,21 @@ export function packageHold(project) {
     return 'Check the existing quote with estimating before drafting.';
 }
 
+// The evidence belongs to this site only, not another job with the same buyer.
+const sendCheck = {
+  check: 'Check whether the latest email left the mailbox. Do not retry an uncertain send.',
+  question: 'Who can confirm the latest send against the original thread?',
+};
+const replyCheck = {
+  check: 'Check the original thread for a possible reply or stop request. Pause follow-up until confirmed.',
+  question: 'Who can confirm what the buyer said and whether contact must stop?',
+};
+const mailChecks = new Map([
+  ['Check send', [sendCheck]],
+  ['Check reply', [replyCheck]],
+  ['Check send & reply', [sendCheck, replyCheck]],
+]);
+
 // Internal prompts only. Never carry a bidder, price or contact into the text.
 function teamQuestions(project) {
   const item = project.Package;
@@ -219,6 +235,8 @@ function teamQuestions(project) {
     return ['Which records need the contact block reflected in them?'];
   if (matchesContact(project, 'other_job'))
     return ['Who owns the other conversation, and what did they agree?'];
+  const mail = mailChecks.get(project.Contact?.label);
+  if (mail) return mail.map(item => item.question);
   if (missingContactHistory(project) || !['none','contacted','queued'].includes(project.Contact.group))
     return ['Who can resolve the missing or disputed contact history?'];
   if (matchesContact(project, 'queued'))
@@ -258,6 +276,8 @@ export function callPreparation(project) {
     checks.push('Check the conflicting project references before linking a task or contacting anyone.');
   else if (matchesContact(project, 'other_job'))
     checks.push('Check the other job with its owner before any further approach.');
+  else if (mailChecks.has(record?.label))
+    checks.push(...mailChecks.get(record.label).map(item => item.check));
   else if (held)
     checks.push('Resolve the project or contact history hold with your team.');
   if (matchesContact(project, 'queued'))
@@ -636,6 +656,8 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
     r.related ||= checkOther(lead.recipient_email,lead.project_id);
     r.review ||= Boolean(lead.last_bounce_at);
+    r.checkSend ||= unresolvedDispatch(lead);
+    r.checkReply ||= unresolvedReply(lead);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
     const sent = pairedSend(lead, now);
     const reply = recordedAt(lead.last_reply_at, now);
@@ -671,6 +693,8 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
       return review(label);
     }
     if (r.checkSite) return review('Check site details');
+    if (r.checkSend) return review(r.checkReply ? 'Check send & reply' : 'Check send');
+    if (r.checkReply) return review('Check reply');
     if (r.review) return review(evidence?evidence+' · Review':'Check history');
     if (r.related) return review('Check other job');
     if (evidence) return [id,{group:'contacted',label:evidence,...pending}];

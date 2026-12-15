@@ -231,8 +231,12 @@ verified person links in the CRM. The company drawer and `list_contractors`
 show contact, review, pricing and returned-price counts on listed jobs.
 They do not identify who received the price: verify `priced_for` and the
 award separately. Missing package evidence gives unknown pricing counts.
-The brief's `other_job` and `do_not_contact` are subsets of `review`, not
-new tasks or a substitute for a shared conversation owner.
+The brief's `other_job`, `email_check` and `do_not_contact` are subsets of
+`review`, not new tasks. **Needs review → Email checks** shows uncertain
+sends and possible replies on that project. Ask the owner to verify the
+original thread before any follow-up; never retry automatically. A previous
+send remains in the history. A stronger block takes precedence, and a
+related site alone is not evidence that the buyer replied on that site.
 
 Use `get_project` to verify each site ID before recommending a next step.
 Include `expected_workspace_id` on all follow-ups: `get_project`,

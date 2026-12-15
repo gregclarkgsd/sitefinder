@@ -322,6 +322,7 @@ const contactFilters = [
 const holdFilters = [
   ["all", "All reviews"],
   ["other_job", "Check other job"],
+  ["email_check", "Email checks"],
   ["do_not_contact", "Do not contact"],
 ] as const;
 type ContactFilter = (typeof contactFilters | typeof holdFilters)[number][0];

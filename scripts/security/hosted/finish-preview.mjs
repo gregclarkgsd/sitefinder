@@ -44,6 +44,23 @@ try {
       await button(job).waitFor();
       assert.equal(await quarter.inputValue(),'');
       assert.equal(await review.count(),role==='Admin'?1:0);
+      if (width < 768) await button('Toggle navigation').click();
+      await page.getByRole('button',{name:/^Needs review/}).click();
+      await button('Email checks · 1').click();
+      const alder=team.startsWith('Alder');
+      const held=alder?'New Wharf Studios':'Civic Exchange';
+      await button(held).waitFor();
+      assert.equal(await page.locator('tbody tr').count(),1);
+      await page.locator('tbody').getByText(alder?'Check reply':'Check send',{exact:true}).waitFor();
+      await button(held).click();
+      await dialog.getByText(alder?/possible reply/:/Do not retry/).waitFor();
+      assert.match(await dialog.innerText(),/Email sent/);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      await page.reload();
+      await page.getByRole('radio',{name:role}).check();
+      await button(team).click();
+      await button(job).waitFor();
       if(role==='Admin'){
         const updated=page.getByRole('button',{name:/^Updated since my review/});
         const arrivals=page.getByRole('button',{name:/^Since my review/});
@@ -89,7 +106,7 @@ try {
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(failures,[]);
-      console.log('PASS',team,role,width,'site finish, drawer, unknown, reset and personal review');
+      console.log('PASS',team,role,width,'site finish, drawer, email checks, unknown, reset and personal review');
     }
     await page.close();
   }

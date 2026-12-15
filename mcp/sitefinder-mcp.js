@@ -284,7 +284,7 @@ export function createSiteFinderMcpServer(options = {}) {
         updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For new_since, updated_since, seen_from or seen_to: repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
-        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership before chasing) and do_not_contact (blocked). No filter authorises contact.'),
+        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership), email_check (uncertain send or possible reply on this site; do not retry) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()

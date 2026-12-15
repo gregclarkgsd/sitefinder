@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachProjectHistory } from './workspace-history.js';
+import { taskProjectContext } from './mcp/bd-brief.js';
 import { matchesContact, registerCoverage, buyerResearch, packageHold, projectInbox, contactIndex } from './src/projectInbox.js';
 
 const past = '2025-01-01T12:00:00Z';
@@ -70,6 +71,7 @@ for (const team of ['Alder','Birch']) {
       const jobs=await register(team,{leads:[{...sent,...extra}],outcomes:Object.keys(extra).length?[]:outcomes});
       const [own,other]=jobs;
       assert.equal(own.Contact.group,'review');
+      assert.equal(own.Contact.label,'Check reply');
       assert.equal(own.Contact.last.label,'Email sent');
       assert.equal(own.Contact.next,undefined);
       assert.equal(other.Contact.label,'Check other job');
@@ -80,6 +82,30 @@ for (const team of ['Alder','Birch']) {
     const [,fresh]=await register(team,{leads:[{...sent,status:'replied',last_reply_at:past,
       follow_up_enabled:false,next_follow_up_at:null}],outcomes});
     assert.equal(matchesContact(fresh,'new_uncontacted'),true);
+  });
+  test(team+': show the team what to check without leaking the evidence or weakening a block',async()=>{
+    const sent={id:'a',status:'sent',recipient_email:address,sent_at:past,gmail_message_id:'receipt'};
+    const read=async (extra,blocks=[])=>{
+      const projects=await register(team,{leads:[{...sent,...extra}],blocks});
+      return taskProjectContext({projects,workspace:team},['42','43']);
+    };
+    const dispatch={send_error:'private-error'};
+    const reply={reply_message_id:'private-reply'};
+    for (const [extra,label] of [[dispatch,'Check send'],[reply,'Check reply'],[{...dispatch,...reply},'Check send & reply']]) {
+      const context=await read(extra);
+      const [own,other]=context.results;
+      assert.equal(own.contact,label);
+      assert.equal(own.last_contact.label,'Email sent');
+      assert.equal(own.sitefinder_review,null);
+      const prep=context.call_preparation_by_site['42'];
+      assert.equal(prep.checks.some(line=>line.includes('Do not retry')),Boolean(extra.send_error));
+      assert.equal(prep.checks.some(line=>line.includes('possible reply')),Boolean(extra.reply_message_id));
+      assert.equal(other.contact,'Check other job');
+      assert.doesNotMatch(JSON.stringify(context),/private-|@example.test|receipt/);
+      const blocked=await read(extra,[{email:address}]);
+      assert.ok(blocked.results.every(item=>item.contact==='Do not contact'));
+      assert.match(blocked.call_preparation_by_site['42'].checks[0],/block/);
+    }
   });
   test(team+': only a missing synthetic reply table is optional and dispatch warnings survive',async()=>{
     const leads=[{status:'sent',sent_at:past,gmail_message_id:'receipt',send_error:'private'}];

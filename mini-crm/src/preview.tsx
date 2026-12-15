@@ -239,9 +239,10 @@ function previewReader(role: "admin" | "viewer"): Read {
                       ? "Do not contact"
                       : i === 7
                         ? "Check history"
+                        : i === 4 ? (id === "alder" ? "Check reply" : "Check send")
                         : "Reply received · Review",
                   contacted: i === 4 || i === 10,
-                  last: contacts[i % contacts.length]?.last,
+                  last: i === 4 ? contacts[5]?.last : contacts[i % contacts.length]?.last,
                   quoteReview: {
                     at: i === 7 ? null : date(i === 10 ? -2 : i === 4 ? 0 : 3)!,
                   },

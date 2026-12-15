@@ -2,7 +2,7 @@ import { z } from 'zod/v4';
 import { actionDueBy, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, updatedAfter } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','7','30','90'];
-export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact'];
+export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 export const discoveryQuery = z.object({
