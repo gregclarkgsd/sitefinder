@@ -40,11 +40,15 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false){
         'access-control-allow-methods':'POST, GET, OPTIONS','content-type':'application/json'};
       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{...headers,
         'access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
+      const started=performance.now();
       try{
         const login=path==='/auth/v1/token'?req.postDataJSON():undefined;
         const edit=['/api/workspace/notes/42','/api/workspace/my-views'].includes(path)&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
+        const elapsed=Math.round(performance.now()-started);
+        if(elapsed>=2000 || path==='/api/workspace/notes/42')
+          console.log('CHECK fixture',req.method(),path,result.status,elapsed,'ms');
         if(imported)return route.fulfill({...result,headers});
         const yardDetails={MainContractor:'Example Build',MainContractorId:27,LaId:'Camden',
           Client:'Example Client',ClientId:10,SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'};
@@ -132,7 +136,11 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false){
           }else headers['x-sitefinder-revision']=pinned;
         }
         return route.fulfill({...result,headers});
-      }catch{console.error('Bridge failed',path);await route.abort()}
+      }catch(error){
+        console.error('Bridge failed',path,Math.round(performance.now()-started),'ms',
+          error?.message==='Fixture timeout'?'fixture timeout':'request failed');
+        await route.abort();
+      }
     });
     if(imported)return await verifyImports(context,accounts,v=>{phase=v});
     if(!buyers)await verifyPrivateViews(context,accounts,v=>{phase=v});
@@ -1097,7 +1105,10 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
         }
         mark('open project drawer '+i+':'+t);
         await button(names[t]).click();
-        await p.getByText(notes[t]).waitFor();
+        // Local bridge serializes project and note requests and stops at 12s.
+        // Let it report its own failure before Playwright closes the page.
+        const noteWait=origin===app?{timeout:13000}:{};
+        await p.getByText(notes[t]).waitFor(noteWait);
         if(origin===app || (renderRevision && catchup)){
           const drawer=p.getByRole('dialog');
           const stale=drawer.getByText(/Workspace updates available/);
@@ -1115,7 +1126,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button(names[t]).waitFor();
             assert.equal(await button(names[1-t]).count(),0);
             await button(names[t]).click();
-            await drawer.getByText(notes[t]).waitFor();
+            await drawer.getByText(notes[t]).waitFor(noteWait);
             await panelRegion.or(stale).or(failedDetail).first().waitFor();
           }
           mark('fresh project package '+i+':'+t);
@@ -1379,7 +1390,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await p.keyboard.press('Escape');
             await button(names[t]).click();
             mark(action+' readback');
-            await p.getByText(value,{exact:true}).waitFor();
+            await p.getByText(value,{exact:true}).waitFor(noteWait);
             console.log('PASS',action,'readback');
           }
         } else assert.equal(await button('Edit note').count(),0);
