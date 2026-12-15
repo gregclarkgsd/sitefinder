@@ -396,10 +396,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         return rows([1,2].map(n=>({id:'task'+n,company_id:'org'+n,run_id:'run',
           company_name:'Fictional Supplies',domain:n===2 && ambiguousDomain ? 'different.test':'first.test'})));
       case '/rest/v1/research_candidates':
-        assert.equal(q.get('select'),'tenant_id,id,run_id,task_id,company_id,job_title,review_status,created_at');
+        assert.equal(q.get('select'),'tenant_id,id,run_id,task_id,company_id,job_title,review_status,created_at,crm_comparison,email_status,source_kind');
         if (researchRoleChange) role='viewer';
         return rows([1,2].map(n=>({id:'candidate'+n,run_id:'run',task_id:'task'+n,company_id:badJoin?'other':'org'+n,
           job_title:n===1?'Estimator':'Buyer',review_status:n===2?'rejected':team==='Alder'?'pending':'approved',
+          crm_comparison:n===1?'already_in_attio':'conflicting_multiple_matches',
+          email_status:n===2?'licensed_business_email_found':'public_email_found',
+          source_kind:team==='Alder' && n===2?'apollo':'private-source',
           created_at:now,name:'secret name',source_url:'private',evidence_excerpt:'private'})));
       case '/rest/v1/workspace_imports':return rows([{captured_at:now,imported_at:now,baseline:false,
         accepted:4,new_projects:0,changed_projects:0}]);
@@ -546,6 +549,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.equal(result.company_check.records,1);
       assert.equal(result.company_check.decisions[i?'approved':'pending'],1);
       assert.equal(result.company_check.latest_found_day,'2026-07-03');
+      const review=result.company_check.before_lookup;
+      assert.deepEqual(review.company,{findings:2,in_role:1,excluded:1,undecided:i?0:1,undated:0,latest_age_days:0,
+        crm_match:1,crm_unresolved:1,email_evidence:2,licensed:1,apollo:i?0:1});
+      assert.equal(review.lookup_authorised,false);
+      assert.equal(review.proposed_max_credits,null);
     }
     role='admin';
     assert.deepEqual(forwarded,[]);
@@ -553,10 +561,23 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok((await checkCompany(criteria,{query:'other'})).isError);
     assert.ok((await checkCompany(criteria,{expected_workspace_id:undefined})).isError);
     const coverage=async details=>JSON.parse((await checkCompany(details)).content[0].text).company_check;
+    const proposal={provider:'lusha',max_credits:2};
+    const plan=(await coverage({...criteria,proposal})).before_lookup;
+    assert.equal(plan.proposed_max_credits,2);
+    assert.equal(plan.check_provider_overlap,true);
+    assert.equal(plan.field_change_authorised,false);
+    assert.equal(plan.prior_charges,'unknown');
+    assert.ok((await checkCompany({...criteria,proposal:{...proposal,approved:true}})).isError);
+    assert.ok((await checkCompany({...criteria,proposal:{...proposal,max_credits:-1}})).isError);
     assert.equal((await coverage({company:criteria.company})).decisions.rejected,1);
     assert.equal((await coverage({company:'unlisted'})).state,'unmatched');
     ambiguousDomain=true;
     assert.equal((await coverage(criteria)).decisions,null);
+    assert.equal((await coverage(criteria)).before_lookup.company,null);
+    const narrowed=(await coverage({...criteria,domain:'first.test'})).before_lookup;
+    assert.equal(narrowed.other_domains,true);
+    assert.equal(narrowed.company.apollo,0);
+    assert.equal(narrowed.company.findings,1);
     assert.equal((await coverage({...criteria,domain:'first.test'})).records,1);
     ambiguousDomain=false;
     badJoin=true;

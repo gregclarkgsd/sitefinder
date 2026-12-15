@@ -31,6 +31,7 @@ import {
 } from './research-agent-queue.js';
 
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
+import { researchSignals } from './src/companyResearch.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
@@ -577,7 +578,7 @@ if (useWorkspaces) {
         .select('tenant_id,id,'+fields,options).eq('tenant_id',id),'id');
       const [tasks,candidates]=await Promise.all([
         rows('research_tasks','run_id,company_id,company_name,domain'),
-        rows('research_candidates',coverage ? 'run_id,task_id,company_id,job_title,review_status,created_at'
+        rows('research_candidates',coverage ? 'run_id,task_id,company_id,job_title,review_status,created_at,crm_comparison,email_status,source_kind'
           : 'run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,confidence,created_at'),
       ]);
       const byId=new Map(tasks.map(t=>[t.id,t]));
@@ -587,6 +588,7 @@ if (useWorkspaces) {
           throw Error('Invalid research attribution');
         if (coverage) return {
           company:t.company_name, domain:t.domain, role:buyerRole(c.job_title),
+          signals:researchSignals(c.crm_comparison,c.email_status,c.source_kind),
           decision:c.review_status, foundAt:c.created_at,
         };
         return {

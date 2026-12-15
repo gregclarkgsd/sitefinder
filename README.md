@@ -9,8 +9,9 @@ Scheme marker feed for London and selected Home Counties.
 ## Contractor workspace (under review)
 
 For the [new signed-in register and fictional demo](mini-crm/README.md),
-use the separate workspace build. The default commands below and Render
-still run the single-company application. Do not point either application
+use the separate workspace build. The default commands below still run the
+single-company application. Verify each hosted service and its revision
+separately. Do not point either application
 at the other database. The [Phase 0 release hold](docs/PHASE-0-RELEASE.md)
 applies before production deployment, migration or changes to scheduled jobs.
 Development continues with synthetic workspaces. The [commercial launch
@@ -40,6 +41,21 @@ When no verified link exists, the drawer and workspace `get_project` give
 the same CCS reference for manual correspondence lookup. Confirm mailbox,
 project and bidder before relying on a match. No inbox access or send.
 
+### Check project assignments
+
+Use **SiteFinder assignment** in the register or `tracking_assignee` on a
+workspace `search_projects` call. The values are `mine`, `other`, `verify`
+and `unknown`. Compare the recorded project assignment with the signed-in
+account. A tracking update can concern a different field. Confirm who
+owns the conversation and any promised callback separately.
+
+Read `assignment_hold` alongside contact and package checks on each page.
+Another account or an unclear assignment keeps a project out of new
+outreach suggestions. A shared buyer marker can also trigger **Check other
+job** within the workspace. Unknown history never gives clearance.
+Opening a draft preview rechecks the project. Refresh before relying on
+an existing preview because the assignment can change while it is open.
+
 ### Check a company without a project
 
 Open **Research → Check a company**. Use the exact company name and, when
@@ -58,6 +74,16 @@ It counts records, including separate rejected decisions, without exposing
 people or source text. An ambiguous name needs a domain, and a matched firm
 can have zero findings for a requested role. Treat errors as unavailable.
 Check the evidence in Research before taking any action.
+
+Expand **Before a paid lookup** to compare all findings for the match,
+including rows hidden by filters. In `company_check` an optional
+`"proposal":{"provider":"lusha","max_credits":2}` records the proposed
+limit in that response only. Read `before_lookup.company` across roles.
+Counts can overlap. A missing summary means the company history is
+unresolved. Check any other domains, exclusions and previous decisions.
+Confirm current CRM and provider history independently, including whether
+Lemlist already used Lusha. The proposed limit is a planning input. No
+pricing is retrieved, credits reserved, lookup run or change approved.
 
 ### BD manager via an agent (workspace candidate)
 

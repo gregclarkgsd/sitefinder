@@ -22,11 +22,10 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { companyResearch } from "../../src/companyResearch.js";
+import { companyResearch, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
 import { buyerRole } from "../../src/projectInbox.js";
 import {
   displayDate,
-  day,
   type Read,
   type Review,
   type Decision,
@@ -235,7 +234,7 @@ function BuyerList({ team, read, company }: CompanyProps) {
             <p>{c.excerpt || "No excerpt recorded."}</p>
             <p>{source(c)}</p>
             <p className="muted">
-              Found {displayDate(c.foundAt)} · CRM:{" "}
+              Found {displayDate(findingDay(c.foundAt) ?? undefined)} · CRM:{" "}
               {c.comparison.replaceAll("_", " ")}
             </p>
           </div>
@@ -247,14 +246,79 @@ function BuyerList({ team, read, company }: CompanyProps) {
 
 type Target = { company: string; domain: string };
 
+function LookupReview({ scope, role }: {
+  scope: ReturnType<typeof companyResearch<Candidate>>;
+  role: string;
+}) {
+  const [provider, choose] = useState("");
+  const [limit, setLimit] = useState("");
+  const plan = researchReview({
+    ...scope,
+    rows: scope.rows.map(r => ({
+      role: buyerRole(r.title), decision: r.decision, foundAt: r.foundAt,
+      signals: researchSignals(r.comparison, r.emailStatus, r.kind),
+    })),
+  }, role, provider, /^\d+$/.test(limit) ? Number(limit) : null);
+  const prior = plan.company;
+  return (
+    <div className="space-y-2 border-t pt-3">
+      {plan.other_domains && <p className="font-medium">Other records use this name. Check the domain before relying on a match.</p>}
+      {prior && (
+        <p>
+          <b>All findings for this match · {prior.findings}</b>
+          {role && " · " + prior.in_role + " in this role"}
+          {" · " + prior.undecided + " to review · " + prior.excluded + " rejected"}
+          {prior.latest_age_days != null && " · Latest " + (prior.latest_age_days === 0 ? "today" : prior.latest_age_days === 1 ? "yesterday" : prior.latest_age_days + " days ago")}
+          {prior.undated > 0 && " · " + prior.undated + (prior.undated === 1 ? " date to check" : " dates to check")}
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer font-medium">Before a paid lookup</summary>
+        <div className="grid gap-2 pt-2">
+          {prior && (
+            <div>
+              <p>CRM matches recorded · {prior.crm_match} · Unresolved comparisons · {prior.crm_unresolved}</p>
+              <p>Email evidence · {prior.email_evidence} · Licensed · {prior.licensed} · Apollo findings · {prior.apollo}</p>
+              <p className="muted">Counts include hidden rows and can overlap. Check these findings for the same person before paying again.</p>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <label className="grid gap-1">
+              Proposed provider
+              <select className="field" value={provider} onChange={e => { choose(e.target.value); setLimit(""); }}>
+                <option value="">Choose a provider</option>
+                <option value="apollo">Apollo</option>
+                <option value="lusha">Lusha</option>
+                <option value="lemlist">Lemlist</option>
+              </select>
+            </label>
+            <label className="grid gap-1">
+              Proposed maximum credits
+              <input className="field w-40" inputMode="numeric" disabled={!provider} value={limit}
+                autoComplete="off" onChange={e => setLimit(e.target.value)} placeholder="Unknown" />
+            </label>
+          </div>
+          <div role="status">
+            {plan.check_provider_overlap && <p>Check whether Lemlist already tried Lusha for this person.</p>}
+            {provider === "apollo" && !!prior?.apollo && <p>Review the previous Apollo findings before repeating this search.</p>}
+            <p>{plan.proposed_max_credits == null ? "No valid credit limit proposed." : "Proposed limit · " + plan.proposed_max_credits + " credits."} Actual cost and previous charges are unknown.</p>
+          </div>
+          <p className="muted">Check current CRM records, exclusions and provider history first. Protect verified fields. This draft cannot run a lookup, approve spend or change any record.</p>
+        </div>
+      </details>
+    </div>
+  );
+}
+
 function CompanyCheck({
-  target, change, rows, scope, visible,
+  target, change, rows, scope, visible, role,
 }: {
   target: Target;
   change: (target: Target) => void;
   rows: Candidate[];
   scope: ReturnType<typeof companyResearch<Candidate>>;
   visible: Candidate[];
+  role: string;
 }) {
   const [trade, setTrade] = useState("");
   const [relationship, setRelationship] = useState("unknown");
@@ -267,7 +331,7 @@ function CompanyCheck({
     [rows],
   );
   const latest = visible.reduce((last, row) => {
-    const date = day(row.foundAt);
+    const date = findingDay(row.foundAt);
     return date && date > last ? date : last;
   }, "");
   return (
@@ -344,6 +408,10 @@ function CompanyCheck({
           </>
         )}
       </div>
+      {!["empty","ambiguous"].includes(scope.state) && (
+        <LookupReview key={JSON.stringify([target.company,target.domain,role,trade])}
+          scope={scope} role={role} />
+      )}
     </section>
   );
 }
@@ -418,9 +486,11 @@ function Results({
     },
     { accessorKey: "domain", header: heading<Candidate>("Domain", Globe) },
     {
-      accessorKey: "foundAt",
+      id: "foundAt",
+      accessorFn: row => findingDay(row.foundAt) ? Date.parse(row.foundAt) : undefined,
+      sortUndefined: "last",
       header: heading<Candidate>("Found", CalendarClock),
-      cell: ({ row }) => displayDate(row.original.foundAt),
+      cell: ({ row }) => displayDate(findingDay(row.original.foundAt) ?? undefined),
     },
     {
       id: "open",
@@ -484,7 +554,7 @@ function Results({
         </div>
       </div>
       {target && scope && (
-        <CompanyCheck target={target} change={check} rows={rows} scope={scope} visible={data} />
+        <CompanyCheck target={target} change={check} rows={rows} scope={scope} visible={data} role={role} />
       )}
       {!blocked && <Stats
         hasHydrated
@@ -556,7 +626,7 @@ function Results({
               </div>
               <div>
                 <dt>Found</dt>
-                <dd>{displayDate(selected.foundAt)}</dd>
+                <dd>{displayDate(findingDay(selected.foundAt) ?? undefined)}</dd>
               </div>
               <div>
                 <dt>CRM comparison</dt>

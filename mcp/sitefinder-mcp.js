@@ -1,4 +1,4 @@
-import { companyResearch } from '../src/companyResearch.js';
+import { companyResearch, researchReview } from '../src/companyResearch.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
@@ -165,11 +165,17 @@ const companyCheck=z.strictObject({
   company:z.string().trim().min(1).max(240),
   domain:z.string().trim().min(1).max(253).optional(),
   role:roleGroup.optional(),
+  proposal:z.strictObject({
+    provider:z.enum(['apollo','lusha','lemlist']),
+    max_credits:z.number().int().nonnegative().optional(),
+  }).optional().describe('Planning only. Caller-supplied maximum in provider credits. No pricing, lookup or approval.'),
 });
 const coverageRows=z.strictObject({
   workspace_id:z.uuid(),
   results:z.array(z.strictObject({
     company:z.string().trim().min(1), domain:z.string().nullable(), role:roleGroup,
+    signals:z.strictObject({crm_match:z.boolean(),crm_unresolved:z.boolean(),email_evidence:z.boolean(),
+      licensed:z.boolean(),apollo:z.boolean()}),
     decision:z.enum(['approved','rejected','pending','investigate']),
     foundAt:z.iso.datetime({offset:true}).nullable(),
   })),
@@ -191,8 +197,9 @@ function companyCoverage(rows,check) {
     }
   }
   return {state:scope.state,records:available ? records.length : null,
+    before_lookup:researchReview(scope,check.role,check.proposal?.provider,check.proposal?.max_credits),
     decisions:available ? decisions : null,latest_found_day:latest,
-    guidance:'Recorded findings only. A name or domain cannot establish identity, employment, project involvement or buying authority. Resolve ambiguity in Research. Check prior lookups, CRM and holds separately. Never authorises contact or a paid lookup.'};
+    guidance:'Review all company findings across roles before any paid lookup. Counts can overlap and do not identify people or prove charges. Confirm current CRM, exclusions, verified fields, provider history and cost. Check whether Lemlist already tried Lusha. Employment, project involvement and purchasing authority need separate evidence. No lookup, edit or outreach authorised.'};
 }
 
 export function createSiteFinderMcpServer(options = {}) {
