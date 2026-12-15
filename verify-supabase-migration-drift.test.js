@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -91,6 +91,11 @@ test('frozen CLI checks SQL bytes and excludes extra migrations in every repair 
   const root = mkdtempSync(join(tmpdir(), 'sitefinder-history-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const snapshot = join(root, 'ledger.txt');
+  const entry=join(root,'linked-guard.mjs');
+  symlinkSync(join(process.cwd(),'scripts/verify-supabase-migration-drift.mjs'),entry);
+  const missing=spawnSync(process.execPath,[entry],{encoding:'utf8'});
+  assert.equal(missing.status,2);
+  assert.match(missing.stderr,/Usage:/);
   for (const file of expectedLocalFiles) {
     copyFileSync(join('supabase/migrations', file), join(root, file));
   }
@@ -107,6 +112,20 @@ test('frozen CLI checks SQL bytes and excludes extra migrations in every repair 
     ], { encoding: 'utf8' });
   }
   const states = ['before', 'intermediate', 'after'];
+  for (const state of states) {
+    writeFileSync(snapshot, stateTable(state));
+    writeFileSync(current, receipt(state));
+    const check=()=>spawnSync(process.execPath,[entry,'--frozen','--receipts',baseline,current,
+      '--state',state,snapshot,root],{encoding:'utf8'});
+    const verified=check();
+    assert.equal(verified.status,0,verified.stderr);
+    assert.ok(verified.stdout.includes('Verified '+state+' baseline'));
+    writeFileSync(current,'|UNVERIFIED\n');
+    const rejected=check();
+    assert.notEqual(rejected.status,0);
+    assert.equal(rejected.stdout,'');
+    assert.match(rejected.stderr,/Invalid or duplicate migration receipt/);
+  }
   assert.match(run('before','',true,undefined,[]).stderr,/requires --receipts/);
   assert.match(run('before','',true,undefined,[baseline,baseline]).stderr,/two separate/);
   const mapping = run('before', '', true, exactSnapshot);
@@ -160,6 +179,52 @@ test('accepts Supabase-style JSON migrations with unpaired before-state rows', (
   const report = verifyMigrationSnapshot(JSON.stringify({ migrations }), expectedLocalFiles, 'before');
   assert.equal(report.localCount, 30);
 });
+
+for (const state of ['before','intermediate','after']) {
+  const migrations = [
+    ...alreadyPairedVersions.map(local=>({local,remote:local})),
+    ...expectedLocalVersions.map(local=>({local,remote:state==='before'?'':local})),
+    ...(state==='after'?[]:expectedOldRemote.map(remote=>({local:'',remote}))),
+  ];
+  const listing=JSON.stringify({migrations,message:'Migrations listed'});
+  const read=snapshot=>verifyMigrationSnapshot(snapshot,expectedLocalFiles,state);
+  test(state+' refuses conflicting or repeated JSON fields even with the expected version counts',()=>{
+    const amend=props=>JSON.stringify({migrations:[{...migrations[0],...props},...migrations.slice(1)]});
+    assert.equal(read(listing).state,state);
+    const invalid=[
+      amend({time:'read failed'}),amend({remote:null}),
+      amend({remote_version:'20991231000000'}),amend({local_version:'20991231000000'}),
+      amend({filename:'other'}),amend({remote:[migrations[0].remote]}),
+      amend({local:[migrations[0].local]}),amend({extra_remote:'20991231000000'}),
+      listing.replace('"remote":','"remote":"20991231000000","remote":'),
+      listing.replace('"remote":','"rem\\u006fte":"20991231000000","remote":'),
+      listing.replace('"migrations":','"migrations":[],"migrations":'),
+      JSON.stringify({migrations,error:'partial listing'}),
+    ];
+    const missed=invalid.flatMap((input,i)=>{
+      try{read(input);return [i]}catch{return []}
+    });
+    assert.deepEqual(missed,[]);
+  });
+  test(state+' refuses incomplete, ambiguous or mixed-format table captures',()=>{
+    const listing=stateTable(state);
+    assert.equal(read(listing).state,state);
+    const malformed=[
+      '20991231000000 │ │\n'+listing, 'ERROR: reading failed\n'+listing,
+      listing.replace('2026-07-30 00:00:00','read failed'),
+      listing+'\n20991231000000',listing+'\nERROR: read failed',listing+'\n │ │ 20991231000000',
+      listing.replace('TIME (UTC)','REMOTE` │ `TIME (UTC)'),
+      listing.replace('2026-07-30 00:00:00','2026-07-30 00:00:00 │ 20991231000000'),
+      listing.replace(' │ 2026-07-30 00:00:00',''),
+      '{"migrations": [\n'+listing,
+      listing+'\n\u001b]20991231000000\u0007',
+    ];
+    const missed=malformed.flatMap((input,i)=>{
+      try{read(input);return [i]}catch{return []}
+    });
+    assert.deepEqual(missed,[]);
+  });
+}
 
 test('accepts and distinguishes intermediate and after repair states', () => {
   const intermediate = stateTable('intermediate');

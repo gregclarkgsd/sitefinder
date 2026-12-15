@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +51,15 @@ try {
   // from the query; even a fallback must not select a real database role.
   const address='postgresql://'+role+'@127.0.0.1:1/'+database+'?host='+encodeURIComponent(cwd)+'&port=5432&sslmode=disable';
   const migration = (...args) => run(cli,['migration',...args,'--db-url',address]);
-  const receipt = () => run('psql',[...psql(database),'-f',join(root,'scripts/security/migration-receipt.sql')]);
+  const receipt = (db=database,reader=false) => run('psql',[...psql(db),
+    ...(reader ? ['-c','set role fixture_ledger_reader'] : []),
+    '-c','set default_transaction_read_only=on','-f',join(root,'scripts/security/migration-receipt.sql')]);
+  let checkpoint = 0;
+  const save = (name, text) => {
+    const path = join(cwd,name);
+    writeFileSync(path,text,{flag:'wx',mode:0o600});
+    return path;
+  };
   const verify = state => {
     verifyBaselineBytes(migrations);
     const snapshot = migration('list','--output-format','json');
@@ -62,13 +70,24 @@ try {
     const expected = state === 'before' ? original : [...retained, ...repaired.map(version)];
     const stored = sql('select version from supabase_migrations.schema_migrations order by version');
     assert.deepEqual(stored.split('\n'), [...expected].sort());
-    assert.equal(verifyLedgerReceipts(before,receipt(),state),report.remoteCount);
+    const current = receipt();
+    assert.equal(verifyLedgerReceipts(before,current,state),report.remoteCount);
+    const prefix = ++checkpoint+'-'+state;
+    const fresh = save(prefix+'.receipt',current);
+    // Exercise the operator command on each real CLI format, keeping fresh
+    // captures separate even when returning to a previous state.
+    for (const [format,listing] of [['json',snapshot],['txt',migration('list')]]) {
+      const result=run(process.execPath,[join(root,'scripts/verify-supabase-migration-drift.mjs'),
+        '--frozen','--state',state,'--receipts',reference,fresh,save(prefix+'.'+format,listing),migrations]);
+      assert.ok(result.includes('Verified '+state+' baseline: '+report.remoteCount+' remote, 30 local (SHA-256 checked).'));
+      assert.match(result,/Migration metadata matches/);
+    }
     assert.equal(sql(`select not exists(
       select * from fixture.original where version in ('${retained.join("','")}')
       except all table supabase_migrations.schema_migrations)`),'t',
       'An original migration name or statement array changed during ' + state);
     assert.deepEqual(application(database),baseline,'Application changed at '+state);
-    console.log('PASS',state,report.remoteCount,'synthetic ledger rows');
+    console.log('PASS',state,report.remoteCount,'synthetic ledger rows, frozen guard on JSON and text');
   };
   sql(`create schema supabase_migrations;
     create table supabase_migrations.schema_migrations(version text primary key, name text, statements text[]);
@@ -125,7 +144,51 @@ try {
   const restore = run('pg_restore',['-a','-n','supabase_migrations','-t','schema_migrations','-f','-',archive]);
   assert.match(restore,/^COPY supabase_migrations\.schema_migrations \(version, name, statements\) FROM stdin;$/m);
   const before = receipt();
+  const reference = save('original.receipt',before);
   verify('before');
+  // Test the read-only capture against the separate, disposable incident copy.
+  // A filtered result can have every expected version yet omit a later entry.
+  const changeCopy = text => sql(text,'sf_before');
+  const readCopy = () => receipt('sf_before',true);
+  const withheld = () => {
+    const result=readCopy();
+    assert.equal(result,'|UNVERIFIED\n','Unverified ledger emitted row contents');
+    assert.throws(()=>verifyLedgerReceipts(before,result,'before'),/Invalid or duplicate/);
+  };
+  changeCopy(`create role fixture_ledger_reader nologin;
+    grant usage on schema supabase_migrations to fixture_ledger_reader;
+    grant select(version,name,statements) on supabase_migrations.schema_migrations to fixture_ledger_reader;`);
+  assert.equal(readCopy(),before);
+  changeCopy(`alter table supabase_migrations.schema_migrations enable row level security;
+    create policy fixture_visibility on supabase_migrations.schema_migrations for select
+      to fixture_ledger_reader using (version <> '20991231000000');
+    insert into supabase_migrations.schema_migrations values ('20991231000000','later',array['select 1;']);`);
+  assert.equal(changeCopy('select count(*) from supabase_migrations.schema_migrations'),'30');
+  assert.equal(changeCopy('set role fixture_ledger_reader; select count(version) from supabase_migrations.schema_migrations'),'29');
+  withheld();
+  changeCopy(`alter table supabase_migrations.schema_migrations disable row level security;
+    delete from supabase_migrations.schema_migrations where version='20991231000000';
+    alter table supabase_migrations.schema_migrations add column extra_control boolean default true;`);
+  withheld();
+  changeCopy(`alter table supabase_migrations.schema_migrations drop column extra_control;
+    alter table supabase_migrations.schema_migrations alter column name type varchar;`);
+  withheld();
+  changeCopy(`alter table supabase_migrations.schema_migrations alter column name type text;
+    update supabase_migrations.schema_migrations set version='private-marker' where version='${original[0]}';`);
+  withheld();
+  changeCopy(`update supabase_migrations.schema_migrations set version='${original[0]}' where version='private-marker';`);
+  assert.equal(readCopy(),before);
+  changeCopy('alter table supabase_migrations.schema_migrations drop constraint schema_migrations_pkey');
+  withheld();
+  changeCopy(`alter table supabase_migrations.schema_migrations add primary key (version);
+    create table fixture.inherited () inherits (supabase_migrations.schema_migrations);`);
+  withheld();
+  changeCopy(`alter table fixture.inherited no inherit supabase_migrations.schema_migrations;
+    alter table supabase_migrations.schema_migrations rename to underlying;
+    create view supabase_migrations.schema_migrations as select * from supabase_migrations.underlying;
+    grant select on supabase_migrations.schema_migrations to fixture_ledger_reader;`);
+  withheld();
+  console.log('PASS read-only receipt withheld for filtered history, extra field, type, invalid version, missing key, inheritance and view');
   add();
   verify('intermediate');
   const altered = version(repaired[0]);

@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import process from 'node:process';
 
 const MIGRATION_SUFFIX = /\.sql$/i;
@@ -72,9 +71,24 @@ const EXPECTED_OLD_REMOTE = Object.freeze(Object.keys(EXPECTED_REMOTE_TO_LOCAL))
 const ALREADY_PAIRED_VERSIONS = Object.freeze(ALREADY_PAIRED_MIGRATIONS.map((stem) => stem.split('_')[0]));
 const EXPECTED_LOCAL_VERSIONS = Object.freeze([...LOCAL_VERSION_TO_STEM.keys()]);
 
+// JSON.parse keeps only the last occurrence of each key. Count keys in the
+// validated input before trusting that result, including escaped key names.
+function readJson(text) {
+  let fields = 0;
+  const data = JSON.parse(text, (_, value) => {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      fields += Object.keys(value).length;
+    return value;
+  });
+  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g))
+    if (token[1]) fields--;
+  if (fields !== 0) throw new Error('Duplicate field in migration JSON');
+  return data;
+}
+
 // Pin only the reviewed 30-file history, never pending work or hosted SQL.
 export function verifyBaselineBytes(directory) {
-  const manifest = JSON.parse(fs.readFileSync(new URL('./security/migration-baseline.json', import.meta.url), 'utf8'));
+  const manifest = readJson(fs.readFileSync(new URL('./security/migration-baseline.json', import.meta.url), 'utf8'));
   const errors = [];
   compareSets(Object.keys(manifest), EXPECTED_LOCAL_STEMS, 'baseline manifest', errors);
   for (const stem of EXPECTED_LOCAL_STEMS) {
@@ -93,9 +107,8 @@ function isPendingMigration(value) {
   return Boolean(version) && version > LAST_RECONCILED_VERSION && !LOCAL_VERSION_TO_STEM.has(version);
 }
 
-const stripTerminalFormatting = (value) => String(value)
-  .replace(/\u001B\][^\u0007]*(?:\u0007|\u001B\\)/g, '')
-  .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '');
+// Permit display colours, never erase arbitrary content from a listing.
+const stripTerminalFormatting = value => value.replace(/\u001B\[[0-9;]*m/g, '');
 
 function stripCellWrapping(value) {
   let cell = String(value ?? '').trim();
@@ -107,30 +120,30 @@ function stripCellWrapping(value) {
   return cell;
 }
 
-function parseRemote(value, { displayCell = false } = {}) {
-  const remote = displayCell ? stripCellWrapping(value) : String(value ?? '');
+function parseRemote(remote) {
+  if (typeof remote !== 'string') throw new Error('Expected a string remote version');
   if (!remote) return '';
   if (!/^\d{12,14}$/.test(remote)) {
-    throw new Error(`Invalid remote migration version "${remote}"; expected a bare migration timestamp.`);
+    throw new Error('Invalid remote migration version. Expected a bare migration timestamp.');
   }
   return remote;
 }
 
-function parseLocal(value, { requireStem = false, displayCell = false } = {}) {
-  const local = displayCell ? stripCellWrapping(value) : String(value ?? '');
+function parseLocal(local, { requireStem = false } = {}) {
+  if (typeof local !== 'string') throw new Error('Expected a string local version');
   if (!local) {
     if (requireStem) throw new Error('Invalid local migration value ""; expected a non-empty exact filename stem.');
     return '';
   }
   if (MIGRATION_SUFFIX.test(local)) {
-    throw new Error(`Invalid local migration value "${local}"; snapshots must not include .sql.`);
+    throw new Error('Invalid local migration value. Snapshots must not include .sql.');
   }
   if (LOCAL_STEM_SET.has(local)) return local;
   if (!requireStem && LOCAL_VERSION_TO_STEM.has(local)) return LOCAL_VERSION_TO_STEM.get(local);
   if (PENDING_STEM.test(local) && isPendingMigration(local)) return local;
   if (!requireStem && isPendingMigration(local)) return local;
   throw new Error(
-    `Invalid local migration value "${local}"; expected an exact known version${requireStem ? ' and filename stem' : ''}.`,
+    `Invalid local migration value. Expected an exact known version${requireStem ? ' and filename stem' : ''}.`,
   );
 }
 
@@ -149,12 +162,20 @@ function rowsFromMapping(mapping) {
   });
 }
 
+const displayTime = /^(?:\d{12}|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/;
+
 function migrationRow(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) {
     throw new Error('Every migrations entry must be an object with LOCAL and/or REMOTE values.');
   }
-  const remote = parseRemote(row.remote ?? row.remote_version ?? '');
-  const local = parseLocal(row.local ?? row.local_version ?? row.filename ?? '');
+  const remoteKeys = ['remote','remote_version'].filter(key => Object.hasOwn(row,key));
+  const localKeys = ['local','local_version','filename'].filter(key => Object.hasOwn(row,key));
+  if (remoteKeys.length > 1 || localKeys.length > 1 ||
+      Object.keys(row).some(key => ![...remoteKeys,...localKeys,'time'].includes(key)) ||
+      (Object.hasOwn(row,'time') && (typeof row.time !== 'string' || !displayTime.test(row.time))))
+    throw new Error('Unexpected or ambiguous migration row fields');
+  const remote = parseRemote(remoteKeys.length ? row[remoteKeys[0]] : '');
+  const local = parseLocal(localKeys.length ? row[localKeys[0]] : '');
   if (!remote && !local) throw new Error('Migration snapshot row has neither a local nor a remote version.');
   return { remote, local };
 }
@@ -171,6 +192,10 @@ function rowsFromJson(parsed) {
   if (recognizedShapes !== 1) {
     throw new Error('JSON snapshot must contain exactly one supported shape.');
   }
+  const allowed = hasMapping ? ['remote_to_local'] : hasMigrations ? ['migrations','message'] : ['remote','local'];
+  if (Object.keys(parsed).some(key => !allowed.includes(key)) ||
+      (Object.hasOwn(parsed,'message') && parsed.message !== 'Migrations listed'))
+    throw new Error('Unexpected migration listing fields or status');
   if (hasMapping) {
     return { strength: 'mapping', rows: rowsFromMapping(parsed.remote_to_local) };
   }
@@ -192,38 +217,40 @@ function rowsFromJson(parsed) {
 const splitTableRow = (line) => line.split(/[|│]/).map((cell) => stripCellWrapping(cell));
 
 function rowsFromText(snapshot) {
-  const lines = stripTerminalFormatting(snapshot).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const visible = stripTerminalFormatting(snapshot);
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)/.test(visible))
+    throw new Error('Unexpected control in migration listing');
+  const lines = visible.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const headerIndex = lines.findIndex((line) => {
     if (!/[|│]/.test(line)) return false;
     const cells = splitTableRow(line).map((cell) => cell.toLowerCase());
-    return cells.includes('local') && cells.includes('remote') && cells.includes('time (utc)');
+    return cells.length === 3 && cells.includes('local') && cells.includes('remote') && cells.includes('time (utc)');
   });
   if (headerIndex < 0) throw new Error('Text snapshot needs an exact delimited LOCAL and REMOTE table header.');
+  if (lines.slice(0,headerIndex).some(line => /\d{12}|\b(?:error|failed|fatal)\b/i.test(line)))
+    throw new Error('Unexpected version or failure before migration table');
   const header = splitTableRow(lines[headerIndex]).map((cell) => cell.toLowerCase());
   const remoteIndex = header.indexOf('remote');
   const localIndex = header.indexOf('local');
+  const timeIndex = header.indexOf('time (utc)');
   return {
     strength: 'timestamp',
     rows: lines.slice(headerIndex + 1)
-      .filter((line) => /[|│]/.test(line) && !/^[-─┼|│\s]+$/.test(line))
+      .filter((line) => !/^[-─┼+|│\s]+$/.test(line))
       .map(splitTableRow)
-      .map((cells) => ({
-        remote: parseRemote(cells[remoteIndex], { displayCell: true }),
-        local: parseLocal(cells[localIndex], { displayCell: true }),
-      }))
-      .filter((row) => row.remote || row.local),
+      .map((cells) => {
+        if (cells.length !== 3 || !displayTime.test(cells[timeIndex]) || (!cells[remoteIndex] && !cells[localIndex]))
+          throw new Error('Incomplete or unexpected migration table row');
+        return {remote:parseRemote(cells[remoteIndex]),local:parseLocal(cells[localIndex])};
+      }),
   };
 }
 
 export function parseMigrationSnapshot(snapshot) {
   const text = String(snapshot).trim();
   if (!text) throw new Error('Snapshot is empty.');
-  try {
-    return rowsFromJson(JSON.parse(text));
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    return rowsFromText(text);
-  }
+  if (text.startsWith('{') || text.startsWith('[')) return rowsFromJson(readJson(text));
+  return rowsFromText(text);
 }
 
 function compareSets(actual, expected, label, errors) {
@@ -268,7 +295,7 @@ export function verifyLedgerReceipts(before, current, state) {
   }
   const original = parse(before, expectedRemoteForState('before'));
   const actual = parse(current, expectedRemoteForState(state));
-  const additions = JSON.parse(fs.readFileSync(new URL('./security/migration-additions.json', import.meta.url), 'utf8'));
+  const additions = readJson(fs.readFileSync(new URL('./security/migration-additions.json', import.meta.url), 'utf8'));
   if (Object.keys(additions).length !== REPAIRED_LOCAL_STEMS.length ||
       REPAIRED_LOCAL_STEMS.some(stem => !/^[a-f0-9]{64}$/.test(additions[stem.split('_')[0]])))
     throw new Error('Invalid migration additions manifest');
@@ -464,4 +491,7 @@ function cli() {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) cli();
+// A symlinked CLI used to exit successfully without running any checks.
+// Resolve both paths on older Node 22 builds without import.meta.main.
+if (import.meta.main ?? (process.argv[1] && fs.existsSync(process.argv[1]) &&
+    fs.realpathSync(import.meta.filename) === fs.realpathSync(process.argv[1]))) cli();

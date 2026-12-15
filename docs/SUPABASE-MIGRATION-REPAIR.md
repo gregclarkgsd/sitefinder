@@ -116,8 +116,18 @@ those 9.
    receipt. Use the same verified target and deployment freeze as the
    listing. Stop on any concurrent activity or uncertainty. Separate
    files cannot prove their own origin, freshness or a shared snapshot.
-   These private receipts contain version and SHA-256 only; they cannot
-   replace the secure original ledger export or authorise any action.
+   A valid private receipt contains only versions and SHA-256 hashes.
+   It cannot replace the secure original ledger export or authorise any action.
+
+   The metadata query checks the catalogue and reads the ledger in a single
+   statement. It expects an ordinary permanent table with no inheritance,
+   a primary key on `version`, text columns `version` and `name`, and a
+   text array `statements`. It checks for extra columns even when they are
+   invisible to the reader. Active row filtering, unexpected structure,
+   an empty ledger or a malformed version can produce `|UNVERIFIED` or a
+   database error. Stop on either result. Keep the evidence and review the
+   reader and schema separately. Never remove the marker or change access
+   to force a result.
 6. Run the repository guard against the saved snapshot. It is read-only and
    must pass before any human enters a repair command:
 
@@ -147,6 +157,10 @@ those 9.
    entries. The frozen guard rejects it. The guard rejects missing, added, malformed,
    truncated, or duplicate versions; missing local columns; changed filenames;
    and changed mappings. It never connects to Supabase or performs a repair.
+   Treat duplicate JSON keys, overlapping version fields, unrecognised
+   columns and mixed or incomplete tables as failed captures. Preserve the
+   unedited output. Require both the metadata match and the expected state
+   and counts in the verification output, along with a successful exit.
 
 ## Disposable ledger rehearsal · 13 December 2026
 
@@ -159,6 +173,15 @@ database URL for this ephemeral database, never a hosted project.
 It uses only copies of the 30 named, hash-checked files. Neither pending
 migration is included. The 03f0057 checkout itself contains 32 files; do
 not use that checkout for a hosted repair.
+
+**15 December · receipt visibility.** A restricted reader could see the
+29 expected rows while a 30th row was hidden. The fixture now requires
+the capture to withhold every digest in that case and when a hidden column,
+changed type, malformed version, missing primary key, inherited table or
+substitute view is present. Both real CLI listing formats pass through
+the frozen command with separate files for each checkpoint. The command
+also runs when invoked through a symbolic link. These checks use fictional
+history and the pinned set of 30 local SQL files.
 
 The separate `node --test verify-supabase-migration-drift.test.js` check
 rejects each incomplete prefix of the two batches (20 additions scenarios,
