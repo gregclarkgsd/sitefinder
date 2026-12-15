@@ -576,14 +576,28 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           if(origin===app){
             mark('saved project filters '+i+':'+t);
             const open=button('Open view Package check');
+            const tradeHeader=p.locator('th').filter({has:button('Trade start')});
+            await button('Trade start').click();
+            const direction=await tradeHeader.getAttribute('aria-sort');
+            assert.ok(['ascending','descending'].includes(direction));
             await button('My views').click();
             assert.equal(await open.count(),0);
             await p.getByLabel('View name',{exact:true}).fill('Package check');
             await button('Save filters').click();
             await open.waitFor();
+            await stage.selectOption('');
+            await start.selectOption('');
+            await p.getByLabel('View name',{exact:true}).fill('Trade order');
+            await button('Save filters').click();
             await button('Projects').click();
             interrupt('packages');
             await button('Refresh').click();
+            await button('My views').click();
+            await button('Open view Trade order').click();
+            await p.getByText(/Project filters paused/).waitFor();
+            assert.equal(await p.locator('table').count(),0);
+            await button('Reset').click();
+            await button(names[t]).waitFor();
             await button('My views').click();
             await open.click();
             await p.getByText(/Project filters paused/).waitFor();
@@ -593,6 +607,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button(names[t]).waitFor();
             assert.equal(await stage.inputValue(),t===0?'Tender':'check');
             assert.equal(await start.inputValue(),t===0?'unknown':'2027-Q2');
+            assert.equal(await tradeHeader.getAttribute('aria-sort'),direction);
             if(i<2){
               interrupt('viewer-role');
               await button('Refresh').click();
@@ -601,13 +616,14 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               assert.equal(await open.count(),0);
               assert.equal(await stage.inputValue(),'');
               assert.equal(await start.inputValue(),'');
+              assert.equal(await tradeHeader.getAttribute('aria-sort'),null);
               interrupt(false);
               await button('Refresh').click();
               await p.getByText(/changed to admin/).waitFor();
               await button('Dismiss').click();
               await stage.selectOption(t===0?'Tender':'check');
             }
-            console.log('PASS saved filters, package interruption and access boundary',i,t);
+            console.log('PASS saved filters and sort, sort alone, package interruption and access boundary',i,t);
           }
           await button('Reset').click();
           assert.equal(await stage.inputValue(),'');

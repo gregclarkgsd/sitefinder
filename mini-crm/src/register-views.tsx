@@ -32,8 +32,8 @@ export function RegisterViews<T extends {view:string}>({
       {duplicate && <p role="alert" className="text-sm">Choose a different name. This view is already saved.</p>}
       <p className="muted text-xs">
         {paused && "Check the current filters before saving. "}
-        Saves filters and search in this workspace until you switch, sign out, reload the page or lose access.
-        Each view uses the current register and its default sort.
+        Saves filters, search and sort order for the current register until you switch workspaces,
+        sign out, reload the page or lose access. Hold Shift when sorting to add a second column.
       </p>
       <ul aria-live="polite" className="flex flex-wrap gap-2">
         {saved.map(({name, filters})=>(

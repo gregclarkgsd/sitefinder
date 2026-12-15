@@ -109,10 +109,14 @@ In Projects, choose a list, narrow the results, then open **My views**.
 Name the search and select **Save filters**. For example, keep one view
 for yesterday's arrivals in your area and another for returned quotes
 where the main award went elsewhere. Reopen either from **My views**.
-Reset clears the active filters. The cross beside a name removes just
+Reset clears the active filters and restores the default order. The cross beside a name removes just
 that saved view.
 
-Each view reapplies its filters to the current list in the default order.
+Each view reapplies its filters and sort order to the current list from
+the first page. Click a column heading to sort. Hold Shift and click a
+second heading to break ties. The number beside each arrow shows which
+column comes first. A missing package column pauses a view
+sorted by main contract or trade start until refresh or reset.
 “New yesterday” follows the calendar. A date entered in First seen stays
 fixed. Changing the review point changes the results of “Since my review”.
 Saving or opening a view never marks a project reviewed. If required

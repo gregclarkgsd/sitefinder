@@ -21,6 +21,7 @@ import {
   getSortedRowModel,
   type ColumnDef,
   type HeaderContext,
+  type SortingState,
 } from "@tanstack/react-table";
 import { DataTable } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
@@ -43,18 +44,22 @@ import {
 import type { PackagePreview, RelatedActivity } from "./projects";
 
 export function heading<T = Project>(label: string, Icon: LucideIcon) {
-  return ({ column }: HeaderContext<T, unknown>) => {
+  return ({ column, table }: HeaderContext<T, unknown>) => {
     const sort = column.getIsSorted();
+    const count = table.getState().sorting.length;
+    const priority = sort && count > 1 ? column.getSortIndex() + 1 : null;
     const Indicator =
       sort === "asc" ? ArrowUp : sort === "desc" ? ArrowDown : ArrowUpDown;
     return (
       <button
         className="flex items-center"
+        aria-description={priority ? `Sort priority ${priority} of ${count}` : undefined}
         onClick={column.getToggleSortingHandler()}
       >
         <Icon size={15} />
         {label}
         <Indicator className={sort ? "blue" : "muted"} size={13} />
+        {priority && <small className="blue tabular-nums" aria-hidden="true">{priority}</small>}
       </button>
     );
   };
@@ -74,8 +79,12 @@ export function ProjectGrid({
   mode,
   priorities,
   packages,
+  sorting,
+  changeSorting,
   caughtUp = false,
 }: {
+  sorting?: SortingState;
+  changeSorting?: (value: SortingState) => void;
   caughtUp?: boolean;
   priorities?: Map<string, string>;
   mode: "register" | "updates" | "due" | "daily" | "prospects" | "quotes" | "buyers";
@@ -382,9 +391,18 @@ export function ProjectGrid({
     ],
     [today, open, company, related, mode, packages, priorities],
   );
+  const defaultOrder = useMemo<SortingState>(() => priorities ? [] : timed
+    ? [{ id: "next", desc: false }]
+    : [{ id: "seen", desc: true }], [priorities, timed]);
+  const order = sorting ?? defaultOrder;
   const table = useReactTable({
     columns,
     data,
+    // The register owns its saved sort. Shortlists keep independent table state.
+    ...(changeSorting && {
+      state: { sorting: order },
+      onSortingChange: update => changeSorting(typeof update === "function" ? update(order) : update),
+    }),
     getRowId: (p) => p.Id,
     enableColumnResizing: false,
     initialState: {
@@ -441,9 +459,7 @@ export function ProjectGrid({
               "finish",
               "open",
             ],
-      sorting: priorities ? [] : timed
-        ? [{ id: "next", desc: false }]
-        : [{ id: "seen", desc: true }],
+      sorting: defaultOrder,
       pagination: { pageIndex: 0, pageSize: 25 },
     },
     getCoreRowModel: getCoreRowModel(),

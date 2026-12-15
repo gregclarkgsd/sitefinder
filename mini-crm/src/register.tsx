@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { SortingState } from "@tanstack/react-table";
 import {
   Users,
   Plug,
@@ -366,7 +367,9 @@ function useFilters() {
   const [finish, setFinish] = useState("");
   const [awardFilter, setAwardFilter] = useState("");
   const [tradeStart, setTradeStart] = useState("");
+  const [sorting, changeSorting] = useState<SortingState>();
   const criteria = {
+    sorting,
     view, subset, query, range, contactFilter, buyerFilter, quoteFilter, comparison,
     sinceReview, since, untilSeen, firm, location, assignee, projectType, finish, awardFilter, tradeStart,
   };
@@ -392,6 +395,7 @@ function useFilters() {
     setFinish(item.finish);
     setAwardFilter(item.awardFilter);
     setTradeStart(item.tradeStart);
+    changeSorting(item.sorting);
   }
   const clear = useCallback(() => {
     scope(null);
@@ -412,6 +416,7 @@ function useFilters() {
     setFinish("");
     setAwardFilter("");
     setTradeStart("");
+    changeSorting(undefined);
     select("All projects");
   }, []);
   const clearAccess = useCallback(() => {
@@ -419,7 +424,7 @@ function useFilters() {
     saveViews([]);
   }, [clear]);
   return {
-    criteria, restore, saved, saveViews, clearAccess,
+    criteria, restore, saved, saveViews, clearAccess, sorting, changeSorting,
     section,
     navigate,
     subset,
@@ -941,7 +946,8 @@ function Board({
   const hasDates = coverage.missingDiscovery < projects.length;
   const hasContacts = coverage.missingHistory === 0;
   const hasPackages = preview || projects.every(p => p.Package !== undefined);
-  const filtersPaused = Boolean((comparison || tradeStart || awardFilter) && (!hasPackages || !packages));
+  const packageOrder = filters.sorting?.some(rule => rule.id === "award" || rule.id === "packageStart");
+  const filtersPaused = Boolean((comparison || tradeStart || awardFilter || packageOrder) && (!hasPackages || !packages));
   const checksPaused = filtersPaused || Boolean(companyChecks && !hasPackages);
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
   const canCheckChanges = canCompare && !coverage.missingChanges;
@@ -1361,7 +1367,7 @@ function Board({
                   </Button>
                   <Button
                     variant="ghost"
-                    disabled={unfiltered && view === "All projects"}
+                    disabled={unfiltered && view === "All projects" && !filters.sorting}
                     onClick={clear}
                   >
                     <SlidersHorizontal />
@@ -1549,7 +1555,7 @@ function Board({
                 </div>
               )}
               {checksPaused ? (
-                <p role="alert">{filtersPaused ? "Project filters paused." : "Buyer checks paused."} Package evidence unavailable. Select Refresh to try again.</p>
+                <p role="alert">{filtersPaused ? "Project filters paused." : "Buyer checks paused."} Package evidence unavailable. Select Refresh to try again or Reset to clear filters and sorting.</p>
               ) : reviewUnavailable && !buyers ? null : historyUnavailable ? (
                 <p role="alert" className="my-4 text-sm">
                   {view} paused. Contact history is incomplete. Select Refresh to try again.
@@ -1801,6 +1807,8 @@ function Board({
               )}
               {!reviewUnavailable && !historyUnavailable && !checksPaused && <ProjectGrid
                 key={view + ":" + prospects + ":" + viewRevision}
+                sorting={filters.sorting}
+                changeSorting={filters.changeSorting}
                 caughtUp={Boolean(
                   (view === "Since my review" || (buyers && sinceReview)) &&
                   cutoff &&
