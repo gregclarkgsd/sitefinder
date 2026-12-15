@@ -1262,6 +1262,139 @@ function ownerEvidence(row, changes={}) {
   };
 }
 
+test('project assignment stays separate on a private task and call including a different conversation owner',async t=>{
+  const {agent,projects,requests}=await fixture(t);
+  const contact=projects[0].Contact;
+  for (const status of ['other','mine','verify','unknown']) {
+    const stamp=['other','mine'].includes(status) ? at : null;
+    contact.assignment=status==='unknown' ? undefined : {status,...(stamp && {trackingUpdatedAt:stamp})};
+    contact.projectTasks='open';
+    contact.projectTaskDay='2026-11-08';
+    const row={...priced,conversation_owner:ownerEvidence(priced,{owner_id:'private-colleague'})};
+    const day=await prepareDay(agent,scope,{...checked,tasks:[row]});
+    const entry=day.sections[1].cards[0].tasks[0];
+    const expected={status,tracking_updated_at:stamp};
+    assert.deepEqual(entry.project_assignment,expected);
+    assert.equal(entry.ownership.task,'mine');
+    assert.equal(entry.ownership.conversation,'colleague');
+    assert.equal(entry.reasons.includes('check_project_assignment'),['other','verify'].includes(status));
+    entry.project_assignment.status='edited';
+    day.morning.tasks.cards[0].project.tracking_assignee='edited';
+    let shown;
+    const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+    assert.deepEqual(shown.task.project_assignment,expected);
+    assert.equal(shown.task.ownership.conversation,'colleague');
+    assert.equal(shown.task.project_task_day,'2026-11-08');
+    assert.equal(shown.task.due,task.due);
+    assert.ok(shown.task.holds.includes('conversation_with_colleague'));
+    assert.equal(receipt.contact_authorised,false);
+    assert.doesNotMatch(JSON.stringify([requests,receipt,shown.task]),/private-colleague|private-user|edited/);
+    contact.assignment={status:status==='mine'?'other':'mine',trackingUpdatedAt:at};
+    await assert.rejects(day.reviewCall(0,()=>assert.fail(),()=>assert.fail()),/Discard/);
+  }
+});
+
+test('undated or future project assignments cannot claim the follow-up for the current user',async t=>{
+  const {agent,projects}=await fixture(t);
+  for (const status of ['mine','other']) for (const trackingUpdatedAt of [undefined,null,'bad','2026-11-11T10:00:00Z']) {
+    projects[0].Contact.assignment={status,trackingUpdatedAt};
+    const day=await prepareDay(agent,scope,{...checked,tasks:[{...priced,conversation_owner:ownerEvidence(priced)}]});
+    const [entry]=day.sections[1].cards[0].tasks;
+    assert.deepEqual(entry.project_assignment,{status:'verify',tracking_updated_at:null});
+    assert.equal(entry.ownership.conversation,'mine');
+    assert.ok(entry.reasons.includes('check_project_assignment'));
+    assert.equal(day.morning.review.new_without_contact.register_total,1);
+    assert.deepEqual(day.morning.review.new_without_contact.research.map(row=>row.site_id),['44']);
+  }
+});
+
+test('project assignment must agree across project tasks, daily reviews and project search',async t=>{
+  const {agent,projects}=await fixture(t,alder,{status:'mine',trackingUpdatedAt:at});
+  Object.assign(projects[0].Contact,{projectTasks:'open',projectTaskDay:'2026-11-09'});
+  for (const section of ['daily_review','project_task_checks','search_projects']) {
+    const client={async callTool(request) {
+      const result=await agent.callTool(request);
+      if(request.name===(section==='search_projects'?section:'get_bd_brief')) {
+        const data=JSON.parse(result.content[0].text);
+        const rows=section==='search_projects'?data.projects:data[section].examples;
+        const row=rows.find(p=>p.site_id==='42');
+        assert.equal(row.tracking_assignee,'mine');
+        row.tracking_assignee='unknown';
+        row.tracking_updated_at=null;
+        result.content[0].text=JSON.stringify(data);
+      }
+      return result;
+    }};
+    const session=await openWorkspaceSession(client,alder);
+    await session.taskCards(['42']);
+    if (section==='search_projects') await assert.rejects(session.read(section,{contact:'project_tasks'}),/Discard/);
+    else await assert.rejects(session.morningReview(['42']),/Discard/);
+    await assert.rejects(session.taskCards(['42']),/Discard/);
+  }
+});
+
+test('a visible project with a disputed reference stays unlinked on repeated task reads',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].Contact={group:'review',referenceConflict:true,label:'Check project reference'};
+  const session=await openWorkspaceSession(agent,alder);
+  const first=await session.taskCards(['42']);
+  assert.equal(first.cards[0].matched,false);
+  const brief=await session.read('get_bd_brief');
+  assert.ok(brief.review.examples.some(p=>p.site_id==='42'));
+  assert.deepEqual(await session.taskCards(['42']),first);
+  const changed=await openWorkspaceSession({async callTool(request){
+    const result=await agent.callTool(request);
+    if(request.name==='get_task_project_context' && request.arguments.task_context_digest){
+      const data=JSON.parse(result.content[0].text);
+      data.results[0]={matched:false,site_id:'44'};
+      result.content[0].text=JSON.stringify(data);
+    }
+    return result;
+  }},alder);
+  await changed.taskCards(['44']);
+  await assert.rejects(changed.read('get_task_project_context',{site_ids:['44']}),/Discard/);
+});
+
+test('an older workspace without assignment fields keeps an explicit check on the private task',async t=>{
+  const {agent}=await fixture(t);
+  const legacy={async callTool(request){
+    const result=await agent.callTool(request);
+    const omit=['tracking_assignee','tracking_updated_at','assignment_hold'];
+    result.content[0].text=JSON.stringify(JSON.parse(result.content[0].text),(key,value)=>omit.includes(key)?undefined:value);
+    return result;
+  }};
+  const day=await prepareDay(legacy,scope,{...checked,tasks:[{...priced,conversation_owner:ownerEvidence(priced)}]});
+  const task=day.sections[1].cards[0].tasks[0];
+  assert.deepEqual(task.project_assignment,{status:'verify',tracking_updated_at:null});
+  assert.ok(task.reasons.includes('check_project_assignment'));
+});
+
+test('inconsistent project assignments stop a private read before opening contact records',async t=>{
+  const {agent}=await fixture(t,alder,{status:'other',trackingUpdatedAt:at});
+  for (const patch of [
+    {tracking_assignee:'mine'},{tracking_assignee:'private-name'},
+    {assignment_hold:null},{tracking_updated_at:'2030-01-01T00:00:00Z'},
+    {tracking_assignee:'mine',assignment_hold:null},
+    {tracking_updated_at:'2026-11-11T08:30:00Z'},
+    {project_task_check:'verify',project_task_day:'2026-11-11'},
+    {project_task_check:'open',project_task_day:'2026-11-05'},
+  ]) {
+    let reads=0;
+    const client={async callTool(request){
+      const result=await agent.callTool(request);
+      if(request.name==='get_task_project_context' && ++reads===2){
+        const body=JSON.parse(result.content[0].text);
+        Object.assign(body.results[0],patch);
+        result.content[0].text=JSON.stringify(body);
+      }
+      return result;
+    }};
+    const day=await prepareDay(client,scope,{...checked,tasks:[priced]});
+    await assert.rejects(day.reviewCall(0,()=>assert.fail('unexpected private read'),()=>assert.fail()),/Discard/);
+    assert.equal(reads,2);
+  }
+});
+
 test('a task assignment cannot establish conversation ownership or clear a pending transfer',async t=>{
   const {agent,requests}=await fixture(t);
   const mine=scope.operator_id, other='private-colleague';

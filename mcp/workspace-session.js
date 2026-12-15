@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
-import {changeReview, compareStamp, dailyReview, inboxRange, packageHold, priorityMatch, recordedAt, siteDate, tenderBidderCheck,
+import {assignmentHold, changeReview, compareStamp, dailyReview, inboxRange, packageHold, priorityMatch, recordedAt, siteDate, tenderBidderCheck,
   updatedAfter, updatedDuring, workspaceSitePattern} from '../src/projectInbox.js';
 import {manualSearch, reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
@@ -16,6 +16,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     throw Error('Verify the intended workspace and release before connecting.');
   let stopped = false;
   let snapshot;
+  // Bind the minimum team evidence to each exact site in this one briefing.
+  // Private task and conversation owners stay in the caller.
+  const assignments=new Map();
+  const taskMatches=new Map();
   function stop() {
     stopped = true;
     throw Error('Cannot verify this workspace read. Discard the briefing and reconnect.');
@@ -62,6 +66,18 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     }
     if (name==='get_task_project_context') {
       const requested=new Set((Array.isArray(args.site_ids)?args.site_ids:[]).map(site=>workspaceSitePattern.exec(site)?.[1]));
+      if (data.results!==undefined) {
+        if (!Array.isArray(data.results) || data.results.length!==args.site_ids?.length) stop();
+        for (const [i,row] of data.results.entries()) {
+          const id=workspaceSitePattern.exec(args.site_ids[i])?.[1];
+          if (!id || row?.site_id!==id || typeof row.matched!=='boolean' ||
+              (taskMatches.has(id) && taskMatches.get(id)!==row.matched)) stop();
+          // An ambiguous reference may appear in the register despite being
+          // unavailable to link. Compare match status only between task reads.
+          taskMatches.set(id,row.matched);
+          if (row.matched) verifyAssignment(row);
+        }
+      }
       for (const [id,lookup] of Object.entries(data.conversation_lookup_by_site ?? {})) {
         if (!requested.has(id)) stop();
         checkLookup(lookup,id);
@@ -79,6 +95,15 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (snapshot !== undefined && (!snapshot || snapshot !== digest))) stop();
       snapshot=digest ?? null;
     }
+    if (name==='get_bd_brief') {
+      for (const list of [...Object.values(data),data.catch_up?.change_checks]) {
+        if (!Array.isArray(list?.examples)) continue;
+        for (const row of list.examples) if (row?.site_id!==undefined) verifyAssignment(row);
+      }
+    }
+    if (name==='search_projects' && Array.isArray(data.projects))
+      for (const row of data.projects) verifyAssignment(row);
+    if (name==='get_project') verifyAssignment(data);
     if (portfolio && !verifiedPortfolio(data,args,workspaceId,expectedRevision,snapshot)) stop();
     if (name==='search_projects' && args.company_portfolio && !verifiedMembers(data,args,snapshot)) stop();
     const paused=name==='get_bd_brief' && data.discovery_unavailable!==undefined;
@@ -270,6 +295,23 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if ((projectTasks!==undefined && !['open','verify'].includes(projectTasks)) ||
         (projectTaskDay!==undefined && (projectTasks!=='open' || !siteDate(projectTaskDay)))) stop();
     return {projectTasks,projectTaskDay};
+  }
+  function verifyAssignment(row) {
+    if (!row || typeof row.site_id!=='string') stop();
+    const {site_id:id,tracking_assignee:status,tracking_updated_at:stamp}=row;
+    // The original test release lacks this entire projection. Keep the
+    // absence distinct from a checked row with no recorded assignee.
+    const legacy=status===undefined && stamp===undefined && row.assignment_hold===undefined &&
+      row.project_task_check===undefined && row.project_task_day===undefined;
+    if (!legacy) {
+      if (!['mine','other','verify','unknown'].includes(status) ||
+          (['mine','other'].includes(status) ? !recordedAt(stamp,Date.now()) : stamp!==null)) stop();
+      const expected=assignmentHold({Contact:{assignment:status==='unknown' ? undefined : {status,trackingUpdatedAt:stamp}}});
+      if (row.assignment_hold!==(expected ?? null)) stop();
+    }
+    const evidence={status,stamp,...taskEvidence(row)};
+    if (assignments.has(id) && !isDeepStrictEqual(assignments.get(id),evidence)) stop();
+    assignments.set(id,evidence);
   }
   function undatedRows(rows,list) {
     return rows.map(row=>{
@@ -556,7 +598,6 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         if (sites.length > 25 && (typeof capture !== 'string' || !Number.isFinite(Date.parse(capture)))) stop();
         for (const [index, id] of site_ids.entries()) {
           const row = data.results[index];
-          if (row?.site_id !== id || typeof row.matched !== 'boolean') stop();
           if (!row.matched) {
             cards.set(id, {matched:false, site_id:id, reason:row.reason ?? 'No verified match'});
             continue;

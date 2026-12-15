@@ -620,7 +620,9 @@ export function ProjectDrawer({
                 A team action or trade start is not a quote deadline.
               </p>
             </> : <strong className="block">Project follow-up</strong>}
-            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact?.quoteReview,actions,focus?.time_zone])}
+            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact?.quoteReview,actions,focus?.time_zone,
+              p.Contact?.assignment,p.Contact?.projectTasks,p.Contact?.projectTaskDay])}
+              assignment={assignmentStatus(p)} taskWarning={projectTaskHold(p)} taskDay={p.Contact?.projectTaskDay}
               recorded={p.Contact?.quoteReview?.at} zone={focus?.time_zone} actions={actions}/>}
           </div>
         )}
@@ -629,7 +631,7 @@ export function ProjectDrawer({
             <strong>Before a call · Team history not checked</strong>
             <p>
               SiteFinder · {assignmentLabels[assignmentStatus(p)]}
-              {p.Contact?.assignment?.trackingUpdatedAt &&
+              {["mine","other"].includes(assignmentStatus(p)) && p.Contact?.assignment?.trackingUpdatedAt &&
                 " · Tracking updated " + displayDate(p.Contact.assignment.trackingUpdatedAt)}
             </p>
             <ul className="list-disc pl-4 space-y-1">

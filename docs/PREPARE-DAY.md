@@ -137,7 +137,15 @@ Studios. Civic Exchange shows a separate quote receipt without a CRM.
 
 The person assigned to a project, the owner of a task and the owner of
 the buyer conversation can all differ. Check the private task card's
-`ownership.task`, `ownership.conversation` and `ownership.handover`.
+`project_assignment.status` against the SiteFinder login, then check
+`ownership.task`, `ownership.conversation` and `ownership.handover` against
+the private task account. The project assignment is null for an unmatched
+site. Its `tracking_updated_at` records the project tracking update, which
+may have changed for reasons other than assignment. Keep any
+`project_task_day` separate from the external deadline and buyer promise.
+Discard and rebuild the brief when the project assignment, task status or
+earliest task date changes. The manual date comparison on the project
+asks for task and conversation owners separately and saves neither.
 For instance, if the task is yours but a colleague still owns the
 conversation, ask them to confirm the next step internally. Keep the
 original task, due date and any promised callback.

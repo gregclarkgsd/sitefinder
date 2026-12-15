@@ -15,7 +15,8 @@ export function sourceSummary(project) {
   const bidder=tenderBidderCheck(project);
   const changed=contractorChangeAt(project);
   const taskDay=projectTaskDay(project);
-  return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
+  const assignee=assignmentStatus(project);
+  return {...(research && {award_research:research}),tracking_assignee:assignee,
     ...(changed && {last_contractor_change_at:changed}),
     ...(bidder && {tender_bidder_check:bidder}),
     latest_source_change:changeReview(project),
@@ -23,7 +24,7 @@ export function sourceSummary(project) {
     ...(project.Contact?.projectTasks && {project_task_check:project.Contact.projectTasks==='open'?'open':'verify'}),
     ...(taskDay && {project_task_day:taskDay}),
     assignment_hold:assignmentHold(project) ?? null,
-    tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
+    tracking_updated_at:['mine','other'].includes(assignee) ? project.Contact.assignment.trackingUpdatedAt : null,
     publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
 }
 

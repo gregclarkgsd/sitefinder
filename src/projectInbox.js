@@ -388,6 +388,7 @@ export const assignmentLabels = {
 export function assignmentStatus(project) {
   const status = project.Contact?.assignment?.status;
   if (missingContactHistory(project) || project.Contact.referenceConflict || !status) return 'unknown';
+  if (!recordedAt(project.Contact.assignment.trackingUpdatedAt,Date.now())) return 'verify';
   return status==='mine' || status==='other' ? status : 'verify';
 }
 export function assignmentHold(project) {

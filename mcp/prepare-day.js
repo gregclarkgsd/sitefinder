@@ -278,7 +278,7 @@ function reviewTask(row, index, card, operator, calendar, history, disputed, rev
   if (!card.matched) reasons.add('check_site_link');
   else {
     const p = card.project;
-    if (p.tracking_assignee==='other' || p.tracking_assignee==='verify')
+    if (!['mine','unknown'].includes(p.tracking_assignee))
       reasons.add('check_project_assignment');
     if (p.contact === 'Reply received' || p.last_contact?.label === 'Reply received')
       reasons.add('review_project_reply');
@@ -308,6 +308,11 @@ function reviewTask(row, index, card, operator, calendar, history, disputed, rev
   if (check_call_order) reasons.add('check_call_order');
   return {
     task_index:index, due:row.due, agreed_callback:row.callback, ownership,
+    project_assignment:card.matched ? {
+      status:card.project.tracking_assignee ?? 'verify',tracking_updated_at:card.project.tracking_updated_at ?? null,
+    } : null,
+    ...(card.matched && card.project.project_task_check && {project_task_check:card.project.project_task_check}),
+    ...(card.matched && card.project.project_task_day && {project_task_day:card.project.project_task_day}),
     ...(actions.length && {project_action_checks:projectActionChecks(actions,calendar.time_zone,row.callback?.day)}),
     ...(promise && {callback_check:promise}),
     ...(history && {call_history:{calls:current,imported}}),
