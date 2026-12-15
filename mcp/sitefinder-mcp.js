@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
-import { companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
+import { priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
@@ -242,14 +242,7 @@ export function createSiteFinderMcpServer(options = {}) {
       ...briefingScope,
       task_context_digest: taskSnapshot,
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
-      priorities: z.array(z.strictObject({
-        main_contractor_id: companyIdFilter,
-        client_id: companyIdFilter,
-        location: z.string().trim().min(1).max(200).optional(),
-        main_contract_stage: z.enum(['tender','live']).optional(),
-        trade: z.string().trim().min(1).max(120).optional(),
-      }).refine(rule=>Object.keys(rule).length>0,'Choose at least one priority criterion.'))
-        .min(1).max(50).optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
+      priorities: priorityRules.optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
       shortlist_cursor: z.strictObject({
         offset:z.number().int().positive(),
         digest:z.string().regex(/^[a-f0-9]{64}$/),

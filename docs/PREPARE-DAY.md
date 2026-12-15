@@ -1,0 +1,62 @@
+# Prepare a day with the workspace SDK
+
+Use [prepareDay](../mcp/prepare-day.js) inside an authorised agent. Choose
+the order for this contractor. For example, a contractor without a CRM
+could start with discovery and review tender signals next.
+
+```js
+import {prepareDay} from './mcp/prepare-day.js';
+
+const day = await prepareDay(agent, {
+  workspace_id: verifiedWorkspaceId,
+  staging_revision: approvedSha, // omit for an unversioned service
+  role: verifiedRole,
+  order: ['discovery', 'tenders', 'tasks'],
+}, {state: 'not_configured'}, {new_since: 'last_week'});
+```
+
+Read `day.sections` in order. Keep the original capture date, warnings,
+daily work and site holds from `day.morning.review`. Tender entries are
+internal reviews. A task, review and quote about one job may overlap.
+Use `nextDailyPage()` and `nextResearchPage()` until their respective lists
+end. For ranked pages supply ordered priorities in the fourth argument,
+then use `nextRankedPage(latest.next_cursor)` once for each non-null cursor.
+Follow the same [paging rules](../README.md#bd-manager-via-an-agent-workspace-candidate).
+Discard the whole result on any failed read or change of identity or access.
+
+## With an approved task source
+
+The caller must independently verify the SiteFinder selection, signed-in
+operator and CRM workspace pairing before reading CRM data. A role or
+matching account name alone cannot identify a person. Pin the authenticated
+client for the entire review. Supply a complete, permission-filtered snapshot
+of relevant open tasks in source order. Do not put a CRM response, access
+token or mail body in an MCP argument. These are local SDK inputs.
+
+- Set `provider_workspace_id` and `operator_id` on the configuration.
+  Use stable opaque IDs in this connection's namespace. Repeat those IDs and
+  `workspace_id` on the checked source and every row. Declare the actual
+  `checked_at` time and `valid_until` from the authorised source. Expired
+  input gives discovery without task coverage. Expiry during a read ends it.
+- Use `{state:'checked', ...binding, checked_at, valid_until, tasks}` only
+  after all pages are accounted for. Only a checked empty list gives zero
+  cards. Otherwise pass just a state of `not_configured`, `unavailable`,
+  `denied`, `stale` or `unknown`. Do the same for inaccessible current calls
+  on an individual task. Imported activity cannot substitute for those calls.
+- Follow the [fictional example](../prepare-day.test.js) for the exact task
+  fields and hold codes. Use null for unverified associations. Retain a
+  promised day or the actual window separately from the existing due date.
+  A disputed appointment requires review. Main contract and package awards
+  remain separate. No evidence changes any stage or task.
+- One card groups verified person IDs and combines their review reasons.
+  Use each `task_index` to open the original authorised task and the matching
+  `day.morning.tasks.cards` entry. Keep unlinked tasks separate. Check the
+  bidder, scope and revision before displaying any price or submission date.
+  Retrieve authorised names, roles, numbers, dated outcomes and quote details
+  inside the source client. Never share one bidder's information with another.
+
+The caller is responsible for source completeness, identity, freshness,
+revocation and field permissions. The helper checks consistency of supplied
+evidence, workspace and role. It cannot authenticate an external account,
+detect a different operator with the same workspace role or establish
+real provider coverage. No result grants permission to contact anyone.

@@ -56,6 +56,10 @@ On any failed read discard the whole briefing, including concurrent pages;
 reconnect and recheck the setup before starting over. This helper does not
 install itself in external chat clients or grant access to any workspace.
 
+For an ordered briefing with contractor-specific task, tender and discovery
+sections, see [Prepare a day](docs/PREPARE-DAY.md). The caller verifies its
+own permissions and prepares the cards locally using the same eight tools.
+
 For a combined morning review, after checking the mapping, call
 `session.morningReview(references, options)`. Pass the active tasks' linked
 site IDs in order (null for missing links), or undefined if no task source

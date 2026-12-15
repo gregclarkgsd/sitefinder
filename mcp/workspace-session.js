@@ -95,8 +95,13 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         page.projects.length !== page.returned) stop();
     return page;
   }
+  const initialRole = identity.role;
   const session = {
     identity,
+    async confirmRole() {
+      const current = await receive('get_workspace_context',{});
+      if (!initialRole || current.role !== initialRole) stop();
+    },
     // Do not send CRM task data to discovery. Compare exact references locally
     // and keep task positions (including repeats) for the caller to join.
     async morningReview(references, options = {}) {

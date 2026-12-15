@@ -1,0 +1,163 @@
+// Private, caller-side join. Never register this as an MCP tool or include it
+// in an API response. The caller owns the authenticated CRM and access checks.
+import { z } from 'zod/v4';
+import { siteDate, workspaceSitePattern } from '../src/projectInbox.js';
+import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
+import { openWorkspaceSession } from './workspace-session.js';
+
+const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
+const day = z.string().refine(s => siteDate(s) !== null);
+const instant = z.iso.datetime({offset:true});
+const binding = {
+  workspace_id:z.guid(), provider_workspace_id:key, operator_id:key,
+};
+const states = ['not_configured','unavailable','denied','stale','unknown'];
+const sections = ['tasks','tenders','discovery'];
+const config = z.strictObject({
+  workspace_id:z.guid(), staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
+  role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
+  order:z.array(z.enum(sections)).length(3).refine(order => new Set(order).size===3),
+});
+const preferences = z.strictObject({
+  expected_workspace_id:z.guid().optional(),
+  expected_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
+  new_since:z.enum(discoveryPeriods).optional(), priorities:priorityRules.optional(),
+  limit:z.number().int().min(1).max(10).optional(),
+});
+const award = z.strictObject({
+  subject:z.enum(['main_contract','our_package']),
+  outcome:z.enum(['won','lost','disputed','pending','expected','unknown']), at:instant,
+});
+const task = z.strictObject({
+  ...binding, task_id:key, site_id:z.string().regex(workspaceSitePattern).nullable(),
+  // Only supply a person ID after verifying their identity in this account.
+  person_id:key.nullable(), owner_id:key.nullable(), due:day.nullable(),
+  callback:z.union([z.strictObject({day}),z.strictObject({window:key})]).nullable(),
+  current_calls:z.enum(['checked',...states]),
+  holds:z.array(z.enum(['objection','opt_out','reply','bounce','leaver','uncertain_send',
+    'pending_approach','disputed_owner','unknown_history','stale_evidence'])),
+  crm_award:award.optional(), call_award:award.optional(),
+});
+const source = z.discriminatedUnion('state', [
+  z.strictObject({state:z.enum(states)}),
+  z.strictObject({state:z.literal('checked'),...binding,checked_at:instant,
+    valid_until:instant,tasks:z.array(task)}),
+]);
+
+function check(value) {
+  if (!value) throw Error('Cannot verify the briefing. Discard it and check the workspace and task source.');
+}
+
+function bound(scope, record) {
+  return Object.keys(binding).every(k => record[k] === scope[k]);
+}
+
+function reviewTask(row, index, card, operator, today) {
+  const reasons = new Set(row.holds);
+  if (!row.person_id) reasons.add('verify_person');
+  if (row.current_calls !== 'checked') reasons.add('check_current_calls');
+  if (!row.owner_id) reasons.add('check_owner');
+  else if (row.owner_id !== operator) reasons.add('colleague_handling');
+  if (!card.matched) reasons.add('check_site_link');
+  else {
+    const p = card.project;
+    if (p.contact === 'Reply received' || p.last_contact?.label === 'Reply received')
+      reasons.add('review_project_reply');
+    if (p.needs_review || p.queued || p.site_check_needed || p.package_hold)
+      reasons.add('check_sitefinder_hold');
+  }
+  const {crm_award:crm,call_award:call} = row;
+  if ([crm,call].some(a=>a?.outcome==='disputed') ||
+      (crm && call && crm.subject===call.subject && crm.outcome!==call.outcome))
+    reasons.add('resolve_award_evidence');
+  // Never coerce "late January" to a specific day, or move a CRM deadline.
+  if (row.callback?.window) reasons.add('confirm_callback_window');
+  if (row.callback?.day>today) reasons.add('wait_for_callback');
+  return {
+    task_index:index, due:row.due, agreed_callback:row.callback,
+    current_calls:row.current_calls, reasons:[...reasons],
+    ...(crm && {crm_award:crm}), ...(call && {call_award:call}),
+  };
+}
+
+// Caller supplies only authorised structured evidence. Keep prices, names,
+// phone numbers, call bodies, attachments and links in the originating app.
+// Output indices refer to the original ordered task list, never to a bidder.
+export async function prepareDay(agent, configuration, taskSource, options={}) {
+  const parsed = config.safeParse(configuration);
+  const supplied = source.safeParse(taskSource);
+  const settings = preferences.safeParse(options);
+  check(parsed.success && supplied.success && settings.success);
+  const scope = parsed.data, input = supplied.data;
+  const checked = input.state === 'checked';
+  const rows = checked ? input.tasks : [];
+  if (checked) {
+    check(bound(scope,input) && rows.every(row=>bound(scope,row)));
+    check(new Set(rows.map(row=>row.task_id)).size === rows.length);
+    const captured = Date.parse(input.checked_at);
+    check(captured < Date.parse(input.valid_until) && captured <= Date.now() && rows.every(row=>
+      [row.crm_award,row.call_award].every(a=>!a || Date.parse(a.at) <= captured)));
+  }
+  const expired = () => checked && Date.parse(input.valid_until) <= Date.now();
+  const state = expired() ? 'stale' : input.state;
+  const refs = state==='checked' ? rows.map(row=>row.site_id) : undefined;
+  const prefs = settings.data;
+  check((!prefs.expected_workspace_id || prefs.expected_workspace_id === scope.workspace_id) &&
+    (!prefs.expected_revision || prefs.expected_revision === scope.staging_revision));
+  // A single SDK read can span multiple batches. Recheck the supplied
+  // lifetime on both sides of the transport, including subsequent pages.
+  const guarded = {async callTool(request) {
+    check(!refs || !expired());
+    const response = await agent.callTool(request);
+    check(!refs || !expired());
+    return response;
+  }};
+  const session = await openWorkspaceSession(guarded,scope.workspace_id,scope.staging_revision);
+  check(session.identity.role === scope.role);
+  async function verified(read) {
+    const result = await read();
+    await session.confirmRole();
+    check(!refs || !expired());
+    return result;
+  }
+  const morning = await verified(()=>session.morningReview(refs,prefs));
+  const {review, tasks} = morning;
+  const cards = [];
+  if (refs) {
+    check(tasks.cards.length===rows.length);
+    const people = new Map();
+    for (const [i,row] of rows.entries()) {
+      // Two missing identities never imply the same person. Keep all task
+      // positions, including multiple scopes for the same site and buyer.
+      let group = row.person_id && people.get(row.person_id);
+      if (!group) {
+        group = {tasks:[],holds:[]};
+        if (row.person_id) people.set(row.person_id, group);
+        cards.push(group);
+      }
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day);
+      group.tasks.push(entry);
+      group.holds = [...new Set([...group.holds,...entry.reasons])];
+    }
+  }
+  // Section order is a contractor preference. These are references into the
+  // original review so one quote or project is never a second assigned task.
+  const content = {
+    tasks:{source:state, cards:refs ? cards : null},
+    tenders:{due:review.quotes_due,undated:review.quotes_undated,award_checks:review.quote_award_checks},
+    discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
+      buyer_checks:review.buyer_checks,changed:review.updated_since_review},
+  };
+  // Do not treat cards or due reviews as instructions to approach someone.
+  return {
+    morning, sections:scope.order.map(name=>({name,...content[name]})),
+    checked_at:checked ? input.checked_at : null, contact_authorised:false,
+    nextDailyPage:limit=>verified(()=>session.nextDailyPage(refs,limit)),
+    nextResearchPage:limit=>verified(()=>session.nextResearchPage(refs,limit)),
+    nextRankedPage:cursor=>verified(async()=>{
+      check(cursor != null);
+      const next = await session.morningReview(refs,{...prefs,shortlist_cursor:cursor});
+      return next.review.new_business_shortlist;
+    }),
+  };
+}

@@ -5,6 +5,15 @@ export const discoveryPeriods = ['review','yesterday','last_week','7','30','90']
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
+export const priorityRules = z.array(z.strictObject({
+  main_contractor_id: companyIdFilter,
+  client_id: companyIdFilter,
+  location: z.string().trim().min(1).max(200).optional(),
+  main_contract_stage: z.enum(['tender','live']).optional(),
+  trade: z.string().trim().min(1).max(120).optional(),
+}).refine(rule=>Object.values(rule).some(Boolean),'Choose at least one priority criterion.'))
+  .min(1).max(50);
+
 // Source labels only. Reserve "unknown" for the missing-value filter.
 export const projectTypeFilter = z.string().max(80).refine(value =>
   /^[\p{L}][\p{L}\p{M}\p{N} &’'()/–-]*$/u.test(value) && value === value.trim() &&
