@@ -108,6 +108,7 @@ export type Project = {
   ProjectType?: string;
   FirstSeenAt?: string;
   LastChangedAt?: string;
+  LastChangeEvidence?: {at:string;kinds:string[]};
   SiteStartDate?: string;
   SiteEndDate?: string;
   SiteClosed?: boolean | null;

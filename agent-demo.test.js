@@ -133,6 +133,35 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(titleReview.before_lookup.lookup_authorised,false);
       assert.ok(checked(await session.read('list_locations')).returned>0);
       const brief=checked(await session.read('get_bd_brief'));
+      const changed=brief.catch_up.change_checks;
+      if(role==='admin'){
+        assert.equal(changed.identified,alder?2:1);
+        assert.deepEqual(changed.examples.map(p=>p.site_id),alder?['44','46','45']:['44']);
+        const updated=changed.examples[0];
+        assert.equal(updated.review_reason,'Review due');
+        assert.deepEqual(updated.latest_source_change.kinds,alder?['contractor','programme']:['contact']);
+        assert.equal(updated.latest_source_change.contact_authorised,false);
+        const newer=checked(await session.read('get_project',{site_id:'44'}));
+        assert.deepEqual(newer.latest_source_change,updated.latest_source_change);
+        if(alder) for (const alter of [
+          c=>c.contact_authorised=true,
+          c=>c.identified=0,
+          c=>c.examples[0].latest_source_change.at=c.examples[0].first_seen_at,
+          c=>c.examples[0].latest_source_change.check='Call the buyer',
+          c=>c.examples[0].first_seen_at=c.examples[0].last_changed_at,
+          c=>c.examples[1].site_id=c.examples[0].site_id,
+          c=>c.examples.reverse(),
+        ]) {
+          const bad=structuredClone(brief);
+          alter(bad.catch_up.change_checks);
+          const invalid=await openWorkspaceSession({callTool:async request=>({
+            content:[{type:'text',text:JSON.stringify(request.name==='get_workspace_context'?identity:bad)}],
+          })},workspace_id);
+          await assert.rejects(invalid.read('get_bd_brief'),/Discard/);
+        }
+        if(alder) assert.equal(changed.examples[1].latest_source_change,null);
+      }else if(alder)assert.deepEqual(changed.examples[0].latest_source_change.kinds,['returned']);
+      else assert.equal(changed,null);
       const practice=alder?'external':'not_configured';
       assert.deepEqual(brief.source_coverage,{
         crm:{practice,record_access:'not_checked'},
@@ -243,6 +272,10 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
     if (team==='alder') {
       assert.match(report,/Do not contact\*\* · Market Yard/);
       assert.match(report,/Changed since last review · 3/);
+      assert.match(report,/Change details available for 2 of 3 older jobs/);
+      assert.match(report,/Foundry Court.*Main contractor listing, Site dates/);
+      assert.match(report,/New Wharf Studios.*Change details unavailable.*Hold/);
+      assert.match(report,/Willow Lane School.*Site details unavailable/);
       assert.match(report,/Old Library.*Different award name/);
       assert.match(report,/New Wharf Studios.*Still pricing/);
       assert.match(report,/Station Quarter.*Check date/);
@@ -250,6 +283,7 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
     } else {
       assert.match(report,/New projects · 3 · Updated in the same period · 0/);
       assert.doesNotMatch(report,/Changed since last review/);
+      assert.doesNotMatch(report,/Which changes to check first/);
       assert.match(report,/Civic Exchange.*Same award name/);
       assert.match(report,/No CRM task list configured/);
       assert.doesNotMatch(report,/Alder|Phoenix Projects|Market Yard/);

@@ -179,6 +179,14 @@ find projects with uncertain history using `contact=unknown`. Other contact
 filters return HTTP 503 or an agent error while history is unavailable.
 Never interpret a paused list as an empty worklist.
 
+In **Morning brief → Register catch-up**, expand **Which changes to check
+first** when older projects have changed. Due reviews appear first, then
+quote activity, then the most recent other changes. Open a job to see
+the latest change and what to check. A different main contractor listing
+needs verification against the bid and award records. The site dates and
+package dates can differ. Where only an update time is available, the
+reason remains unknown. Use the changed projects button for the full list.
+
 In **All projects**, select **Project contact history** to narrow the
 register, including older jobs and company portfolios. Save the filters
 in **My views** for this workspace selection. The same evidence is available

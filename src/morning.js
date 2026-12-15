@@ -1,5 +1,5 @@
 import {
-  checkedConversationReference, contractorId, dailyReviewRows, matchesQuote,
+  changeReview, checkedConversationReference, contractorId, dailyReview, dailyReviewRows, latestChangeFirst, matchesQuote,
   compareQuotes, portfolioActivity, registerCoverage, discoveredAfter, inboxRange,
   londonDay, newDiscovery, validReviewPoint, siteDate, updatedAfter, updatedDuring,
 } from './projectInbox.js';
@@ -25,6 +25,26 @@ export function registerCatchUp(projects,today,cutoff,coverage=registerCoverage(
       changes++;
   }
   return {period,arrivals,changes:coverage.missingChanges ? null : changes};
+}
+
+// A review aid within the existing change count. Never reorder assigned
+// work, treat a change as contact permission or silently omit held jobs.
+export function changedWork(projects,today,cutoff,catchUp) {
+  if (!catchUp?.changes || registerCoverage(projects).missingHistory) return null;
+  const [from]=inboxRange({period:catchUp.period},today);
+  const checks=[];
+  for(const project of projects) {
+    if (!(cutoff ? updatedAfter(project,cutoff) : updatedDuring(project,from,today))) continue;
+    const due=dailyReview(project,today);
+    const quote=!!project.Contact.quoteReview || !!project.Package?.quote_status;
+    const review=changeReview(project);
+    checks.push({project,review,day:due?.day ?? null,reason:due?'Review due':quote?'Quote on file':'Listing update'});
+  }
+  if(checks.length!==catchUp.changes) return null;
+  checks.sort((a,b)=>(a.day ?? 'z').localeCompare(b.day ?? 'z') ||
+    Number(b.reason==='Quote on file')-Number(a.reason==='Quote on file') ||
+    latestChangeFirst(a.project,b.project));
+  return {identified:checks.filter(row=>row.review).length,rows:checks.slice(0,5)};
 }
 
 // Only private callers can contribute a checked task inventory. A team's

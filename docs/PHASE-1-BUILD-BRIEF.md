@@ -132,6 +132,22 @@ CRM activity and a change of quote stage do not qualify. The register,
 API and agent use the same rule. This is a list of affected jobs, not a
 field-by-field change log. No import or review is triggered by reading it.
 
+The local workspace importer now compares the last two accepted source
+records and records only categories for the latest change. A returning site
+can also carry another category. Newly available or missing details cannot
+establish a change of contact or programme. Previously imported jobs may
+have a date alone. The API drops stale or malformed category evidence.
+
+The morning brief and agent show up to five examples from older changed
+jobs. Due internal reviews come first by date, followed by jobs with quote
+activity, then other updates. A job can already appear in Tasks or Tenders.
+The agent's `catch_up.change_checks.identified` covers the whole comparison.
+Use `catch_up.changes.search_projects` for the full list. A null
+`latest_source_change` leaves the reason unknown. The review never
+establishes a contract award, buying authority or permission to contact.
+The importer extension runs only in the disconnected rehearsal. No change
+categories were backfilled in the hosted service.
+
 - Node 22: `npm test` 226 passed, including API/MCP parity for both
   memberships, the exact review boundary and missing, invalid, reversed
   or future change dates. `SF_STANDARD_UI=1 npm run build:workspace`

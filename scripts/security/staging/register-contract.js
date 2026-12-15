@@ -76,7 +76,7 @@ for (const [index,{identity,...view}] of views.entries()) {
       return JSON.parse(result.content[0].text);
     }
     const session=await openWorkspaceSession(agent,id);
-    assert.deepEqual(session.identity,identity);
+    assert.deepEqual(session.identity,{...identity,supports_partial_discovery:true});
     const own=ids[index], foreign=ids[1-index];
     const {cards}=await session.taskCards([own,foreign,null,own]);
     assert.deepEqual(cards.map(card=>card.matched),[!empty,false,false,!empty]);

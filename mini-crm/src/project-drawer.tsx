@@ -13,7 +13,7 @@ import { sameSettings } from "../../src/teamProposal.js";
 import { correspondencePractice } from "../../src/teamFocus.js";
 import { manualSearch } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, checkedConversationReference,
+  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference,
   companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
@@ -319,6 +319,7 @@ export function ProjectDrawer({
   const identityChanged = changes.contractor || changes.client || changes.site || sourceChanged;
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
+  const latestChange=detail && !refresh ? changeReview(p) : null;
   const reference = detail && !refresh && checkedConversationReference(p);
   const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
@@ -484,6 +485,10 @@ export function ProjectDrawer({
             <dd>{changeTime(p)===undefined?"Unconfirmed":
               compareStamp(p.LastChangedAt,p.FirstSeenAt)===0?"No later update recorded":displayDate(p.LastChangedAt)}</dd>
           </div>
+          {latestChange && <div className="col-span-full">
+            <dt>Latest listing change</dt>
+            <dd>{latestChange.labels.join(" · ")}<small className="block muted">{latestChange.check}</small></dd>
+          </div>}
           {gaps.length>0 && <div>
             <dt>Import checks</dt>
             <dd className="amber">{gaps.map((code:string)=>importLabels[code as keyof typeof importLabels]).join(" · ")}</dd>

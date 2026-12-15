@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
-import {compareStamp, dailyReview, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
+import {changeReview, compareStamp, dailyReview, inboxRange, priorityMatch, recordedAt, siteDate,
+  updatedAfter, updatedDuring, workspaceSitePattern} from '../src/projectInbox.js';
 import {manualSearch, reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
 import {discoveryPeriods, priorityRules} from '../workspace-discovery.js';
@@ -112,6 +113,34 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (cutoff!==brief.reviewed_through || !snapshot ||
         (cutoff!==null && !siteDate(cutoff) && !recordedAt(cutoff,Date.now()))) stop();
     const window=cutoff ? 'review' : '30';
+    const checks=brief.catch_up.change_checks;
+    if (checks!=null) {
+      const {identified,examples}=checks;
+      if (!changes?.total || !siteDate(brief.london_day) || checks.contact_authorised!==false ||
+          !Number.isSafeInteger(identified) || identified<0 || identified>changes.total ||
+          !Array.isArray(examples) || !examples.length || examples.length>Math.min(5,changes.total)) stop();
+      const [from]=inboxRange({period:window},brief.london_day);
+      const seen=new Set();
+      let known=0,prior='';
+      for (const row of examples) {
+        const id=row?.site_id;
+        if(typeof id!=='string' || workspaceSitePattern.exec(id)?.[1]!==id || seen.has(id) ||
+            typeof row.needs_review!=='boolean' || !row.contact) stop();
+        seen.add(id);
+        const info=row.latest_source_change;
+        const site={FirstSeenAt:row.first_seen_at,LastChangedAt:row.last_changed_at,
+          LastChangeEvidence:info && {at:info.at,kinds:info.kinds}};
+        if (!(cutoff ? updatedAfter(site,cutoff) : updatedDuring(site,from,brief.london_day)) ||
+            !isDeepStrictEqual(info,changeReview(site))) stop();
+        if(info) known++;
+        const key=row.review_reason==='Review due' && siteDate(row.review_due) && row.review_due<=brief.london_day
+          ? row.review_due : row.review_due!==null ? null :
+            row.review_reason==='Quote on file' ? 'y' : row.review_reason==='Listing update' ? 'z' : null;
+        if(!key || key<prior) stop();
+        prior=key;
+      }
+      if(known>identified || identified-known>changes.total-examples.length) stop();
+    }
     const updated=cutoff ? brief.updated_since_review : brief.updated_in_period;
     for (const [key,list,matching] of [['new_since',arrivals,brief.new_projects],['updated_since',changes,updated]]) {
       if (key==='updated_since' && list===null) {

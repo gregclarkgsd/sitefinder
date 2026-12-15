@@ -106,13 +106,17 @@ export async function walkWorkspace(node,accounts,buyers=false){
           }
           result.body=JSON.stringify(data);
         }
-        if((outage==='older-job'||outage==='unknown-update') && path==='/api/projects' && result.status===200){
+        if((outage==='older-job'||outage==='unknown-update') &&
+            (path==='/api/projects' || path==='/api/projects/42') && result.status===200){
           const feed=JSON.parse(result.body);
-          for(const row of feed.projects){
-            row.FirstSeenAt=new Date(Date.now()-40*86400000).toISOString();
+          for(const row of feed.projects ?? [feed]){
+            row.FirstSeenAt=new Date(reviewTime-40*86400000).toISOString();
             row.DiscoveredAfterBaseline=false;
             if(outage==='unknown-update') delete row.LastChangedAt;
-            else row.LastChangedAt=new Date(Date.now()-2*86400000).toISOString();
+            else {
+              row.LastChangedAt=new Date(reviewTime-2*86400000).toISOString();
+              row.LastChangeEvidence={at:row.LastChangedAt,kinds:row.Name===names[0]?['contractor']:['programme']};
+            }
           }
           result.body=JSON.stringify(feed);
         }
@@ -832,6 +836,15 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await p.getByRole('button',{name:/^Updated in last 30 days/}).click();
             await button('Last updated').waitFor();
             await button(names[t]).waitFor();
+            const label=t?'Site dates':'Main contractor listing';
+            await p.locator('tbody').getByText(label,{exact:true}).waitFor();
+            await button(names[t]).click();
+            const panel=p.getByRole('dialog');
+            await panel.getByText('Latest listing change',{exact:true}).waitFor();
+            assert.match(await panel.innerText(),t?/Confirm the package dates separately/:/listing cannot confirm an award/);
+            await p.keyboard.press('Escape');
+            await panel.waitFor({state:'hidden'});
+            console.log('PASS latest change category and project check',i,t);
             assert.equal(await button(names[1-t]).count(),0);
             assert.equal(await button('Mark reviewed').count(),0);
             interrupt('unknown-update');

@@ -11,13 +11,14 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay}={}) {
+async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay, change, oldFields=[]}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
   if (quote) projects[0].Package = {quote_status:quote};
   const data = {
     ccs_projects:projects.map(({Id}) => ({
       project_id:Id, first_seen_at:past, discovered_after_baseline:baseline,
       site_closed:false, marker_email:address, outreach_disposition:'open',
+      ...change,
     })),
     lead_tracking:tracking, outreach_leads:leads, outreach_reply_outcomes:outcomes,
     outreach_communications:calls, outreach_suppressions:blocks,
@@ -26,6 +27,8 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
     let held=false;
     return {
       select(fields){
+        if (table==='ccs_projects' && oldFields.some(field=>fields.split(',').includes(field)))
+          throw Object.assign(Error('Older register'),{code:'42703'});
         if(table==='outreach_reply_outcomes') assert.equal(fields,'tenant_id,id,project_id,outreach_lead_id');
         assert.doesNotMatch(fields,/send_error|send_claimed_at|reply_message_id|reply_outcome/);
         return this;
@@ -61,6 +64,29 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
   assert.ok(!JSON.stringify(projects).includes(address));
   return projects;
 }
+
+test('change categories require the exact update and never project old values or inferred changes',async()=>{
+  const at='2025-01-02T12:00:00.000004Z', kinds=['contractor','programme'];
+  async function inspect(evidence,oldFields=[],first=past){
+    const [row]=await register('Alder',{change:{first_seen_at:first,last_changed_at:at,
+      last_change_evidence:evidence},oldFields});
+    return row;
+  }
+  const row=await inspect({at,kinds});
+  assert.deepEqual(row.LastChangeEvidence,{at,kinds});
+  const exact=await inspect({at:'2025-01-02T13:00:00.000004+01:00',kinds});
+  assert.deepEqual(exact.LastChangeEvidence,row.LastChangeEvidence);
+  for(const evidence of [{at:'2025-01-02T12:00:00.000005Z',kinds},{at,kinds,old_phone:'private'},
+    {at,kinds:['contact','details_unavailable']},{at,kinds:['contractor','contractor']},
+    {at,kinds:['unknown']},{at,kinds:[]},null]) {
+    const project=await inspect(evidence);
+    assert.equal(project.LastChangeEvidence,undefined);
+    assert.equal(project.LastChangedAt,at);
+  }
+  assert.equal((await inspect({at,kinds},[],at)).LastChangeEvidence,undefined);
+  assert.equal((await inspect(undefined,['last_change_evidence'])).LastChangedAt,at);
+  assert.ok((await inspect(undefined,['last_changed_at'])).Contact.label);
+});
 
 for (const team of ['Alder','Birch']) {
   test(team+': a bounce linked only by lead ID stops another approach without copying activity',async()=>{

@@ -62,6 +62,11 @@ grant select on sitefinder_authz.ccs_history_holds to sf_catalogue_writer;
 create policy own_history on sitefinder_authz.ccs_history_holds for select to sf_catalogue_writer
   using (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences));
 
+-- Latest source transition only. Never copy previous names, phone numbers,
+-- addresses or free text into the register history.
+alter table public.ccs_projects add column last_change_evidence jsonb;
+grant select(last_change_evidence),update(last_change_evidence) on public.ccs_projects to sf_catalogue_writer;
+grant select(last_change_evidence) on public.ccs_projects to authenticated;
 grant select(tenant_id,project_id,payload_hash,last_changed_at,is_active,
     project_name,client,main_contractor,local_authority,source_data),
   insert(tenant_id,project_id,project_name,client,main_contractor,local_authority,
@@ -229,6 +234,33 @@ begin
       local_authority=excluded.local_authority,source_data=excluded.source_data,payload_hash=excluded.payload_hash,
       detail_data=excluded.detail_data,detail_last_checked_at=excluded.detail_last_checked_at,
       site_start_date=excluded.site_start_date,site_end_date=excluded.site_end_date,site_closed=excluded.site_closed,
+      last_change_evidence=case when p.payload_hash<>excluded.payload_hash or not p.is_active then
+        jsonb_build_object('at',observed,'kinds',array_remove(array[
+          case when not p.is_active then 'returned' end,
+          case when (p.source_data->'MainContractor',p.source_data->'MainContractorId') is distinct from
+            (excluded.source_data->'MainContractor',excluded.source_data->'MainContractorId') then 'contractor' end,
+          case when (p.source_data->'Client',p.source_data->'ClientId') is distinct from
+            (excluded.source_data->'Client',excluded.source_data->'ClientId') then 'client' end,
+          case when p.source_data->'Name' is distinct from excluded.source_data->'Name' then 'name' end,
+          case when (p.source_data->'LaId',p.source_data->'Latitude',p.source_data->'Longitude') is distinct from
+            (excluded.source_data->'LaId',excluded.source_data->'Latitude',excluded.source_data->'Longitude') then 'location' end,
+          case when p.detail_data is null and excluded.detail_data is not null then 'details_added'
+               when p.detail_data is not null and excluded.detail_data is null then 'details_unavailable' end,
+          case when p.detail_data is not null and excluded.detail_data is not null and
+            p.site_closed is distinct from excluded.site_closed then 'status' end,
+          case when p.detail_data is not null and excluded.detail_data is not null and
+            (p.site_start_date,p.site_end_date) is distinct from (excluded.site_start_date,excluded.site_end_date)
+            then 'programme' end,
+          case when p.detail_data is not null and excluded.detail_data is not null and
+            (p.detail_data->'SiteManagerFirstName',p.detail_data->'SiteManagerLastName',
+             p.detail_data->'SiteManagerJobTitle',p.detail_data->'SiteManagerPhone') is distinct from
+            (excluded.detail_data->'SiteManagerFirstName',excluded.detail_data->'SiteManagerLastName',
+             excluded.detail_data->'SiteManagerJobTitle',excluded.detail_data->'SiteManagerPhone') then 'contact' end,
+          case when p.detail_data is not null and excluded.detail_data is not null and
+            (p.detail_data->'Summary',p.detail_data->'Address',p.detail_data->'ContractorText',p.detail_data->'LastVisitDate')
+            is distinct from (excluded.detail_data->'Summary',excluded.detail_data->'Address',
+             excluded.detail_data->'ContractorText',excluded.detail_data->'LastVisitDate') then 'site_record' end
+        ],null)) else p.last_change_evidence end,
       last_seen_at=observed,last_changed_at=case when p.payload_hash<>excluded.payload_hash
         or not p.is_active then observed else p.last_changed_at end,is_active=true
     returning project_id

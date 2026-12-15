@@ -55,6 +55,22 @@ function formatBrief(name,role,day) {
         review.new_since==='review'?'Since the saved review.':'Last '+review.new_since+' UK calendar days.',
         'Verify buyer, team activity and restrictions before planning a next step.','');
       show(section.new_work.research);
+      const catchUp=section.catch_up;
+      const checks=catchUp?.change_checks;
+      if(checks){
+        lines.push('','### Which changes to check first','',
+          (catchUp.reviewed_through?'Since the saved review':'Last 30 UK calendar days')+
+          ' · Change details available for '+checks.identified+' of '+catchUp.changes.total+
+          ' older jobs. These may already appear under tasks or tenders.','');
+        for(const row of checks.examples){
+          const info=row.latest_source_change;
+          const facts=[row.review_reason,row.review_due,info?.labels.join(', ') ?? 'Change details unavailable',
+            row.needs_review && 'Hold',row.contact,row.queued && 'Check queue',
+            assignmentLabels[row.tracking_assignee] ?? assignmentLabels.unknown].filter(Boolean);
+          lines.push('- **'+row.project+'** · CCS '+row.site_id+' · '+facts.join(' · '),
+            '  '+(info?.check ?? 'Compare the latest listing with your team records.'));
+        }
+      }
     }
   }
   return lines.join('\n');

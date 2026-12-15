@@ -203,6 +203,10 @@ export function demoRegister(id, role, now = Date.now()) {
       FirstSeenAt: date(i < 2 ? -1 : -i * 3),
       LastChangedAt: i < (id === "alder" ? 5 : 3)
         ? date(-1) + "T02:02:00Z" : date(i === 11 ? -5 : -i * 3) + "T00:00:00Z",
+      ...(i===2 && {LastChangeEvidence:{at:date(-1)+"T02:02:00Z",
+        kinds:id==="alder"?["contractor","programme"]:["contact"]}}),
+      ...(i===3 && id==="alder" && {LastChangeEvidence:{at:date(-1)+"T02:02:00Z",kinds:["details_unavailable"]}}),
+      ...(i===11 && {LastChangeEvidence:{at:date(-5)+"T00:00:00Z",kinds:["returned"]}}),
       SiteClosed: i === 3 ? null : false,
       SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",
       SiteStartDate:

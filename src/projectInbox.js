@@ -202,6 +202,42 @@ export function changeTime(project, now = Date.now()) {
       compareStamp(project.LastChangedAt,project.FirstSeenAt)>=0) return time;
 }
 
+const changeLabels={
+  returned:'Back on the register',contractor:'Main contractor listing',client:'Client listing',
+  name:'Project name',location:'Location',details_added:'Site details added',
+  details_unavailable:'Site details unavailable',status:'Site status',programme:'Site dates',
+  contact:'Site contact details',site_record:'Site information',
+};
+
+// Never infer a field change from a newer timestamp or disclose old values.
+export function sourceChange(project, evidence=project.LastChangeEvidence) {
+  const kinds=evidence?.kinds;
+  if (!Array.isArray(kinds) || !kinds.length || kinds.length>Object.keys(changeLabels).length ||
+      Object.keys(evidence).length!==2 || !recordedAt(evidence.at,Date.now()) ||
+      changeTime(project)===undefined || compareStamp(project.LastChangedAt,evidence.at)!==0 ||
+      compareStamp(project.FirstSeenAt,project.LastChangedAt)>=0 ||
+      kinds.some(k=>typeof k!=='string' || !Object.hasOwn(changeLabels,k)) ||
+      new Set(kinds).size!==kinds.length) return null;
+  if ((kinds.includes('details_added') || kinds.includes('details_unavailable')) &&
+      (kinds.includes('details_added') && kinds.includes('details_unavailable') ||
+        kinds.some(k=>['contact','programme','status','site_record'].includes(k)))) return null;
+  return {at:project.LastChangedAt,kinds:[...kinds]};
+}
+
+export function changeReview(project) {
+  const evidence=sourceChange(project);
+  if (!evidence) return null;
+  const {kinds}=evidence;
+  const check=kinds.includes('contractor') ? 'Check the listed contractor against the bid and award records. A listing cannot confirm an award.'
+    : kinds.includes('client') ? 'Check the client and procurement route before relying on the existing buyer.'
+    : kinds.includes('details_unavailable') ? 'Refresh the site details before using previous dates or contact information.'
+    : kinds.includes('contact') ? 'Verify the current contact and their role on this job.'
+    : kinds.includes('programme') || kinds.includes('status') ? 'Review the programme with estimating. Confirm the package dates separately.'
+    : kinds.includes('returned') ? 'Check earlier activity and any contact holds before reopening the job.'
+    : 'Check the latest listing against your project records.';
+  return {...evidence,labels:kinds.map(k=>changeLabels[k]),check,contact_authorised:false};
+}
+
 // Report the underlying gap once. A valid update cannot be compared
 // without a first sighting, but it does not itself need correction.
 export const importLabels={
@@ -626,6 +662,7 @@ export function projectChanges(listed, detail) {
     package: JSON.stringify(listed.Package) !== JSON.stringify(detail.Package),
     history: listed.FirstSeenAt !== detail.FirstSeenAt ||
       listed.LastChangedAt !== detail.LastChangedAt ||
+      JSON.stringify(sourceChange(listed)) !== JSON.stringify(sourceChange(detail)) ||
       listed.DiscoveredAfterBaseline !== detail.DiscoveredAfterBaseline ||
       JSON.stringify(listed.Contact) !== JSON.stringify(detail.Contact),
   };

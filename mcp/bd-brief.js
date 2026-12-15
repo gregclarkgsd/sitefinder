@@ -1,11 +1,11 @@
 import { checkedViews } from '../workspace-views.js';
 import { canonical, channelReview, focusFor } from '../src/teamFocus.js';
 import { pursuitSignal } from '../src/pursuitReview.js';
-import { manualSearch, morningChecks, morningCompanies, registerCatchUp, reviewSection, sourceCoverage } from '../src/morning.js';
+import { changedWork, manualSearch, morningChecks, morningCompanies, registerCatchUp, reviewSection, sourceCoverage } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
-  assignmentHold, assignmentStatus, awardResearch, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
+  assignmentHold, assignmentStatus, awardResearch, callPreparation, changeReview, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
   buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
@@ -13,6 +13,7 @@ import {
 export function sourceSummary(project) {
   const research=awardResearch(project);
   return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
+    latest_source_change:changeReview(project),
     ...(project.Contact?.bounceReview && {bounce_review:true}),
     assignment_hold:assignmentHold(project) ?? null,
     tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
@@ -212,6 +213,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     })),
   });
   const catchUp=registerCatchUp(projects,today,lastImport?.reviewedThrough,coverage);
+  const changed=changedWork(projects,today,lastImport?.reviewedThrough,catchUp);
   const registerLink=(total,filters)=>total===null ? null : {total,
     search_projects:{...searchScope(feed,digest),...filters,discovery_digest:version(filters)}};
   const arrivals = paused ? null : projects.filter(discoveryFilter({new_since:period}, lastImport, today));
@@ -269,6 +271,13 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       reviewed_through:lastImport?.reviewedThrough ?? null,
       arrivals:registerLink(catchUp.arrivals,{new_since:catchUp.period}),
       changes:registerLink(catchUp.changes,{updated_since:catchUp.period}),
+      change_checks:changed && {
+        identified:changed.identified,contact_authorised:false,
+        examples:changed.rows.slice(0,limit).map(({project,reason,day})=>({
+          ...summary(project,today),review_reason:reason,review_due:day,
+        })),
+        guidance:'Existing jobs within changes. Due reviews first, then quotes, then latest updates. Null latest_source_change means the reason is unavailable. Keep all contact holds.',
+      },
       guidance:'Whole active register, including held and assigned projects. Without a personal review use the last 30 UK calendar days. Overlaps the shortlist and selected date lists. Do not add their totals.',
     },
     warnings: [

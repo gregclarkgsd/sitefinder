@@ -6,7 +6,7 @@ import { TeamSettings, type AdminSetup } from "./team-settings";
 import { Button } from "@/components/ui/button";
 import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
-import { morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
+import { changedWork, morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
 import {
   assignmentLabels, assignmentStatus, matchesContact, quoteTiming, needsImportCheck,
   quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
@@ -178,8 +178,13 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         };
       }) : null,
     };
-    return { rows, coverage,
-      catchUp: registerCatchUp(projects,today,cutoff,coverage),
+    const catchUp=registerCatchUp(projects,today,cutoff,coverage);
+    const changed=changedWork(projects,today,cutoff,catchUp);
+    const changedRows:Row[]=changed?.rows.map(({project,review,day,reason})=>({
+      project,overdue:!!day && day<today,
+      evidence:[reason,day && displayDate(day),review?.labels.join(" · ") ?? "Change details unavailable"].filter(Boolean).join(" · "),
+    })) ?? [];
+    return { rows, coverage, catchUp, changedRows, identified:changed?.identified,
       importChecks: coverage.missingDiscovery || coverage.missingChanges ?
         projects.filter(p=>needsImportCheck(p,"any")).length : 0,
       holds: projects.filter(p => matchesContact(p,"review")).length,
@@ -243,6 +248,13 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
                 onClick={()=>visit(cutoff ? "Updated since my review" : "Updated projects",summary.catchUp?.period)}>
                 {cutoff ? "Changed since review" : "Updated in 30 days"} · {summary.catchUp.changes}</Button>}
           </>}
+          {summary.changedRows.length>0 &&
+            <details className="basis-full min-w-0">
+              <summary className="cursor-pointer text-sm font-medium">Which changes to check first</summary>
+              <p className="muted text-xs py-2">Latest change known for {summary.identified} of {summary.catchUp?.changes} jobs.
+                Showing up to five, with due reviews first, then quotes. Check existing holds before following up.</p>
+              <BriefRows rows={summary.changedRows} {...{open,today,previewPackage,sample}} />
+            </details>}
         </section>
         {focus && <TeamFocusPanel focus={focus} />}
         <div className="flex flex-wrap gap-2 items-center pb-3">

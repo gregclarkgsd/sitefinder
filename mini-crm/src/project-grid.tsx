@@ -34,7 +34,7 @@ import {
   dailyReview,
   projectActions,
   discoveryTime,
-  changeTime,
+  changeReview, changeTime,
   importChecks, importLabels,
   latestChangeFirst,
   earliestAction,
@@ -152,6 +152,7 @@ export function ProjectGrid({
           getValue() === undefined
             ? "—"
             : mode === "updates" ? <>{displayDate(row.original.LastChangedAt)}
+                <small className="block whitespace-normal">{changeReview(row.original)?.labels.join(" · ") ?? "Change details unavailable"}</small>
                 <small className="block muted">First seen {displayDate(row.original.FirstSeenAt)}</small>
               </> : displayDate(row.original.FirstSeenAt),
       },

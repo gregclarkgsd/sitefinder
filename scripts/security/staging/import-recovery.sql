@@ -36,6 +36,49 @@ set session authorization sf_birch_import;
 \ir import-login.sql
 reset session authorization;
 
+-- A rename followed by an identical import keeps the original reason.
+do $$ begin
+  if (select count(*) from public.ccs_projects where project_id='site1'
+        and last_change_evidence=jsonb_build_object('at',last_changed_at,'kinds',array['name']))<>2
+     or exists(select from public.ccs_projects where project_id<>'site1' and last_change_evidence is not null)
+    then raise exception 'New or unchanged site replaced change evidence'; end if;
+end $$;
+
+savepoint classified;
+update sitefinder_authz.ccs_licences set site_details=true where importer='sf_alder_import';
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '4 hours','[{"Id":"1","Name":"Updated","LaId":"sample","MainContractorId":10,
+    "Detail":{"Id":"1","LaId":"sample","SiteClosed":false,"SiteManagerFirstName":"Old","SiteEndDate":"2027-01-01"}}]');
+reset session authorization;
+do $$ begin
+  if not exists(select from public.ccs_projects where project_id='site1'
+      and last_change_evidence=jsonb_build_object('at',last_changed_at,'kinds',array['contractor','details_added']))
+    then raise exception 'Detail arrival reported a contact change'; end if;
+end $$;
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '3 hours','[{"Id":"1","Name":"Updated","LaId":"sample","MainContractorId":11,"Client":"Other",
+    "Detail":{"Id":"1","LaId":"sample","SiteClosed":true,"SiteManagerPhone":"example","SiteEndDate":"2027-03-01"}}]');
+reset session authorization;
+do $$ begin
+  if not exists(select from public.ccs_projects where project_id='site1' and tenant_id='20000000-0000-4000-8000-000000000001'
+      and last_change_evidence=jsonb_build_object('at',last_changed_at,'kinds',array['contractor','client','status','programme','contact']))
+    or not exists(select from public.ccs_projects where project_id='site1' and tenant_id='20000000-0000-4000-8000-000000000002'
+      and last_change_evidence=jsonb_build_object('at',last_changed_at,'kinds',array['name']))
+    then raise exception 'Unexpected change evidence or workspace overlap'; end if;
+end $$;
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '2 hours','[{"Id":"1","Name":"Updated","LaId":"sample","MainContractorId":12,"Client":"Other"}]');
+reset session authorization;
+do $$ begin
+  if not exists(select from public.ccs_projects where project_id='site1'
+      and last_change_evidence=jsonb_build_object('at',last_changed_at,'kinds',array['contractor','details_unavailable']))
+    then raise exception 'Missing detail reported an invented change'; end if;
+end $$;
+rollback to classified;
+
 -- Both teams recover the same inactive site with identical source fields.
 -- A return changes the existing row once, without queuing new outreach.
 savepoint inactive_pair;
@@ -55,11 +98,13 @@ do $$ begin
       join public.workspace_imports i on i.tenant_id=p.tenant_id and i.captured_at=now()-interval '1 hour'
       where p.is_active and p.first_seen_at=old.first_seen_at and not p.discovered_after_baseline
         and p.last_changed_at>old.last_changed_at and p.payload_hash=old.payload_hash
+        and p.last_change_evidence=jsonb_build_object('at',p.last_changed_at,'kinds',array['returned'])
         and i.changed_projects=1 and i.new_projects=0 and i.accepted=1)<>2
     or exists(select from public.outreach_leads) or exists(select from public.attio_sync_links)
     then raise exception 'Returning site not counted once for each contractor'; end if;
 end $$;
 rollback to inactive_pair;
+\echo 'PASS latest source change categories, replay, unavailable detail and both returning sites'
 
 -- A later restore must not give a baseline site another history.
 do $$
