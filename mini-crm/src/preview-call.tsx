@@ -8,6 +8,7 @@ import { dealEvidence } from "../../src/dealEvidence.js";
 import { displayDate } from "./projects";
 
 type Card = {
+  number_hold?: string;
   buyer: { name: string; job_title: string; direct_number: string | null; direct_number_access?: "withheld"; company: string; verified_at: string } | null;
   valid_until: string;
   submission_dates: { submitted_at: string; acknowledged_at: string | null } | null;
@@ -27,7 +28,7 @@ function Ownership({alder}:{alder:boolean}) {
       {review.handover === "pending" ? <>
         <p>The task is yours. A colleague still owns the conversation.</p>
         <p className="amber">Handover pending. Confirm acceptance and check the current owner in the CRM before following up.</p>
-      </> : <p>No CRM connected. Check the conversation owner in your team records before following up.</p>}
+      </> : <p>No CRM connected. Check who owns the conversation in your team records.</p>}
     </div>
   );
 }
@@ -120,12 +121,14 @@ function Timing({alder,card}:{alder:boolean;card:Card}) {
     <div className="border-t pt-2 space-y-1">
       <strong>Agreed callback · {timing.day ? displayDate(timing.day) : callback.window}</strong>
       {due && <p>CRM task · {displayDate(due)} · Internal review only</p>}
+      {card.number_hold ? <p>Keep this date on record. The contact restriction takes priority over the callback and the usual review interval.</p> : <>
       <p>{timing.basis==="confirm_window"
         ? "Confirm the date with the owner. Keep the existing task and leave the callback window open."
         : "The buyer asked to wait. Keep the promised date and check the contact hold with the owner."}</p>
       <p className="muted">{card.revision_check?.hold
         ? "The usual quote review interval is on hold. Keep the existing callback."
         : "Team rule · Review submitted quotes after "+policy.calendar_days+" calendar days. The callback takes priority."}</p>
+      </>}
     </div>
   );
 }
@@ -160,11 +163,13 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
     };
     const version = {quote_id:"birch-return",revision_id:"two"};
     const grant = {...scope,authorised:true,checked_at:new Date().toISOString(),valid_until:new Date(expires).toISOString()};
+    const number_hold=example==="optout" ? "opt_out" : example==="leaver" ? "leaver" : undefined;
+    const full=example==="full" || !!number_hold;
     const call_fields={
-      person:example==="full" ? "with_number" : "identity",
-      submission:alder || example==="buyer" ? "none" : example==="full" ? "with_price" : "dates",
+      person:full ? "with_number" : "identity",
+      submission:alder || example==="buyer" ? "none" : full ? "with_price" : "dates",
     };
-    const result = reviewCallCard({...scope,submission:alder?null:version,call_fields}, (kind:string,fields:string) =>
+    const result = reviewCallCard({...scope,submission:alder?null:version,call_fields,number_hold}, (kind:string,fields:string) =>
       kind==="person" ? {
         ...grant, valid_until:new Date(until).toISOString(),
         name:alder?"Robin Lee":"Alex Bell", job_title:alder?"Estimator":"Project QS",
@@ -185,6 +190,8 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
         <select className="field w-full min-w-0" value={example}
           onChange={e=>{setCard(null);setFailed(false);setExample(e.target.value)}}>
           <option value="full">Buyer and full quote</option>
+          <option value="optout">Buyer opted out</option>
+          <option value="leaver">Buyer reported to have left</option>
           <option value="limited">Buyer and submission dates</option>
           <option value="older">Superseded quote · dates only</option>
           <option value="buyer">Buyer details only</option>
@@ -196,8 +203,13 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
       </Button>
       {failed && <p role="alert">Reopen the project to check access.</p>}
       {card && (
-        <section aria-label="Private call card" className="space-y-2 rounded-md bg-muted p-3">
+        <section aria-label="Private call card" className="scroll-mt-24 space-y-2 rounded-md bg-muted p-3">
           <strong>Internal review · Contact on hold</strong>
+          {card.number_hold && <p className="amber font-medium">
+            {card.number_hold==="leaver"
+              ? "Buyer reported to have left. Do not contact them. Check the new buyer with the team."
+              : "Buyer opted out. Do not call or message them. Confirm the opt-out across all channels with the owner."}
+          </p>}
           <Ownership alder={alder}/>
           {card.buyer && (
             <div>
@@ -213,7 +225,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
               </p>}
               <p>Revision 2 · {card.price ? card.price.currency+" "+card.price.amount : "Price private"} · Submitted {displayDate(card.submission_dates.submitted_at)}</p>
               {card.submission_dates.acknowledged_at && <p>Receipt confirmed {displayDate(card.submission_dates.acknowledged_at)} · Package outcome unknown</p>}
-              <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>
+              {!card.number_hold && <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>}
             </>
           ) : <p>{alder ? "No verified submission. Check the reply and the estimator’s return deadline."
             : "Submission details unavailable. Confirm the return and receipt with estimating."}</p>}

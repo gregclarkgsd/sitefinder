@@ -421,6 +421,10 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     }
     const privateChecks=structuredClone(group.to_check);
     const indices=group.tasks.map(entry=>entry.task_index);
+    // Bind the restriction to this buyer before exposing the editable brief.
+    // A leaver report also makes the recorded employer and title unreliable.
+    const numberHold=['leaver','opt_out','objection','suppression'].find(reason=>group.holds.includes(reason))
+      ?? (indices.some(i=>tasks.cards[i].project?.contact==='Do not contact') ? 'do_not_contact' : undefined);
     // Copy the minimum project data before returning the mutable morning
     // review. Recheck the same digest and role when the user opens a card.
     const linked=group.tasks.map(({task_index:index,reasons})=>{
@@ -433,7 +437,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     for (const entry of group.tasks) {
       privateTasks.set(entry.task_index,{
         entry:{...structuredClone({...entry,holds:group.holds}),to_check:privateChecks},indices,linked,
-        checkCallback:checkCallback.has(entry.task_index),
+        checkCallback:checkCallback.has(entry.task_index),numberHold,
       });
     }
   }
@@ -531,13 +535,13 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       const {row,card,target}=await selectedTask(index);
       if (!row.invitation || !row.person_id) return {state:'unavailable',contact_authorised:false};
       const {bidder_id,package_id,invitation_id,board_id}=row.invitation;
-      const {entry,indices,linked,checkCallback}=privateTasks.get(index);
+      const {entry,indices,linked,checkCallback,numberHold}=privateTasks.get(index);
       const {site_id,project,location,contractor,stage,awarded_to}=card.project;
       // A site's listed contractor and its portfolio need not be the bidder.
       // Omit site-level pricing and company histories from a private bid card.
       const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
       const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,task_checked_at:input.checked_at,
-        person_id:row.person_id,submission:row.submission ?? null,call_fields:scope.call_fields},
+        person_id:row.person_id,submission:row.submission ?? null,call_fields:scope.call_fields,number_hold:numberHold},
         (...args)=>expired() ? null : read(...args),
         details=>{
           // Later board evidence belongs to this private selection only.

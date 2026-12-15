@@ -694,6 +694,62 @@ test('reviewing the authorised call card preserves disputed award, callback, sha
   assert.doesNotMatch(JSON.stringify([requests,day,result]),/17849|Example Buyer|2079460103|quote-a|bidder-a|private-/);
 });
 
+test('buyer stops restrict the reader before lookup across tasks while preserving the quote and callback',async t=>{
+  const {agent,requests}=await fixture(t);
+  const {direct_number,...identity}=person;
+  const config={...scope,call_fields:{person:'with_number',submission:'with_price'}};
+  const callback={day:'2027-01-27'};
+  const other={...task,site_id:'44',task_id:'second'};
+  for (const [reason,row,calls] of [
+    ['opt_out',{...other,holds:['opt_out']}],
+    ['leaver',other,[{...archive,outcome:'leaver'}]],
+    ['objection',other,[{...phone,outcome:'objection'}]],
+    ['do_not_contact',{...other,site_id:'43'}],
+    [undefined,{...other,person_id:'elsewhere',site_id:'42',holds:['opt_out']}],
+  ]) {
+    const day=await prepareDay(agent,config,{...checked,tasks:[{...priced,callback},row],call_records:calls});
+    day.sections[1].cards[0].holds.length=0;
+    row.holds=[];
+    let card;
+    const reads=[];
+    const receipt=await day.reviewCall(0,(k,fields)=>{
+      reads.push(fields);
+      return k==='submission'?quote:fields==='identity'?{...identity,direct_number_access:'withheld'}:person;
+    },c=>{card=c;return true});
+    assert.deepEqual(reads,reason==='leaver'?['with_price']:[reason?'identity':'with_number','with_price']);
+    assert.equal(card.number_hold,reason);
+    assert.equal(card.buyer?.direct_number ?? null,reason?null:direct_number);
+    if (reason==='leaver') assert.equal(card.buyer,null);
+    else assert.equal(card.buyer.name,person.name);
+    assert.deepEqual(card.task.agreed_callback,callback);
+    assert.equal(card.price.amount,quote.amount);
+    assert.equal(receipt.contact_authorised,false);
+    assert.doesNotMatch(JSON.stringify([day,requests,receipt]),/17849|Example Buyer|2079460103/);
+    if (reason) {
+      await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+      assert.equal(card.buyer,null);
+      assert.equal(card.price.amount,quote.amount);
+    }
+  }
+});
+
+test('buyer stops skip legacy or disabled person reads and reject older permission checks',async t=>{
+  const {agent}=await fixture(t);
+  for(const call_fields of [undefined,{person:'none',submission:'with_price'}]){
+    const day=await prepareDay(agent,{...scope,call_fields},{...checked,tasks:[{...priced,holds:['opt_out']}]});
+    const reads=[];
+    await day.reviewCall(0,k=>{reads.push(k);return quote},()=>true);
+    assert.deepEqual(reads,['submission']);
+  }
+  const day=await prepareDay(agent,scope,{...checked,tasks:[priced]});
+  for (const time of ['2026-11-11T07:59:59.999999Z',at]){
+    let card;
+    await day.reviewCall(0,k=>k==='person'?{...person,checked_at:time,verified_at:time}:quote,c=>{card=c;return true});
+    assert.equal(card.buyer?.direct_number ?? null,time===at?person.direct_number:null);
+    assert.equal(card.price.amount,quote.amount);
+  }
+});
+
 test('no fallback to a rival or a different revision, hidden contact and price permissions stay independent',async t=>{
   const {agent}=await fixture(t);
   const day=await prepareDay(agent,scope,{...checked,tasks:[priced]});
@@ -1062,6 +1118,15 @@ test('omitted, denied and checked empty call histories stay distinct from import
   }
 });
 
+// A stopped buyer can still have authorised projects. Request identity
+// explicitly so the reader can exclude direct numbers at source.
+const projectScope={...scope,call_fields:{person:'with_number',submission:'with_price'}};
+function projectReader(kind,fields) {
+  if (kind==='submission') return quote;
+  const {direct_number,...identity}=person;
+  return fields==='identity'?{...identity,direct_number_access:'withheld'}:person;
+}
+
 test('private buyer projects require exact verified scope, group aliases and never expose competing task data',async t=>{
   const {agent,requests,projects}=await fixture(t);
   projects[1].SiteClosed=true;
@@ -1070,7 +1135,7 @@ test('private buyer projects require exact verified scope, group aliases and nev
   const other=(index,site_id,invitation=invite,person_id=task.person_id)=>({
     ...task,task_id:'private-other'+index,site_id,person_id,invitation,
   });
-  const day=await prepareDay(agent,scope,{...checked,tasks:[
+  const day=await prepareDay(agent,projectScope,{...checked,tasks:[
     {...priced,site_id:'site42'},other(1,'44'),other(2,'site44'),other(3,'43'),other(4,'45'),
     other(5,'42'),other(6,'44',{...invite,bidder_id:'rival'}),other(7,'44',{...invite,board_id:'rival'}),
     other(8,'44',invite,'other-person'),other(9,'99'),{...task,site_id:'44',task_id:'private-other10'},
@@ -1078,7 +1143,9 @@ test('private buyer projects require exact verified scope, group aliases and nev
   day.morning.tasks.cards[1].project.project='Unexpected edit';
   let detail;
   const show=c=>{detail=c;return true};
-  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,show);
+  const receipt=await day.reviewCall(0,projectReader,show);
+  assert.equal(detail.number_hold,'do_not_contact');
+  assert.equal(detail.buyer.direct_number_access,'withheld');
   assert.deepEqual(detail.buyer_projects,[
     {site_id:'44',project:'Alder job 44',status:'open',task_indices:[1,2],review_required:true},
     {site_id:'43',project:'Alder job 43',status:'closed',task_indices:[3],review_required:true},
@@ -1109,9 +1176,11 @@ test('a held secondary task changes review needs without changing the open proje
   const verified={...secondary,conversation_owner:ownerEvidence(secondary)};
   const sibling={...secondary,task_id:'sibling',holds:['opt_out']};
   for (const extra of [[],[sibling]]) {
-    const day=await prepareDay(agent,scope,{...checked,tasks:[priced,verified,...extra]});
-    let jobs;
-    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{jobs=c.buyer_projects;return true});
+    const day=await prepareDay(agent,projectScope,{...checked,tasks:[priced,verified,...extra]});
+    let detail;
+    await day.reviewCall(0,projectReader,c=>{detail=c;return true});
+    assert.equal(detail.buyer.direct_number,extra.length?null:person.direct_number);
+    const jobs=detail.buyer_projects;
     assert.equal(jobs.length,1);
     assert.equal(jobs[0].status,'open');
     assert.equal(jobs[0].review_required,extra.length>0);
@@ -2012,6 +2081,8 @@ test('campaign stops follow the mapped buyer across jobs even after every route 
   const held=await inspect();
   assert.deepEqual(held.card.timing,{basis:'held',day:null,contact_authorised:false});
   assert.deepEqual(held.card.task.holds,['opt_out','suppression']);
+  assert.equal(held.card.buyer,null);
+  assert.equal(held.card.number_hold,'opt_out');
   const second=campaignTask('second-buyer','fixture-other');
   selection.people.push(second.selection.people[0]);
   input.campaign_checks.unshift(second.evidence);

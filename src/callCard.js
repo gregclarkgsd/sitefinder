@@ -22,6 +22,7 @@ export const callFields=z.strictObject({
   submission:z.enum(['none','dates','with_price']),
 });
 const selected = scope.extend({submission:submission.nullable(),call_fields:callFields.optional(),
+  number_hold:z.enum(['leaver','objection','opt_out','suppression','do_not_contact']).optional(),
   task_checked_at:instant.optional()});
 const grant = scope.extend({checked_at:instant,valid_until:instant,authorised:z.literal(true)});
 // Permission-filtered providers can return a narrower record. Never accept
@@ -48,8 +49,13 @@ const quote = z.union([
 ]);
 
 function field(read,kind,schema,target) {
-  const request=target.call_fields?.[kind];
+  let request=target.call_fields?.[kind];
   if (request==='none') return null;
+  if (kind==='person' && target.number_hold) {
+    // Legacy readers have no way to request a record without the phone.
+    if (!request || target.number_hold==='leaver') return null;
+    request='identity';
+  }
   try {
     const result=schema.safeParse(request ? read(kind,request) : read(kind));
     if (!result.success) return null;
@@ -92,7 +98,8 @@ export function reviewCallCard(expected,read,present,active=()=>true) {
   const bid=target.submission && target.board_id ? field(read,'submission',quote,target) : null;
   const now=new Date().toISOString();
   const fresh=row=>row && compareStamp(row.checked_at,now)<=0 && compareStamp(now,row.valid_until)<0;
-  const buyer=fresh(person) && compareStamp(person.verified_at,person.checked_at)<=0 ?
+  const buyer=fresh(person) && (!target.task_checked_at || compareStamp(person.checked_at,target.task_checked_at)>=0)
+    && compareStamp(person.verified_at,person.checked_at)<=0 ?
     {name:person.name,job_title:person.job_title,company:person.company,
       direct_number:person.direct_number ?? null,verified_at:person.verified_at,
       ...(person.direct_number_access && {direct_number_access:person.direct_number_access})} : null;
@@ -113,6 +120,7 @@ export function reviewCallCard(expected,read,present,active=()=>true) {
   try {
     if (allowed() && compareStamp(new Date().toISOString(),valid_until)<0 &&
         present({...status,buyer,price,valid_until,submission_dates:submissionDates,
+          ...(target.number_hold && {number_hold:target.number_hold}),
           ...(valid && {revision_check:revisionCheck(bid,target.task_checked_at)}),
           ...(valid && bid.price_access && {price_access:bid.price_access})})===true) return status;
   } catch {

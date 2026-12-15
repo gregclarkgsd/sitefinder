@@ -456,6 +456,20 @@ Existing callers without this setting still use `read(kind)` and rely
 on source permissions. No setting grants access. Rebuild the briefing
 if the workspace, operator or limits change.
 
+An opt-out, objection, suppression or project marked “Do not contact”
+limits the person request to identity across the same verified buyer’s
+tasks in this snapshot. The card skips legacy person readers in that
+case. A leaver report skips the person lookup entirely because the
+recorded employer and job title may be wrong. Disabled fields stay
+disabled. A buyer permission check older than the task snapshot is
+rejected. An email bounce alone still requires review but does not
+establish a phone restriction.
+
+When a private card is available, show its `number_hold` to the reviewer.
+Keep any promised date on record. A callback never overrides the hold.
+Independently authorised quote evidence remains available. These checks
+cover only the supplied records and never authorise outreach.
+
 After a fresh workspace, task capture and role check, the synchronous
 reader supplies a permission-filtered buyer record and, where applicable,
 a separate submission record. See the [example](../prepare-day.test.js)
