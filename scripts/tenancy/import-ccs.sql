@@ -62,11 +62,16 @@ grant select on sitefinder_authz.ccs_history_holds to sf_catalogue_writer;
 create policy own_history on sitefinder_authz.ccs_history_holds for select to sf_catalogue_writer
   using (tenant_id=(select tenant_id from sitefinder_authz.ccs_licences));
 
--- Latest source transition only. Never copy previous names, phone numbers,
--- addresses or free text into the register history.
-alter table public.ccs_projects add column last_change_evidence jsonb;
-grant select(last_change_evidence),update(last_change_evidence) on public.ccs_projects to sf_catalogue_writer;
-grant select(last_change_evidence) on public.ccs_projects to authenticated;
+-- Keep the contractor change time across unrelated listing updates.
+-- Never copy the earlier identity, phone numbers, addresses or free text.
+alter table public.ccs_projects add column last_change_evidence jsonb,
+  add column last_contractor_change_at timestamptz,
+  add constraint contractor_change_window check(last_contractor_change_at is null or
+    (first_seen_at is not null and last_changed_at is not null and isfinite(last_contractor_change_at)
+      and first_seen_at<last_contractor_change_at and last_contractor_change_at<=last_changed_at));
+grant select(last_change_evidence,last_contractor_change_at),update(last_change_evidence,last_contractor_change_at)
+  on public.ccs_projects to sf_catalogue_writer;
+grant select(last_change_evidence,last_contractor_change_at) on public.ccs_projects to authenticated;
 grant select(tenant_id,project_id,payload_hash,last_changed_at,is_active,
     project_name,client,main_contractor,local_authority,source_data),
   insert(tenant_id,project_id,project_name,client,main_contractor,local_authority,
@@ -252,6 +257,10 @@ begin
       local_authority=excluded.local_authority,source_data=excluded.source_data,payload_hash=excluded.payload_hash,
       detail_data=excluded.detail_data,detail_last_checked_at=excluded.detail_last_checked_at,
       site_start_date=excluded.site_start_date,site_end_date=excluded.site_end_date,site_closed=excluded.site_closed,
+      last_contractor_change_at=case when
+        (p.source_data->'MainContractor',p.source_data->'MainContractorId') is distinct from
+        (excluded.source_data->'MainContractor',excluded.source_data->'MainContractorId')
+        then observed else p.last_contractor_change_at end,
       last_change_evidence=case when p.payload_hash<>excluded.payload_hash or not p.is_active then
         jsonb_build_object('at',observed,'kinds',array_remove(array[
           case when not p.is_active then 'returned' end,

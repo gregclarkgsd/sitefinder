@@ -395,12 +395,16 @@ brief. Do not save the cursor as a review marker.
 Before the main award, use **Check contractor** in the register or
 `search_projects` with `main_contract_stage` set to `check`. A
 `tender_bidder_check` flags a difference between the listed contractor
-and the firm being priced, or a contractor change in the latest verified
-listing update. The original invitation may still be valid. Ask estimating
+and the firm being priced, or a recorded contractor change, including
+a changed source ID behind the same name. The original invitation may
+still be valid. Ask estimating
 to confirm the bidder, package and buyer. Keep each price with its own
 invitation and preserve every contact hold. The tender remains open.
-Only the latest listing change is available. Matching names alone cannot
-verify identity. The same filter also finds recorded award conflicts.
+`last_contractor_change_at` records when the importer observed a change
+to the listing. It can precede `latest_source_change`. Neither gives the
+appointment date. Older sources may only have the latest update. Matching
+names alone cannot verify identity. The same filter also finds recorded
+award conflicts.
 
 `quote_award_checks` covers open returned quotes where the main award
 names someone other than the recipient, even on older or held jobs.

@@ -206,6 +206,15 @@ other changed markers, an existing detail snapshot needs fresh verification
 if it is absent from the update. An unchanged replay leaves the change time
 alone. A source type or date never permits outreach.
 
+The isolated overlay keeps a separate, workspace-scoped time for the last
+observed change to the listed main contractor name or ID. The timestamp
+must fall after first seen and no later than the latest update. A new
+project or restored legacy row starts without that time. Another field
+changing later cannot overwrite it. The field contains no earlier identity.
+There is no inferred history or backfill. On an older schema, only a
+validated contractor change on the latest update can supply this date.
+Permission errors still stop history reads.
+
 See the [two-workspace rehearsal](../scripts/security/hosted/README.md#check-imported-changes-through-the-signed-in-workspace).
 Actual feed coverage and source rights still need independent confirmation.
 

@@ -583,12 +583,12 @@ do $$ begin
     or exists(select from sitefinder_authz.handoffs)
     then raise exception 'Incomplete quarantine or outreach reactivated'; end if;
   if exists(
-    -- The importer overlay adds one nullable field. Legacy transfers have
+    -- The importer overlay adds two nullable fields. Legacy transfers have
     -- no comparison, so require an explicit null and compare every column.
     with expected as (select kind,ownership,case when kind='project'
         and to_regclass('sitefinder_authz.ccs_licences') is not null
-        and not (payload ? 'last_change_evidence')
-        then payload || '{"last_change_evidence":null}'::jsonb else payload end
+        and not (payload ?| array['last_change_evidence','last_contractor_change_at'])
+        then payload || '{"last_change_evidence":null,"last_contractor_change_at":null}'::jsonb else payload end
       from transfer where hold is null),
     actual as (
       select 'project',tenant_id,to_jsonb(p)-'tenant_id' from public.ccs_projects p union all

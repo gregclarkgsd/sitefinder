@@ -691,6 +691,37 @@ test('misrouted held quotes and inconsistent morning totals invalidate the cards
   }
 });
 
+test('same-name bidders keep earlier contractor warnings on both lists after a programme change',async t=>{
+  const {agent,projects}=await fixture(t,alder,undefined,external);
+  const earlier='2026-11-10T08:17:00Z';
+  for(const p of projects){
+    Object.assign(p,{MainContractor:'Same firm',FirstSeenAt:'2026-10-01T08:00:00Z',
+      LastContractorChangeAt:earlier,LastChangedAt:at,LastChangeEvidence:{at,kinds:['programme']},
+      Package:{stage:'Tender',quote_status:'Returned',priced_for:'Same firm',awarded_to:null}});
+    p.Contact.quoteReview={at:['42','43'].includes(p.Id)?at:null};
+  }
+  const read=client=>prepareDay(client,workspaceOrder,{state:'denied'},{limit:1});
+  const day=await read(agent);
+  const first=day.morning.review.daily_review.examples[0];
+  assert.deepEqual(first.latest_source_change.kinds,['programme']);
+  assert.equal(first.tender_bidder_check.reason,'listing_changed');
+  assert.equal(first.tender_bidder_check.contractor_changed_at,earlier);
+  for(const page of [await day.nextDailyPage(),await day.nextUndatedPage()]){
+    assert.deepEqual(page.examples[0].tender_bidder_check,first.tender_bidder_check);
+    assert.doesNotMatch(JSON.stringify(page),/Same firm/);
+  }
+  const stale=await read({async callTool(request){
+    const reply=await agent.callTool(request);
+    if(request.name==='search_projects' && request.arguments.daily_review){
+      const body=JSON.parse(reply.content[0].text);
+      delete body.projects[0].last_contractor_change_at;
+      reply.content[0].text=JSON.stringify(body);
+    }
+    return reply;
+  }});
+  await assert.rejects(stale.nextDailyPage(),/Discard/);
+});
+
 test('a bidder warning survives daily and undated paging without carrying private package names',async t=>{
   const {agent,projects}=await fixture(t,alder,undefined,external);
   for(const p of projects) {

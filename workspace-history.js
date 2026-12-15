@@ -1,5 +1,5 @@
 import { readPages } from "./supabase/functions/_shared/read-pages.js";
-import { compareStamp, contactIndex, followUpForReview, pairedSend, recordedAt, siteCheckNeeded, sourceChange } from "./src/projectInbox.js";
+import { compareStamp, contactIndex, contractorChangeAt, followUpForReview, pairedSend, recordedAt, siteCheckNeeded, sourceChange } from "./src/projectInbox.js";
 
 // This comparison can only veto a match. Keep exact IDs for every lookup.
 // A previous site can be inactive, or the only evidence may be a child row.
@@ -51,16 +51,15 @@ export async function attachProjectHistory({ db, id, userId }, projects,
   // Some staging overlays predate the change timestamp. Keep the existing
   // contact checks on those schemas, but never substitute last_seen_at.
   let sites;
-  try {
-    sites = await rows("ccs_projects", fields + ",last_changed_at" +
-      (changeEvidence ? ",last_change_evidence" : ""), "project_id");
-  } catch (error) {
-    if (error?.code !== "42703") throw error;
-    if (changeEvidence) {
-      try { sites = await rows("ccs_projects", fields + ",last_changed_at", "project_id"); }
-      catch (older) { if (older?.code !== "42703") throw older; }
+  const versions=changeEvidence ? [",last_changed_at,last_change_evidence,last_contractor_change_at",
+    ",last_changed_at,last_change_evidence",",last_changed_at",""] : [",last_changed_at",""];
+  for(const extra of versions){
+    try {
+      sites=await rows("ccs_projects",fields+extra,"project_id");
+      break;
+    } catch(error) {
+      if (!extra || error?.code !== "42703") throw error;
     }
-    if (!sites) sites = await rows("ccs_projects", fields, "project_id");
   }
   const history = index(sites);
   for (const project of projects) {
@@ -73,6 +72,9 @@ export async function attachProjectHistory({ db, id, userId }, projects,
     delete project.LastChangeEvidence;
     const evidence=sourceChange(project,meta.last_change_evidence);
     if(evidence) project.LastChangeEvidence=evidence;
+    delete project.LastContractorChangeAt;
+    const changed=contractorChangeAt(project,meta.last_contractor_change_at);
+    if(changed) project.LastContractorChangeAt=changed;
   }
   const [tracking, leads, communications, suppressions] = await Promise.all([
     rows("lead_tracking", "project_id,stage,next_action_at,assigned_to,assigned_email,updated_at", "project_id")

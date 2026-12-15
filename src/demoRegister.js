@@ -206,6 +206,7 @@ export function demoRegister(id, role, now = Date.now()) {
       ...(i===2 && {LastChangeEvidence:{at:date(-1)+"T02:02:00Z",
         kinds:id==="alder"?["contractor","programme"]:["contact"]}}),
       ...(i===3 && id==="alder" && {LastChangeEvidence:{at:date(-1)+"T02:02:00Z",kinds:["details_unavailable"]}}),
+      ...(i===4 && id==="alder" && {LastContractorChangeAt:date(-8)+"T11:00:00Z"}),
       ...(i===11 && {LastChangeEvidence:{at:date(-5)+"T00:00:00Z",kinds:["returned"]}}),
       SiteClosed: i === 3 ? null : false,
       SiteDetailsCheckedAt: i === 3 ? null : date(-1) + "T02:00:00Z",

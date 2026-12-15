@@ -8,7 +8,7 @@ import {createSiteFinderMcpServer} from '../../../mcp/sitefinder-mcp.js';
 import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 import {workspaceProjects,workspaceDetail} from '../../../workspace-access.js';
 import {attachProjectHistory} from '../../../workspace-history.js';
-import {changeReview,matchesContact} from '../../../src/projectInbox.js';
+import {changeReview,compareStamp,matchesContact} from '../../../src/projectInbox.js';
 import {changedSample} from './changed-sample.mjs';
 
 const replay = process.argv.includes('--feed');
@@ -123,7 +123,9 @@ for (const [index,{identity,...view}] of views.entries()) {
       const type=alpha?'Education':'Health & care', date=alpha?'2024-02-29':'2024-03-05';
       assert.equal(listed.ProjectType,type);
       assert.equal(listed.PublicationDate,date);
-      assert.deepEqual(review?.kinds,[alpha?'contractor':'name','project_type','publication']);
+      assert.deepEqual(review?.kinds,alpha?['project_type','publication']:['name','project_type','publication']);
+      if(alpha) assert.ok(compareStamp(listed.LastContractorChangeAt,listed.LastChangedAt)<0);
+      else assert.equal(listed.LastContractorChangeAt,undefined);
       assert.equal(review.contact_authorised,false);
       assert.deepEqual(changeReview(await getProject('7000')),review);
       const updated=await session.read('get_project',{site_id:'7000'});
@@ -137,6 +139,7 @@ for (const [index,{identity,...view}] of views.entries()) {
         assert.equal(entry.publication_date,date);
         assert.equal(entry.project_type,type);
         assert.equal(entry.first_seen_at,listed.FirstSeenAt);
+        assert.equal(entry.last_contractor_change_at,listed.LastContractorChangeAt);
       }
       assert.equal(checks.identified,1);
       assert.deepEqual(checks.examples.filter(p=>p.latest_source_change).map(p=>p.site_id),['7000']);
@@ -156,8 +159,9 @@ if(replay) console.log('PASS: both imported changes agree across isolated regist
 if(replay && process.env.SF_REGISTER_SAMPLE==='1') {
   const sample=changedSample(views.map(view=>{
     const {tenant_id,project_id,source_data,first_seen_at,last_changed_at,discovered_after_baseline,
-      last_change_evidence}=view.ccs_projects.find(row=>row.project_id==='site7000');
-    return {tenant_id,project_id,source_data,first_seen_at,last_changed_at,discovered_after_baseline,last_change_evidence};
+      last_change_evidence,last_contractor_change_at}=view.ccs_projects.find(row=>row.project_id==='site7000');
+    return {tenant_id,project_id,source_data,first_seen_at,last_changed_at,discovered_after_baseline,
+      last_change_evidence,last_contractor_change_at};
   }));
   console.log('CHANGED_SAMPLE:'+JSON.stringify(sample));
 }

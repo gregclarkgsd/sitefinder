@@ -6,7 +6,7 @@ do $$ begin
     then raise exception 'Requires isolated register rehearsal'; end if;
 end $$;
 \if :{?feed_replay}
-  \set changes 'last_changed_at,last_change_evidence,'
+  \set changes 'last_changed_at,last_change_evidence,last_contractor_change_at,'
 \else
   \set changes 'last_changed_at,'
 \endif

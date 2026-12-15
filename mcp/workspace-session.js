@@ -283,6 +283,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     const project={
       MainContractor:search?p.main_contractor:p.contractor,
       Package:search?p.package_evidence:p,
+      LastContractorChangeAt:p.last_contractor_change_at,
       FirstSeenAt:p.first_seen_at,LastChangedAt:p.last_changed_at,
       LastChangeEvidence:evidence && {at:evidence.at,kinds:evidence.kinds},
     };

@@ -86,6 +86,23 @@ test('local imported change evidence coexists with synthetic activity without ex
   await assert.rejects(register('Alder',{...local,deniedField}),{code:'42501'});
 });
 
+test('contractor change time remains separate from newer listing facts and degrades on old schemas only',async()=>{
+  const at='2025-01-02T12:00:00.000004Z', prior='2025-01-02T12:00:00.000003Z';
+  const field='last_contractor_change_at';
+  const read=async (value,kinds=['programme'],options={})=>(await register('Alder',{
+    change:{last_changed_at:at,last_change_evidence:{at,kinds},[field]:value},...options}))[0];
+  const project=await read(prior);
+  assert.equal(project.LastContractorChangeAt,prior);
+  assert.deepEqual(project.LastChangeEvidence,{at,kinds:['programme']});
+  for(const invalid of [at,past,null,undefined,'2025-01-02','2025-01-02T12:00:00.000005Z',
+    '2025-02-30T12:00:00Z','2099-01-01T00:00:00Z',{at:prior}])
+    assert.equal((await read(invalid)).LastContractorChangeAt,undefined);
+  const older={oldFields:[field]};
+  assert.equal((await read(prior,['contractor'],older)).LastContractorChangeAt,at);
+  assert.equal((await read(prior,['client'],older)).LastContractorChangeAt,undefined);
+  await assert.rejects(read(prior,['contractor'],{deniedField:field}),{code:'42501'});
+});
+
 test('change categories require the exact update and never project old values or inferred changes',async()=>{
   const at='2025-01-02T12:00:00.000004Z', kinds=['contractor','programme'];
   async function inspect(evidence,oldFields=[],first=past){

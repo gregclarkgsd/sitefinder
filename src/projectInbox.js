@@ -89,8 +89,10 @@ export function tenderBidderCheck(project) {
       !['Pricing','Returned'].includes(item.quote_status) || !contractorNameKey(item.priced_for)) return null;
   const listed=contractorNameKey(project.MainContractor);
   const different=listed && listed!==contractorNameKey(item.priced_for);
-  if (!different && !sourceChange(project)?.kinds.includes('contractor')) return null;
+  const changed=contractorChangeAt(project);
+  if (!different && !changed) return null;
   return {
+    ...(changed && {contractor_changed_at:changed}),
     reason:different?'different_names':'listing_changed',
     label:different?'Bidder differs from listing':'Contractor listing changed',
     check:'Confirm the bidder, package and buyer with estimating. Keep each bidder’s price private. No main award is recorded.',
@@ -240,6 +242,18 @@ export function sourceChange(project, evidence=project.LastChangeEvidence) {
       (kinds.includes('details_added') && kinds.includes('details_unavailable') ||
         kinds.some(k=>['contact','programme','status','site_record'].includes(k)))) return null;
   return {at:project.LastChangedAt,kinds:[...kinds]};
+}
+
+// The latest general change can be unrelated. Older overlays have only the
+// current transition, so use that when it specifically records a contractor.
+export function contractorChangeAt(project, value=project.LastContractorChangeAt) {
+  const latest=sourceChange(project);
+  if (latest?.kinds.includes('contractor')) return latest.at;
+  if (!recordedAt(value,Date.now()) || changeTime(project)===undefined ||
+      compareStamp(value,project.FirstSeenAt)<=0 ||
+      compareStamp(value,project.LastChangedAt)>0 ||
+      (latest && compareStamp(value,latest.at)===0)) return undefined;
+  return value;
 }
 
 export function changeReview(project) {
@@ -689,6 +703,7 @@ export function projectChanges(listed, detail) {
     history: listed.FirstSeenAt !== detail.FirstSeenAt ||
       listed.LastChangedAt !== detail.LastChangedAt ||
       JSON.stringify(sourceChange(listed)) !== JSON.stringify(sourceChange(detail)) ||
+      contractorChangeAt(listed) !== contractorChangeAt(detail) ||
       listed.DiscoveredAfterBaseline !== detail.DiscoveredAfterBaseline ||
       JSON.stringify(listed.Contact) !== JSON.stringify(detail.Contact),
   };

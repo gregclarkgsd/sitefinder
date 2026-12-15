@@ -583,7 +583,7 @@ export function createSiteFinderMcpServer(options = {}) {
         latitude: Number.isFinite(Number(detail.Latitude)) ? Number(detail.Latitude) : null,
         longitude: Number.isFinite(Number(detail.Longitude)) ? Number(detail.Longitude) : null,
         source_url: detail.SourceUrl,
-        ccs_record: client.workspace ? {...detail,PublicationDate:undefined,ProjectType:undefined,Package:undefined,Contact:undefined,FirstSeenAt:undefined,LastChangedAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
+        ccs_record: client.workspace ? {...detail,PublicationDate:undefined,ProjectType:undefined,Package:undefined,Contact:undefined,FirstSeenAt:undefined,LastChangedAt:undefined,LastChangeEvidence:undefined,LastContractorChangeAt:undefined,DiscoveredAfterBaseline:undefined} : detail,
       });
     } catch (error) {
       return errorResult(error);

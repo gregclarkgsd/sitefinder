@@ -194,20 +194,20 @@ try {
     const sample=changedSample(JSON.parse(readFileSync(0,'utf8')));
     const encoded=Buffer.from(JSON.stringify(sample)).toString('base64');
     // Only the local Auth fixture requires a placeholder for absent site detail.
-    sql("alter table public.ccs_projects add column last_change_evidence jsonb;"+
-      "grant select(last_change_evidence) on public.ccs_projects to authenticated;"+
+    sql("alter table public.ccs_projects add column last_change_evidence jsonb, add column last_contractor_change_at timestamptz;"+
+      "grant select(last_change_evidence,last_contractor_change_at) on public.ccs_projects to authenticated;"+
       "insert into public.ccs_projects(tenant_id,project_id,project_name,source_data,detail_data,"+
-      "first_seen_at,last_changed_at,discovered_after_baseline,last_change_evidence) "+
+      "first_seen_at,last_changed_at,discovered_after_baseline,last_change_evidence,last_contractor_change_at) "+
       "select tenant_id,project_id,source_data->>'Name',source_data,'{}',first_seen_at,last_changed_at,"+
-      "discovered_after_baseline,last_change_evidence from jsonb_to_recordset("+
+      "discovered_after_baseline,last_change_evidence,last_contractor_change_at from jsonb_to_recordset("+
       "convert_from(decode('"+encoded+"','base64'),'UTF8')::jsonb) as item(tenant_id uuid,project_id text,"+
       "source_data jsonb,first_seen_at timestamptz,last_changed_at timestamptz,"+
-      "discovered_after_baseline boolean,last_change_evidence jsonb);");
-    // A returned quote belongs to Alder alone. No main award was recorded.
+      "discovered_after_baseline boolean,last_change_evidence jsonb,last_contractor_change_at timestamptz);");
+    // The name still matches after a new contractor ID and a later type update.
     sql("insert into public.project_package_evidence(tenant_id,project_id,trade,stage,stage_source,"+
       "quote_status,priced_for,quote_source,buyer,buyer_source) values "+
       "('20000000-0000-4000-8000-000000000001','site7000','Decorating','Tender','Invitation',"+
-      "'Returned','Fernwick Construction','Estimating log','Casey Example','Pricing request');");
+      "'Returned','Alder Build','Estimating log','Casey Example','Pricing request');");
   }
   if(workspaceApp && !staging){
     // This disposable overlay, never the hosted seed, has a named person

@@ -95,10 +95,25 @@ end $$;
 update public.ccs_projects set first_seen_at=now()-interval '45 days'
   where project_id='site7000' and not discovered_after_baseline;
 set session authorization sf_alder_import;
+-- Two changes to the listing, including a new ID behind the same name.
+-- The subsequent classification must preserve exactly the second timestamp.
 select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
-  now()-interval '2 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build",
+  now()-interval '4 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build","MainContractorId":10}]');
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '3 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build","MainContractorId":11}]');
+reset session authorization;
+select last_changed_at as contractor_event from public.ccs_projects
+  where project_id='site7000' and tenant_id='20000000-0000-4000-8000-000000000001'
+    and last_changed_at=last_contractor_change_at and last_change_evidence->'kinds'='["contractor"]'::jsonb
+\gset
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '2 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build","MainContractorId":11,
     "ProjectType":"Education","PublicationDate":"2024-02-29"}]');
 reset session authorization;
+select project_id as preserved_site from public.ccs_projects where project_id='site7000'
+  and last_contractor_change_at=:'contractor_event'::timestamptz and last_changed_at>last_contractor_change_at
+\gset
 set session authorization sf_birch_import;
 select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_random_uuid(),
   now()-interval '2 hours','[{"Id":"7000","Name":"Birch House","LaId":"sample",
@@ -106,5 +121,7 @@ select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_ra
 reset session authorization;
 do $$ begin
   if (select count(*) from public.workspace_imports where accepted=1 and new_projects=0
-    and changed_projects=1 and not baseline)<>2 then raise exception 'Missing change receipts'; end if;
+    and changed_projects=1 and not baseline)<>4 or
+    (select count(*) from public.ccs_projects where last_contractor_change_at is not null)<>1
+    then raise exception 'Missing change receipts or contractor history crossed workspace'; end if;
 end $$;

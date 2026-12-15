@@ -13,7 +13,7 @@ import { sameSettings } from "../../src/teamProposal.js";
 import { correspondencePractice } from "../../src/teamFocus.js";
 import { manualSearch } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference, tenderBidderCheck,
+  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference, contractorChangeAt, tenderBidderCheck,
   companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
@@ -321,6 +321,7 @@ export function ProjectDrawer({
   const checkChanged = detail !== null && detail.SiteDetailsCheckedAt !== listed.SiteDetailsCheckedAt;
   const refresh = pendingUpdate || identityChanged || checkChanged || changes.history || changes.package;
   const latestChange=detail && !refresh ? changeReview(p) : null;
+  const contractorChange=detail && !refresh ? contractorChangeAt(p) : undefined;
   const reference = detail && !refresh && checkedConversationReference(p);
   const prep = detail && !refresh && callPreparation(p);
   const [failed, setFailed] = useState(false);
@@ -459,7 +460,7 @@ export function ProjectDrawer({
           <SupplyReview key={JSON.stringify([team,p.Id])}/>
         </div>}
         <h3 data-part="project" tabIndex={-1} className="scroll-mt-20">Project</h3>
-        <dl>
+        <dl className="[&_dt]:pr-3">
           <div>
             <dt>{packageReview ? "CCS contractor" : "Main contractor"}</dt>
             <dd>{changes.contractor ? "Changed · refresh to confirm" : p.MainContractor || "—"}</dd>
@@ -489,6 +490,10 @@ export function ProjectDrawer({
           {latestChange && <div className="col-span-full">
             <dt>Latest listing change</dt>
             <dd>{latestChange.labels.join(" · ")}<small className="block muted">{latestChange.check}</small></dd>
+          </div>}
+          {contractorChange && <div>
+            <dt>Contractor listing last changed</dt>
+            <dd>{displayDate(contractorChange)}<small className="block muted">Observed at import. Check the appointment separately.</small></dd>
           </div>}
           {gaps.length>0 && <div>
             <dt>Import checks</dt>
