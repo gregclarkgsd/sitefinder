@@ -243,6 +243,17 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
       assert.deepEqual(identity.workspace_focus,brief.workspace_focus);
       assert.equal(brief.workspace_focus?.packages[0].trade,plan ? (t?"Groundworks":"Flooring") : undefined);
       assert.equal(brief.workspace_focus?.mail,plan ? (t?"not_configured":"external") : undefined);
+      assert.deepEqual(brief.workspace_focus?.qualification,!plan?undefined:t
+        ? {before_invitation:'watch',value_rule:'none',reviewer:'account_owner'}
+        : {before_invitation:'existing_lead',value_rule:'private_minimum',reviewer:'manager'});
+      const flags=tasks.results[0].qualification_checks;
+      if(!plan) assert.equal(flags,undefined);
+      else {
+        assert.deepEqual(Object.keys(flags).sort(),['fit','history','package','site']);
+        assert.equal(flags.package,!t);
+        assert.equal(flags.fit,'outside');
+        console.log("PASS private qualification boundary",role,names[t]);
+      }
       if(plan){
         const priorities=[{location:'Camden',points:t?8:2},{client_id:'10',points:t?3:5}];
         assert.deepEqual(brief.workspace_shortlists,[{name:t?'East locations':'West locations',new_since:'7',priorities}]);

@@ -239,3 +239,58 @@ output. A different selection or stale version requires fresh review.
 The fingerprint detects changes and provides no proof of identity or
 authority. Verify the requesting administrator independently and obtain
 separate release approval before any application.
+
+## Check an opportunity before handoff
+
+In **Morning brief → Team settings → Team focus**, an administrator can
+select **Add qualification checks**. Choose the step before an invitation,
+the value rule and the reviewer. Preview and prepare the proposal for
+separate operator review. The shared profile contains only these choices.
+For example, this optional field inside `focus` suits a team without a CRM.
+
+```json
+"qualification": {
+  "before_invitation": "watch",
+  "value_rule": "none",
+  "reviewer": "account_owner"
+}
+```
+
+The alternatives are `linked_task` or `existing_lead` (external CRM only),
+`private_minimum`, and `commercial` or `manager`. No setting creates a task
+or assigns its reviewer. Keep private thresholds outside shared profiles.
+
+Open a project and choose **Check opportunity fit**. Confirm the bidder,
+package, invitation round, ownership, capacity and current records. Use
+only the result of a private comparison. Leave missing figures unverified.
+A low value suggests watching the job. A confirmed invitation still needs
+a deadline check. Check a reply with its owner and a revision against the
+original tender. Changing the stage or scope clears earlier answers.
+Closing the check discards them. No answers enter team notes or proposals.
+
+In the fictional example, try Alder Mill and Birch Hall. For each choose
+a listing, confirm scope and ownership, and select available capacity.
+Check the relevant register for a match. With no match and the minimum met,
+Alder suggests reviewing a linked task. Birch can watch the listing without
+a CRM or a value check. Neither result authorises action.
+
+### Private agent comparison
+
+Use [reviewPursuit](../mcp/pursuit-review.js) only inside a trusted caller.
+[Executable examples](../pursuit-review.test.js) show both teams. The
+caller must authenticate the operator and independently confirm the account
+mapping, permissions, currency, pricing basis, source coverage and validity
+window. Supply the selected CCS site, bidder, package and optional invitation
+with the current readback. Use a null CRM workspace only for teams with
+no CRM configured. Leave both amounts null when no value rule applies.
+
+The SiteFinder client reads the workspace and task context, then checks the
+role and profile again. Only the public workspace scope and CCS site number
+go to SiteFinder. Private record IDs, amounts and basis stay in the caller.
+Compare decimal strings with up to four fractional digits. Project totals
+cannot substitute for the package estimate. A confirmed related project
+takes precedence. A conflicting older link, an incomplete search, competing
+matches or uncertain invitation linkage requires review. A different
+bidder or documented round can have its own work. Discard failed checks.
+Recheck current evidence before any separately approved action. No CRM
+or tender board connection is bundled with this comparison.

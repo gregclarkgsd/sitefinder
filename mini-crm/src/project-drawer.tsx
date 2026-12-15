@@ -5,6 +5,8 @@ import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
 import { TenderComparison } from "./tender-comparison";
+import { PursuitReview } from "./pursuit-review";
+import type { TeamFocus } from "./team-focus";
 import {
   assignmentLabels, assignmentStatus, buyerResearch, callPreparation, checkedConversationReference,
   companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteDate,
@@ -247,7 +249,7 @@ function OtherProjects({ rows }: { rows: Project[] }) {
 
 export function ProjectDrawer({
   project: listed,
-  crmConfigured,
+  focus,
   projects,
   related,
   pendingUpdate,
@@ -259,7 +261,7 @@ export function ProjectDrawer({
 }: {
   project: Project;
   projects: Project[];
-  crmConfigured: boolean;
+  focus?: TeamFocus;
   pendingUpdate: boolean;
   workspace: Team;
   read: Read;
@@ -472,7 +474,10 @@ export function ProjectDrawer({
         <TeamNote team={team} project={p.Id} read={read} />
         {p.MainContractor && detail && !refresh && !failed && (
           <CompanyResearch team={team} read={read} company={p.MainContractor}
-            project={p} crmConfigured={crmConfigured} />
+            project={p} crmConfigured={focus?.crm !== "not_configured"} />
+        )}
+        {reference && !failed && focus?.qualification && (
+          <PursuitReview key={JSON.stringify([team,p.Id,focus])} project={p} focus={focus} />
         )}
         {p.Contact?.quoteReview && (
           <div className="my-3 rounded-lg border p-3 text-sm">

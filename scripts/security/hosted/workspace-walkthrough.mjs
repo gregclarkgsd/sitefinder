@@ -362,6 +362,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           const focus=await p.locator('details').filter({hasText:'Team focus'}).innerText();
           assert.match(focus,t?/Groundworks · Project manager/:/Flooring · Estimator/);
           assert.match(focus,t?/CRM · Not configured.*Mail · Not configured/:/CRM · External.*Mail · External/);
+          assert.match(focus,t?/Reviewer · Account owner/:/Reviewer · Manager/);
+          assert.doesNotMatch(focus,t?/Check private minimum/:/Watch only/);
           assert.doesNotMatch(focus,t?/Flooring|Europe\/London/:/Groundworks|Europe\/Dublin/);
           console.log('PASS team focus and declared tools',i,t);
           const tasks=p.getByRole('region',{name:'Tasks',exact:true});
@@ -422,6 +424,22 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           else {
             await button('Team settings').click();
             assert.ok(await button('Preview team brief').isDisabled());
+            const choice=name=>p.getByRole('combobox',{name,exact:true});
+            const before=choice('Before invitation');
+            assert.equal(await before.inputValue(),t?'watch':'existing_lead');
+            if (!t) {
+              await choice('CRM').selectOption('not_configured');
+              assert.equal(await before.inputValue(),'');
+              await choice('CRM').selectOption('external');
+              assert.equal(await before.inputValue(),'');
+            } else assert.doesNotMatch(await before.innerText(),/existing CRM lead/);
+            await button('Remove qualification checks').click();
+            await button('Add qualification checks').click();
+            for (const label of ['Before invitation','Value rule','Reviewer']) assert.equal(await choice(label).inputValue(),'');
+            await before.selectOption('linked_task');
+            await choice('Value rule').selectOption(t?'none':'private_minimum');
+            assert.ok(await button('Preview team brief').isDisabled());
+            await choice('Reviewer').selectOption('commercial');
             await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
             await button('Preview team brief').click();
             assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
@@ -433,9 +451,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.match(proposal.base_version,/^[0-9a-f]{64}$/);
             assert.deepEqual(proposal.morning,{order:['tasks','discovery','tenders'],task_source:t?'not_configured':'external'});
             assert.deepEqual(proposal.focus.locations,[t?'East':'North']);
+            assert.deepEqual(proposal.focus.qualification,{before_invitation:'linked_task',
+              value_rule:t?'none':'private_minimum',reviewer:'commercial'});
             await button('Discard changes').click();
             assert.equal(await order.inputValue(),'tenders,tasks,discovery');
             await button('Team settings').click();
+            assert.equal(await before.inputValue(),t?'watch':'existing_lead');
             assert.equal(await p.getByLabel('Team morning order',{exact:true}).inputValue(),
               t?'discovery,tenders,tasks':'tasks,tenders,discovery');
             await button('Close settings').click();
@@ -648,6 +669,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             mark('deferred register refresh '+i+':'+t);
             assert.equal(await drawer.getByRole('region',{name:'Call preparation'}).count(),0);
             assert.equal(await drawer.getByRole('region',{name:'Find correspondence'}).count(),0);
+            assert.equal(await button('Check opportunity fit').count(),0);
             console.log('CHECK refresh notification while opening project',i,t);
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
@@ -674,6 +696,19 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(await prep.locator('details').innerText(),/Alder|Birch|Fenbrook|Hillmere|@/);
           assert.equal((await prep.innerText()).includes('bidder'),t===1);
           if (origin===app) {
+            mark('private opportunity fit '+i+':'+t);
+            await button('Check opportunity fit').click();
+            const review=drawer.getByRole('region',{name:'Opportunity fit'});
+            assert.equal(await review.getByLabel('Package estimate').count(),1-t);
+            assert.equal(await review.getByLabel('Current CRM match').count(),1-t);
+            assert.equal(await review.getByLabel('Team register and board').count(),t);
+            await review.getByLabel('What did you receive?').selectOption('listing');
+            if(t) assert.match(await review.getByRole('status').innerText(),/earlier quote/);
+            await button('Close fit check').click();
+            await button('Check opportunity fit').click();
+            assert.equal(await review.getByLabel('What did you receive?').inputValue(),'unknown');
+            await button('Close fit check').click();
+            console.log('PASS workspace qualification choices and reset',i,t);
             mark('private tender comparison '+i+':'+t);
             await button('Compare tenders').click();
             const comparison=drawer.getByRole('region',{name:'Tender comparison'});

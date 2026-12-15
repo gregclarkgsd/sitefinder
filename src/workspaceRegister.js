@@ -34,7 +34,7 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
 
   const validRole=role=>['admin','member','viewer'].includes(role);
 
-  function schedule(signal,role,receipt,settingsVersion) {
+  function schedule(signal,role,receipt,settingsVersion,profileDigest) {
     timer=page.setTimeout(async()=>{
       if(signal.aborted)return;
       timer=page.setTimeout(()=>unavailable(signal,true),10_000);
@@ -54,12 +54,12 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
           }
           // The access response is a hint, never a replacement for the
           // receipt loaded alongside these rows. Keep an open draft intact.
-          if (role==='admin' && access.settingsVersion!==settingsVersion) onUpdate(true);
+          if (role==='admin' ? access.settingsVersion!==settingsVersion : access.profileDigest!==profileDigest) onUpdate(true);
           else if ('capturedAt' in access && (
             access.capturedAt !== (receipt?.capturedAt ?? null) ||
             access.reviewedThrough !== receipt?.reviewedThrough
           )) onUpdate(access.capturedAt !== (receipt?.capturedAt ?? null));
-          schedule(signal,role,receipt,settingsVersion);
+          schedule(signal,role,receipt,settingsVersion,profileDigest);
         }
       } catch {
         unavailable(signal,retryable(response));
@@ -76,9 +76,10 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
     let response;
     try {
       response=await read(id,'projects',signal);
-      const {projects,lastImport,workspace,role,shortlistProfile,settingsVersion}=await loadProjectFeed(response);
+      const {projects,lastImport,workspace,role,shortlistProfile,settingsVersion,profileDigest}=await loadProjectFeed(response);
       if(signal.aborted)return;
       if(requireRole && (workspace!==id || !validRole(role)))throw Error();
+      if (profileDigest!==undefined && (typeof profileDigest!=='string' || !/^[a-f0-9]{64}$/.test(profileDigest))) throw Error();
       attempts=0;
       page.clearTimeout(timer);
       if (shortlistProfile !== undefined && (shortlistProfile?.workspace_id!==id ||
@@ -86,7 +87,7 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
           (shortlistProfile.focus!==undefined && !validFocus(shortlistProfile.focus)) ||
           (shortlistProfile.morning!==undefined && !validMorning(shortlistProfile.morning)))) throw Error();
       show(projects,lastImport,role,shortlistProfile?.views,shortlistProfile?.morning,shortlistProfile?.focus,settingsVersion);
-      schedule(signal,role,lastImport,settingsVersion);
+      schedule(signal,role,lastImport,settingsVersion,profileDigest);
     } catch {
       unavailable(signal,retryable(response));
     }

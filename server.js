@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { legacyOperator } from './supabase/functions/_shared/legacy-boundary.js';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
 import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex, validSiteDetail } from './supabase/functions/_shared/sync-safety.js';
@@ -32,7 +33,7 @@ import {
 
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { researchSignals } from './src/companyResearch.js';
-import { targetTrades } from './src/teamFocus.js';
+import { canonical, targetTrades } from './src/teamFocus.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
@@ -64,8 +65,14 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL;
 const workspaceViews=loadWorkspaceViews(useWorkspaces ? process.env.SITEFINDER_SHORTLIST_VIEWS : undefined,supabaseUrl);
 // An optional review fingerprint must never break an otherwise valid
 // register on an older deployment with a non-canonical database URL.
-function adminSettings({id,role}) {
-  if (role!=='admin') return {};
+function registerSettings({id,role}) {
+  // Members and viewers also need to invalidate an open fit check. Only
+  // fingerprint the team-visible profile, never return the proposal version.
+  if (role!=='admin') {
+    const profile=workspaceViews(id);
+    return profile ? {profileDigest:createHash('sha256').update(JSON.stringify(
+      ['team-profile-v1',id,canonical(profile)])).digest('hex')} : {};
+  }
   try { return {settingsVersion:settingsVersion(supabaseUrl,id,workspaceViews(id))}; }
   catch { return {}; }
 }
@@ -509,11 +516,11 @@ if (useWorkspaces) {
   app.get('/api/workspace/access', requireSiteFinderAuth, async (req,res) => {
     const {id,role}=req.workspace;
     res.set('Cache-Control','private, no-store');
-    if (!receiptsEnabled) return res.json({workspace:id,role,...adminSettings(req.workspace)});
+    if (!receiptsEnabled) return res.json({workspace:id,role,...registerSettings(req.workspace)});
     try {
       const receipt=await registerReceipt(req.workspace);
       if (!await stillSelected(req.workspace)) return res.sendStatus(403);
-      res.json({workspace:id,role,...adminSettings(req.workspace),capturedAt:receipt?.capturedAt ?? null,
+      res.json({workspace:id,role,...registerSettings(req.workspace),capturedAt:receipt?.capturedAt ?? null,
         reviewedThrough:receipt?.reviewedThrough});
     } catch { return res.status(502).json({error:'Register status unavailable'}); }
   });
@@ -725,7 +732,7 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     res.json({
       source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
       ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage,
-        ...adminSettings(req.workspace),
+        ...registerSettings(req.workspace),
         shortlistProfile:workspaceViews(req.workspace.id)} : {}),
       stale: req.workspace ? null : markerStatus() !== 'ready' || (authClient != null && scheduleStatus() !== 'ready'),
       total: filtered.length, projects: filtered,

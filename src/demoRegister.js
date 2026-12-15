@@ -207,10 +207,12 @@ export function demoRegister(id, role, now = Date.now()) {
         locations:["Southwark","Greenwich"],project_types:["Residential"],contractor_ids:[],
         packages:[{trade:"Decorating",roles:["Senior quantity surveyor","Commercial manager"]}],
         time_zone:"Europe/London",crm:"external",mail:"external",
+        qualification:{before_invitation:"linked_task",value_rule:"private_minimum",reviewer:"commercial"},
       } : {
         locations:["Leeds","Bradford"],project_types:["Industrial"],contractor_ids:["100"],
         packages:[{trade:"Roofing",roles:["Buyer","Site manager"]}],
         time_zone:"Europe/London",crm:"not_configured",mail:"external",
+        qualification:{before_invitation:"watch",value_rule:"none",reviewer:"account_owner"},
       },
       morning: id === "alder"
         ? { order: ["tasks","tenders","discovery"], task_source: "external" }

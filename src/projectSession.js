@@ -33,6 +33,7 @@ export async function loadProjectFeed(response) {
   return {projects:data.projects,stale:data.stale===true,
     ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),
     ...(data.shortlistProfile !== undefined ? {shortlistProfile:data.shortlistProfile} : {}),
+    ...(data.profileDigest!==undefined ? {profileDigest:data.profileDigest} : {}),
     ...(data.role==='admin' && typeof data.settingsVersion==='string' &&
       /^[a-f0-9]{64}$/.test(data.settingsVersion) ? {settingsVersion:data.settingsVersion} : {}),
     ...(data.lastImport ? {lastImport:data.lastImport} : {})};

@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {compareStamp, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning} from '../src/morning.js';
-import {sourceProjectType, validFocus} from '../src/teamFocus.js';
+import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
 import {priorityRules} from '../workspace-discovery.js';
 
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
@@ -55,7 +55,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   function settingsKey(data) {
     const focus=data.workspace_focus;
     if (focus!==undefined && !validFocus(focus)) stop();
-    return JSON.stringify([planKey(data.workspace_morning),focus]);
+    return JSON.stringify([planKey(data.workspace_morning),canonical(focus)]);
   }
   const initialPlan=settingsKey(identity);
   const scope = {expected_workspace_id:workspaceId,

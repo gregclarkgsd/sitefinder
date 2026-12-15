@@ -158,3 +158,23 @@ test('a team settings change without an import invalidates the administrator pre
   stop();
   assert.equal(env.timers.size,0);
 });
+
+test('the existing access check invalidates changed, removed and newly added team criteria for non-admins',async()=>{
+  for (const role of ['viewer','member']) {
+    for (const [before,after] of [[undefined,'a'],['a','b'],['b',undefined]]) {
+      const env=browser(), updates=[];
+      let profileDigest=before?.repeat(64);
+      const stop=watchRegister({...env,id:'Birch',requireRole:true,reset:()=>{},onUpdate:changed=>updates.push(changed),
+        show:(...args)=>assert.equal(args[6],undefined),
+        read:async()=>Response.json({workspace:'Birch',role,projects:[],profileDigest})});
+      await flush();
+      await env.tick(30_000);
+      assert.deepEqual(updates,[]);
+      profileDigest=after?.repeat(64);
+      await env.tick(30_000);
+      assert.deepEqual(updates,[true]);
+      stop();
+      assert.equal(env.timers.size,0);
+    }
+  }
+});

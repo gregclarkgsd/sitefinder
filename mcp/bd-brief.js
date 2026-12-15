@@ -1,5 +1,6 @@
 import { checkedViews } from '../workspace-views.js';
-import { focusFor } from '../src/teamFocus.js';
+import { canonical, focusFor } from '../src/teamFocus.js';
+import { pursuitSignal } from '../src/pursuitReview.js';
 import { morningChecks, morningCompanies, reviewSection } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
@@ -59,6 +60,8 @@ function searchScope(feed,digest) {
 // window. Match exact site keys only and never infer a CRM relationship.
 export function taskProjectContext(feed, siteIds, expectedDigest) {
   const {projects, lastImport, source} = feed;
+  checkedViews(feed.shortlistProfile,feed.workspace);
+  const focus=feed.shortlistProfile?.focus;
   const today = londonDay(Date.now());
   if (registerCoverage(projects).missingHistory)
     throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
@@ -75,6 +78,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
     if (p && !checkedConversationReference(p))
       return {matched:false,site_id,reason:'Check project reference'};
     return p ? {matched:true, ...summary(p,today),
+      ...(focus?.qualification && {qualification_checks:pursuitSignal(p,focus)}),
       site_status:p.SiteClosed===true ? 'closed' : siteCheckNeeded(p) ? 'check' : 'open',
     } : {matched:false,site_id};
   });
@@ -158,7 +162,7 @@ export function dailyReviewDigest(feed, today, rows) {
 export function discoverySnapshot(feed,today) {
   const hash=createHash('sha256').update(JSON.stringify([
     'discovery-v1',feed.workspace,feed.stagingRevision,today,feed.lastImport,
-    ...(feed.shortlistProfile ? [feed.shortlistProfile] : []),
+    ...(feed.shortlistProfile ? [canonical(feed.shortlistProfile)] : []),
   ]));
   for(const project of feed.projects) hash.update(JSON.stringify(project));
   return filters=>hash.copy().update(JSON.stringify(Object.entries(filters)

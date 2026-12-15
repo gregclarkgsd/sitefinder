@@ -135,3 +135,23 @@ test('no proposal survives changed access, scope, settings, register, review or 
     await assert.rejects(pending,/Refresh/);
   }
 });
+
+test('optional team review rules survive operator handoff, reject private data and invalidate stale proposals',async()=>{
+  const {entry,args}=fixture();
+  const rule={before_invitation:'existing_lead',value_rule:'private_minimum',reviewer:'commercial'};
+  args.draft.focus={...focus,crm:'external',qualification:rule};
+  const proposal=await prepareTeamProposal(args);
+  const raw=()=>JSON.stringify({origin,workspaces:[entry]});
+  assert.deepEqual(reviewTeamProposal(raw(),origin,id,proposal).focus.qualification,rule);
+  for(const qualification of [{},null,undefined,{...rule,amount:'10000'},{...rule,reviewer:'Alice'},
+    {...rule,value_rule:'0'},{...rule,before_invitation:'deal'}]){
+    const draft={...args.draft,focus:{...args.draft.focus,qualification}};
+    assert.ok(teamIssues(draft).length);
+    await assert.rejects(prepareTeamProposal({...args,draft}),/Refresh/);
+    assert.throws(()=>reviewTeamProposal(raw(),origin,id,{...proposal,focus:draft.focus}));
+  }
+  for(const crm of ['unknown','not_configured'])
+    assert.ok(teamIssues({...args.draft,focus:{...args.draft.focus,crm}}).length);
+  entry.focus={...args.draft.focus,qualification:{...rule,reviewer:'manager'}};
+  assert.throws(()=>reviewTeamProposal(raw(),origin,id,proposal));
+});

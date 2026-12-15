@@ -6,9 +6,10 @@ import { contractorId } from "../../src/projectInbox.js";
 import { sourceProjectType } from "../../src/teamFocus.js";
 import { distinct, type Project } from "./projects";
 import type { MorningProfile, TeamFocus } from "./morning-brief";
-import type { TeamDraft } from "./team-settings";
+import { qualificationFields, qualificationKeys } from "./team-focus";
+import type { EditableDraft } from "./team-settings";
 
-type Props = { value: TeamDraft; change: (next: TeamDraft) => void; projects: Project[] };
+type Props = { value: EditableDraft; change: (next: EditableDraft) => void; projects: Project[] };
 type Option = { value: string; label: string };
 type Source = MorningProfile["task_source"];
 const sections = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
@@ -130,10 +131,17 @@ function Choices({ label, item, options, values, change, limit, trade }: {
 
 export function SettingsFields({ value, change, projects }: Props) {
   const { morning, focus } = value;
+  const qualification = focus?.qualification;
   const items = useMemo(() => choices(projects), [projects]);
   const tradesId = useId();
-  const update = (patch: Partial<TeamFocus>) => {
+  const update = (patch: Partial<NonNullable<EditableDraft["focus"]>>) => {
     if (focus) change({ ...value, focus: { ...focus, ...patch } });
+  };
+  const changeCrm = (crm: TeamFocus["crm"]) => {
+    if (crm !== "external" && qualification?.before_invitation === "existing_lead") {
+      const { before_invitation, ...remaining } = qualification;
+      update({ crm, qualification: remaining });
+    } else update({ crm });
   };
   const tradeAt = (index: number, patch: Partial<TeamFocus["packages"][number]>) => {
     if (focus) update({ packages: focus.packages.map((pack, i) => i === index ? { ...pack, ...patch } : pack) });
@@ -183,7 +191,7 @@ export function SettingsFields({ value, change, projects }: Props) {
                   {zones.map(zone => <option key={zone}>{zone}</option>)}
                 </select>
               </label>
-              <SourceField label="CRM" value={focus.crm} change={crm => update({ crm })} />
+              <SourceField label="CRM" value={focus.crm} change={changeCrm} />
               <SourceField label="Mail" value={focus.mail} change={mail => update({ mail })} />
             </div>
             <p className="muted">Deadlines use the UK calendar. These preferences describe team practice and give no account access.</p>
@@ -223,6 +231,43 @@ export function SettingsFields({ value, change, projects }: Props) {
                 onClick={() => update({ packages: [...focus.packages, { trade: "", roles: [] }] })}>
                 <Plus /> Add trade
               </Button>
+            </div>
+            <div className="space-y-2 border-t pt-3">
+              {qualification ? (
+                <>
+                  <b>Qualification checks</b>
+                  <p className="muted">Choose all three internal checks. Nothing is approved or changed. Keep commercial amounts private.</p>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {qualificationKeys.map(key => {
+                      const { label, options } = qualificationFields[key];
+                      return (
+                        <label key={key} className="grid min-w-0 gap-1">
+                          {label}
+                          <select className={field} aria-label={label} required value={qualification[key] ?? ""}
+                            onChange={e => update({ qualification: { ...qualification, [key]: e.target.value } })}>
+                            <option value="" disabled>Choose…</option>
+                            {Object.entries(options).map(([code, text]) =>
+                              code === "existing_lead" && focus.crm !== "external" ? null :
+                                <option key={code} value={code}>{text}</option>
+                            )}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {focus.crm !== "external" && <p className="muted">Checking an existing lead requires an external CRM.</p>}
+                  <Button type="button" size="xs" variant="ghost" onClick={() => {
+                    const { qualification, ...remaining } = focus;
+                    change({ ...value, focus: remaining });
+                  }}>
+                    <X /> Remove qualification checks
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" size="sm" variant="outline" onClick={() => update({ qualification: {} })}>
+                  <Plus /> Add qualification checks
+                </Button>
+              )}
             </div>
             <Button type="button" size="xs" variant="ghost" onClick={() => change({ ...value, focus: null })}>
               <X /> Remove team focus

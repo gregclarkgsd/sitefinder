@@ -24,9 +24,20 @@ function zone(value) {
   } catch { return false; }
 }
 
+export function validQualification(rule,crm) {
+  return sources.includes(crm) && exact(rule,['before_invitation','value_rule','reviewer']) &&
+    (['watch','linked_task'].includes(rule.before_invitation) ||
+      (rule.before_invitation==='existing_lead' && crm==='external')) &&
+    ['none','private_minimum'].includes(rule.value_rule) &&
+    ['account_owner','commercial','manager'].includes(rule.reviewer);
+}
+
 export function focusIssues(value) {
-  if (!exact(value,fields)) return ['Check the team focus fields.'];
+  const hasRule=value!=null && Object.hasOwn(value,'qualification');
+  if (!exact(value,hasRule?[...fields,'qualification']:fields)) return ['Check the team focus fields.'];
   const issues=[];
+  if (hasRule && !validQualification(value.qualification,value.crm))
+    issues.push('Choose all three qualification checks. Existing leads require an external CRM.');
   if (!sources.includes(value.crm) || !sources.includes(value.mail)) issues.push('Check the CRM and mail selections.');
   if (!zone(value.time_zone)) issues.push('Choose the team time zone.');
   if (!distinct(value.locations,100)) issues.push('Use up to 100 distinct locations with a name on every line.');

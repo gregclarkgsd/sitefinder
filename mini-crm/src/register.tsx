@@ -1774,7 +1774,7 @@ function Board({
           {chosen && (
             <ProjectDrawer
               key={chosen.Id}
-              crmConfigured={focus?.crm !== "not_configured"}
+              focus={focus}
               pendingUpdate={pendingUpdate}
               project={chosen}
               projects={projects}

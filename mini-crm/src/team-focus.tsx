@@ -1,6 +1,11 @@
 import type { focusFor } from "../../src/teamFocus.js";
 
 type Practice = "external" | "not_configured" | "unknown";
+type Qualification = {
+  before_invitation: "watch" | "linked_task" | "existing_lead";
+  value_rule: "none" | "private_minimum";
+  reviewer: "account_owner" | "commercial" | "manager";
+};
 export type TeamFocus = {
   locations: string[];
   project_types: string[];
@@ -9,8 +14,25 @@ export type TeamFocus = {
   time_zone: string;
   crm: Practice;
   mail: Practice;
+  qualification?: Qualification;
 };
 export type Fit = NonNullable<ReturnType<typeof focusFor>>;
+
+export const qualificationFields = {
+  before_invitation: {
+    label: "Before invitation",
+    options: { watch: "Watch only", linked_task: "Check linked task", existing_lead: "Check existing CRM lead" },
+  },
+  value_rule: {
+    label: "Value rule",
+    options: { none: "No minimum check", private_minimum: "Check private minimum" },
+  },
+  reviewer: {
+    label: "Reviewer",
+    options: { account_owner: "Account owner", commercial: "Commercial team", manager: "Manager" },
+  },
+} satisfies { [K in keyof Qualification]: { label: string; options: Record<Qualification[K], string> } };
+export const qualificationKeys = Object.keys(qualificationFields) as (keyof Qualification)[];
 
 const practice = { external: "External", not_configured: "Not configured", unknown: "Unknown" };
 const fields: Record<string, string> = {
@@ -22,6 +44,7 @@ const fields: Record<string, string> = {
 const describe = (keys: string[]) => keys.map(key => fields[key] ?? key).join(", ");
 
 export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
+  const { qualification } = focus;
   return (
     <details className="border rounded-lg mb-3 text-xs">
       <summary className="cursor-pointer px-3 py-2">
@@ -47,6 +70,18 @@ export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
           <p className="muted">Access and account activity are unverified here.</p>
           <p>Deadlines and date filters use the UK calendar.</p>
         </div>
+        {qualification && (
+          <div className="md:col-span-3 space-y-1 border-t pt-3">
+            <b>Qualification checks</b>
+            <div className="grid gap-1 md:grid-cols-3 md:gap-3">
+              {qualificationKeys.map(key => {
+                const options: Record<string, string> = qualificationFields[key].options;
+                return <p key={key}>{qualificationFields[key].label} · {options[qualification[key]]}</p>;
+              })}
+            </div>
+            <p className="muted">Internal checks only. Nothing is approved or changed. Commercial amounts stay private.</p>
+          </div>
+        )}
       </div>
     </details>
   );

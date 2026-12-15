@@ -8,6 +8,10 @@ import type { MorningProfile } from "./morning-brief";
 import { fitImpact, prepareTeamProposal, sameSettings, teamIssues } from "../../src/teamProposal.js";
 
 export type TeamDraft = { focus: TeamFocus | null; morning: MorningProfile | null };
+type EditableFocus = Omit<TeamFocus, "qualification"> & {
+  qualification?: Partial<NonNullable<TeamFocus["qualification"]>>;
+};
+export type EditableDraft = { focus: EditableFocus | null; morning: MorningProfile | null };
 export type AdminSetup = { team: Team; read: Read; version?: string; offline: boolean };
 
 type Props = {
@@ -58,7 +62,7 @@ function Impact({eligible,period,current,draft}: Pick<Props,"eligible"|"period"|
 }
 
 export function TeamSettings({settings,current,projects,eligible,period,capture,cutoff,today,close,children}:Props) {
-  const [draft,change]=useState(current);
+  const [draft,change]=useState<EditableDraft>(current);
   const [preview,show]=useState(false);
   const [handoff,setHandoff]=useState("");
   const [busy,setBusy]=useState(false);
@@ -66,6 +70,8 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
   const request=useRef<AbortController|null>(null);
   const top=useRef<HTMLElement>(null);
   const issues=teamIssues(draft);
+  // Only a complete, validated draft can reach the brief or proposal.
+  const proposal=issues.length ? null : draft as TeamDraft;
   const changed=!sameSettings(current,draft);
 
   useEffect(()=>()=>request.current?.abort(),[]);
@@ -79,7 +85,7 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
     show(false);
   }
   async function prepare() {
-    if (busy || settings.offline || !settings.version || !preview || issues.length || !changed) return;
+    if (busy || settings.offline || !settings.version || !preview || !proposal || !changed) return;
     const controller=new AbortController();
     request.current=controller;
     setBusy(true);
@@ -87,7 +93,7 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
       const output=await prepareTeamProposal({
         id:settings.team.id, version:settings.version, read:settings.read,
         signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-        projects, capture, cutoff, today, current, draft,
+        projects, capture, cutoff, today, current, draft:proposal,
       });
       if (!controller.signal.aborted) setHandoff(JSON.stringify(output,null,2));
     } catch {
@@ -107,9 +113,9 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
       </div>
       <p className="muted text-xs">Administrator preview only. Leaving this page clears the draft. Use team criteria only and keep personal details and account keys out.</p>
       {!preview && <SettingsFields value={draft} change={change} projects={projects}/>}
-      {issues.length ? <ul role="alert" className="amber text-xs list-disc pl-5">
+      {!proposal ? <ul role="alert" className="amber text-xs list-disc pl-5">
         {issues.map(issue=><li key={issue}>{issue}</li>)}
-      </ul> : <Impact {...{eligible,period,current,draft}} />}
+      </ul> : <Impact {...{eligible,period,current}} draft={proposal} />}
       {!preview ? (
         <Button size="sm" disabled={!changed || issues.length>0} onClick={()=>show(true)}>Preview team brief</Button>
       ) : (
@@ -131,7 +137,7 @@ export function TeamSettings({settings,current,projects,eligible,period,capture,
               <Button size="sm" variant="outline" onClick={()=>setHandoff("")}>Hide proposal</Button>
             </div>
           )}
-          {children(draft)}
+          {proposal && children(proposal)}
         </>
       )}
     </section>

@@ -764,7 +764,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       const response=await request('http://127.0.0.1:'+server.address().port+'/api/workspace/access',
         {headers:{Authorization:'Bearer synthetic','X-SiteFinder-Workspace':id}});
       assert.equal(response.status,200);
-      assert.equal((await response.json()).settingsVersion,feed.settingsVersion);
+      const heartbeat=await response.json();
+      assert.equal(heartbeat.settingsVersion,feed.settingsVersion);
+      assert.equal(heartbeat.profileDigest,feed.profileDigest);
+      if(access!=='admin'){
+        assert.match(feed.profileDigest,/^[a-f0-9]{64}$/);
+        assert.notEqual(feed.profileDigest,fingerprint);
+      }
     }
     const getProject=async number=>{
       const res=await request('http://127.0.0.1:'+server.address().port+'/api/projects/'+number,
