@@ -29,7 +29,8 @@ verified values intact and resolve conflicts with the record owner.
 Add [dated buyer evidence](BUYER-EVIDENCE.md) for this person and employer.
 Select the project and package first when checking a specific purchase.
 A project hold, conflicting findings or a disputed current employer can
-pause the lookup even if the remaining provider checks pass.
+pause the lookup even if the remaining provider checks pass. An expired
+or unconfirmed validity period does not resolve contrary evidence.
 
 These are manual checks. Changing the person, field or provider clears the
 corresponding evidence. Clear the selection or leave the screen when done.

@@ -24,6 +24,10 @@ Record both supporting and contrary findings, each with the original
 source, date and any known validity and confidence. Validity includes the
 last day in London. Missing validity leaves freshness unknown. An expired
 contradiction still needs resolving even when a newer source is confident.
+For example, if an employer reported that someone left, the lookup stays
+paused even when that is the only finding and its validity has expired or
+is unknown. Check the original report with your team. A dated positive
+finding on its own needs checking again once its validity ends.
 No score or job title settles a conflict. Keep original evidence in the
 authorised source. These entries are temporary and private.
 

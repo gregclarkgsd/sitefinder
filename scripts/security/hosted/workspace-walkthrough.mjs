@@ -1635,6 +1635,15 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await companyCheck.getByRole('button',{name:'Add evidence to review'}).click();
           await companyCheck.getByText('Pause this lookup',{exact:true}).waitFor();
           await companyCheck.getByText('Evidence against',{exact:true}).waitFor();
+          await companyCheck.getByRole('button',{name:'Undo last entry'}).click();
+          await select('Evidence source','employer');
+          await select('Finding','no');
+          await companyCheck.getByLabel('Evidence date').fill('2025-01-01');
+          await companyCheck.getByLabel('Valid through').fill('2025-01-02');
+          await companyCheck.getByRole('button',{name:'Add evidence to review'}).click();
+          await companyCheck.getByText('Pause this lookup',{exact:true}).waitFor();
+          await companyCheck.getByText(/Resolve the contrary evidence/).waitFor();
+          console.log('PASS expired contrary evidence still pauses lookup',i,t);
           await select('Project for this check','42');
           assert.equal(await companyCheck.getByText('Evidence against',{exact:true}).count(),0);
           await companyCheck.getByText(/Check this person’s involvement/).waitFor();

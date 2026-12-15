@@ -302,6 +302,31 @@ test('linked lookup rechecks private buyer expiry after the final role read',asy
   await assert.rejects(run((_,n)=>{if(n===3)t.mock.timers.tick(600000)}),/Cannot verify/);
 });
 
+test('a lone contrary finding keeps the lookup paused even without current validity',async()=>{
+  for (const through of [null,'2025-01-02']) {
+    const {lookup,observations:[job],review}=combined({},true);
+    const observations=[{...job,answer:'no',through}];
+    receipt(review({observations}),'hold','check_employment');
+    lookup.evidence.crm.value='verified';
+    const protectedField=review({observations});
+    receipt(protectedField,'hold','protected');
+    assert.equal(protectedField.buyer.checks.employment.state,'contradicted');
+    assert.equal(protectedField.buyer.checks.employment.evidence[0].freshness,through?'expired':'unknown');
+    for (const crm of [true,false]) {
+      for (const question of ['employment','involvement','authority']) {
+        const {run,snapshots}=projectLookup(crm);
+        const finding=snapshots.buyer.observations.find(row=>row.question===question);
+        finding.through=through;
+        receipt(await run(),'check','check_'+question);
+        finding.answer='no';
+        const result=await run();
+        receipt(result,'hold','check_'+question);
+        assert.equal(result.buyer.checks[question].state,'contradicted');
+      }
+    }
+  }
+});
+
 test('buyer restrictions and contrary evidence survive prior results and budget checks',()=>{
   const {lookup,observations:[job,site,work],review}=combined();
   receipt(review({decision:'investigate'}),'hold','investigation_open');

@@ -49,11 +49,11 @@ export function buyerEvidence(input, today=londonDay(Date.now())) {
   function assess(question) {
     const evidence=byQuestion.get(question).sort((a,b)=>b.day.localeCompare(a.day));
     const answers=new Set(evidence.map(item=>item.answer));
-    // A recent positive finding cannot settle older contrary evidence.
-    // Keep the dates and reliability of each source for human review.
+    // Expiry alone never resolves contrary evidence. Keep freshness on
+    // each source so a past objection is not presented as a current fact.
     const state=!applicable(question) ? 'out_of_scope' : !evidence.length ? 'unknown' :
-      answers.size>1 ? 'conflict' : !evidence.some(item=>item.freshness==='current') ? 'stale' :
-      answers.has('no') ? 'contradicted' : 'supported';
+      answers.size>1 ? 'conflict' : answers.has('no') ? 'contradicted' :
+      evidence.some(item=>item.freshness==='current') ? 'supported' : 'stale';
     return {state,evidence};
   }
   const checks=Object.fromEntries(buyerQuestions.map(question=>[question,assess(question)]));

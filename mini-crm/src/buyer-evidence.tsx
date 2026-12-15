@@ -140,6 +140,8 @@ function Review({site,work,decision,holds,crm,summary}:{
         {review.holds.length>0 && <p className="amber mt-2">Keep on hold · {review.holds.map(code=>restrictions[code]).join(" · ")}</p>}
         {available.some(q=>review.checks[q].state==="conflict") &&
           <p className="mt-1">Check both sources with your team before relying on either account.</p>}
+        {available.some(q=>review.checks[q].state==="contradicted") &&
+          <p className="mt-1">Resolve the contrary evidence with your team, even if its validity has expired or is unknown.</p>}
       </div>
       {summary?.(review)}
       <Observation available={available} crm={crm} add={item=>change(current=>[...current,item])}/>
