@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { commitmentReview, callbackReviewDay } from "../../src/commitmentReview.js";
-import { callbackCalendar } from "../../src/attemptReview.js";
+import { commitmentReview, callbackReviewDay, projectActionChecks } from "../../src/commitmentReview.js";
+import { callbackCalendar, followUpAdvice } from "../../src/attemptReview.js";
 import { siteDate } from "../../src/projectInbox.js";
 import { day, displayDate } from "./projects";
 
-type Props = {zone?:string; recorded:string|null};
+type Props = {zone?:string; recorded?:string|null; actions:{label:string;at:string}[]};
 const relation:Record<string,string> = {
   earlier:"before the callback", later:"after the callback", same_day:"same day as the callback",
 };
 
-function DateCheck({recorded,zone}:Props) {
+function DateCheck({recorded,zone,actions}:Props) {
   const [calendar,setCalendar]=useState(()=>callbackCalendar(zone));
   useEffect(()=>{
     if (!calendar) return;
@@ -27,7 +27,8 @@ function DateCheck({recorded,zone}:Props) {
   const [promised,setPromised]=useState("");
   const [task,setTask]=useState("");
   if (!calendar) return <p role="alert">Check your team’s time zone before comparing dates.</p>;
-  const reviewDay=callbackReviewDay(recorded,calendar.time_zone);
+  const reviewDay=callbackReviewDay(recorded ?? null,calendar.time_zone);
+  const projectDates=projectActionChecks(actions,calendar.time_zone,scope && kind==="date" ? promised : null);
   const registerDay=recorded ? day(recorded) : undefined;
   const result=scope && (kind==="window" || kind==="date") ? commitmentReview({
     today:calendar.day,reviewDay,
@@ -42,11 +43,18 @@ function DateCheck({recorded,zone}:Props) {
       <p className="muted break-words">
         {calendar.source==="workspace" ? "Team" : "Register"} time · {calendar.time_zone} · {displayDate(calendar.day)}
       </p>
+      {!!projectDates.length && <div className="space-y-1 rounded-md border p-2">
+        <strong>Already scheduled on this project</strong>
+        {projectDates.map(({label,day,position},i)=><p key={i}>{label} · {day ? displayDate(day) : "Date unknown"}
+          {position && " · "+relation[position]}</p>)}
+        <p>{followUpAdvice.check_project_actions}</p>
+      </div>}
       <label className="flex items-start gap-2">
         <input type="checkbox" checked={scope} onChange={e=>{
           confirm(e.target.checked); choose(""); setPromised(""); setTask("");
         }} />
-        I checked the owner, buyer, package and quote revision against the same invitation.
+        {recorded!==undefined ? "I checked the owner, buyer, package and quote revision against the same invitation."
+          : "I checked the owner and buyer against the same project conversation and scope of work."}
       </label>
       {scope && <>
         <label className="grid gap-1">Buyer commitment
@@ -71,14 +79,14 @@ function DateCheck({recorded,zone}:Props) {
         <div role="status" className="rounded-md bg-muted p-2 space-y-1">
           {kind==="date" && siteDate(promised) && result?.state!=="check" && <>
             <strong>Callback · {displayDate(promised)}</strong>
-            {dates.map(([label,date,position])=><p key={label}>
+            {dates.map(([label,date,position])=>label==="SiteFinder review" && recorded===undefined ? null : <p key={label}>
               {label} · {date && position ? displayDate(date)+" · "+relation[position] : "Date unknown"}
             </p>)}
             {registerDay && reviewDay && registerDay!==reviewDay &&
               <p>The register shows {displayDate(registerDay)} in London. The same review falls on {displayDate(reviewDay)} for your team.</p>}
           </>}
           <p>{kind==="conflict" ? "Keep both promises. Reconcile the dates with the owner before planning a follow-up."
-            : kind==="none" ? "Confirm any task and review date with estimating. Check for an existing reminder before adding one."
+            : kind==="none" ? "Confirm planned work with the owner. Check for an existing reminder before adding one."
             : result?.advice ?? "Check for an agreed date, a window or conflicting promises."}</p>
         </div>
       </>}

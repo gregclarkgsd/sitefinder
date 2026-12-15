@@ -2592,3 +2592,54 @@ test('a confirmed send between unanswered calls stops a second approach without 
   assert.equal(promised.card.timing.basis,'callback');
   assert.ok(promised.card.task.holds.includes('check_intervening_send'));
 });
+
+test('existing site actions prevent duplicate retry advice without assigning the action to the buyer',async t=>{
+  const {agent,projects,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'not_configured',mail:'not_configured'};
+  const config={...scope,missed_call_review:missed};
+  const first={label:'Review follow-up',at:'2026-11-12'};
+  const second={label:'Team action',at:'2026-11-13'};
+  async function inspect(contact,patch={}) {
+    projects[0].Contact=contact;
+    const day=await prepareDay(agent,config,{...checked,tasks:[{...openTask,...patch}],call_records:[attempt]});
+    const group=day.sections[1].cards[0];
+    let card;
+    const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.equal(receipt.contact_authorised,false);
+    return {group,card};
+  }
+  const record={group:'contacted',label:'Call logged',next:first,additionalAction:second};
+  const {group,card}=await inspect(record);
+  assert.equal(card.timing.basis,'held');
+  assert.equal(card.timing.day,null);
+  assert.deepEqual(group.to_check.find(item=>item.reason==='check_project_actions').task_indices,[0]);
+  assert.ok(card.task.holds.includes('check_project_actions'));
+  assert.equal(card.task.agreed_callback,null);
+  assert.deepEqual(card.task.project_action_checks,[
+    {label:'Review follow-up',day:first.at,position:null},
+    {label:'Team action',day:second.at,position:null},
+  ]);
+  const callback={day:'2026-11-13'};
+  const promised=await inspect(record,{callback,due:'2026-11-14'});
+  assert.equal(promised.card.timing.basis,'callback');
+  assert.equal(promised.card.timing.day,callback.day);
+  assert.equal(promised.card.task.callback_check.task_vs_callback,'later');
+  assert.deepEqual(promised.card.task.project_action_checks.map(x=>x.position),['earlier','same_day']);
+  const window=await inspect(record,{callback:{window:'later this month'}});
+  assert.equal(window.card.timing.basis,'confirm_window');
+  assert.ok(window.card.task.project_action_checks.every(x=>x.position===null));
+  const disputed=await prepareDay(agent,config,{...checked,tasks:[
+    {...openTask,callback},{...priced,task_id:'private-duplicate',callback:{day:'2026-11-14'}},
+  ]});
+  for(const entry of disputed.sections[1].cards[0].tasks){
+    assert.equal(entry.callback_check.state,'conflict');
+    assert.ok(entry.project_action_checks.every(x=>x.position===null));
+  }
+  const existing=await inspect(record,{due:'2026-11-14'});
+  assert.equal(existing.card.timing.basis,'existing_task');
+  assert.equal(existing.card.task.due,'2026-11-14');
+  const independent=await inspect({group:'contacted',label:'Call logged'});
+  assert.equal(independent.card.timing.basis,'retry_review');
+  assert.equal(independent.card.task.project_action_checks,undefined);
+  assert.doesNotMatch(JSON.stringify(requests),/2026-11-13|2026-11-14|private-|check_project_actions/);
+});

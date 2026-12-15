@@ -375,7 +375,8 @@ export function ProjectDrawer({
   const [section, selectSection] = useState("");
   const alert = contactCheck(p, !!refresh, !!detail && !failed);
   const canReview = !!reference && !failed && !!focus?.qualification;
-  const canCompareDates = !!reference && !failed && !!p.Contact?.quoteReview;
+  const canCompareDates = !!reference && !failed;
+  const actions = projectActions(p);
   const awardTarget = reference && !failed ? awardResearch(p) : null;
   const canResearch = (!!p.MainContractor || !!awardTarget) && !!detail && !refresh && !failed;
   // Keep the sections mounted so a jump never drops an unsaved note or a
@@ -415,7 +416,7 @@ export function ProjectDrawer({
             <option value="notes">Team note</option>
             {canResearch && <option value="buyers">Buyer research</option>}
             {canReview && <option value="fit">Opportunity fit</option>}
-            {canCompareDates && <option value="dates">Quote follow-up</option>}
+            {canCompareDates && <option value="dates">{p.Contact?.quoteReview ? "Quote follow-up" : "Project follow-up"}</option>}
             {prep && <option value="call">Call preparation</option>}
             <option value="outreach">Contact history</option>
             {otherProjects && otherProjects.length > 0 && <option value="related">Other projects</option>}
@@ -601,22 +602,24 @@ export function ProjectDrawer({
             <PursuitReview key={JSON.stringify([team,p.Id,focus])} project={p} focus={focus} />
           </div>
         )}
-        {p.Contact?.quoteReview && (
+        {(p.Contact?.quoteReview || canCompareDates) && (
           <div data-part="dates" tabIndex={-1} className="my-3 rounded-lg border p-3 text-sm">
-            <strong>{p.Contact.quoteReview.source === "package"
-              ? "Package quote · internal review"
-              : "Quoting · internal review"}</strong>
-            <p>
-              {p.Contact.quoteReview.at
-                ? "Review date: " + displayDate(p.Contact.quoteReview.at)
-                : "No review date recorded."}
-            </p>
-            <p className="muted">
-              Check the tender board for the return date, buyer and award.
-              A team action or trade start is not a quote deadline.
-            </p>
-            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact.quoteReview,focus?.time_zone])}
-              recorded={p.Contact.quoteReview.at} zone={focus?.time_zone}/>}
+            {p.Contact?.quoteReview ? <>
+              <strong>{p.Contact.quoteReview.source === "package"
+                ? "Package quote · internal review"
+                : "Quoting · internal review"}</strong>
+              <p>
+                {p.Contact.quoteReview.at
+                  ? "Review date: " + displayDate(p.Contact.quoteReview.at)
+                  : "No review date recorded."}
+              </p>
+              <p className="muted">
+                Check the tender board for the return date, buyer and award.
+                A team action or trade start is not a quote deadline.
+              </p>
+            </> : <strong className="block">Project follow-up</strong>}
+            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact?.quoteReview,actions,focus?.time_zone])}
+              recorded={p.Contact?.quoteReview?.at} zone={focus?.time_zone} actions={actions}/>}
           </div>
         )}
         {prep && (

@@ -8,6 +8,21 @@ export function callbackReviewDay(value,zone) {
   return recordedAt(value,Infinity) ? teamCallDay(value,zone) ?? '' : '';
 }
 
+// Project actions can belong to a different buyer or tender. Keep them
+// separate from the task date, quote date and agreed callback.
+/** @param {{label:string,at:string}[]} actions
+ * @param {string | undefined} zone
+ * @param {string | null} promised */
+export function projectActionChecks(actions,zone,promised=null) {
+  const agreed=siteDate(promised);
+  return actions.map(action=>{
+    const label=['Team action','Review follow-up'].includes(action?.label) ? action.label : 'Project action';
+    const day=callbackReviewDay(action?.at,zone) || null;
+    const position=!day || !agreed ? null : day<agreed ? 'earlier' : day>agreed ? 'later' : 'same_day';
+    return {label,day,position};
+  });
+}
+
 // Compare calendar days only after the caller has established the scope.
 // The task caller has no verified link to a particular SiteFinder quote,
 // so it supplies only its own task date. No task or promise is rewritten.

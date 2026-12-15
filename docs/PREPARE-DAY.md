@@ -575,13 +575,19 @@ All actions remain internal review. No task, stage or contact history changes.
 
 ### Comparing a callback with a task and an internal review
 
-Open a project with a quote review. In **Jump to section**, choose
-**Quote follow-up** and **Go**, then **Compare callback dates**. Verify
-the owner, buyer, package and revision against one invitation. An agreed
+Open a project with a verified reference. In **Jump to section**, choose
+**Project follow-up** or **Quote follow-up**, then **Go** and **Compare
+callback dates**. Verify the owner, buyer and scope against the conversation.
+For quotations, check the package and revision against one invitation. An agreed
 window stays a window. If two promises conflict, keep both and check
 with the owner. Enter a precise date only when you have one. Add the
 existing task date if known. The comparison uses the recorded SiteFinder
 review date without changing it. It never fills in a missing date.
+
+The panel lists scheduled project actions separately, even before a quote
+exists. Check each with its owner before adding a reminder. The action
+could concern a different buyer or bid. Enter the date of an existing
+task only if it belongs to the conversation being reviewed.
 
 For example, a review on 15 December can be an internal check while
 the buyer expects a call on 27 January. A task dated 28 January does
@@ -616,6 +622,11 @@ and revision. The agent therefore leaves `review_vs_callback` null.
 For conflicting promises on the same invitation, check the original task
 positions and keep each date. An elapsed promise needs an outcome check
 unless a conflicting call record already requires a callback check.
+When a matched site has scheduled actions, `check_project_actions` pauses
+default retry and quotation review suggestions. `project_action_checks`
+shows their team dates and calendar positions relative to the promise.
+No position is shown for a missing, disputed or imprecise callback.
+These actions stay separate from the task and never identify its buyer.
 These private values stay outside workspace requests. No task, send or
 new reminder is authorised.
 

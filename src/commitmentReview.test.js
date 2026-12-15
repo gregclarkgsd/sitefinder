@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {commitmentReview,callbackReviewDay} from './commitmentReview.js';
+import {commitmentReview,callbackReviewDay,projectActionChecks} from './commitmentReview.js';
 import {callbackCalendar} from './attemptReview.js';
 
 test('callback calendars expire at the next local date across clock changes and fractional offsets',()=>{
@@ -32,6 +32,19 @@ test('callback comparison preserves plain dates and translates only verified ins
 });
 
 const input={today:'2026-12-15',callback:{day:'2027-01-27'},taskDay:'2027-01-28',reviewDay:'2026-12-16'};
+test('project actions use team days and keep unknown dates and unverified labels separate',()=>{
+  const items=[{label:'Review follow-up',at:'2026-12-15T02:00:00Z'},
+    {label:'Team action',at:'2026-12-15'},{label:'private-owner',at:'not-a-date'}];
+  const zone='America/Los_Angeles';
+  assert.deepEqual(projectActionChecks(items,zone,'2026-12-15'),[
+    {label:'Review follow-up',day:'2026-12-14',position:'earlier'},
+    {label:'Team action',day:'2026-12-15',position:'same_day'},
+    {label:'Project action',day:null,position:null},
+  ]);
+  assert.equal(projectActionChecks(items,zone,'2026-12-13')[0].position,'later');
+  for(const value of [null,'next week','2026-02-29'])
+    assert.ok(projectActionChecks(items,zone,value).every(item=>item.position===null));
+});
 test('quote and task deadlines retain independent positions around a callback',()=>{
   const review=commitmentReview(input);
   assert.equal(review.state,'future');

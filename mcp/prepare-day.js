@@ -12,7 +12,7 @@ import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteRev
 import { compareTenders, tenderDates } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
-import { commitmentReview } from '../src/commitmentReview.js';
+import { commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
 import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
@@ -254,6 +254,8 @@ function verifyOwnership(input) {
 
 function reviewTask(row, index, card, operator, calendar, history, disputed, review) {
   const reasons = new Set(row.holds);
+  const actions=card.matched ? [card.project.sitefinder_review,card.project.additional_action].filter(a=>a!=null) : [];
+  if (actions.length) reasons.add('check_project_actions');
   const follow=row.follow_up_checks;
   if (follow) {
     if (follow.replies==='received') reasons.add('reply');
@@ -305,6 +307,7 @@ function reviewTask(row, index, card, operator, calendar, history, disputed, rev
   if (check_call_order) reasons.add('check_call_order');
   return {
     task_index:index, due:row.due, agreed_callback:row.callback, ownership,
+    ...(actions.length && {project_action_checks:projectActionChecks(actions,calendar.time_zone,row.callback?.day)}),
     ...(promise && {callback_check:promise}),
     ...(history && {call_history:{calls:current,imported}}),
     latest_conversation,unanswered_since,
@@ -427,6 +430,8 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
           advice:'Keep the original records. Confirm the promises with the owner before planning a follow-up.',
           contact_authorised:false};
       }
+      if (entry.callback_check?.state==='conflict' && entry.project_action_checks)
+        for (const action of entry.project_action_checks) action.position=null;
     }
     group.to_check=taskChecks(group.tasks,followUps);
     group.holds=[...new Set(group.to_check.map(item=>item.reason))];
