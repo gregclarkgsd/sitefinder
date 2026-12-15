@@ -2,12 +2,29 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { reviewCallCard } from "../../src/callCard.js";
 import { quoteReview } from "../../src/quoteReview.js";
+import { conversationOwnership } from "../../src/conversationOwner.js";
 import { displayDate } from "./projects";
 
 type Card = {
   buyer: { name: string; job_title: string; direct_number: string | null; company: string; verified_at: string } | null;
   price: { amount: string; currency: string; submitted_at: string; acknowledged_at: string | null } | null;
 };
+
+function Ownership({alder}:{alder:boolean}) {
+  const review = conversationOwnership("me", alder ? "me" : null, alder ? {
+    state: "checked", owner_id: "colleague", version: "one",
+    handover: {from_id:"colleague", to_id:"me", base_version:"one", accepted:null},
+  } : {state:"not_configured"});
+  return (
+    <div className="border-t pt-2 space-y-1">
+      <strong>Conversation owner</strong>
+      {review.handover === "pending" ? <>
+        <p>The task is yours. A colleague still owns the conversation.</p>
+        <p className="amber">Handover pending. Confirm acceptance and check the current owner in the CRM before following up.</p>
+      </> : <p>No CRM connected. Check the conversation owner in your team records before following up.</p>}
+    </div>
+  );
+}
 
 function Timing({alder,card}:{alder:boolean;card:Card}) {
   // Separate examples from the fictional CRM and the contractor's own
@@ -65,6 +82,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
       {card && (
         <section aria-label="Private call card" className="space-y-2 rounded-md bg-muted p-3">
           <strong>Internal review · Contact on hold</strong>
+          <Ownership alder={alder}/>
           {card.buyer && (
             <div>
               <p>{card.buyer.name} · {card.buyer.job_title} · {card.buyer.company}</p>

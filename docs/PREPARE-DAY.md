@@ -61,6 +61,37 @@ evidence, workspace and role. It cannot authenticate an external account,
 detect a different operator with the same workspace role or establish
 real provider coverage. No result grants permission to contact anyone.
 
+## Conversation ownership
+
+The person assigned to a project, the owner of a task and the owner of
+the buyer conversation can all differ. Check the private task card's
+`ownership.task`, `ownership.conversation` and `ownership.handover`.
+For instance, if the task is yours but a colleague still owns the
+conversation, ask them to confirm the next step internally. Keep the
+original task, due date and any promised callback.
+
+Omitted `conversation_owner` evidence leaves a check on the buyer card
+and prevents a default quote follow-up suggestion. A source that cannot
+confirm ownership can report a state of `not_configured`, `unavailable`,
+`denied`, `stale`, `unknown` or `disputed`. Never copy the task owner into
+the conversation owner field just because the task is assigned.
+
+For checked evidence, follow `ownerEvidence` in the [local test](../prepare-day.test.js).
+Use the authorised snapshot for this exact task, verified person, site
+reference, workspace, operator and provider account. Include the same
+invitation scope without the mailbox, or null when absent. Align the
+check instant and limit the whole brief to the shortest source lifetime.
+Keep identifiers, names, permissions and transfer history private.
+
+Use a conversation ID and current record version from the source.
+Report a missing owner as null. A pending transfer retains the previous
+owner and version until the named recipient accepts. Acceptance requires
+the recipient's identity, a time at or after the request, a changed
+version matching the current record and confirmation of the new owner.
+Conflicting claims on the same conversation require a fresh check.
+Acceptance never removes another hold. The caller must recheck the live
+source before acting. This review cannot assign, accept or contact.
+
 ## Call history and retries
 
 For a checked source, optionally supply `call_records` from the authorised

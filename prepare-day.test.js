@@ -45,7 +45,7 @@ test('a project assigned elsewhere holds the whole buyer card even when both CRM
     tasks:[task,{...task,task_id:'second',site_id:'44'}]});
   assert.equal(contact_authorised,false);
   assert.equal(sections[1].cards.length,1);
-  assert.deepEqual(sections[1].cards[0].holds,['check_project_assignment']);
+  assert.deepEqual(sections[1].cards[0].holds,['check_project_assignment','check_conversation_owner']);
   assert.equal(sections[2].new_work.research.length,0);
 });
 
@@ -64,12 +64,12 @@ test('one person with separate tasks, competing evidence and a later promise sta
   assert.equal(contact_authorised,false);
   assert.equal(tenders.due.total,1);
   assert.deepEqual(cards.map(c=>c.tasks.map(t=>t.task_index)),[[0,1],[2],[3]]);
-  assert.deepEqual(cards[0].holds,['resolve_award_evidence','wait_for_callback','reply','colleague_handling','check_sitefinder_hold']);
+  assert.deepEqual(cards[0].holds,['resolve_award_evidence','wait_for_callback','check_conversation_owner','reply','colleague_handling','check_sitefinder_hold']);
   assert.equal(cards[0].tasks[0].due,'2026-11-11');
   assert.equal(cards[0].tasks[0].agreed_callback.day,'2027-01-26');
   assert.equal(cards[0].tasks[0].crm_award.outcome,'won');
   assert.equal(cards[0].tasks[0].call_award.outcome,'pending');
-  assert.deepEqual(cards[1].holds,['verify_person','check_current_calls','check_site_link','confirm_callback_window']);
+  assert.deepEqual(cards[1].holds,['verify_person','check_current_calls','check_site_link','confirm_callback_window','check_conversation_owner']);
   assert.ok(cards[2].holds.includes('bounce') && cards[2].holds.includes('check_owner'));
   assert.equal(morning.tasks.cards[2].matched,false);
   assert.deepEqual(discovery.new_work.already_assigned,[{site_id:'42',task_indices:[0,3]}]);
@@ -139,7 +139,7 @@ test('unapproved fields never reach the transport, and a site reply needs review
   }
   assert.equal(requests.length,0);
   const output=await prepareDay(agent,scope,{...checked,tasks:[{...task,site_id:'45'}]},{limit:1});
-  assert.deepEqual(output.sections[1].cards[0].holds,['review_project_reply']);
+  assert.deepEqual(output.sections[1].cards[0].holds,['review_project_reply','check_conversation_owner']);
   assert.equal((await output.nextResearchPage()).research.length,1);
   t.mock.timers.tick(3600000);
   const count=requests.length;
@@ -171,7 +171,7 @@ test('grouped cards keep distinct awards and ordinary and ranked discovery have 
   const second=await day.nextRankedPage(cursor);
   assert.equal(second.next_cursor,null);
   assert.notEqual(second.research[0].site_id,day.sections[2].ranked.research[0].site_id);
-  assert.deepEqual(day.sections[1].cards[0].holds,['check_sitefinder_hold']);
+  assert.deepEqual(day.sections[1].cards[0].holds,['check_sitefinder_hold','check_conversation_owner']);
   assert.equal(day.morning.review.daily_review.examples[0].task_indices[0],0);
   const next=await day.nextResearchPage(1);
   assert.equal(next.next_offset,null);
@@ -334,7 +334,7 @@ test('transcript retry preserves one native call and one existing promise alongs
     imported:[{at:archive.at,outcome:'no_answer'}],
   });
   assert.deepEqual(card.tasks[0].agreed_callback,callback);
-  assert.deepEqual(card.holds,['confirm_callback_window']);
+  assert.deepEqual(card.holds,['confirm_callback_window','check_conversation_owner']);
   assert.doesNotMatch(JSON.stringify([card,requests]),/private-/);
   assert.doesNotMatch(JSON.stringify(requests),/callback_agreed|no_answer|late January/);
 });
@@ -345,7 +345,7 @@ test('imported history cannot clear denied calls or imply an award, holds reach 
     {...task,task_id:'next',site_id:'44'}],call_records:[{...archive,outcome:'opt_out'},
       {...phone,task_id:'next',outcome:'price_acknowledged'}]});
   const [card]=result.sections[1].cards;
-  assert.deepEqual(card.holds,['opt_out','check_current_calls','check_quote_outcome']);
+  assert.deepEqual(card.holds,['opt_out','check_current_calls','check_conversation_owner','check_quote_outcome']);
   assert.equal(card.tasks[0].current_calls,'denied');
   assert.equal(card.tasks[0].call_history.calls,null);
   assert.equal(card.tasks[1].call_award,undefined);
@@ -369,7 +369,7 @@ test('an earlier task deadline cannot account for a later callback promise',asyn
   const callback={day:'2026-11-10'};
   const day=await prepareDay(agent,scope,{...checked,tasks:[{...task,callback}],call_records:[phone]});
   const [card]=day.sections[1].cards;
-  assert.deepEqual(card.holds,['check_callback']);
+  assert.deepEqual(card.holds,['check_callback','check_conversation_owner']);
   assert.deepEqual(card.tasks[0].agreed_callback,callback);
   assert.equal(card.tasks[0].call_history.calls[0].at,at);
 });
@@ -571,7 +571,7 @@ test('reviewing the authorised call card preserves disputed award, callback, sha
   assert.equal('contractor_portfolio' in shown,false);
   assert.ok(shown.site_checks.team_questions.length);
   assert.deepEqual(shown.task.related_task_indices,[1]);
-  assert.deepEqual(shown.task.holds,['resolve_award_evidence','confirm_callback_window','bounce']);
+  assert.deepEqual(shown.task.holds,['resolve_award_evidence','confirm_callback_window','check_conversation_owner','bounce']);
   assert.equal(shown.task.call_history.calls.length,1);
   assert.equal(shown.task.agreed_callback.window,'late January');
   assert.equal(shown.task.crm_award.outcome,'won');
@@ -683,7 +683,7 @@ test('the private review honours existing dates, callbacks, windows, holds and s
   for (const bad of [{...policy,workspace_id:birch},{...policy,calendar_days:0},{...policy,send:true}])
     await assert.rejects(prepareDay(agent,{...scope,quote_review:bad},checked),/Cannot verify/);
   assert.deepEqual(requests,[]);
-  const undated={...priced,due:null};
+  const undated={...priced,due:null,conversation_owner:ownerEvidence(priced)};
   for (const [row,basis,expected,others=[]] of [
     [undated,'internal_review','2026-11-09'],
     [priced,'existing_task',task.due],
@@ -798,4 +798,89 @@ test('missing operator, ambiguous site, missing board, unknown site and role dri
   changed=true;
   await assert.rejects(day.reviewTenders('42',tenders.board_id,read,()=>true),/Discard/);
   assert.equal(reads,0);
+});
+
+function ownerEvidence(row, changes={}) {
+  const {mailbox,...invitation}=row.invitation ?? {};
+  return {
+    state:'checked', ...binding,authorised:true,task_id:row.task_id,site_id:row.site_id,person_id:row.person_id,
+    invitation:row.invitation ? invitation : null,
+    checked_at:checked.checked_at,valid_until:checked.valid_until,
+    conversation_id:'private-thread',owner_id:binding.operator_id,version:'private-version',handover:null,
+    ...changes,
+  };
+}
+
+test('a task assignment cannot establish conversation ownership or clear a pending transfer',async t=>{
+  const {agent,requests}=await fixture(t);
+  const mine=scope.operator_id, other='private-colleague';
+  const handover={from_id:other,to_id:mine,base_version:'private-original',
+    requested_at:'2026-11-11T07:30:00.000002Z',
+    accepted:{by_id:mine,at,version:'private-version'}};
+  const transferred=ownerEvidence(priced,{handover});
+  for (const [conversation_owner,conversation,status,reason] of [
+    [undefined,'unknown','unknown','check_conversation_owner'],
+    ...['denied','stale','unavailable','not_configured'].map(state=>[{state},state,'unknown','check_conversation_owner']),
+    [ownerEvidence(priced,{owner_id:null}),'unknown','none','check_conversation_owner'],
+    [ownerEvidence(priced,{owner_id:other}),'colleague','none','conversation_with_colleague'],
+    [ownerEvidence(priced,{owner_id:other,version:handover.base_version,handover:{...handover,accepted:null}}),
+      'colleague','pending','await_handover'],
+    [ownerEvidence(priced,{handover:{...handover,from_id:mine,to_id:other,accepted:null},version:handover.base_version}),
+      'mine','pending','await_handover'],
+    ...[{...transferred,owner_id:other},{...transferred,version:'private-changed'},
+      {...transferred,handover:{...handover,from_id:mine}},
+      {...transferred,handover:{...handover,base_version:transferred.version}},
+      {...transferred,handover:{...handover,accepted:null}},
+      ...[{at:'2026-11-11T07:30:00.000001Z'},{by_id:other}].map(change=>(
+        {...transferred,handover:{...handover,accepted:{...handover.accepted,...change}}}))
+    ].map(v=>[v,'disputed','check','resolve_conversation_owner']),
+    [transferred,'mine','accepted',null],
+  ]) {
+    const day=await prepareDay(agent,{...scope,quote_review:{workspace_id:alder,calendar_days:7}},
+      {...checked,tasks:[{...priced,due:null,conversation_owner}]});
+    const [group]=day.sections[1].cards;
+    assert.deepEqual(group.tasks[0].ownership,{task:'mine',conversation,handover:status,check:reason});
+    assert.deepEqual(group.holds,reason ? [reason] : []);
+    group.holds.length=0;
+    let shown;
+    const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+    assert.equal(shown.timing.basis,reason?'held':'internal_review');
+    assert.equal(receipt.contact_authorised,false);
+    assert.doesNotMatch(JSON.stringify([day,requests,receipt,shown.task]),/private-/);
+  }
+});
+
+test('wrong or expired ownership evidence stops before task site IDs reach the agent',async t=>{
+  const {agent,requests}=await fixture(t);
+  const evidence=ownerEvidence(priced);
+  for (const changed of [{workspace_id:birch},{operator_id:'other'},{provider_workspace_id:'other'},
+    {task_id:'other'},{person_id:'other'},{site_id:'site42'},{authorised:false},
+    {invitation:{...evidence.invitation,bidder_id:'other'}},{invitation:null},
+    {valid_until:'2026-11-11T09:59:59.999999Z'},{checked_at:'2026-11-11T07:59:59.999999Z'},
+    {handover:{from_id:'previous',to_id:scope.operator_id,requested_at:at,base_version:'old',
+      accepted:{by_id:scope.operator_id,at:'2026-11-11T08:00:00.000001Z',version:evidence.version}}},
+  ]) {
+    await assert.rejects(prepareDay(agent,scope,{...checked,tasks:[{...priced,conversation_owner:{...evidence,...changed}}]}),
+      /Cannot verify/);
+  }
+  assert.deepEqual(requests,[]);
+});
+
+test('conflicting owner claims hold every linked task but preserve unrelated buyers and promised dates',async t=>{
+  const {agent}=await fixture(t);
+  const next={...task,task_id:'private-next',site_id:'44'};
+  const independent={...task,person_id:'private-third',task_id:'private-last',site_id:'44'};
+  const day=await prepareDay(agent,scope,{...checked,tasks:[
+    {...priced,conversation_owner:ownerEvidence(priced),callback:{day:'2027-01-27'},holds:['opt_out']},
+    {...next,conversation_owner:ownerEvidence(next,{owner_id:'private-other'})},
+    {...independent,conversation_owner:ownerEvidence(independent,{conversation_id:'private-second'})},
+  ]});
+  const [group,other]=day.sections[1].cards;
+  assert.deepEqual(group.tasks.map(row=>row.ownership.conversation),['disputed','disputed']);
+  assert.deepEqual(group.holds,['opt_out','wait_for_callback','resolve_conversation_owner']);
+  assert.deepEqual(other.holds,[]);
+  let shown;
+  await day.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+  assert.deepEqual(shown.timing,{basis:'callback',day:'2027-01-27',contact_authorised:false});
+  assert.deepEqual(shown.task.holds,group.holds);
 });

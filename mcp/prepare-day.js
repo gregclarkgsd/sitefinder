@@ -10,6 +10,8 @@ import { correspondence, invitation } from '../src/correspondence.js';
 import { reviewCallCard, submission } from '../src/callCard.js';
 import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
+import { conversationOwnership } from '../src/conversationOwner.js';
+import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -34,10 +36,24 @@ const award = z.strictObject({
   subject:z.enum(['main_contract','our_package']),
   outcome:z.enum(['won','lost','disputed','pending','expected','unknown']), at:instant,
 });
+const conversationOwner = z.discriminatedUnion('state', [
+  z.strictObject({state:z.enum([...states,'disputed'])}),
+  z.strictObject({
+    state:z.literal('checked'), ...binding, authorised:z.literal(true),
+    task_id:key, person_id:key, site_id:z.string().regex(workspaceSitePattern),
+    invitation:invitation.omit({mailbox:true}).nullable(),
+    checked_at:instant, valid_until:instant, conversation_id:key, owner_id:key.nullable(), version:key,
+    handover:z.strictObject({
+      from_id:key, to_id:key, requested_at:instant, base_version:key,
+      accepted:z.strictObject({by_id:key, at:instant, version:key}).nullable(),
+    }).nullable(),
+  }),
+]);
 const task = z.strictObject({
   ...binding, task_id:key, site_id:z.string().regex(workspaceSitePattern).nullable(),
   // Only supply a person ID after verifying their identity in this account.
   person_id:key.nullable(), owner_id:key.nullable(), due:day.nullable(),
+  conversation_owner:conversationOwner.optional(),
   callback:z.union([z.strictObject({day}),z.strictObject({window:key})]).nullable(),
   current_calls:z.enum(['checked',...states]),
   holds:z.array(z.enum(['objection','opt_out','reply','bounce','leaver','uncertain_send',
@@ -140,7 +156,29 @@ function taskHistory(input) {
   return history;
 }
 
-function reviewTask(row, index, card, operator, today, history) {
+// Only use an ownership read that covers the same snapshot and the full
+// briefing lifetime. Conflicting accounts fail before any site IDs leave.
+function verifyOwnership(input) {
+  const seen = new Map(), disputed = new Set();
+  for (const row of input.tasks) {
+    const record=row.conversation_owner;
+    if (record?.state!=='checked') continue;
+    const {mailbox,...invitationScope}=row.invitation ?? {};
+    const {conversation_id,owner_id,version,handover}=record;
+    check(bound(input,record) && record.task_id===row.task_id && record.person_id===row.person_id &&
+      record.site_id===row.site_id && isDeepStrictEqual(record.invitation,row.invitation ? invitationScope : null) &&
+      compareStamp(record.checked_at,input.checked_at)===0 && compareStamp(record.valid_until,input.valid_until)>=0 &&
+      (!handover || (compareStamp(handover.requested_at,input.checked_at)<=0 &&
+        (!handover.accepted || compareStamp(handover.accepted.at,input.checked_at)<=0))));
+    const claim={owner_id,version,handover};
+    if (seen.has(conversation_id) && !isDeepStrictEqual(seen.get(conversation_id),claim)) disputed.add(conversation_id);
+    seen.set(conversation_id,claim);
+    if (row.holds.includes('disputed_owner')) disputed.add(conversation_id);
+  }
+  return disputed;
+}
+
+function reviewTask(row, index, card, operator, today, history, disputed) {
   const reasons = new Set(row.holds);
   for (const {outcome,at} of [...(history?.calls ?? []),...(history?.imported ?? [])]) {
     if (['objection','opt_out','leaver'].includes(outcome)) reasons.add(outcome);
@@ -169,8 +207,11 @@ function reviewTask(row, index, card, operator, today, history) {
   // Never coerce "late January" to a specific day, or move a CRM deadline.
   if (row.callback?.window) reasons.add('confirm_callback_window');
   if (row.callback?.day>today) reasons.add('wait_for_callback');
+  const ownership=conversationOwnership(operator,row.owner_id,row.conversation_owner,
+    row.holds.includes('disputed_owner') || disputed.has(row.conversation_owner?.conversation_id));
+  if (ownership.check) reasons.add(ownership.check);
   return {
-    task_index:index, due:row.due, agreed_callback:row.callback,
+    task_index:index, due:row.due, agreed_callback:row.callback, ownership,
     ...(history && {call_history:{
       calls:row.current_calls==='checked' ? history.calls : null, imported:history.imported,
     }}),
@@ -199,6 +240,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
   const history = checked ? taskHistory(input) : null;
+  const disputed = checked ? verifyOwnership(input) : null;
   const expired = () => checked && observed(input.valid_until);
   const state = expired() ? 'stale' : input.state;
   const refs = state==='checked' ? rows.map(row=>row.site_id) : undefined;
@@ -243,7 +285,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         if (row.person_id) people.set(row.person_id, group);
         cards.push(group);
       }
-      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,history.get(row.task_id));
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,history.get(row.task_id),disputed);
       group.tasks.push(entry);
       group.holds = [...new Set([...group.holds,...entry.reasons])];
     }
