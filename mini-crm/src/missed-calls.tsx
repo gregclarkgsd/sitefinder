@@ -68,6 +68,7 @@ function Calculator({focus}:Context) {
           <option value="reconcile_callbacks">Conflicting callback dates</option>
           <option value="verify_follow_up_scope">Unclear which bid a task covers</option>
           <option value="parallel_sequence">Campaign may still be running</option>
+          <option value="check_intervening_send">Message sent since a missed call</option>
           <option value="check_campaign_stops">Campaign stops unconfirmed</option>
           <option value="suppression">Contact blocked across channels</option>
           <option value="send_after_stop">Send recorded after a stop</option>

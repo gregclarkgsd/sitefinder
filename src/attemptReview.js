@@ -7,6 +7,7 @@ export const followUpAdvice=Object.freeze({
   parallel_sequence:'Check with the campaign owner. A sequence may still run for this buyer. Avoid a second approach.',
   suppression:'Keep the contact block in place across all channels. Confirm the restriction with the owner.',
   send_after_stop:'A send was recorded at or after a stop. Keep contact on hold and investigate with the sender.',
+  check_intervening_send:'A message was sent at or after an unanswered call. Check the job, sender and outcome before planning another approach. Delivery and reply remain unconfirmed.',
   coordinate_buyers:'Different buyers have tasks for this invitation. Agree who will follow up and with whom. Keep each buyer’s promises separate.',
   verify_invitation_contacts:'A buyer is unverified on this invitation. Confirm the buyers and owners before planning a follow-up.',
   compare_follow_ups:'Check the purpose and owner of each task for this invitation. Agree one next step before adding a reminder.',

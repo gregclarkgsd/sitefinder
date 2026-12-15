@@ -16,7 +16,7 @@ import { commitmentReview } from '../src/commitmentReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
-import { campaignInputs, campaignTaskHolds } from './campaign-tasks.js';
+import { campaignInputs, campaignTaskHolds, campaignTaskReviews } from './campaign-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -340,7 +340,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     check(compareStamp(captured,input.valid_until)<0 && observed(captured) && rows.every(row=>
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
   }
-  const campaignHolds=checked ? campaignTaskHolds(scope,input) : null;
+  const reviews=checked ? campaignTaskReviews(scope,input) : null;
   const history = checked ? taskHistory(input) : null;
   const deals = checked ? verifyDeals(input,history) : null;
   const disputed = checked ? verifyOwnership(input) : null;
@@ -393,7 +393,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       const activity=history.get(row.task_id) ?? (input.call_records ? {calls:[],imported:[]} : null);
       const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,
         activity,disputed,deals.get(row.task_id));
-      for (const reason of campaignHolds.get(row.person_id) ?? [])
+      for (const reason of campaignTaskHolds(reviews.get(row.person_id),activity,entry.latest_conversation))
         if (!entry.reasons.includes(reason)) entry.reasons.push(reason);
       group.tasks.push(entry);
     }

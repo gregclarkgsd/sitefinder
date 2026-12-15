@@ -2007,3 +2007,45 @@ test('a complete empty campaign history still respects account blocks and earlie
       suppression==='clear'?[]:[suppression==='held'?'suppression':'check_campaign_stops'])]);
   }
 });
+
+test('a confirmed send between unanswered calls stops a second approach without implying delivery or a reply',async t=>{
+  const {agent,requests,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const {selection,evidence,stop_history}=campaignTask();
+  const config={...scope,campaign_accounts:[selection],missed_call_review:missed};
+  const earlier='2026-11-10T07:01:00.000002Z';
+  const miss={...attempt,at:'2026-11-10T07:01:00.000003Z'};
+  const later='2026-11-10T07:01:00.000004Z';
+  const spoke={...message,event_id:'spoke',record_id:'spoke',at:'2026-11-10T09:01:00Z',outcome:'spoke'};
+  async function inspect(sent,records,task=openTask) {
+    stop_history.readbacks[0].last_sent_at=sent;
+    stop_history.readbacks[1].last_sent_at=earlier;
+    const day=await prepareDay(agent,config,{...checked,tasks:[task],call_records:records,campaign_checks:[evidence]});
+    const [group]=day.sections[1].cards;
+    let card;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{card=c;return true});
+    assert.doesNotMatch(JSON.stringify([day,requests,card]),/fixture-|private-|000002Z|000004Z/);
+    assert.equal(card.timing.contact_authorised,false);
+    assert.ok(!group.holds.includes('reply') && !group.holds.includes('uncertain_send'));
+    return {group,card};
+  }
+  const first=await inspect(later,[message,miss,miss]);
+  assert.deepEqual(first.card.timing,{basis:'held',day:null,contact_authorised:false});
+  assert.deepEqual(first.group.holds,['check_intervening_send']);
+  assert.deepEqual(first.group.to_check[0].task_indices,[0]);
+  assert.equal(first.card.task.unanswered_since,2);
+  assert.equal(first.card.task.latest_conversation,null);
+  const tied=await inspect(miss.at,[miss]);
+  assert.equal(tied.card.timing.basis,'held');
+  const before=await inspect(earlier,[miss,message]);
+  assert.equal(before.card.timing.basis,'team_review');
+  const resolved=await inspect(later,[message,spoke,miss]);
+  assert.equal(resolved.card.timing.basis,'retry_review');
+  const imported=await inspect(later,[message,{...archive,at:miss.at,outcome:'no_answer'}]);
+  assert.equal(imported.card.timing.basis,'retry_review');
+  const callback={day:'2026-11-18'};
+  const promised=await inspect(later,[miss],{...openTask,callback});
+  assert.deepEqual(promised.card.task.agreed_callback,callback);
+  assert.equal(promised.card.timing.basis,'callback');
+  assert.ok(promised.card.task.holds.includes('check_intervening_send'));
+});

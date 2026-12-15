@@ -187,9 +187,20 @@ identity mapping and source page. Never put either input in an MCP request.
    Preserve any agreed dates. The private review grants no consent to
    call or send. Review campaign approvals separately for the full audience.
 
+When the route checks are current and complete, compare the latest
+confirmed send with outgoing unanswered calls and voicemails since the
+last recorded conversation. A send at the same time or later raises
+`check_intervening_send` even when the campaign is now paused. Another
+missed call cannot clear it. A later conversation ends that run of
+attempts. Imported activity cannot start or end it. Check the sender,
+job and outcome with the owner. This is a buyer-level precaution because
+the message may concern another job or an earlier quote. Keep delivery,
+reply and any agreed callback separate. The send time stays private.
+
 For a manual check in **Morning brief → Review unanswered calls**, choose
 the matching campaign or contact restriction in **Owner, replies and
-commitments**. Review the original evidence with the account owner. This
+commitments**, including **Message sent since a missed call**. Review
+the original evidence with the account owner. This
 form cannot inspect a campaign or change a queue.
 
 ## Call history and retries
