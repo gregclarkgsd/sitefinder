@@ -2,6 +2,7 @@
 import { z } from 'zod/v4';
 import { compareStamp, instant, observed } from './evidence-time.js';
 import { intakeAdvice } from '../src/intakeAdvice.js';
+import { bidChoice, bidDeadline, bidStatus, clientBidPlan } from '../src/clientBid.js';
 
 const id = z.string().max(200).regex(/^[^\s\x00-\x1f]+$/);
 const binding = {workspace_id:z.guid(), board_id:id, operator_id:id, intake_owner_id:id};
@@ -136,7 +137,10 @@ const previous=delivery.extend({
 });
 const arrivals=z.strictObject({...grant,rows:z.array(delivery)});
 const priorRead=z.strictObject({...grant,routes,rows:z.array(previous)});
-const boardRead=z.strictObject({...grant,rows:z.array(entry.extend(batchBinding))});
+const clientBid=z.strictObject({...version,deadline:bidDeadline,status:bidStatus,estimator_id:id.nullable()});
+const boardRead=z.strictObject({...grant,rows:z.array(entry.extend({
+  ...batchBinding,client_bid:clientBid.optional(),
+}))});
 const gaps=z.strictObject({...batchBinding,state:z.enum(['denied','stale','unavailable','unknown','incomplete','not_configured'])});
 const routeKey=row=>JSON.stringify([row.source,row.account_id]);
 const messageKey=row=>JSON.stringify([routeKey(row.route),row.message_id]);
@@ -286,4 +290,44 @@ export function reviewTenderBatches(expected,incoming,evidence,prior) {
     (!observed(board.valid_until,finished) && !observed(history.valid_until,finished))));
   return {board_state,history_state,reviews,creation_authorised:false,contact_authorised:false,
     forwarding_authorised:false,logging_authorised:false};
+}
+
+// A private, deliberate second step for a direct client invitation. Keep
+// the deadline, decision and estimator out of the ordinary intake result.
+const selection=z.strictObject({...batchBinding,...reference,...version,...bidChoice});
+export function reviewClientBid(expected,incoming,evidence,prior,request) {
+  const target=parse(batchTarget,expected);
+  const selected=parse(selection,request);
+  check(Object.keys(batchBinding).every(k=>selected[k]===target[k]));
+  const input=parse(arrivals,incoming);
+  const current=parse(boardRead,evidence);
+  const history=parse(priorRead,prior);
+  const intake=reviewTenderBatches(target,input,current,history);
+  check(intake.history_state==='checked' && intake.board_state==='checked');
+  // Even a partially identified addendum could supersede this pack. A
+  // known different scope can safely proceed independently.
+  const relevant=row=>Object.keys(reference).every(k=>!row[k] || row[k]===selected[k]);
+  const groups=intake.reviews.filter(r=>relevant(input.rows[r.message_indices[0]]));
+  check(groups.every(r=>r.state==='recorded' && r.board_index!==null));
+  const candidates=groups.filter(r=>packKey(input.rows[r.message_indices[0]])===packKey(selected));
+  check(candidates.length===1);
+  const match=candidates[0];
+  const record=current.rows[match.board_index];
+  const bid=record.client_bid;
+  check(bid && key(record)===key(selected) && input.rows[match.message_indices[0]].kind===selected.kind &&
+    bid.revision_id===selected.revision_id && bid.kind===selected.kind);
+  // Resolve earlier outstanding deliveries for this invitation, even
+  // when the current batch repeats only the already recorded version.
+  const versions=new Map();
+  for(const version of record.recorded) {
+    check(!versions.has(version.revision_id));
+    versions.set(version.revision_id,version.kind);
+  }
+  check(history.rows.every(r=>!relevant(r) || versions.get(r.revision_id)===r.kind));
+  const {time_zone,proposal,reason}=selected;
+  const now=Date.now();
+  check([current,history,input].every(source=>!observed(source.valid_until,now)));
+  const estimator=bid.estimator_id===null?'unassigned':bid.estimator_id===target.operator_id?'mine':'other';
+  return {...clientBidPlan({time_zone,proposal,reason,deadline:bid.deadline,status:bid.status,
+    pack:'current',estimator},now),deadline:bid.deadline,estimator};
 }

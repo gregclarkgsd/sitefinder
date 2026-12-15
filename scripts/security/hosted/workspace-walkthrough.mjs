@@ -503,6 +503,24 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(await intakeStatus.innerText(),/Confirm the current intake owner/);
           await button('Close intake check').click();
           console.log('PASS shared intake, copy, revision and owner change',i,t);
+          mark('direct client invitation '+i+':'+t);
+          await button('Review client invitation').click();
+          const direct=tenders.getByRole('region',{name:'Client bid review'});
+          await direct.getByLabel('Return date').fill('2099-01-05');
+          await pickIntake('Direct client invitation','current');
+          await pickIntake('Tender decision','pending');
+          await pickIntake('Assigned estimator','mine');
+          await pickIntake('My recommendation','decline');
+          assert.equal(await button('Copy recommendation').count(),0);
+          await pickIntake('Reason for declining','capacity');
+          assert.match(await intakeStatus.innerText(),/Estimating or delivery capacity.*approval pending/s);
+          await pickIntake('Assigned estimator','other');
+          assert.match(await intakeStatus.innerText(),/Another estimator/);
+          assert.equal(await button('Copy recommendation').count(),0);
+          await pickIntake('Direct client invitation','changed');
+          assert.equal(await direct.getByLabel('Return date').inputValue(),'');
+          await button('Close bid review').click();
+          console.log('PASS client deadline, estimator and private decline reason',i,t);
           if(t){
             assert.match(await tasks.innerText(),/Birch Hall.*Quote review date missing/s);
             assert.match(await tasks.innerText(),/Different award name/);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewTenderBatches} from './mcp/tender-intake.js';
+import {reviewTenderBatches,reviewClientBid} from './mcp/tender-intake.js';
+import {clientBidPlan} from './src/clientBid.js';
 import {intakeAdvice} from './src/intakeAdvice.js';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
@@ -37,6 +38,90 @@ function fixture(withCrm=true){
   };
   return {routes,binding,expected,grant,message,prior,row,board,input,history,run};
 }
+
+const facts={pack:'current',estimator:'mine',status:'pending',time_zone:'Europe/London',
+  deadline:{day:'2026-12-15',time:'14:00',offset:'+00:00'},proposal:'decline',reason:'capacity'};
+
+test('client bid compares the exact cutoff or keeps day precision in the declared time zone',()=>{
+  const at=Date.parse('2026-12-15T13:00:00Z');
+  const plan=patch=>clientBidPlan({...facts,...patch},at);
+  assert.equal(plan({}).timing,'today');
+  assert.equal(plan({deadline:{...facts.deadline,offset:'+01:00'}}).timing,'passed');
+  assert.equal(plan({deadline:{...facts.deadline,offset:'+02:00'}}).state,'hold');
+  assert.equal(plan({deadline:null}).timing,'unknown');
+  assert.equal(plan({deadline:{day:'2026-12-15'}}).timing,'check_time');
+  assert.equal(plan({deadline:{day:'2026-12-15'},time_zone:'Pacific/Auckland'}).timing,'passed');
+  assert.equal(plan({deadline:{day:'2026-12-16'},time_zone:'Pacific/Auckland'}).timing,'check_time');
+  assert.equal(plan({deadline:{day:'2026-12-16'}}).timing,'upcoming');
+  for(const deadline of [{day:'2026-02-29'},{day:'2026-12-15',time:'12:00'},
+    {...facts.deadline,offset:'-00:00'},{...facts.deadline,offset:'+14:30'},{...facts.deadline,time:'25:00'}])
+    assert.equal(plan({deadline}).state,'hold');
+});
+
+test('client bid needs an owner and a reason, suppresses obsolete and duplicate work and never commits the decision',()=>{
+  const plan=patch=>clientBidPlan({...facts,...patch},Date.parse('2026-12-15T12:00:00Z'));
+  assert.equal(plan({}).state,'recommend_decline');
+  assert.equal(plan({}).reason,'capacity');
+  assert.equal(plan({}).recommendation,'Internal bid review · Recommend declining · Estimating or delivery capacity. Tender owner approval pending.');
+  assert.equal(plan({proposal:'bid',reason:null}).state,'recommend_bid');
+  for(const patch of [{estimator:'other'},{estimator:'unknown'},{estimator:'unassigned'},
+    {pack:'changed'},{pack:'unconfirmed'},{status:'unknown'},{reason:null},{reason:'private-text'},
+    {proposal:'bid'},{time_zone:'unknown'},{proposal:'unverified'}]){
+    const result=plan(patch);
+    assert.equal(result.state,'hold');
+    assert.equal(result.reason,null);
+    assert.equal(result.recommendation,null);
+    assert.doesNotMatch(JSON.stringify(result),/private-text/);
+  }
+  for(const status of ['pricing','submitted','declined','withdrawn']){
+    const result=plan({status});
+    assert.equal(result.state,'existing');
+    assert.equal(result.reason,null);
+    assert.equal(result.contact_authorised,false);
+    assert.equal(result.decision_authorised,false);
+  }
+});
+
+test('a private client invitation reuses one recorded pack with or without CRM and a forwarded copy',()=>{
+  for(const crm of [true,false]){
+    const {input,expected,history,board,row,message,routes,binding,run}=fixture(crm);
+    const bid={kind:'invitation',revision_id:message.revision_id,estimator_id:binding.operator_id,
+      status:'pending',deadline:{day:'2099-01-05'}};
+    const source={...board,rows:[{...row,client_bid:bid}]};
+    const incoming={...input,rows:[message,{...message,message_id:'forward',route:routes[2]}]};
+    const {route,message_id,observed_at,...keys}=message;
+    const request={...keys,time_zone:'Europe/Dublin',proposal:'decline',reason:'terms'};
+    const review=(patch={},current=source,arrivals=incoming,prior=history)=>
+      reviewClientBid(expected,arrivals,current,prior,{...request,...patch});
+    const result=review();
+    assert.equal(result.state,'recommend_decline');
+    assert.equal(result.reason,'terms');
+    assert.equal(result.timing,'upcoming');
+    assert.equal(result.contact_authorised,false);
+    assert.equal(result.decision_authorised,false);
+    assert.doesNotMatch(JSON.stringify(result),/private-|20000000|message_id|tender_id/);
+    assert.doesNotMatch(JSON.stringify(run(incoming,source)),/2099|estimator_id|decline/);
+    for(const field of ['workspace_id','role','board_id','intake_owner_id','operator_id','project_id',
+      'bidder_id','package_id','invitation_id','revision_id','kind','crm_workspace_id'])
+      assert.throws(()=>review({[field]:'wrong'}),reject);
+    for(const patch of [{estimator_id:'other'},{estimator_id:null}])
+      assert.equal(review({},{...board,rows:[{...row,client_bid:{...bid,...patch}}]}).state,'hold');
+    for(const patch of [{revision_id:'r2'},{kind:'revision'},{price:9000}] )
+      assert.throws(()=>review({},{...board,rows:[{...row,client_bid:{...bid,...patch}}]}),reject);
+    for(const blocked of [board,{...source,valid_until:time(-1)},{...source,rows:[...source.rows,...source.rows]},
+      {...source,rows:[{...source.rows[0],recorded:[]}]},{...binding,state:'denied'}])
+      assert.throws(()=>review({},blocked),reject);
+    assert.throws(()=>review({},source,incoming,{...binding,state:'unavailable'}),reject);
+    const change={...message,revision_id:'r2',kind:'addendum',message_id:'new'};
+    assert.throws(()=>review({},source,{...incoming,rows:[change,message]}),reject);
+    assert.throws(()=>review({},source,incoming,{...history,rows:[
+      ...history.rows,{...change,recorded:null}]}),reject);
+    const existing={...source,rows:[{...source.rows[0],client_bid:{...bid,status:'declined'}}]};
+    assert.equal(review({},existing).state,'existing');
+    assert.equal(review({},existing).recommendation,null);
+    assert.throws(()=>review({},source,{...incoming,rows:[{...message,bidder_id:null},message]}),reject);
+  }
+});
 
 test('recheck the same invitation across runs, forwarded accounts and a reordered board, with and without CRM',()=>{
   for(const crm of [true,false]) {

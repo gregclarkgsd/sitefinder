@@ -272,6 +272,12 @@ is recorded by this filter. After building the offline demo, run
 `node scripts/security/hosted/finish-preview.mjs` from the repository root
 with the hosted test browser prerequisites.
 
+For a [direct client invitation](../docs/TENDER-INTAKE.md#direct-client-invitation),
+open **Morning brief → Tenders → Review client invitation**. Check the
+deadline, current decision and estimator. You can prepare an internal
+bid recommendation or decline reason without a CRM or project listing.
+The tender owner retains the decision in the existing system.
+
 In a project drawer, choose **Compare tenders** and expand **Return
 deadline and buying window** for each bidder or revision. Use the
 documented quote deadline, the expected purchase decision and the trade

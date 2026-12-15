@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { intakeAdvice } from "../../src/intakeAdvice.js";
 import type { TeamFocus } from "./team-focus";
+import { ClientBid } from "./client-bid";
 
 const choices = {
   route: {
@@ -123,14 +124,20 @@ function IntakeCheck({ crm }: { crm: TeamFocus["crm"] }) {
   );
 }
 
-export function TenderIntake({ crm = "unknown" }: { crm?: TeamFocus["crm"] }) {
-  const [open, toggle] = useState(false);
+export function TenderIntake({ crm = "unknown",zone }: { crm?: TeamFocus["crm"]; zone?:string }) {
+  const [open, toggle] = useState<"intake"|"bid"|null>(null);
   return (
     <div className="border-t px-3 py-2 text-xs">
-      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => toggle(!open)}>
-        {open ? "Close intake check" : "Check tender intake"}
-      </Button>
-      {open && <IntakeCheck crm={crm} />}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" aria-expanded={open==="bid"} onClick={() => toggle(open==="bid"?null:"bid")}>
+          {open==="bid" ? "Close bid review" : "Review client invitation"}
+        </Button>
+        <Button type="button" variant="outline" size="sm" aria-expanded={open==="intake"} onClick={() => toggle(open==="intake"?null:"intake")}>
+          {open==="intake" ? "Close intake check" : "Check tender intake"}
+        </Button>
+      </div>
+      {open==="intake" && <IntakeCheck crm={crm} />}
+      {open==="bid" && <ClientBid zone={zone}/>}
     </div>
   );
 }

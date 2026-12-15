@@ -284,7 +284,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
                 </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}
               {!sample && key==="tasks" && focus && <MissedCalls key={JSON.stringify([workspace,focus])} workspace={workspace} focus={focus}/>}
               {!sample && key==="tenders" && (
-                <TenderIntake key={JSON.stringify([workspace,focus,profile])} crm={focus?.crm} />
+                <TenderIntake key={JSON.stringify([workspace,focus,profile])} crm={focus?.crm} zone={focus?.time_zone} />
               )}
               {!sample && key==="discovery" && firms && <Firms key={"firms-" + selected} group={firms} company={company} />}
             </section>

@@ -1,5 +1,29 @@
 # Compare a shared enquiry with the tender board
 
+## Direct client invitation
+
+Open **Morning brief → Tenders → Review client invitation**. You can
+start with an invitation on the estimating board even if there is no
+CCS listing or CRM. Confirm the return deadline on the current pack.
+Use the original UTC offset for an exact cutoff, including the sign
+and minutes, for example `+01:00`. Leave the time blank if only the
+date is confirmed. Date-only checks use the team calendar. On the day
+of return, confirm the cutoff before relying on a recommendation.
+
+Check the invitation, latest revisions and folder with the intake owner.
+For an invitation awaiting a decision, confirm the assigned estimator.
+Only choose “Assigned to me” when the board confirms this assignment.
+Select Bid or Decline. A decline requires a reason. If the invitation
+has changed, use **Check tender intake** before reconsidering it.
+Already submitted, withdrawn, priced or declined work stays with the
+current owner. A passed date needs a submission or extension check.
+
+**Copy recommendation** copies only the internal proposal, any reason
+and the need for owner approval. Verify the correct tender before using
+the text. It contains no reference or deadline. The clipboard remains
+under your control after closing the review. The form clears when closed
+or switched. It sends nothing and cannot commit a bid or decline.
+
 ## Review one enquiry by hand
 
 Open **Morning brief → Tenders → Check tender intake**. If the team has
@@ -101,3 +125,40 @@ A changed scope, account list, permission or source order invalidates the
 comparison. A held result must stay with the intake owner. No authority to
 create records, log activity, forward or contact is returned. There is no
 second ledger or automatic deduplication of external writes.
+
+## Private bid recommendation
+
+Use `reviewClientBid(expected, incoming, board, history, request)` alongside
+the private batch comparison above. Use the same four authorised sources
+and a local request. Keep the inputs and the resulting deadline within
+the authenticated client. The shared morning brief receives none of them.
+
+On a verified direct invitation only, its current board row can include
+`client_bid`. Supply the authoritative active `revision_id` and `kind`,
+the assigned `estimator_id` or null, the `deadline` or null, and a
+`status` of pending, pricing, submitted, declined, withdrawn or unknown.
+Use the exact operator identity namespace. Never derive a current version
+from arrival order or from the newest-looking reference.
+
+```js
+const client_bid = {
+  revision_id: "issue-2", kind: "revision", estimator_id: "estimator-1",
+  deadline: {day:"2027-03-31",time:"14:00",offset:"+01:00"},
+  status: "pending",
+};
+```
+
+For a day only, provide `{day:"2027-03-31"}`. Repeat the six selection
+fields, project, bidder, package, invitation, kind and revision on the
+request. Include the independently verified team `time_zone`, a local
+`proposal` of undecided, bid or decline and `reason`. Supply null for
+no reason or one of capacity, timing, scope, terms, risk, location or
+conflict for a proposed decline. The caller verifies the current team
+settings, access and source before each comparison.
+
+Discard a failed comparison. A missing or disputed match, unresolved
+change, old version or incomplete history cannot support a bid decision.
+An existing decision or another estimator's assignment suppresses the
+recommendation. Recheck it at use and clear the display at the cutoff,
+access expiry or a change of scope. No decision, forwarding, activity,
+notification, CRM update or supplier search is performed.
