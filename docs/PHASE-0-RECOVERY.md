@@ -64,6 +64,29 @@ no residual records in a new connection. The unchanged fixture passed
 both contractor views; all 2,027 raw projects in the volume case remained
 withheld. This is not approval to extract records or perform a live restore.
 
+### Related record dates before masking · 15 December 2026
+
+The fictional transfer checks the original times before the common
+date shift. A future task completion, edit, call creation, note update,
+save or tracking update can otherwise appear to have happened years ago.
+Check the last site visit against the fixture's UTC date and any outreach
+closure against the transaction time. Treat a task with a missing or
+contradictory completion record, reversed edit order or out-of-range
+completion as unresolved. Preserve finite future construction plans,
+task deadlines and callbacks. Never turn infinity into a missing plan.
+
+A disputed dependent record withholds its project and siblings. A
+disputed suppression stays under private review and withholds the
+matching project. The independent workspace's valid suppression remains
+intact. The source marks each applicable row before replacing identifiers.
+Losing a required date verdict stops the batch. No original timestamp is
+added to the transfer for this check.
+
+Run `bash scripts/security/hosted/offline.sh` on the isolated fixture.
+Review the related history cases, matching suppression, both tenant
+views, preserved task and callback interval and independent rollback.
+The separate read-only history rehearsal continues to hold every row.
+
 ### Validate original observation dates · 14 December 2026 21:43 UTC
 
 Disposable recovery only. Before masking, require finite first-seen,

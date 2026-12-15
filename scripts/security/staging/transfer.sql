@@ -16,7 +16,7 @@ do $$ begin
       or (kind='project')<>(marker_optout is not null)
       or (kind='project')<>(buyer_history is not null)
       or (kind='project')<>(ambiguous_key is not null)
-      or (kind='project')<>(invalid_history is not null)
+      or (kind in ('project','note','save','task','tracking','suppression'))<>(invalid_history is not null)
       or (kind='communication')<>(invalid_call is not null))
     then raise exception 'Requires isolated blank restore and fresh batch'; end if;
 end $$;
@@ -41,6 +41,8 @@ where kind='project' and ownership is not null and ambiguous_key;
 
 update pg_temp.transfer set hold='invalid project history',ownership=null
 where kind='project' and ownership is not null and invalid_history;
+update pg_temp.transfer set hold='invalid project history'
+where kind in ('note','save','task','tracking') and invalid_history;
 
 -- Source blobs and error text can carry unreviewed contact data. Keep the
 -- whole record private until a separately reviewed masking step has run.
@@ -65,7 +67,7 @@ with approved as (
 )
 update pg_temp.transfer x set ownership=t.id
 from approved d join public.tenants t on t.id=d.owner
-where x.kind='suppression' and x.source_id=d.source_id and x.project_id is null
+where x.kind='suppression' and x.source_id=d.source_id and x.project_id is null and not x.invalid_history
   and x.payload->>'email' ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
   and not exists(select from pg_temp.transfer s where s.kind='suppression'
     and s.source_id<>x.source_id and s.payload->>'email'=x.payload->>'email')

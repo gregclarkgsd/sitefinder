@@ -65,18 +65,42 @@ end $$;
 -- Planned start, finish, callback and due dates may legitimately be future.
 alter table pg_temp.masked_rows add column ambiguous_key boolean, add column invalid_call boolean,
   add column invalid_history boolean;
+create function pg_temp.observed_by_snapshot(value timestamptz) returns boolean
+language sql stable set search_path='' as $$
+  select coalesce(isfinite(value) and value <= transaction_timestamp(),false)
+$$;
 update pg_temp.masked_rows m set invalid_history=not coalesce(
   isfinite(p.first_seen_at) and isfinite(p.last_changed_at) and isfinite(p.last_seen_at)
   and p.first_seen_at<=p.last_changed_at and p.last_changed_at<=p.last_seen_at
   and p.last_seen_at<=now()
-  and (p.detail_last_checked_at is null or
-    (isfinite(p.detail_last_checked_at) and p.detail_last_checked_at<=now())), false)
+  and (p.detail_last_checked_at is null or pg_temp.observed_by_snapshot(p.detail_last_checked_at))
+  and (p.outreach_closed_at is null or pg_temp.observed_by_snapshot(p.outreach_closed_at))
+  and (p.last_visit_date is null or (isfinite(p.last_visit_date) and p.last_visit_date<=current_date))
+  and (p.site_start_date is null or isfinite(p.site_start_date))
+  and (p.site_end_date is null or isfinite(p.site_end_date)), false)
 from public.ccs_projects p
 where m.kind='project' and p.project_id=m.payload->>'project_id';
+-- A shared backward shift must never turn a future completion, edit,
+-- save or suppression into apparently trustworthy historical evidence.
+update pg_temp.masked_rows set invalid_history=not coalesce(case kind
+  when 'note' then pg_temp.observed_by_snapshot((payload->>'updated_at')::timestamptz)
+  when 'tracking' then pg_temp.observed_by_snapshot((payload->>'updated_at')::timestamptz)
+    and (payload->>'next_action_at' is null or isfinite((payload->>'next_action_at')::timestamptz))
+  when 'task' then pg_temp.observed_by_snapshot((payload->>'created_at')::timestamptz)
+    and pg_temp.observed_by_snapshot((payload->>'updated_at')::timestamptz)
+    and (payload->>'created_at')::timestamptz <= (payload->>'updated_at')::timestamptz
+    and (payload->>'due_date' is null or isfinite((payload->>'due_date')::date))
+    and (payload->>'completed')::boolean = (payload->>'completed_at' is not null)
+    and (payload->>'completed_at' is null or (payload->>'completed_at')::timestamptz between
+      (payload->>'created_at')::timestamptz and (payload->>'updated_at')::timestamptz)
+  else pg_temp.observed_by_snapshot((payload->>'created_at')::timestamptz)
+  end,false)
+where kind in ('note','tracking','task','save','suppression');
 update pg_temp.masked_rows m set ambiguous_key=r.ambiguous from pg_temp.recovery_ids r
   where m.kind='project' and r.namespace='project' and r.original=m.payload->>'project_id';
-update pg_temp.masked_rows set invalid_call=coalesce(
-  not isfinite((payload->>'occurred_at')::timestamptz) or (payload->>'occurred_at')::timestamptz>now(),true)
+update pg_temp.masked_rows set invalid_call=
+  not pg_temp.observed_by_snapshot((payload->>'occurred_at')::timestamptz)
+  or not pg_temp.observed_by_snapshot((payload->>'created_at')::timestamptz)
   where kind='communication';
 
 -- A common offset in UTC preserves order and intervals, including across

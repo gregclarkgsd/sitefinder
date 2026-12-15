@@ -213,14 +213,14 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   fi
   [[ "$failure" == *'not permitted to log in'* ]] || exit 1
   echo 'PASS: source export closed with zero reader sessions and no remaining schema check access'
-  for fault in missing_review swap_mapping missing_history_signal missing_date_signal wrong_hold_scope narrow_unknown_scope; do
+  for fault in missing_review swap_mapping missing_history_signal missing_date_signal missing_child_signal wrong_hold_scope narrow_unknown_scope; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1
     fi
     case "$fault" in
       missing_review) expected='Missing or extraneous exclusion review' ;;
       swap_mapping) expected='Recovery mapping changed' ;;
-      missing_history_signal|missing_date_signal) expected='Requires isolated blank restore and fresh batch' ;;
+      missing_history_signal|missing_date_signal|missing_child_signal) expected='Requires isolated blank restore and fresh batch' ;;
       wrong_hold_scope|narrow_unknown_scope) expected='Incomplete or incompatible recovery scope' ;;
     esac
     [[ "$failure" == *"$expected"* ]] || { echo "$failure" >&2; exit 1; }
@@ -252,12 +252,22 @@ for field in detail_data detail_error source_data; do
   "${restore[@]}" -f "$stage/check-interruption.sql"
   echo "HOLD: absent $field marker; both authenticated views and rollback checked"
 done
-for history in future reversed unbounded future-check; do
+for history in future reversed unbounded future-check closure visit start; do
   result=$("${restore[@]}" -v invalid_history="$history" -f "$stage/transfer-test.sql")
   [[ "$result" == *'HOLD: invalid project history withheld with dependants'* ]] || exit 1
   "${restore[@]}" -f "$stage/check-interruption.sql"
   echo "HOLD: project history ($history) withheld; both authenticated views and rollback checked"
 done
+for kind in note save tracking call future reversed missing early open due; do
+  result=$("${restore[@]}" -v invalid_child="$kind" -f "$stage/transfer-test.sql")
+  [[ "$result" == *'HOLD: related history withheld with project'* ]] || exit 1
+  "${restore[@]}" -f "$stage/check-interruption.sql"
+  echo "HOLD: related history ($kind) withheld; both views, planned dates and rollback checked"
+done
+result=$("${restore[@]}" -v invalid_suppression=1 -f "$stage/transfer-test.sql")
+[[ "$result" == *'HOLD: invalid suppression time preserved'* ]] || exit 1
+"${restore[@]}" -f "$stage/check-interruption.sql"
+echo 'HOLD: suppression date disputed, matching project withheld and independent suppression kept'
 result=$("${restore[@]}" -v unknown_owner=1 -f "$stage/transfer-test.sql")
 [[ "$result" == *'HOLD: disputed ownership preserved'* ]] || exit 1
 "${restore[@]}" -f "$stage/check-interruption.sql"

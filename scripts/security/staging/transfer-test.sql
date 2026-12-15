@@ -179,8 +179,35 @@ update source_decisions set project_id=U&'\feff044\000a' where project_id='44';
       when 'unbounded' then 'infinity'::timestamptz else now() end,
     last_changed_at=case :'invalid_history' when 'reversed' then now()-interval '1 day'
       when 'future' then now()+interval '1 day' else now() end,
-    detail_last_checked_at=case when :'invalid_history'='future-check' then now()+interval '1 day' end
+    detail_last_checked_at=case when :'invalid_history'='future-check' then now()+interval '1 day' end,
+    outreach_closed_at=case when :'invalid_history'='closure' then now()+interval '1 microsecond' end,
+    last_visit_date=case when :'invalid_history'='visit' then current_date+1 end,
+    site_start_date=case when :'invalid_history'='start' then 'infinity'::date end
   where project_id='two';
+\endif
+\if :{?invalid_child}
+  update public.project_notes set updated_at=now()+interval '1 day'
+    where project_id='two' and :'invalid_child'='note';
+  update public.saved_projects set created_at=now()+interval '1 day'
+    where project_id='two' and :'invalid_child'='save';
+  update public.lead_tracking set updated_at=now()+interval '1 day'
+    where project_id='two' and :'invalid_child'='tracking';
+  update public.outreach_communications set created_at=now()+interval '1 day'
+    where project_id='two' and :'invalid_child'='call';
+  update public.project_tasks set
+    completed=:'invalid_child' in ('future','missing','early'),
+    completed_at=case :'invalid_child' when 'future' then now()+interval '1 day'
+      when 'early' then now()-interval '1 microsecond' when 'open' then now() end,
+    updated_at=case :'invalid_child' when 'future' then now()+interval '1 day'
+      when 'reversed' then now()-interval '1 microsecond' else now() end,
+    due_date=case when :'invalid_child'='due' then 'infinity'::date else due_date end
+    where project_id='two';
+  -- Positive control. A real completion at the snapshot boundary, a
+  -- future deadline and a future callback can coexist on the other site.
+  update public.project_tasks set completed=true,completed_at=now() where project_id='one';
+\endif
+\if :{?invalid_suppression}
+  update public.outreach_suppressions set created_at=now()+interval '1 day' where email='one@example.test';
 \endif
 \if :{?explicit_null_detail}
   -- SQL NULL is absence. A supplied JSON null is still a source payload.
@@ -229,7 +256,8 @@ do $$ begin
     or exists(select from pg_temp.masked_rows m cross join lateral jsonb_each_text(m.payload) x(k,v)
       join pg_temp.recovery_ids r on r.original=x.v where k in
         ('project_id','id','assigned_to','updated_by','created_by','saved_by','outreach_lead_id'))
-    or (select count(*) from pg_temp.masked_rows where invalid_call)<>1
+    or (select count(*) from pg_temp.masked_rows where invalid_call)<>
+      (select count(*) from public.outreach_communications where occurred_at>now() or created_at>now())
     or not exists(select from pg_temp.masked_rows where invalid_call
       and payload->>'project_id'=pg_temp.mask_id('project','future-call')::text
       and (payload->>'occurred_at')::timestamptz<now())
@@ -384,6 +412,9 @@ insert into transfer(kind,source_id,payload,lead_optout,marker_optout,buyer_hist
 \if :{?missing_date_signal}
   update transfer set invalid_history=null where kind='project' and project_id=:'legacy_second_project';
 \endif
+\if :{?missing_child_signal}
+  update transfer set invalid_history=null where kind='task' and project_id=:'legacy_second_project';
+\endif
 \if :{?missing_history_signal}
   update transfer set buyer_history=null where kind='project' and project_id=:'legacy_second_project';
 \endif
@@ -428,6 +459,39 @@ from transfer group by rollup(kind) order by kind;
   \ir transfer-held-project.sql
   rollback;
   \echo HOLD: invalid project history withheld with dependants
+  \q
+\endif
+\if :{?invalid_child}
+  \set expected_hold 'dependent history pending'
+  \ir transfer-held-project.sql
+  do $$ begin
+    if (select count(*) from pg_temp.transfer,pg_temp.split_projects where project_id=withheld
+        and hold in ('invalid project history','communication review required'))<>1
+      or not exists(select from public.project_tasks t join public.lead_tracking h using(project_id)
+        where t.completed and t.created_at=t.completed_at and t.completed_at=t.updated_at
+          and h.next_action_at - t.due_date::timestamp=interval '10 hours')
+      then raise exception 'Related history or planned dates lost'; end if;
+  end $$;
+  rollback;
+  \echo HOLD: related history withheld with project
+  \q
+\endif
+\if :{?invalid_suppression}
+  do $$ begin
+    if (select count(*) from transfer where hold is not null)<>63
+      or (select count(*) from transfer where kind='suppression' and invalid_history
+        and hold='suppression review required' and ownership is null)<>1
+      or not exists(select from transfer s join transfer p
+        on p.payload->>'marker_email'=s.payload->>'email'
+        where s.kind='suppression' and s.invalid_history and p.kind='project'
+          and p.ownership is null and p.hold='unresolved opt-out')
+      or (select count(*) from public.outreach_suppressions)<>1
+      or (select count(*) from public.ccs_projects)<>1
+      or exists(select from transfer x join public.tenants t on t.id=x.ownership where t.slug<>'beta')
+      then raise exception 'Invalid suppression time released a buyer or lost an independent hold'; end if;
+  end $$;
+  rollback;
+  \echo HOLD: invalid suppression time preserved
   \q
 \endif
 \if :{?unknown_owner}
