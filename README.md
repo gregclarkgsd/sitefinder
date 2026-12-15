@@ -114,6 +114,9 @@ own permissions and prepares the cards locally using the same eight tools.
 Teams with a configured focus can [review unanswered calls](docs/PREPARE-DAY.md#unanswered-calls)
 under **Morning brief → Tasks**. The private caller can apply the team's
 intervals to checked, dated outgoing attempts.
+In **Morning brief → Tenders**, [check tender intake](docs/TENDER-INTAKE.md)
+before handling another copy or a revised pack. The private caller can
+compare earlier deliveries against a fresh tender board.
 
 For a combined morning review, after checking the mapping, call
 `session.morningReview(references, options)`. Pass the active tasks' linked

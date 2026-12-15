@@ -387,6 +387,28 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.doesNotMatch(await timing.innerText(),/Feb|email/);
           await button('Close missed call check').click();
           console.log('PASS missed calls, team time zone, mail and restrictions',i,t);
+          mark('private tender intake '+i+':'+t);
+          const tenders=p.getByRole('region',{name:'Tenders',exact:true});
+          await button('Check tender intake').click();
+          const pickIntake=(name,value)=>tenders.getByRole('combobox',{name,exact:true}).selectOption(value);
+          assert.match(await tenders.innerText(),t?/No CRM deal is required/:/linked CRM deal/);
+          const intakeStatus=tenders.getByRole('status');
+          await pickIntake('Intake route',t?'portal':'shared');
+          await pickIntake('Intake owner','confirmed');
+          await pickIntake('Pack kind','revision');
+          await pickIntake('Pack version','confirmed');
+          await pickIntake('Project, bidder, trade and invitation round','matched');
+          await pickIntake('Tender board','absent');
+          await pickIntake('Record links','confirmed');
+          await pickIntake('Pack history','seen');
+          assert.match(await intakeStatus.innerText(),/Do not forward it again/);
+          await pickIntake('Pack history','none');
+          assert.match(await intakeStatus.innerText(),/Review the revision on the existing tender/);
+          await pickIntake('Intake owner','changed');
+          assert.equal(await tenders.getByLabel('Pack history',{exact:true}).inputValue(),'unknown');
+          assert.match(await intakeStatus.innerText(),/Confirm the current intake owner/);
+          await button('Close intake check').click();
+          console.log('PASS shared intake, copy, revision and owner change',i,t);
           if(t){
             assert.match(await tasks.innerText(),/Birch Hall.*Quote review date missing/s);
             assert.match(await tasks.innerText(),/Different award name/);
@@ -403,6 +425,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
             await button('Preview team brief').click();
             assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
+            assert.equal(await button('Check tender intake').count(),0);
             await button('Prepare proposal').click();
             const proposal=JSON.parse(await p.getByLabel('Settings proposal').inputValue());
             assert.deepEqual(Object.keys(proposal).sort(),['base_version','focus','morning','workspace_id']);

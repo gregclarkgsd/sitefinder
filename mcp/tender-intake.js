@@ -1,6 +1,7 @@
 // Private, caller-side comparison. No messages, document links or provider calls.
 import { z } from 'zod/v4';
 import { compareStamp, instant, observed } from './evidence-time.js';
+import { intakeAdvice } from '../src/intakeAdvice.js';
 
 const id = z.string().max(200).regex(/^[^\s\x00-\x1f]+$/);
 const binding = {workspace_id:z.guid(), board_id:id, operator_id:id, intake_owner_id:id};
@@ -39,7 +40,10 @@ export function reviewTenderIntake(expected, messages, evidence) {
   check(target.success && input.success && source.success);
   const bound = row => Object.keys(binding).every(k=>row[k] === target.data[k]);
   check(input.data.every(bound));
-  const snapshot = source.data;
+  return compareIntake(target.data.crm_configured, input.data, source.data, bound, row=>row.message_id);
+}
+
+function compareIntake(crmConfigured, messages, snapshot, bound, identity) {
   let state = snapshot.state;
   const matches = new Map(), uses = new Map();
   if (state === 'checked') {
@@ -62,7 +66,7 @@ export function reviewTenderIntake(expected, messages, evidence) {
   // A forwarded copy can have a different message ID. Group only by the
   // verified invitation, commercial scope and pack, never by site alone.
   const groups = new Map(), seen = new Map();
-  input.data.forEach((row,index)=>{
+  messages.forEach((row,index)=>{
     const complete = Object.keys(reference).every(k=>row[k]);
     const pack = complete ? JSON.stringify([key(row),row.revision_id]) : index;
     const group = groups.get(pack) ?? {row,indices:[],reasons:new Set()};
@@ -70,12 +74,12 @@ export function reviewTenderIntake(expected, messages, evidence) {
     group.indices.push(index);
     if (!complete) group.reasons.add('verify_invitation_scope');
     if (group.row.kind !== row.kind) group.reasons.add('conflicting_revision');
-    const prior = seen.get(row.message_id);
+    const prior = seen.get(identity(row));
     if (prior && prior !== group) {
       prior.reasons.add('conflicting_message');
       group.reasons.add('conflicting_message');
     }
-    seen.set(row.message_id,group);
+    seen.set(identity(row),group);
   });
 
   const reviews = Array.from(groups.values(),({row,indices,reasons})=>{
@@ -89,7 +93,7 @@ export function reviewTenderIntake(expected, messages, evidence) {
         const existing = snapshot.rows[match];
         for (const field of links) {
           const link = existing[field];
-          if (field === 'deal' && !target.data.crm_configured) {
+          if (field === 'deal' && !crmConfigured) {
             if (link.state !== 'not_configured' || link.id) reasons.add('check_crm_configuration');
           } else if (link.state !== 'confirmed') reasons.add(field+'_'+link.state);
           else if (!link.id) reasons.add(field+'_missing');
@@ -107,4 +111,179 @@ export function reviewTenderIntake(expected, messages, evidence) {
     return {message_indices:indices,board_index,reasons:[...reasons]};
   });
   return {board_state:state,reviews};
+}
+
+// Compare successive batches against the intake owner's independently
+// checked history. There is no local ledger or state shared across calls.
+const route = z.strictObject({
+  source:z.enum(['gmail','outlook','portal','referral']), account_id:id,
+});
+const batchBinding = {
+  ...binding, role:z.enum(['viewer','member','admin']), crm_workspace_id:id.nullable(),
+};
+const routes=z.array(route).min(1);
+const batchTarget=z.strictObject({...batchBinding,routes});
+const grant={
+  ...batchBinding, state:z.literal('checked'), authorised:z.literal(true),
+  checked_at:instant,valid_until:instant,
+};
+const delivery=notice.extend({...batchBinding,route,observed_at:instant});
+const previous=delivery.extend({
+  ...reference,
+  recorded:z.strictObject({
+    at:instant, tender_id:id, folder_id:id, deal_id:id.nullable(),
+  }).nullable(),
+});
+const arrivals=z.strictObject({...grant,rows:z.array(delivery)});
+const priorRead=z.strictObject({...grant,routes,rows:z.array(previous)});
+const boardRead=z.strictObject({...grant,rows:z.array(entry.extend(batchBinding))});
+const gaps=z.strictObject({...batchBinding,state:z.enum(['denied','stale','unavailable','unknown','incomplete','not_configured'])});
+const routeKey=row=>JSON.stringify([row.source,row.account_id]);
+const messageKey=row=>JSON.stringify([routeKey(row.route),row.message_id]);
+const packKey=row=>JSON.stringify([key(row),row.revision_id]);
+
+function parse(schema,value) {
+  const parsed=schema.safeParse(value);
+  check(parsed.success);
+  return parsed.data;
+}
+
+function verifyRead(target,read,now) {
+  const bound=row=>Object.keys(batchBinding).every(k=>row[k]===target[k]);
+  check(bound(read));
+  if (read.state!=='checked') return read.state;
+  check(read.rows.every(bound) && observed(read.checked_at,now) &&
+    compareStamp(read.checked_at,read.valid_until)<0);
+  return observed(read.valid_until,now) ? 'stale' : 'checked';
+}
+
+// Compare all claims before reviewing the incoming batch. A history-only
+// conflict must still hold a later copy even when it has a new message ID.
+function priorClaims(history,current,board) {
+  const conflicts=new Map(), kinds=new Map(), messages=new Map();
+  const known=new Map(), owners=new Map(), saved=new Map();
+  function flag(pack,reason) {
+    if (!conflicts.has(pack)) conflicts.set(pack,new Set());
+    conflicts.get(pack).add(reason);
+  }
+  function observe(row) {
+    const pack=packKey(row), message=messageKey(row);
+    if (kinds.has(pack) && kinds.get(pack)!==row.kind) flag(pack,'conflicting_revision');
+    kinds.set(pack,row.kind);
+    const prior=messages.get(message);
+    if (prior && prior!==pack) {
+      flag(prior,'conflicting_message');
+      flag(pack,'conflicting_message');
+    }
+    messages.set(message,pack);
+  }
+  for (const row of history) {
+    observe(row);
+    const ref=key(row), pack=packKey(row);
+    if (!known.has(pack)) known.set(pack,'seen');
+    if (!row.recorded) continue;
+    known.set(pack,'recorded');
+    // Keep every recorded claim. Overwriting one kind with a later one
+    // would make the result depend on the order of the intake history.
+    if (!saved.has(ref)) saved.set(ref,[]);
+    saved.get(ref).push(row);
+    for (const field of links) {
+      const value=row.recorded[field+'_id'];
+      if (value===null) continue;
+      const token=field+':'+value;
+      if (!owners.has(token)) owners.set(token,new Set());
+      owners.get(token).add(ref);
+    }
+  }
+  current.forEach(observe);
+  const changed=new Set(), missing=new Set(), byRef=new Map();
+  for (const row of board) {
+    const ref=key(row);
+    byRef.set(ref,row);
+    for (const field of links) {
+      if (row[field].id===null) continue;
+      const earlier=owners.get(field+':'+row[field].id);
+      if (earlier && (earlier.size>1 || !earlier.has(ref))) {
+        changed.add(ref);
+        for (const owner of earlier) changed.add(owner);
+      }
+    }
+  }
+  // An older recorded version disappearing, or a replacement folder,
+  // affects the entire invitation, including an otherwise new addendum.
+  for (const [ref,versions] of saved) {
+    const existing=byRef.get(ref);
+    const recorded=existing?.recorded ?? [];
+    const indexed=new Map();
+    for (const version of recorded)
+      indexed.set(version.revision_id,indexed.has(version.revision_id) ? null : version.kind);
+    for (const version of versions) {
+      if (!existing || links.some(field=>existing[field].id!==version.recorded[field+'_id']))
+        changed.add(ref);
+      if (indexed.get(version.revision_id)!==version.kind) missing.add(ref);
+    }
+  }
+  return row=>{
+    const pack=packKey(row), ref=key(row);
+    const reasons=[...(conflicts.get(pack) ?? [])];
+    if (changed.has(ref)) reasons.push('intake_links_changed');
+    if (missing.has(ref)) reasons.push('recorded_pack_missing');
+    return {history:known.get(pack) ?? 'none',reasons};
+  };
+}
+
+export function reviewTenderBatches(expected,incoming,evidence,prior) {
+  const target=parse(batchTarget,expected);
+  const input=parse(arrivals,incoming);
+  const board=parse(z.union([boardRead,gaps]),evidence);
+  const history=parse(z.union([priorRead,gaps]),prior);
+  const now=Date.now();
+  check(verifyRead(target,input,now)==='checked');
+  let board_state=verifyRead(target,board,now);
+  let history_state=verifyRead(target,history,now);
+  const allowed=new Set(target.routes.map(routeKey));
+  check(allowed.size===target.routes.length);
+  const covered=(row,source)=>allowed.has(routeKey(row.route)) &&
+    compareStamp(row.observed_at,source.checked_at)<=0;
+  check(input.rows.every(row=>covered(row,input)));
+  if (history.state==='checked') {
+    const remaining=new Set(allowed);
+    check(history.routes.every(item=>remaining.delete(routeKey(item))) && !remaining.size);
+    check(history.rows.every(row=>covered(row,history) && (!row.recorded || (
+      (target.crm_workspace_id===null)===(row.recorded.deal_id===null) &&
+      compareStamp(row.recorded.at,history.checked_at)<=0))));
+    if (compareStamp(history.checked_at,input.checked_at)<0) history_state='stale';
+  }
+  if (board.state==='checked' && (compareStamp(board.checked_at,input.checked_at)<0 ||
+      (history.state==='checked' && compareStamp(board.checked_at,history.checked_at)<0))) board_state='stale';
+  const complete=board_state==='checked' && history_state==='checked';
+  const lookup=complete ? priorClaims(history.rows,input.rows,board.rows) : null;
+  const snapshot=board_state==='checked' ? board : {state:board_state};
+  const bound=row=>Object.keys(batchBinding).every(k=>row[k]===target[k]);
+  const batch=compareIntake(target.crm_workspace_id!==null,input.rows,snapshot,bound,messageKey);
+  const reviews=batch.reviews.map(group=>{
+    const row=input.rows[group.message_indices[0]];
+    const prior=lookup?.(row);
+    const reasons=new Set(group.reasons);
+    if (history_state!=='checked') reasons.add('history_'+history_state);
+    for (const reason of prior?.reasons ?? []) reasons.add(reason);
+    const existing=group.board_index!==null;
+    const absent=group.reasons.includes('review_'+row.kind);
+    const history=prior?.reasons.length ? 'conflict' : prior?.history ?? 'unknown';
+    const advice=intakeAdvice({
+      kind:row.kind,scope:reasons.has('verify_invitation_scope')?'unknown':'matched',
+      links:existing?'confirmed':'unknown',board:existing ? (absent?'absent':'recorded') : 'unknown',history,
+    });
+    if (advice.state==='hold') {
+      reasons.delete('review_'+row.kind);
+      if (absent && history==='seen') reasons.add('check_intake_owner');
+    }
+    return {message_indices:group.message_indices,board_index:advice.state==='hold'?null:group.board_index,
+      history,reasons:[...reasons],...advice};
+  });
+  const finished=Date.now();
+  check(!observed(input.valid_until,finished) && (!complete ||
+    (!observed(board.valid_until,finished) && !observed(history.valid_until,finished))));
+  return {board_state,history_state,reviews,creation_authorised:false,contact_authorised:false,
+    forwarding_authorised:false,logging_authorised:false};
 }
