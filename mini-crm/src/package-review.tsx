@@ -16,7 +16,7 @@ export type Brief = ({
   next: string;
 };
 
-export function recordedPackage(project: Project) {
+export function recordedPackage(project: Project, suggestion?: string) {
   const item = project.Package;
   if (!item) return;
   const comparison = quoteAward(item);
@@ -34,14 +34,14 @@ export function recordedPackage(project: Project) {
     start: quarter && programme_source
       ? [quarter.slice(5) + " " + quarter.slice(0, 4), programme_source] : undefined,
     buyer: buyer && buyer_source ? [buyer, buyer_source] : undefined,
-    next: comparison === "different"
+    next: suggestion ?? (comparison === "different"
       ? "Check who buys the " + item.trade.toLowerCase() + " package at " + awarded_to +
         " and whether the price sent to " + priced_for + " still applies. The package outcome is unknown."
       : item.check_contractor
       ? "Verify the winning contractor and check whether your quote still applies. A main contract award does not decide your package."
       : item.stage === "Tender"
         ? "Track the main contract award. Check with estimating before planning a follow-up."
-        : "Confirm the package decision and buying deadline. The trade start is not a callback date.",
+        : "Confirm the package decision and buying deadline. The trade start is not a callback date."),
   }, item.check_contractor);
 }
 

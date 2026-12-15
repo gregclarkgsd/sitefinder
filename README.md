@@ -93,6 +93,10 @@ to review the current field, ownership, earlier attempts and account balance.
 
 ### BD manager via an agent (workspace candidate)
 
+[Try a fictional workspace agent](docs/AGENT-DEMO.md) with
+`node mcp/demo.js --brief birch viewer`. The offline demo also supports a
+local stdio client. No accounts or credentials are needed.
+
 For Claude or ChatGPT, use steps 1 and 4 for standalone discovery. Steps
 2–3 are optional for authorised CRM tasks. Follow the workspace's chosen
 priorities; preserve the source task list's assignee, status, order, due

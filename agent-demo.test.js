@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {demoRegister, demoResearch} from './src/demoRegister.js';
+import {checkWorkspaceAgent} from './mcp/agent-readiness.js';
+import {openWorkspaceSession} from './mcp/workspace-session.js';
+import {prepareDay} from './mcp/prepare-day.js';
+
+const entry=fileURLToPath(new URL('./mcp/demo.js',import.meta.url));
+const env={SITEFINDER_URL:'https://fictional.invalid',SITEFINDER_MCP_TOKEN:'never-use-this',
+  SITEFINDER_WORKSPACE_ID:'20000000-0000-4000-8000-000000000001'};
+const local=(...args)=>spawnSync(process.execPath,[entry,...args],{env,encoding:'utf8',timeout:10000});
+const teams={
+  alder:'de000000-0000-4000-8000-000000000001',
+  birch:'de000000-0000-4000-8000-000000000002',
+};
+
+for (const [team,workspace_id] of Object.entries(teams)) {
+  for (const role of ['admin','viewer']) {
+    test('isolated stdio workspace and register agree for '+team+' '+role,async t=>{
+      const client=new Client({name:'offline-comparison',version:'1.0'});
+      const transport=new StdioClientTransport({
+        command:process.execPath,args:[entry,'--stdio',team,role],env,stderr:'pipe',
+      });
+      t.after(async()=>client.close());
+      await client.connect(transport);
+      const target={workspace_id,role,offline_demo:true};
+      const alder=team==='alder';
+      const other=alder?teams.birch:teams.alder;
+      const foreign=alder?/Birch|Northern Structures|Dales Build|Leeds/:/Alder|Greenbank Build|Phoenix Projects|Southwark/;
+      const rejected=error=>/Cannot confirm/.test(error.message) && !/never-use|offline-comparison|de0000/.test(error.message);
+      assert.match(client.getInstructions(),/fictional/);
+      assert.deepEqual(await checkWorkspaceAgent(client,target),{state:'checked',offline_demo:true,role,
+        tools:8,versioned:false,contact_authorised:false});
+      for (const patch of [{workspace_id:other},{role:'member'},{offline_demo:false},{staging_revision:'a'.repeat(40)}])
+        await assert.rejects(checkWorkspaceAgent(client,{...target,...patch}),rejected);
+      const feed=demoRegister(team,role);
+      const session=await openWorkspaceSession(client,workspace_id);
+      const {identity}=session;
+      assert.deepEqual(identity.workspace_focus,feed.shortlistProfile.focus);
+      assert.deepEqual(identity.workspace_morning,feed.shortlistProfile.morning);
+      const checked=data=>{
+        assert.equal(data.workspace_id,workspace_id);
+        assert.equal(data.offline_demo,true);
+        assert.equal(data.contact_authorised,false);
+        assert.doesNotMatch(JSON.stringify(data),foreign);
+        assert.doesNotMatch(JSON.stringify(data),/never-use|fictional\.invalid|onrender|https?:|@|Ray Patel|Sara Fry/);
+        return data;
+      };
+      checked(identity);
+      assert.equal(checked(await session.read('sitefinder_status')).active_projects,feed.projects.length);
+      const search=checked(await session.read('search_projects',{limit:25}));
+      assert.deepEqual(search.projects.map(r=>r.project_name).sort(),feed.projects.map(p=>p.Name).sort());
+      const detail=checked(await session.read('get_project',{site_id:'site42'}));
+      assert.equal(detail.project_name,feed.projects[0].Name);
+      assert.equal(detail.site_manager,feed.projects[0].SiteContact.name);
+      assert.equal(detail.package_evidence.trade,alder?'Decorating':'Roofing');
+      const tasks=checked(await session.read('get_task_project_context',{site_ids:['44','999','44']}));
+      assert.deepEqual(tasks.results.map(p=>p.matched),[true,false,true]);
+      assert.equal(tasks.results[0].tracking_assignee,alder && role==='admin'?'mine':'other');
+      const firms=checked(await session.read('list_contractors'));
+      const company=feed.projects[0].MainContractor;
+      assert.ok(firms.contractors.some(c=>c.contractor===company));
+      const coverage=checked(await session.read('list_contractors',{company_check:{company}})).company_check;
+      assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
+      assert.ok(checked(await session.read('list_locations')).returned>0);
+      const brief=checked(await session.read('get_bd_brief'));
+      const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
+      assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
+      if (alder) assert.equal(quotes[0].awarded_to,'Westmere Build');
+      else assert.equal(quotes[0].trade_start_quarter,'2027-Q1');
+      assert.deepEqual(brief.workspace_shortlists,feed.shortlistProfile.views);
+      assert.equal(brief.new_since,role==='admin'?'review':'7');
+      assert.equal(brief.morning_counts.due_quotes,alder?2:1);
+      const state=alder?'unavailable':'not_configured';
+      const prepared=await prepareDay(client,{workspace_id,role},{state});
+      assert.deepEqual(prepared.sections.map(s=>s.name),identity.workspace_morning.order);
+      assert.equal(prepared.sections.find(s=>s.name==='tasks').cards,null);
+      assert.equal(prepared.contact_authorised,false);
+      if (team==='birch' && role==='viewer') {
+        const catalog=await client.listTools();
+        const observed=[];
+        const sample={
+          getServerVersion:()=>client.getServerVersion(),
+          callTool:request=>{observed.push(request.name);return client.callTool(request)},
+          listTools:async()=>catalog,
+        };
+        for(const change of [
+          c=>c.tools.pop(), c=>c.tools.push(c.tools[1]), c=>{c.nextCursor='next'},
+          c=>{c.tools[1].annotations.readOnlyHint=false}, c=>{c.tools[2].annotations.destructiveHint=true},
+          c=>{c.tools.find(t=>t.name==='get_bd_brief').inputSchema.required=[]},
+          c=>{c.tools.push({name:'write'})},
+        ]) {
+          const altered=structuredClone(catalog);
+          change(altered);
+          await assert.rejects(checkWorkspaceAgent({...sample,listTools:async()=>altered},target),rejected);
+        }
+        assert.deepEqual(observed,[]);
+        let n=0;
+        await assert.rejects(checkWorkspaceAgent({...sample,listTools:async()=>++n===1?catalog:{tools:[]}},target),rejected);
+        assert.deepEqual(observed,['get_workspace_context']);
+        const switching={...sample,callTool:async request=>{
+          const reply=await sample.callTool(request);
+          if (observed.length===3) reply.content[0].text=JSON.stringify({...identity,role:'admin'});
+          return reply;
+        }};
+        await assert.rejects(checkWorkspaceAgent(switching,target),rejected);
+        assert.ok(observed.every(name=>name==='get_workspace_context'));
+      }
+      const wrong=await client.callTool({name:'get_project',arguments:{site_id:'42',expected_workspace_id:other}});
+      assert.equal(wrong.isError,true);
+      assert.doesNotMatch(JSON.stringify(wrong),/Alder Mill|Birch Hall/);
+      if(!alder) assert.equal((await client.callTool({name:'get_project',arguments:{site_id:'53'}})).isError,true);
+    });
+  }
+}
+
+test('the offline reader requires explicit selections and never echoes invalid arguments',()=>{
+  for (const args of [[],['--brief','alder'],['--check','both','admin'],['--stdio','alder','unknown'],
+    ['--brief','birch','viewer','never-use-this'],['--live','birch','viewer']]) {
+    const result=local(...args);
+    assert.equal(result.status,2);
+    assert.equal(result.stdout,'');
+    assert.doesNotMatch(result.stderr,/never-use/);
+  }
+});
+
+test('demo inputs are separate on repeated reads, including the UK clock change',()=>{
+  const at=Date.parse('2026-03-29T23:15:00Z');
+  const feed=demoRegister('alder','admin',at);
+  assert.equal(feed.lastImport.capturedAt,'2026-03-29T02:00:00Z');
+  feed.projects[0].Contact.label='changed';
+  assert.notEqual(feed.projects[6].Contact.label,'changed');
+  assert.notEqual(demoRegister('alder','admin',at).projects[0].Contact.label,'changed');
+  assert.throws(()=>demoRegister('other','admin'));
+  assert.throws(()=>demoRegister('birch','unknown'));
+  assert.throws(()=>demoResearch('other'));
+});

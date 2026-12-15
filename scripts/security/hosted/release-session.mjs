@@ -8,6 +8,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {loadRoutes} from './local-api.mjs';
 import {stageURL} from './prepare.mjs';
 import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
+import {checkWorkspaceAgent} from '../../../mcp/agent-readiness.js';
 
 const rollback=process.argv[2]==='--rollback';
 const releases=rollback ? await import('./release-pair.mjs') : null;
@@ -93,6 +94,14 @@ try {
       }));
       const call=(name,args)=>client.callTool({name,arguments:args});
       if(rollback)await releases.walk(client,team,value=>{legacy=value;});
+      const selected={workspace_id:team,role:'viewer',offline_demo:false,staging_revision:revision};
+      const ready=await checkWorkspaceAgent(client,selected);
+      assert.deepEqual(ready,{state:'checked',offline_demo:false,tools:8,role:'viewer',
+        versioned:true,contact_authorised:false});
+      for (const patch of [{role:'admin'},{workspace_id:teams.find(id=>id!==team)},
+        {offline_demo:true,staging_revision:undefined},{staging_revision:old}])
+        await assert.rejects(checkWorkspaceAgent(client,{...selected,...patch}),/Cannot confirm/);
+      console.log('PASS workspace agent selection, role, release and mode');
       const session=await openWorkspaceSession(client,team,revision);
       const morning=await session.read('get_bd_brief');
       const discovery=morning.new_projects.search_projects;

@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// Explicit offline entry point. Never fall back to an installed connection.
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { checkWorkspaceAgent } from './agent-readiness.js';
+import { demoWorkspace } from './demo-workspace.js';
+import { quoteAwardLabels } from '../src/projectInbox.js';
+import { prepareDay } from './prepare-day.js';
+
+function formatBrief(name,role,day) {
+  const {review}=day.morning;
+  const lines=[
+    '# '+name+' · Fictional morning brief',
+    '',review.london_day+' · '+role+' · Offline demo · Internal review only',
+    '', 'No external tasks, mail or tender board were read. No contact or changes authorised.',
+  ];
+  function show(rows) {
+    for (const p of rows) {
+      const checks=[
+        p.needs_review && 'Hold',p.contact,p.queued && 'Check queue',
+        ['pricing','different','same','pending'].includes(p.quote_award) && quoteAwardLabels[p.quote_award],
+        p.tracking_assignee==='mine' && 'Assigned to me',
+        p.tracking_assignee==='other' && 'Assigned elsewhere',
+        p.tracking_assignee==='verify' && 'Verify owner',
+        p.site_check_needed && 'Check site',p.package_hold && 'Check package',
+      ].filter(Boolean);
+      lines.push('- **'+p.project+'** · '+p.contractor+' · CCS '+p.site_id+
+        ' · '+(p.day ?? p.quote_review_day ?? (p.quote_timing==='No date'?'Check date':'First seen '+p.first_seen_at))+
+        ' · '+checks.join(' · '));
+    }
+  }
+  for (const section of day.sections) {
+    if (section.name==='tasks') {
+      lines.push('','## Tasks · '+section.sitefinder.total+' team review'+(section.sitefinder.total===1?'':'s'),'',
+        section.source==='not_configured'?'No CRM task list configured. Check team records.':
+          'External task list unavailable. Check assignments and callbacks first.','');
+      show(section.sitefinder.examples);
+    } else if (section.name==='tenders') {
+      lines.push('','## Tenders · '+section.due.total+' due · '+section.undated.total+' undated','');
+      show([...section.due.examples,...section.undated.examples]);
+    } else {
+      lines.push('','## New work · '+section.new_work.register_total+' to research','',
+        review.new_since==='review'?'Since the saved review.':'Last '+review.new_since+' UK calendar days.',
+        'Verify buyer, team activity and restrictions before planning a next step.','');
+      show(section.new_work.research);
+    }
+  }
+  return lines.join('\n');
+}
+
+async function local(mode,{server,target,name}) {
+  const sdk=new Client({name:'sitefinder-offline-reader',version:'1.0.0'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(right);
+    await sdk.connect(left);
+    const receipt=await checkWorkspaceAgent(sdk,target);
+    if (mode==='--check') return JSON.stringify(receipt,null,2);
+    const {workspace_id,role}=target;
+    const source=await sdk.callTool({name:'get_workspace_context',arguments:{}});
+    const identity=JSON.parse(source.content[0].text);
+    if (!identity.offline_demo || identity.workspace_id!==workspace_id || identity.role!==role)
+      throw Error('Unexpected demo workspace.');
+    const state=identity.workspace_morning.task_source==='not_configured'?'not_configured':'unavailable';
+    const day=await prepareDay(sdk,{workspace_id,role},{state},{limit:10});
+    return formatBrief(name,role,day);
+  } finally {
+    await sdk.close();
+    await server.close();
+  }
+}
+
+const [mode,team,role]=process.argv.slice(2);
+if (process.argv.length!==5 || !['--check','--brief','--stdio'].includes(mode) ||
+    !['alder','birch'].includes(team) || !['admin','viewer'].includes(role)) {
+  console.error('Use node mcp/demo.js [--check|--brief|--stdio] [alder|birch] [admin|viewer]');
+  process.exitCode=2;
+} else {
+  try {
+    const demo=demoWorkspace(team,role);
+    if (mode==='--stdio') await demo.server.connect(new StdioServerTransport());
+    else console.log(await local(mode,demo));
+  } catch {
+    console.error('Offline demo unavailable. Restart with a fictional team and role.');
+    process.exitCode=1;
+  }
+}
