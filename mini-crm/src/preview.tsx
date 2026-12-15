@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Register } from "./register";
 import { previewPackage } from "./preview-package";
+import { previewCorrespondence } from "./preview-correspondence";
 import {
   compareFixture,
   testDomain,
@@ -29,6 +30,7 @@ const teams: Team[] = [
   return {
     ...team,
     previewPackage: previewPackage(team.id, trade),
+    previewCorrespondence: previewCorrespondence(team.id, "admin"),
     async markReviewed(capturedAt, signal) {
       signal.throwIfAborted();
       if (capturedAt !== date(-1) + "T02:00:00Z")
@@ -347,7 +349,9 @@ const readers = {
   admin: previewReader("admin"),
   viewer: previewReader("viewer"),
 };
-const viewerTeams = teams.map(({ id, name, previewPackage }) => ({ id, name, previewPackage }));
+const viewerTeams = teams.map(({ id, name, previewPackage }) => ({
+  id, name, previewPackage, previewCorrespondence: previewCorrespondence(id, "viewer"),
+}));
 
 function Demo() {
   const [viewer, setViewer] = useState(false);

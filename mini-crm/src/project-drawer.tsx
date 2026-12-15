@@ -18,7 +18,7 @@ import {
   type Read,
 } from "./projects";
 
-function ConversationLookup({ reference }: { reference: string }) {
+function ConversationLookup({ reference, children }: { reference: string; children?: React.ReactNode }) {
   const [message, setMessage] = useState("");
   async function copy() {
     try {
@@ -31,7 +31,7 @@ function ConversationLookup({ reference }: { reference: string }) {
   return (
     <section className="my-3 rounded-lg border p-3 space-y-2 text-sm" aria-label="Find correspondence">
       <strong>Find correspondence</strong>
-      <p>No verified email link. Search your CRM, Gmail or Outlook by project name or reference. Check the mailbox and bidder before relying on a match.</p>
+      {children ?? <p>No verified email link. Search your CRM, Gmail or Outlook by project name or reference. Check the mailbox and bidder before relying on a match.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <code className="select-all">{reference}</code>
         <Button size="sm" variant="outline" onClick={copy}>Copy project reference</Button>
@@ -469,7 +469,11 @@ export function ProjectDrawer({
             records with your team before linking a task or contacting anyone.
           </p>
         )}
-        {reference && <ConversationLookup reference={reference} />}
+        {reference && (
+          <ConversationLookup key={team + reference} reference={reference}>
+            {workspace.previewCorrespondence?.(p)}
+          </ConversationLookup>
+        )}
         {detail && !refresh && !reference && !p.Contact?.referenceConflict && (
           <p className="text-sm muted">Mailbox reference unavailable. Refresh the project history before linking correspondence.</p>
         )}

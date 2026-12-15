@@ -106,3 +106,37 @@ to match a personal New work view. Browser preferences remain local.
 
 A changed plan or workspace invalidates the session. A failed check
 requires discarding the brief, including any earlier pages.
+
+## Reviewing original correspondence
+
+Pass an optional `invitation` with a task only after independently confirming
+its bidder, package and invitation IDs. Include the selected mailbox
+(provider and opaque account ID) and tender board ID. Use null for an
+unconfigured mailbox or board. Never infer these values from a subject,
+recipient, company name or the first deal at this site.
+
+`await day.correspondenceFor(task_index, read)` checks the original task,
+SiteFinder snapshot, current role and evidence lifetime. It returns a manual
+reference and the states of the deal, email and folder. Missing invitation
+evidence gives null states. Keep existing holds. A verified match grants
+no authority to send, create a draft, complete a task or record contact.
+
+The private [matcher](../src/correspondence.js) takes a synchronous
+`read(channel)` from a trusted local client. That client checks the active
+operator and account, permissions, uniqueness across tenders, original
+record and current revision. Supply the complete binding on the result
+and each candidate, including zero-result responses. See the
+[examples and failure cases](../src/correspondence.test.js).
+Never accept a URL, a user-entered assertion or a model-selected account.
+Discard the review on sign-out, switch or permission change.
+
+Only the human client can supply a presentation callback. Recheck access
+and the current revision before displaying the record. Any future live
+adapter must validate an original HTTPS provider destination and account
+inside the authorised source. Keep private destinations there. Missing,
+private, conflicting or expired evidence means manual search in the
+operator's own account. No alternative mailbox is selected.
+
+The offline demo simulates this at New Wharf Studios and Civic Exchange.
+The signed-in workspace has no live adapter and retains manual lookup.
+No link or message is added to the server, MCP output or shared storage.

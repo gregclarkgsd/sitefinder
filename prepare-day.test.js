@@ -382,3 +382,28 @@ test('undated pages preserve holds and existing task links, and a new team actio
   await assert.rejects(changed.nextUndatedPage(),/discard/i);
   await assert.rejects(changed.nextDailyPage(),/discard/i);
 });
+
+test('private tender lookup rechecks a held task and never exports handles, even across identical site IDs',async t=>{
+  const {agent,requests,projects}=await fixture(t);
+  const invitation={bidder_id:'secret-bidder',package_id:'secret-trade',invitation_id:'secret-pack',
+    mailbox:{provider:'outlook',account_id:'private-mail'},board_id:'private-board'};
+  const day=await prepareDay(agent,scope,{...checked,tasks:[
+    {...task,site_id:'site43',invitation,holds:['opt_out']},
+    {...task,site_id:'43',task_id:'other-task',invitation},
+    {...task,task_id:'no-link'},
+  ]});
+  const read=channel=>{
+    const target={...binding,...invitation,role:'viewer',task_id:task.task_id,site_id:'43',channel};
+    return {...target,state:'checked',checked_at:at,valid_until:checked.valid_until,
+      matches:[{...target,record_id:'private-record',revision_id:'private-version',authorised:true,unique_scope:true}]};
+  };
+  const result=await day.correspondenceFor(0,read);
+  assert.deepEqual(result,{reference:'CCS 43',states:{email:'verified',deal:'verified',folder:'verified'},contact_authorised:false});
+  assert.ok(day.sections[1].cards[0].holds.includes('opt_out'));
+  assert.equal((await day.correspondenceFor(1,read)).states.email,'unavailable');
+  assert.equal((await day.correspondenceFor(2,()=>assert.fail())).states,null);
+  assert.doesNotMatch(JSON.stringify([requests,day,result]),/private-|secret-|other-task/);
+  await assert.rejects(day.correspondenceFor(-1,read));
+  projects.splice(1,1);
+  await assert.rejects(day.correspondenceFor(0,read));
+});

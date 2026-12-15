@@ -189,6 +189,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await prep.locator('details li').count(),1);
           const lookup=drawer.getByRole('region',{name:'Find correspondence'});
           await lookup.getByText('CCS '+(43+t),{exact:true}).waitFor();
+          if(origin===app){
+            await lookup.getByText(/No verified email link/).waitFor();
+            assert.equal(await lookup.getByRole('button').count(),1);
+            assert.ok(await lookup.getByRole('button',{name:'Copy project reference'}).isVisible());
+            assert.doesNotMatch(await lookup.innerText(),/Offline example|Estimating inbox/);
+          }
           assert.equal(await lookup.getByRole('link').count(),0);
           assert.equal(await button('Preview package enquiry').count(),0);
           assert.doesNotMatch(await drawer.innerText(),/joint-buyer-v1|@example\.test|Yard 45/);

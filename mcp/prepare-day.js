@@ -6,6 +6,7 @@ import { londonDay, siteDate, workspaceSitePattern } from '../src/projectInbox.j
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder } from '../src/morning.js';
+import { correspondence, invitation } from '../src/correspondence.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -37,6 +38,7 @@ const task = z.strictObject({
   holds:z.array(z.enum(['objection','opt_out','reply','bounce','leaver','uncertain_send',
     'pending_approach','disputed_owner','unknown_history','stale_evidence'])),
   crm_award:award.optional(), call_award:award.optional(),
+  invitation:invitation.optional(),
 });
 // Only accept structured, task-linked evidence from the authorised caller.
 // Native event IDs identify a call across retries. Imported rows are a
@@ -184,10 +186,12 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   const morning = await verified(()=>session.morningReview(refs,prefs));
   const {review, tasks} = morning;
   const cards = [];
+  const matched = new Set();
   if (refs) {
     check(tasks.cards.length===rows.length);
     const people = new Map();
     for (const [i,row] of rows.entries()) {
+      if (tasks.cards[i].matched) matched.add(i);
       // Two missing identities never imply the same person. Keep all task
       // positions, including multiple scopes for the same site and buyer.
       let group = row.person_id && people.get(row.person_id);
@@ -222,6 +226,22 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     morning, sections:order.map(name=>({name,...content[name]})),
     order_source:scope.order ? 'caller' : 'workspace',
     checked_at:checked ? input.checked_at : null, contact_authorised:false,
+    // Private caller checks the corresponding source. Neither the source
+    // identifiers nor a navigation capability go to SiteFinder or the model.
+    async correspondenceFor(index, read) {
+      check(Number.isInteger(index) && matched.has(index) && !expired());
+      const row = rows[index];
+      const fresh = await verified(()=>session.taskCards([row.site_id]));
+      const [card] = fresh.cards;
+      check(card.matched);
+      const states = row.invitation ? correspondence({
+        ...row.invitation, workspace_id:scope.workspace_id, role:scope.role,
+        operator_id:scope.operator_id, provider_workspace_id:scope.provider_workspace_id,
+        site_id:card.site_id, task_id:row.task_id,
+      },read).states : null;
+      check(!expired());
+      return {reference:card.manual_reference, states, contact_authorised:false};
+    },
     nextDailyPage:limit=>verified(()=>session.nextDailyPage(refs,limit)),
     nextUndatedPage:limit=>verified(()=>session.nextUndatedPage(refs,limit)),
     nextResearchPage:limit=>verified(()=>session.nextResearchPage(refs,limit)),

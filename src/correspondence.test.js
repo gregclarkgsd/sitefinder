@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { correspondence } from './correspondence.js';
+
+const expected = {
+  workspace_id:'alder', operator_id:'user', role:'member', site_id:'42', task_id:'private-task',
+  provider_workspace_id:'alder-crm', board_id:'alder-intake', mailbox:{provider:'gmail',account_id:'secret'},
+  bidder_id:'bidder', package_id:'trade', invitation_id:'invitation',
+};
+const record = {record_id:'sensitive',revision_id:'r1',authorised:true,unique_scope:true};
+function checked(channel,scope=expected) {
+  const target = {...scope,channel};
+  return {...target,state:'checked',checked_at:new Date(Date.now()-1000).toISOString(),
+    valid_until:new Date(Date.now()+60000).toISOString(),matches:[{...target,...record}]};
+}
+
+test('only exact, authorised records pass, without exporting handles or personal links',()=>{
+  const seen=[];
+  const review=correspondence(expected,checked,r=>{seen.push(r.channel);return true});
+  assert.deepEqual(review.states,{deal:'verified',email:'verified',folder:'verified'});
+  assert.doesNotMatch(JSON.stringify(review),/secret|task|sensitive|invitation|alder/);
+  assert.equal(review.open('unknown'),false);
+  assert.equal(review.open('email'),true);
+  assert.deepEqual(seen,['email']);
+  assert.equal(correspondence(expected,checked).open('folder'),false);
+});
+
+test('zero, multiple, inaccessible and wrong-source results cannot masquerade as checked evidence',()=>{
+  const review = transform => correspondence(expected,channel=>transform(checked(channel))).states.email;
+  assert.equal(review(v=>({...v,matches:[]})),'missing');
+  assert.equal(review(v=>({...v,matches:[...v.matches,...v.matches]})),'ambiguous');
+  for (const field of Object.keys(expected).concat('channel')) {
+    const other = {[field]:field==='role'?'viewer':field==='mailbox'?{...expected.mailbox,account_id:'other'}:
+      field==='site_id'?'43':field==='channel'?'folder':'other'};
+    assert.equal(review(v=>({...v,...other,matches:[]})),'unavailable',field);
+    assert.equal(review(v=>({...v,matches:[{...v.matches[0],...other}]})),'unavailable',field);
+    assert.equal(review(v=>({...v,matches:[...v.matches,{...v.matches[0],...other}]})),'unavailable',field);
+  }
+  for (const bad of [{authorised:false},{unique_scope:false},{record_id:'https://example.test'},
+      {url:'private'},{mailbox:{...expected.mailbox,provider:'outlook'}}]) {
+    assert.equal(review(v=>({...v,matches:[{...v.matches[0],...bad}]})),'unavailable');
+  }
+  assert.equal(review(()=>{throw Error('private') }),'unavailable');
+  assert.equal(review(()=>({...expected,channel:'email',state:'private'})),'private');
+});
+
+test('a different account, revision, permission or record at open invalidates the original selection',()=>{
+  for (const change of [{record_id:'another'},{revision_id:'two'},{operator_id:'other'},
+    {mailbox:{...expected.mailbox,account_id:'another'}},null]) {
+    let changed=false,opened=0;
+    const review=correspondence(expected,channel=>{
+      const v=checked(channel);
+      if (changed && !change) return {...expected,channel,state:'denied'};
+      if (changed) Object.assign(v.matches[0],change);
+      return v;
+    },()=>{opened++;return true});
+    changed=true;
+    assert.equal(review.open('email'),false);
+    assert.equal(review.states.email,change?'unavailable':'denied');
+    changed=false;
+    assert.equal(review.open('email'),false);
+    assert.equal(opened,0);
+  }
+  const failed=correspondence(expected,checked,()=>{throw Error('private')});
+  assert.equal(failed.open('deal'),false);
+  assert.equal(failed.states.deal,'unavailable');
+});
+
+test('no CRM, no mailbox and expiry at sub-millisecond precision',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  const scope={...expected,provider_workspace_id:null,mailbox:null};
+  const reads=[];
+  const review=correspondence(scope,channel=>{
+    reads.push(channel);
+    return {...checked(channel,scope),valid_until:'2026-12-15T10:00:00.000001Z'};
+  },()=>true);
+  assert.deepEqual(reads,['folder']);
+  assert.deepEqual(review.states,{deal:'not_configured',email:'not_configured',folder:'verified'});
+  t.mock.timers.tick(1);
+  assert.equal(review.states.folder,'stale');
+  assert.equal(review.open('folder'),false);
+  assert.deepEqual(reads,['folder']);
+  const future=correspondence(scope,c=>({...checked(c,scope),checked_at:'2026-12-15T10:00:00.001001Z'}));
+  assert.equal(future.states.folder,'stale');
+});
+
+test('a fresh check can narrow the permission window and cannot replay an older grant',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  let change={};
+  const make=()=>correspondence(expected,c=>({...checked(c),...change}),()=>true);
+  const shorter=make(),replayed=make();
+  change={valid_until:'2026-12-15T10:00:01Z'};
+  assert.equal(shorter.open('email'),true);
+  change={checked_at:'2026-12-15T09:00:00Z'};
+  assert.equal(replayed.open('email'),false);
+  assert.equal(replayed.states.email,'unavailable');
+  t.mock.timers.tick(1000);
+  assert.equal(shorter.states.email,'stale');
+  assert.equal(shorter.open('email'),false);
+});
