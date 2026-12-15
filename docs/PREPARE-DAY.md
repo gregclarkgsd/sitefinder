@@ -40,7 +40,10 @@ at one. The same row can appear under both deadlines and callbacks.
 The browser compares references only with the selected register. Confirm
 that the task belongs to this workspace. Open a project to check the
 assignment, queue and contact restrictions. Repeated sites remain flagged
-even when another row is filtered out. They may involve different buyers.
+even when another row is filtered out. Use **Compare rows** to see the
+other deadlines and callbacks for that reference across all dates. The
+warning shows the first other callback in list order. Check each promise
+with the owner. The tasks may involve different buyers.
 A missing or disputed match leaves the row and its dates visible. Missing
 history or conflicting site numbers disable project links across the list.
 The same project checks apply to agent task context, which requires a
@@ -65,6 +68,12 @@ const review = await reviewTaskList({
   text: '14/12/2026,17/12/2026,CCS 44\n-,window,CCS 46\n15/12/2026,,CCS 44'
 });
 ```
+
+For repeated references, each row's `overlap` counts other rows and their
+callbacks. Its `first_callback` points to the first such promise in pasted
+order using one-based row numbers. A null day means a window. Check all
+rows for that reference, keeping each task's own dates. Matching references
+alone cannot confirm a shared buyer or a project match.
 
 Keep the selection and result inside the authorised caller. Neither is
 a public tool input. The caller rechecks the same role before and after

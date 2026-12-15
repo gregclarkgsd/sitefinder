@@ -1080,6 +1080,10 @@ test('manual dates stay private on a first morning with no saved order or connec
     [5,'undated',null,false,'unresolved'],
   ]);
   assert.ok(summary.rows.every(r=>r.existing_task_indices===null));
+  assert.deepEqual(summary.rows.map(r=>r.overlap),[
+    {other_rows:1,callback_count:1,first_callback:{row:3,day:'2026-11-11'}},null,
+    {other_rows:1,callback_count:1,first_callback:{row:1,day:'2026-11-14'}},null,null,
+  ]);
   assert.equal(JSON.stringify(day),before);
   assert.deepEqual(requests.filter(r=>r.name==='get_task_project_context').map(r=>r.arguments.site_ids),[['42','43','600']]);
   assert.doesNotMatch(JSON.stringify(requests),/11\/2026|2026-11-|window|CCS /);

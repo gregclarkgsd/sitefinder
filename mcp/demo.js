@@ -19,11 +19,14 @@ function formatTaskList(name,role,selection) {
   const promises={today:'Callback today',future:'Wait until',past:'Check callback outcome',window:'Confirm callback window'};
   for (const r of selection.rows) {
     const p=r.project;
+    const other=r.overlap?.first_callback;
     const facts=[deadlines[r.deadline],r.due,r.callback && promises[r.callback],r.promised,r.reference,
       p?.name,r.link==='unresolved' && 'No verified match',
       p?.contact,p?.queued && 'In queue',p && assignmentLabels[p.assignment],
       p?.project_task_check && (p.project_task_check==='open'?'Open project task':'Check task status'),
-      r.repeated && 'Repeated site. Check for overlapping follow-ups.'];
+      r.repeated && 'Repeated site.',
+      other && 'Row '+other.row+' lists a callback '+(other.day ?? 'window')+'.',
+      r.repeated && 'Check whether this is the same buyer before following up.'];
     lines.push(r.row+'. '+facts.filter(Boolean).join(' · '));
   }
   return lines.join('\n');

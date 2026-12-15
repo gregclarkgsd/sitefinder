@@ -17,6 +17,7 @@ function DateList({zone,projects,openProject}:Props) {
   const [selection,review]=useState<ReturnType<typeof readTaskDates>["rows"]>([]);
   const [limit,show]=useState(10);
   const [filter,choose]=useState("All rows");
+  const [comparison,compare]=useState<{row:number;limit:number}|null>(null);
   if (!calendar) return <p role="alert">Check your team’s time zone first.</p>;
   const check=(text:string)=>{
     const parsed=readTaskDates(text);
@@ -43,6 +44,9 @@ function DateList({zone,projects,openProject}:Props) {
     groups["Repeated site"]=results.filter(r=>r.repeated);
   }
   const visible=groups[filter];
+  const selected=comparison && visible.find(r=>r.row===comparison.row);
+  const others=selected?.reference
+    ? results.filter(r=>r.reference===selected.reference && r.row!==selected.row) : [];
   return <div className="mt-3 grid gap-2 min-w-0 max-w-2xl">
     <p>{displayDate(calendar.day)} · {calendar.time_zone}</p>
     {!results.length ? <>
@@ -63,13 +67,13 @@ function DateList({zone,projects,openProject}:Props) {
       <div role="group" aria-label="Filter task dates" className="flex flex-wrap gap-1">
         {Object.entries(groups).map(([name,rows])=>
           <Button key={name} size="xs" variant={filter===name?"default":"outline"} aria-pressed={filter===name}
-            onClick={()=>{choose(name);show(10)}}>{name} · {rows.length}</Button>)}
+            onClick={()=>{choose(name);show(10);compare(null)}}>{name} · {rows.length}</Button>)}
       </div>
       <div className="grid grid-cols-[2.5rem_1fr_1fr] gap-x-2 font-medium muted">
         <span>Row</span><span>Deadline</span><span>Callback</span>
       </div>
       <ol aria-label="Dates in task list order">
-        {visible.slice(0,limit).map(({row,due,deadline,callback,promised,reference,project,repeated})=>
+        {visible.slice(0,limit).map(({row,due,deadline,callback,promised,reference,project,overlap})=>
           <li key={row} value={row} className="grid grid-cols-[2.5rem_1fr_1fr] gap-x-2 border-t py-2">
             <span>{row}</span>
             <div><b className={deadline==="overdue"?"amber":""}>{deadlines[deadline]}</b>{due && <p>{displayDate(due)}</p>}</div>
@@ -84,15 +88,38 @@ function DateList({zone,projects,openProject}:Props) {
                 <p className="muted">{assignmentLabels[assignmentStatus(project)]}
                   {project.Contact.projectTasks && (project.Contact.projectTasks==="open" ? " · Open project task" : " · Check task status")}</p>
               </> : <p className="amber">{reference} · Check reference with your team. No verified match here.</p>}
-              {repeated && <p className="amber">Same site on another row. Check for overlapping follow-ups.</p>}
+              {overlap && <>
+                <p className="amber mt-1">Same site on another row. {overlap.first_callback && <>
+                  Row {overlap.first_callback.row} lists a callback {overlap.first_callback.day
+                    ? "on "+displayDate(overlap.first_callback.day) : "window"}.
+                  {overlap.callback_count>1 && " "+(overlap.callback_count-1)+" more to check."}{" "}
+                </>}Check whether it’s the same buyer before following up.</p>
+                <button type="button" className="blue font-semibold py-2" aria-expanded={selected?.row===row}
+                  onClick={()=>compare(selected?.row===row?null:{row,limit:10})}>
+                  {selected?.row===row?"Hide comparison":"Compare rows"} · {overlap.other_rows+1}
+                </button>
+              </>}
             </div>}
+            {selected?.row===row && comparison && <section aria-label={"Other tasks for "+reference}
+              className="col-span-3 bg-muted rounded-md px-2 pb-1">
+              <h4 className="font-semibold py-2">Other rows for {reference} · All dates</h4>
+              {others.slice(0,comparison.limit).map(other=>
+                <div key={other.row} className="border-t py-2 grid grid-cols-[2.5rem_1fr_1fr] gap-x-2">
+                  <b>{other.row}</b>
+                  <div>{deadlines[other.deadline]}{other.due && <p>{displayDate(other.due)}</p>}</div>
+                  <div>{other.callback ? promises[other.callback] : "Not supplied"}
+                    {other.promised && <p>{displayDate(other.promised)}</p>}</div>
+                </div>)}
+              {others.length>comparison.limit && <Button variant="outline" size="xs"
+                onClick={()=>compare({row,limit:comparison.limit+10})}>Show more for this site</Button>}
+            </section>}
           </li>)}
       </ol>
       {!visible.length && <p role="status">No matching rows in these dates.</p>}
       <p>Use the row number to check the original task. An overdue deadline doesn’t move a promised call forward. Check ownership, replies and contact restrictions before acting.</p>
       <div className="flex gap-2 flex-wrap">
         {visible.length>limit && <Button size="sm" variant="outline" onClick={()=>show(limit+10)}>Show more rows</Button>}
-        <Button size="sm" variant="outline" onClick={()=>review([])}>Clear list</Button>
+        <Button size="sm" variant="outline" onClick={()=>{compare(null);review([])}}>Clear list</Button>
       </div>
     </>}
     <p className="muted">This check stays in your browser. Closing it clears the dates. No tasks are created or changed.</p>

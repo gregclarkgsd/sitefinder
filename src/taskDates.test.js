@@ -21,6 +21,22 @@ test('browser and agent share project and ownership checks with and without a CR
   }
 });
 
+test('same-site callbacks stay visible outside a filter without inheriting another buyer’s date',()=>{
+  const {rows}=readTaskDates('15/12/2026,,CCS 44\n-,window,CCS 46\n-,17/12/2026,CCS 44\n-\n-,window,CCS 44\n-,17/12/2026,CCS 44');
+  const links=taskProjectRows(rows,[]);
+  assert.deepEqual(links.map(l=>l.overlap),[
+    {other_rows:3,callback_count:3,first_callback:{row:3,day:'2026-12-17'}},null,
+    {other_rows:3,callback_count:2,first_callback:{row:5,day:null}},null,
+    {other_rows:3,callback_count:2,first_callback:{row:3,day:'2026-12-17'}},
+    {other_rows:3,callback_count:2,first_callback:{row:3,day:'2026-12-17'}},
+  ]);
+  assert.equal(rows[0].callback,null);
+  assert.ok(links.every(l=>l.project===null));
+  const shorter=taskProjectRows(rows.slice(0,3),[]);
+  assert.deepEqual(shorter[2].overlap,{other_rows:1,callback_count:0,first_callback:null});
+  assert.equal(taskProjectRows(rows.slice(0,1),[])[0].overlap,null);
+});
+
 test('optional third column takes only an explicit, exact CCS reference and keeps source positions',()=>{
   const ref='CCS 9007199254740993';
   const list=readTaskDates('1/2/2026\t\t'+ref+'\r\n-, window, CCS 44\r\n-,15/2/2026,\r\n');

@@ -14,7 +14,7 @@ import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
 import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
-import { readTaskDates, taskDateReview } from '../src/taskDates.js';
+import { readTaskDates, taskDateReview, taskOverlaps } from '../src/taskDates.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
@@ -428,8 +428,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     const active=()=>check(!observed(end));
     active();
     const ids=list.rows.map(row=>row.reference?.slice(4) ?? null);
-    const counts=new Map();
-    for (const id of ids) if (id) counts.set(id,(counts.get(id) ?? 0)+1);
+    const overlaps=taskOverlaps(list.rows);
     await session.confirmRole();
     active();
     const linked=await verified(()=>session.taskCards(ids));
@@ -439,7 +438,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       const id=ids[i];
       return {
         row:i+1,due,promised:callback?.day ?? null,...taskDateReview(teamDay.day,due,callback),
-        reference:reference ?? null,repeated:counts.get(id)>1,
+        reference:reference ?? null,repeated:!!overlaps[i],overlap:overlaps[i],
         link:!id?'not_supplied':card.matched?'matched':'unresolved',
         existing_task_indices:refs && card.matched ? [...(positions.get(id) ?? [])] : null,
         project:card.matched ? {

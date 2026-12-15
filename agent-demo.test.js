@@ -282,6 +282,7 @@ test('offline task list shows repeated projects, restrictions and only the selec
     assert.match(stdout,/Fictional task list/);
     assert.match(stdout,/No contact authorised/);
     assert.equal(stdout.match(/Repeated site/g).length,2);
+    assert.match(stdout,/3\. .*Repeated site.*Row 1.*callback.*2026-12-17.*same buyer/);
     assert.match(stdout,/2\. No deadline · Confirm callback window · CCS 46/);
     assert.match(stdout,/5\. No deadline · CCS 600 · No verified match/);
     assert.doesNotMatch(stdout,/undefined|https?:|@|never-use/);
