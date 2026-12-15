@@ -197,6 +197,12 @@ function previewReader(role: "admin" | "viewer"): Read {
     const projects: Project[] = (id === "alder" ? london : yorkshire).map(
       ([Name, MainContractor, LaId], i) => ({
         Id: String(42 + i),
+        ...(i===0 && {Package:{
+          trade:id==="alder"?"Decorating":"Roofing",stage:"Tender" as const,
+          stage_source:"Fictional package schedule",awarded_to:null,
+          quote_status:null,priced_for:null,quote_source:null,trade_start_quarter:null,
+          programme_source:null,buyer:null,buyer_source:null,check_contractor:false,
+        }}),
         Name,
         MainContractor,
         MainContractorId:
@@ -287,6 +293,15 @@ function previewReader(role: "admin" | "viewer"): Read {
         role,
         shortlistProfile: {
           workspace_id: id,
+          focus: id === "alder" ? {
+            locations:["Southwark","Greenwich"],project_types:["Residential"],contractor_ids:[],
+            packages:[{trade:"Decorating",roles:["Senior quantity surveyor","Commercial manager"]}],
+            time_zone:"Europe/London",crm:"external",mail:"external",
+          } : {
+            locations:["Leeds","Bradford"],project_types:["Industrial"],contractor_ids:["100"],
+            packages:[{trade:"Roofing",roles:["Buyer","Site manager"]}],
+            time_zone:"Europe/London",crm:"not_configured",mail:"external",
+          },
           morning: id === "alder"
             ? { order: ["tasks","tenders","discovery"], task_source: "external" }
             : { order: ["discovery","tenders","tasks"], task_source: "not_configured" },

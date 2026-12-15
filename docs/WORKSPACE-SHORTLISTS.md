@@ -87,3 +87,67 @@ example to read the full register for that ID with the same briefing
 snapshot. The counts precede local comparison with external tasks. Use
 them for research without creating extra calls or assuming an existing
 relationship. A null list means the ranked selection could not be verified.
+
+## Contractor research preferences
+
+In **Morning brief**, open **Team focus**. The team can narrow New work
+by fit without changing rank, hiding an existing action, or dropping a
+tender review. **In focus** requires a match for each configured dimension.
+**Check fit** means evidence is missing with no known mismatch. **Outside
+focus** identifies a mismatch and still shows any gaps. All eligible
+projects remain visible until you choose a filter. Fit does not indicate a
+buying decision or authorise contact.
+
+In **Research**, use **Target titles by trade** to narrow recorded findings.
+A target title is a reason to investigate. Confirm employment, involvement
+in this project and purchasing authority separately. A company check still
+counts earlier research across all trades and decisions before a proposed
+lookup. Changing trade clears any previous lookup proposal.
+
+The optional team-visible `focus` field sits alongside `views` and
+`morning` in the operator settings. Example for a team without a CRM or
+connected mailbox
+
+```json
+{
+  "workspace_id": "20000000-0000-4000-8000-000000000002",
+  "views": [],
+  "focus": {
+    "locations": ["North", "East"],
+    "project_types": ["Education"],
+    "contractor_ids": [],
+    "packages": [
+      {"trade": "Groundworks", "roles": ["Senior estimator", "Buyer"]}
+    ],
+    "time_zone": "Europe/Dublin",
+    "crm": "not_configured",
+    "mail": "not_configured"
+  }
+}
+```
+
+Use exact local authority names, source project types, CCS main contractor
+IDs as strings and recorded package trades. An empty list leaves that
+dimension open. Fill at least one. Project type is case-sensitive. Titles,
+locations and trades use trimmed, case-insensitive equality. Missing package
+evidence never selects a target role or substitutes a guessed trade.
+Use up to 100 locations, 40 project types, 100 IDs, 20 packages and 20
+titles per trade. Names must be distinct. Use a region-based time zone or
+UTC. The zone records team practice. The UK register, date filters, daily
+review and overdue calculations retain their existing UK day boundary.
+
+Set each system to `external`, `not_configured` or `unknown`. These
+describe team practice only. The settings grant no rights or account
+access. An external task list can exist independently of a CRM. An
+authorised caller must report actual access, including denied, stale and
+unavailable states, separately.
+
+Agents read `workspace_focus` from the workspace context and brief.
+Use `team_fit` set to `match`, `check` or `outside` in the brief,
+`prepareDay` options or project search. The brief's `research_fit.counts`
+cover the eligible shortlist before this filter. The full arrivals list
+and existing obligations stay intact. Use the same filter on later pages,
+including both `task_context_digest` and `discovery_digest` after the
+first search page. For an existing company, use the configured trade
+label in `list_contractors` under `company_check.trade`. This reports
+matching findings without disclosing names or source job titles.

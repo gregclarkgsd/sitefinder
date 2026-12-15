@@ -26,9 +26,9 @@ async function fixture(t,workspace=alder,assignment,morning){
   if (assignment) projects[0].Contact.assignment=assignment;
   const plan={identity:morning,profile:morning};
   const server=createSiteFinderMcpServer({client:{workspace:true,workspaceId:workspace,
-    identity:async()=>({workspace_id:workspace,role:'viewer',workspace_morning:plan.identity}),
+    identity:async()=>({workspace_id:workspace,role:'viewer',workspace_morning:plan.identity,workspace_focus:plan.focus}),
     listProjects:async()=>({workspace,projects,lastImport:{capturedAt:at},
-      shortlistProfile:plan.profile && {workspace_id:workspace,views:[],morning:plan.profile}})}});
+      shortlistProfile:plan.profile && {workspace_id:workspace,views:[],morning:plan.profile,focus:plan.focus}})}});
   const client=new Client({name:'day',version:'1'});
   const [left,right]=InMemoryTransport.createLinkedPair();
   t.after(async()=>{await client.close();await server.close()});
@@ -490,4 +490,59 @@ test('stale, out-of-order, future, malformed and unbound evidence does not reach
   },present));
   assert.deepEqual(reads,['person']);
   assert.equal(presentations,0);
+});
+
+const fit={locations:['Fixture'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
+  crm:'not_configured',mail:'not_configured',packages:[{trade:'Flooring',roles:['Senior buyer']}]};
+test('a team without CRM or mail can page matching projects while keeping all due reviews and holds',async t=>{
+  const {agent,projects,plan,requests}=await fixture(t,birch,undefined,local);
+  plan.focus=fit;
+  for(const project of projects) project.Package={trade:'Flooring'};
+  projects.push({...projects[0],Id:'46',Package:null},{...projects[0],Id:'47',LaId:'East'});
+  const day=await prepareDay(agent,{workspace_id:birch,role:'viewer'},{state:'not_configured'},
+    {team_fit:'match',limit:1,priorities:[{location:'Fixture'},{location:'East'}]});
+  const review=day.morning.review;
+  assert.deepEqual(review.workspace_focus,fit);
+  assert.deepEqual(review.research_fit.counts,{match:2,check:1,outside:1});
+  assert.equal(review.morning_counts.research,2);
+  assert.equal(review.daily_review.total,1);
+  assert.equal(review.new_projects.total,6);
+  assert.equal(review.new_without_contact.research[0].team_focus.fit,'match');
+  assert.deepEqual(review.new_business_shortlist.research[0].team_focus.roles,['Senior buyer']);
+  const page=await day.nextResearchPage();
+  assert.equal(page.research.length,1);
+  assert.equal(page.research[0].team_focus.fit,'match');
+  assert.equal(requests.find(r=>r.name==='search_projects').arguments.team_fit,'match');
+  const last=await day.nextRankedPage(review.new_business_shortlist.next_cursor);
+  assert.equal(last.research[0].team_focus.fit,'match');
+  assert.equal(last.next_cursor,null);
+  assert.equal(day.contact_authorised,false);
+});
+
+test('a changed team focus invalidates a prepared briefing including a same-role user',async t=>{
+  const {agent,plan}=await fixture(t,birch,undefined,local);
+  const settings={workspace_id:birch,role:'viewer'};
+  await assert.rejects(prepareDay(agent,settings,{state:'not_configured'},{team_fit:'match'}));
+  plan.focus=fit;
+  const day=await prepareDay(agent,settings,{state:'not_configured'},{limit:1,team_fit:'check'});
+  plan.focus={...fit,mail:'unknown'};
+  await assert.rejects(day.nextResearchPage());
+});
+
+test('undated team-fit search binds pages to the original criteria as well as the selected tenant',async t=>{
+  const {agent,plan}=await fixture(t,birch,undefined,local);
+  plan.focus=fit;
+  const search=(args={})=>agent.callTool({name:'search_projects',
+    arguments:{expected_workspace_id:birch,team_fit:'check',limit:1,...args}});
+  const first=JSON.parse((await search()).content[0].text);
+  assert.equal(first.total_matches,4);
+  assert.equal(first.projects[0].team_focus.fit,'check');
+  const next={offset:1,task_context_digest:first.task_context_digest,discovery_digest:first.discovery_digest};
+  assert.match(next.discovery_digest,/^[a-f0-9]{64}$/);
+  assert.equal(JSON.parse((await search(next)).content[0].text).offset,1);
+  for(const edit of [{team_fit:'outside'},{contractor:'Other'},{expected_workspace_id:alder},
+    {discovery_digest:undefined},{task_context_digest:undefined}])
+    assert.ok((await search({...next,...edit})).isError);
+  plan.focus={...fit,locations:['Other']};
+  assert.ok((await search(next)).isError);
 });

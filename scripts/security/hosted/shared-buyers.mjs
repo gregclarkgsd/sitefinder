@@ -240,6 +240,9 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
         : {order:["tasks","tenders","discovery"],task_source:"external"};
       assert.deepEqual(identity.workspace_morning,plan);
       assert.deepEqual(brief.workspace_morning,plan);
+      assert.deepEqual(identity.workspace_focus,brief.workspace_focus);
+      assert.equal(brief.workspace_focus?.packages[0].trade,plan ? (t?"Groundworks":"Flooring") : undefined);
+      assert.equal(brief.workspace_focus?.mail,plan ? (t?"not_configured":"external") : undefined);
       if(plan){
         assert.equal(brief.morning_counts.external_tasks,null);
         assert.equal(brief.morning_counts.team_actions,t);

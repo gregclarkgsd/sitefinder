@@ -32,6 +32,7 @@ import {
 
 import { resolveResearchWorker, workspaceResearchAction } from './workspace-research.js';
 import { researchSignals } from './src/companyResearch.js';
+import { targetTrades } from './src/teamFocus.js';
 import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, workspaceProjects, workspaceDetail } from './workspace-access.js';
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
@@ -495,7 +496,7 @@ if (useWorkspaces) {
         return res.status(503).json({error:'Workspace identity unavailable'});
       if (!await stillSelected(req.workspace)) return res.sendStatus(403);
       res.set('Cache-Control','private, no-store').json({workspace_id:id,workspace_name:team.name.trim(),role,
-        workspace_morning:workspaceViews(id)?.morning});
+        workspace_morning:workspaceViews(id)?.morning,workspace_focus:workspaceViews(id)?.focus});
     } catch { res.status(503).json({error:'Workspace identity unavailable'}); }
   });
   app.get('/api/workspace/access', requireSiteFinderAuth, async (req,res) => {
@@ -583,12 +584,14 @@ if (useWorkspaces) {
           : 'run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,confidence,created_at'),
       ]);
       const byId=new Map(tasks.map(t=>[t.id,t]));
+      const focus=workspaceViews(id)?.focus;
       const results=candidates.map(c=>{
         const t=byId.get(c.task_id);
         if(c.tenant_id!==id || t?.tenant_id!==id || t.run_id!==c.run_id || t.company_id!==c.company_id)
           throw Error('Invalid research attribution');
         if (coverage) return {
           company:t.company_name, domain:t.domain, role:buyerRole(c.job_title),
+          ...(focus && {target_trades:targetTrades(c.job_title,focus)}),
           signals:researchSignals(c.crm_comparison,c.email_status,c.source_kind),
           decision:c.review_status, foundAt:c.created_at,
         };
@@ -602,7 +605,7 @@ if (useWorkspaces) {
       const canReview=!stagingRevision && ['admin','member'].includes(req.workspace.role);
       const allowed=canReview && !coverage ? canReturnPreview : stillSelected;
       if(!await allowed(req.workspace))return res.status(403).json({error:'Workspace access changed'});
-      if (coverage) return res.json({workspace_id:id,results});
+      if (coverage) return res.json({workspace_id:id,results,workspace_focus:focus});
       return res.json({results,canReview});
     } catch {
       return res.status(502).json({error:'Research results unavailable'});

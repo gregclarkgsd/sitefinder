@@ -59,8 +59,12 @@ async function listen(url,key,setup,files,workspaceUI=false,history=false,revisi
     if(history && !files && url==='http://127.0.0.1:57981') {
       settings.SITEFINDER_SHORTLIST_VIEWS=JSON.stringify({origin:url,workspaces:[
         {workspace_id:'20000000-0000-4000-8000-000000000001',views:[],
+          focus:{locations:['North'],project_types:[],contractor_ids:[],time_zone:'Europe/London',
+            packages:[{trade:'Flooring',roles:['Estimator']}],crm:'external',mail:'external'},
           morning:{order:['tasks','tenders','discovery'],task_source:'external'}},
         {workspace_id:'20000000-0000-4000-8000-000000000002',views:[],
+          focus:{locations:['East'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
+            packages:[{trade:'Groundworks',roles:['Project manager']}],crm:'not_configured',mail:'not_configured'},
           morning:{order:['discovery','tenders','tasks'],task_source:'not_configured'}},
       ]});
     }

@@ -391,6 +391,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const user='10000000-0000-4000-8000-000000000001';
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   const views=teams.map((workspace_id,i)=>({workspace_id,
+    focus:{locations:[],project_types:[],contractor_ids:[],time_zone:i?'Europe/Dublin':'Europe/London',
+      packages:[i?{trade:'Groundworks',roles:['Buyer']}:{trade:'Flooring',roles:['Estimator']}],
+      crm:i?'not_configured':'external',mail:i?'not_configured':'external'},
     morning:i ? {task_source:'not_configured',order:['discovery','tenders','tasks']}
       : {task_source:'external',order:['tasks','tenders','discovery']},
     views:[{
@@ -553,12 +556,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   for(const [i,id] of teams.entries()){
     const team=i?'Birch':'Alder';
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'admin',workspace_morning:views[i].morning});
+      {workspace_id:id,workspace_name:'Same name',role:'admin',workspace_morning:views[i].morning,workspace_focus:views[i].focus});
     changeRole=true;
     assert.ok((await identity(id)).isError);
     changeRole=false;
     assert.deepEqual(JSON.parse((await identity(id)).content[0].text),
-      {workspace_id:id,workspace_name:'Same name',role:'viewer',workspace_morning:views[i].morning});
+      {workspace_id:id,workspace_name:'Same name',role:'viewer',workspace_morning:views[i].morning,workspace_focus:views[i].focus});
     role='admin';
     wrongIdentity=true;
     assert.ok((await identity(id)).isError);
@@ -605,6 +608,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok((await checkCompany(criteria,{query:'other'})).isError);
     assert.ok((await checkCompany(criteria,{expected_workspace_id:undefined})).isError);
     const coverage=async details=>JSON.parse((await checkCompany(details)).content[0].text).company_check;
+    const trade=views[i].focus.packages[0].trade;
+    const targeted=await coverage({...criteria,trade});
+    assert.equal(targeted.records,i?0:1);
+    assert.equal(targeted.before_lookup.company.findings,2);
+    assert.equal(targeted.trade,trade);
+    assert.ok((await checkCompany({...criteria,trade:views[1-i].focus.packages[0].trade})).isError);
     const proposal={provider:'lusha',max_credits:2};
     const plan=(await coverage({...criteria,proposal})).before_lookup;
     assert.equal(plan.proposed_max_credits,2);
@@ -638,6 +647,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(viaHttp.workspace_id,id);
     assert.deepEqual(viaHttp.workspace_shortlists,views[i].views);
     assert.deepEqual(viaHttp.workspace_morning,views[i].morning);
+    assert.deepEqual(viaHttp.workspace_focus,views[i].focus);
     assert.equal(viaHttp.morning_counts.external_tasks,null);
     assert.equal(viaHttp.morning_counts.research,viaHttp.new_without_contact.total);
     assert.equal(viaHttp.buyer_checks.search_projects.expected_workspace_id,id);

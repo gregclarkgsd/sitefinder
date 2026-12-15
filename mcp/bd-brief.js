@@ -1,4 +1,5 @@
 import { checkedViews } from '../workspace-views.js';
+import { focusFor } from '../src/teamFocus.js';
 import { morningChecks, morningCompanies, reviewSection } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
@@ -114,7 +115,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
 
 // Rank only after applying contact and discovery checks, before taking examples.
 // One result per job even if multiple rules match. No cross-request preferences.
-function shortlist(matches, limit, cursor, scope) {
+function shortlist(matches, limit, cursor, scope, focus) {
   const changed = () => { throw Error('Shortlist changed. Restart the briefing with the verified workspace and original priorities.'); };
   if (!matches) return cursor ? changed() : null;
   // A cursor checks continuity, never grants access. Recompute from the
@@ -123,7 +124,8 @@ function shortlist(matches, limit, cursor, scope) {
   const end = Math.min(matches.length,offset + limit);
   const hash = createHash('sha256').update(JSON.stringify(scope));
   for (const {project,rule,matched_on} of matches)
-    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,sourceSummary(project),rule,matched_on]));
+    hash.update(JSON.stringify([project.Id,project.FirstSeenAt,sourceSummary(project),rule,matched_on,
+      ...(focus ? [focusFor(project,focus)] : [])]));
   const digestAt = position => hash.copy().update(':'+position).digest('hex');
   if (cursor && (digestAt(offset) !== cursor.digest || offset >= matches.length)) changed();
   return {
@@ -132,6 +134,7 @@ function shortlist(matches, limit, cursor, scope) {
       site_id: p.Id.replace(/^site/i,''), project:p.Name, location:p.LaId,
       contractor:p.MainContractor, client:p.Client, first_seen_at:p.FirstSeenAt,
       ...sourceSummary(p), rule, matched_on,
+      ...(focus && {team_focus:focusFor(p,focus)}),
     })),
     guidance:'Subset of new_without_contact for research only. Show matched fields and check ownership, contact history and external tasks before proposing a next step. Not proof of a relationship or permission to contact.',
   };
@@ -170,10 +173,13 @@ export function checkTaskSnapshot(version,expected) {
   return digest;
 }
 
-export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest}) {
+export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, task_context_digest, team_fit}) {
   const {projects, lastImport} = feed;
   const views=checkedViews(feed.shortlistProfile,feed.workspace);
   const morning=feed.shortlistProfile?.morning;
+  const focus=feed.shortlistProfile?.focus;
+  if (team_fit && !focus) throw Error('No workspace research criteria configured.');
+  const selected = p=>!team_fit || focusFor(p,focus).fit===team_fit;
   const coverage = registerCoverage(projects);
   const today = londonDay(Date.now());
   const period = new_since ?? (lastImport?.reviewedThrough ? 'review' : '7');
@@ -187,17 +193,27 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     search_projects: {...searchScope(feed,digest),...filters,...(filters.new_since || filters.updated_since
       ? {discovery_digest:version(filters)} : {})},
     total: rows.length,
-    examples: rows.sort(order).slice(0,limit).map(p => summary(p,today)),
+    examples: rows.sort(order).slice(0,limit).map(p => ({
+      ...summary(p,today), ...(focus && {team_focus:focusFor(p,focus)}),
+    })),
   });
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
-  const candidates = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
+  const eligible = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
+  const candidates = eligible.filter(selected);
   const changes = {updated_since:'review'};
   const unavailable = discoveryIssue(changes,lastImport,coverage);
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
-  const ordered = priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
+  const allRanked = priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
+  const ordered = allRanked && allRanked.filter(({project})=>selected(project));
+  const totals = {match:0,check:0,outside:0};
+  if (focus) {
+    const base=priorities ? allRanked?.map(r=>r.project) : eligible;
+    for (const p of base ?? []) totals[focusFor(p,focus).fit]++;
+  }
   const ranked = priorities && shortlist(
     ordered,limit,shortlist_cursor,
-    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,...(views ? [views] : []),...(morning ? [morning] : [])]);
+    [feed.workspace,today,period,lastImport?.capturedAt,lastImport?.reviewedThrough,priorities,feed.stagingRevision,
+      ...(views ? [views] : []),...(morning ? [morning] : []),...(focus ? [focus,team_fit] : [])],focus);
   const due = {action_due_by:today};
   const actions = list(due, projects.filter(discoveryFilter(due,lastImport,today)), earliestAction);
   const daily = dailyReviewRows(projects, today);
@@ -208,6 +224,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     task_context_digest:digest,
     ...(views && {workspace_shortlists:views}),
     ...(morning && {workspace_morning:morning}),
+    ...(focus && {workspace_focus:focus,research_fit:{
+      selected:team_fit ?? 'all',counts:priorities && !allRanked ? null : totals,
+      guidance:'Counts before the fit filter for the chosen shortlist or new work. A job title match is a research lead only. Check the buyer, evidence and active permissions. Dates use the UK register calendar. CRM and mail settings describe team practice only.',
+    }}),
     morning_counts:{
       team_actions:checks.tasks.length, due_quotes:checks.tenders.length, undated_quotes:checks.undated.length,
       research:priorities ? ranked?.total ?? null : candidates.length,
@@ -241,7 +261,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'Existing sites changed or reactivated, not new leads or confirmed awards.',
     }} : {}),
     new_without_contact: {
-      ...list({new_since:period,contact:'new_uncontacted'}, candidates),
+      ...list({new_since:period,contact:'new_uncontacted',...(team_fit && {team_fit})}, candidates),
       guidance:'Register evidence only. On every page, including ranked examples, compare exact site IDs with the supplied active tasks. Keep assigned sites with those tasks, not in new outreach. Flag missing links and unavailable task history. Never treat these counts as permission to contact.',
     },
     ...(priorities ? {new_business_shortlist:ranked} : {}),

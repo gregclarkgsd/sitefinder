@@ -1,5 +1,6 @@
 import {siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning} from '../src/morning.js';
+import {validFocus} from '../src/teamFocus.js';
 
 // Wrap a connected MCP SDK client for one read-only briefing. Older servers
 // can silently ignore expected_revision; check the reply before returning it.
@@ -49,7 +50,12 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (!validMorning(plan)) stop();
     return JSON.stringify([plan.task_source,plan.order]);
   }
-  const initialPlan=planKey(identity.workspace_morning);
+  function settingsKey(data) {
+    const focus=data.workspace_focus;
+    if (focus!==undefined && !validFocus(focus)) stop();
+    return JSON.stringify([planKey(data.workspace_morning),focus]);
+  }
+  const initialPlan=settingsKey(identity);
   const scope = {expected_workspace_id:workspaceId,
     ...(expectedRevision ? {expected_revision:expectedRevision} : {})};
   let taskOrder, worklist;
@@ -128,7 +134,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     identity,
     async confirmRole() {
       const current = await receive('get_workspace_context',{});
-      if (!initialRole || current.role !== initialRole || planKey(current.workspace_morning)!==initialPlan) stop();
+      if (!initialRole || current.role !== initialRole || settingsKey(current)!==initialPlan) stop();
     },
     // Do not send CRM task data to discovery. Compare exact references locally
     // and keep task positions (including repeats) for the caller to join.
@@ -139,7 +145,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       const linked = references !== undefined;
       const ids = taskReferences(references);
       const order = JSON.stringify(ids);
-      const {new_since, priorities, limit, shortlist_cursor:cursor, task_context_digest} = options;
+      const {new_since, priorities, limit, shortlist_cursor:cursor, task_context_digest, team_fit} = options;
       // Consume the private cursor before either read. A parallel retry,
       // replay or skipped page invalidates the whole briefing.
       if (stopped) stop();
@@ -154,8 +160,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       } else if (taskOrder !== undefined) stop();
       taskOrder = order;
       const tasks = linked ? await session.taskCards(ids) : null;
-      const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest});
-      if (stopped || planKey(brief.workspace_morning)!==initialPlan) stop();
+      const brief = await session.read('get_bd_brief',{new_since,priorities,limit,shortlist_cursor,task_context_digest,
+        ...(team_fit!==undefined && {team_fit})});
+      if (stopped || settingsKey(brief)!==initialPlan) stop();
+      if (team_fit!==undefined && (!brief.workspace_focus || brief.research_fit?.selected!==team_fit)) stop();
       const slots = new Map();
       let unresolved = 0;
       tasks?.cards.forEach((card,index) => {
@@ -180,13 +188,13 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
       if (!Number.isSafeInteger(total) || seen.size !== Math.min(total, limit ?? 5)) stop();
       // Never copy arbitrary server arguments into the next request.
       const {discovery_digest,contact,new_since:period} = ordinary.search_projects ?? {};
-      if (contact !== 'new_uncontacted' || typeof period !== 'string' || period !== brief.new_since ||
+      if (ordinary.search_projects?.team_fit!==team_fit || contact !== 'new_uncontacted' || typeof period !== 'string' || period !== brief.new_since ||
           (new_since !== undefined && new_since !== period) ||
           typeof discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(discovery_digest)) stop();
       if (shortlist_cursor) {
         if (worklist.total !== total || worklist.filters.discovery_digest !== discovery_digest) stop();
       } else {
-        worklist = {filters:{new_since:period,contact,discovery_digest},slots,coverage,seen,total};
+        worklist = {filters:{new_since:period,contact,discovery_digest,...(team_fit && {team_fit})},slots,coverage,seen,total};
       }
       ordinary.next_offset = worklist.seen.size < total ? worklist.seen.size : null;
       const daily = brief.daily_review;
@@ -333,7 +341,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
            (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||
            (request.offset && !request.daily_review_digest))) stop();
       if (name === 'search_projects' &&
-          (request.new_since || request.updated_since || request.seen_from || request.seen_to ||
+          (request.team_fit || request.new_since || request.updated_since || request.seen_from || request.seen_to ||
             request.discovery_digest !== undefined)) {
         if (typeof data.discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.discovery_digest) ||
             (request.discovery_digest !== undefined && request.discovery_digest !== data.discovery_digest) ||

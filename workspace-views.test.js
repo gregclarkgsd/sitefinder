@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadWorkspaceViews,checkedViews} from './workspace-views.js';
 import {bdBrief} from './mcp/bd-brief.js';
+import {focusFor,targetTrades} from './src/teamFocus.js';
 
 const origin='https://first.test';
 const id='20000000-0000-4000-8000-000000000001';
@@ -107,4 +108,42 @@ test('morning company context follows exact IDs and priority order and keeps oth
   assert.equal(single.active_projects,1);
   assert.equal(single.jobs_with_returned_price,0);
   assert.equal(single.search_all_projects.expected_workspace_id,other);
+});
+
+const preferences={locations:['North'],project_types:['Education'],contractor_ids:['9007199254740993'],
+  packages:[{trade:'Steel',roles:['Senior estimator','Buyer']},{trade:'Cladding',roles:['Buyer']}],
+  time_zone:'Europe/Dublin',crm:'not_configured',mail:'unknown'};
+
+test('focus profiles remain optional, bounded and workspace specific',()=>{
+  const setting={workspace_id:id,views:[],focus:preferences};
+  const configured=profiles([setting,{...entry,workspace_id:other}]);
+  assert.deepEqual(configured(id).focus,preferences);
+  assert.deepEqual(profiles([{...setting,focus:{...preferences,project_types:['Office','office']}}])(id)
+    .focus.project_types,['Office','office']);
+  assert.equal(configured(other).focus,undefined);
+  assert.throws(()=>checkedViews(configured(id),other),/Cannot verify/);
+  for(const patch of [{locations:['North','north']},{project_types:[' ']},{contractor_ids:[42]},
+    {contractor_ids:['0042']},{time_zone:'Mars/Base'},{crm:'connected'},{mail:'send'},
+    {project_types:['unknown']},{project_types:['123']},{project_types:['a.b']},
+    {packages:[{trade:'Steel',roles:['Buyer','buyer']}]},{packages:[{trade:'Steel',roles:[]}]},
+    {packages:[{trade:'Steel',roles:['Buyer'],account:'private'}]},
+    {locations:[],project_types:[],contractor_ids:[],packages:[]},
+    {approved:true},{locations:['https://private.example']}]){
+    assert.throws(()=>profiles([{...setting,focus:{...preferences,...patch}}]),
+      error=>/configuration/.test(error.message) && !/private/.test(error.message));
+  }
+});
+
+test('trade-specific research titles never fill gaps in project, buyer or award evidence',()=>{
+  const project={LaId:' north ',MainContractorId:'9007199254740993',ProjectType:'Education',
+    Package:{trade:'steel'}, SiteContact:{name:'Sample',role:' senior estimator '}};
+  assert.deepEqual(focusFor(project,preferences),{fit:'match',missing:[],different:[],
+    trade:'Steel',roles:['Senior estimator','Buyer'],site_role_match:true});
+  const other={...project,MainContractorId:9007199254740993,ProjectType:'education',Package:null};
+  assert.deepEqual(focusFor(other,preferences),{fit:'outside',missing:['main_contractor_id','trade'],
+    different:['project_type'],trade:null,roles:[],site_role_match:null});
+  assert.equal(focusFor({...project,Package:undefined},preferences).fit,'check');
+  assert.equal(focusFor({...project,SiteContact:{role:'Estimator'}},preferences).site_role_match,false);
+  assert.deepEqual(targetTrades('BUYER',preferences),['Steel','Cladding']);
+  assert.deepEqual(targetTrades('Assistant buyer',preferences),[]);
 });

@@ -3,6 +3,7 @@
 import { z } from 'zod/v4';
 import { discoveryPeriods, priorityRules } from './workspace-discovery.js';
 import { validMorning } from './src/morning.js';
+import { validFocus } from './src/teamFocus.js';
 
 const uniqueRules = list => {
   const signatures = list.map(rule=>JSON.stringify(Object.keys(rule).sort().map(field=>[
@@ -19,7 +20,8 @@ const selection = z.strictObject({
   workspace_id:z.uuid(),
   views:z.union([views,z.tuple([])]),
   morning:z.custom(validMorning).optional(),
-}).refine(entry=>entry.views.length>0 || entry.morning!==undefined);
+  focus:z.custom(validFocus).optional(),
+}).refine(entry=>entry.views.length>0 || entry.morning!==undefined || entry.focus!==undefined);
 const configuration = z.strictObject({
   origin:z.string(), workspaces:z.array(selection).min(1),
 });

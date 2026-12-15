@@ -24,6 +24,7 @@ const preferences = z.strictObject({
   expected_workspace_id:z.guid().optional(),
   expected_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
   new_since:z.enum(discoveryPeriods).optional(), priorities:priorityRules.optional(),
+  team_fit:z.enum(['match','check','outside']).optional(),
   limit:z.number().int().min(1).max(10).optional(),
 });
 const award = z.strictObject({

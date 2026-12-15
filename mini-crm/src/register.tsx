@@ -69,7 +69,7 @@ import {
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { Research } from "./research";
-import { MorningBrief, type MorningProfile } from "./morning-brief";
+import { MorningBrief, type MorningProfile, type TeamFocus } from "./morning-brief";
 import { Connections } from "./connections";
 import { ProjectGrid } from "./project-grid";
 import { Shortlist, type TeamView, type ShortlistView } from "./shortlist";
@@ -447,6 +447,7 @@ function Selected({
   const lastRole = useRef("");
   const [teamViews, setTeamViews] = useState<TeamView[]>();
   const [morning, setMorning] = useState<MorningProfile>();
+  const [focus, setFocus] = useState<TeamFocus>();
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
   const [retrying, reconnect] = useState(false);
@@ -538,6 +539,7 @@ function Selected({
         currentRole: string,
         views?: TeamView[],
         plan?: MorningProfile,
+        teamFocus?: TeamFocus,
       ) => {
         if (lastRole.current && lastRole.current !== currentRole)
           notifyRoleChange(true);
@@ -545,6 +547,7 @@ function Selected({
         setRole(currentRole);
         setTeamViews(views);
         setMorning(plan);
+        setFocus(teamFocus);
         setReceipt(lastImport);
         show(rows);
       },
@@ -554,6 +557,7 @@ function Selected({
         setPendingUpdate(false);
         setTeamViews(undefined);
         setMorning(undefined);
+        setFocus(undefined);
         setReceipt(undefined);
         show(null);
         if (error && !retry) clearFilters();
@@ -605,6 +609,7 @@ function Selected({
           projects,
           teamViews,
           morning,
+          focus,
           receipt,
           team,
           read,
@@ -653,6 +658,7 @@ function Board({
   dismissNotice,
   teamViews,
   morning,
+  focus,
   receipt,
   filters,
   connection,
@@ -674,6 +680,7 @@ function Board({
   dismissNotice: () => void;
   teamViews?: TeamView[];
   morning?: MorningProfile;
+  focus?: TeamFocus;
   receipt?: ImportReceipt;
   filters: ReturnType<typeof useFilters>;
   connection: Connection;
@@ -1137,7 +1144,7 @@ function Board({
             </div>
           )}
           {section === "Morning brief" ? (
-            <MorningBrief profile={morning} personal={personalOrder} choose={setPersonalOrder}
+            <MorningBrief focus={focus} profile={morning} personal={personalOrder} choose={setPersonalOrder}
               company={company} previewPackage={preview ? team.previewPackage : undefined}
               projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}
               pending={pendingUpdate} open={open} reload={reload}
@@ -1155,6 +1162,7 @@ function Board({
             />
           ) : section === "Research" ? (
             <Research
+              focus={focus}
               team={team}
               read={read}
               query={query}

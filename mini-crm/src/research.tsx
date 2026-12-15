@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { targetTrades } from "../../src/teamFocus.js";
+import type { TeamFocus } from "./team-focus";
 import {
   Building2,
   UserRound,
@@ -128,12 +130,14 @@ function useResearch(team: string, read: Read) {
 
 export function Research({
   team,
+  focus,
   read,
   query,
   review,
   preview,
 }: {
   team: Team;
+  focus?: TeamFocus;
   read: Read;
   query: string;
   review?: Review;
@@ -154,7 +158,8 @@ export function Research({
     );
   return (
     <Results
-      key={team.id}
+      key={JSON.stringify([team.id,focus])}
+      focus={focus}
       workspace={team.name}
       rows={rows}
       query={query}
@@ -311,7 +316,7 @@ function LookupReview({ scope, role }: {
 }
 
 function CompanyCheck({
-  target, change, rows, scope, visible, role,
+  target, change, rows, scope, visible, role, initialTrade,
 }: {
   target: Target;
   change: (target: Target) => void;
@@ -319,8 +324,9 @@ function CompanyCheck({
   scope: ReturnType<typeof companyResearch<Candidate>>;
   visible: Candidate[];
   role: string;
+  initialTrade: string;
 }) {
-  const [trade, setTrade] = useState("");
+  const [trade, setTrade] = useState(initialTrade);
   const [relationship, setRelationship] = useState("unknown");
   function changeDomain(domain: string) {
     setRelationship("unknown");
@@ -418,6 +424,7 @@ function CompanyCheck({
 
 function Results({
   workspace,
+  focus,
   rows,
   query,
   refresh,
@@ -425,6 +432,7 @@ function Results({
   preview,
 }: {
   workspace: string;
+  focus?: TeamFocus;
   rows: Candidate[];
   query: string;
   refresh: () => void;
@@ -433,6 +441,8 @@ function Results({
 }) {
   const [status, filter] = useState("");
   const [role, setRole] = useState("");
+  const [trade, setTrade] = useState("");
+  const pack=focus?.packages.find(p=>p.trade===trade);
   const [selected, open] = useState<Candidate | null>(null);
   const [target, check] = useState<Target | null>(null);
   const scope = useMemo(
@@ -446,12 +456,13 @@ function Results({
         (r) =>
           (!status || r.decision === status) &&
           (!role || buyerRole(r.title) === role) &&
+          (!trade || (focus && targetTrades(r.title,focus).includes(trade))) &&
           [r.name, r.title, r.company, r.domain]
             .join(" ")
             .toLowerCase()
             .includes(query.toLowerCase().trim()),
       ),
-    [status, role, query, rows, scope],
+    [status, role, query, rows, scope, trade, focus],
   );
   const columns: ColumnDef<Candidate>[] = [
     {
@@ -522,6 +533,13 @@ function Results({
           Research results{!blocked && <span>· {data.length}</span>}
         </h1>
         <div className="actions">
+          {!!focus?.packages.length && (
+            <select className="field max-w-48" aria-label="Target titles by trade"
+              value={trade} onChange={event=>setTrade(event.target.value)}>
+              <option value="">All trade targets</option>
+              {focus.packages.map(p=><option key={p.trade} value={p.trade}>{p.trade}</option>)}
+            </select>
+          )}
           <select
             className="field"
             aria-label="Buying role"
@@ -553,8 +571,11 @@ function Results({
           <Button onClick={refresh}>Refresh</Button>
         </div>
       </div>
+      {pack && (
+        <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
+      )}
       {target && scope && (
-        <CompanyCheck target={target} change={check} rows={rows} scope={scope} visible={data} role={role} />
+        <CompanyCheck key={trade} target={target} change={check} rows={rows} scope={scope} visible={data} role={role} initialTrade={trade} />
       )}
       {!blocked && <Stats
         hasHydrated

@@ -1,0 +1,78 @@
+import type { focusFor } from "../../src/teamFocus.js";
+
+type Practice = "external" | "not_configured" | "unknown";
+export type TeamFocus = {
+  locations: string[];
+  project_types: string[];
+  contractor_ids: string[];
+  packages: { trade: string; roles: string[] }[];
+  time_zone: string;
+  crm: Practice;
+  mail: Practice;
+};
+export type Fit = NonNullable<ReturnType<typeof focusFor>>;
+
+const practice = { external: "External", not_configured: "Not configured", unknown: "Unknown" };
+const fields: Record<string, string> = {
+  location: "location",
+  project_type: "project type",
+  main_contractor_id: "contractor ID",
+  trade: "trade",
+};
+const describe = (keys: string[]) => keys.map(key => fields[key] ?? key).join(", ");
+
+export function TeamFocusPanel({ focus }: { focus: TeamFocus }) {
+  return (
+    <details className="border rounded-lg mb-3 text-xs">
+      <summary className="cursor-pointer px-3 py-2">
+        <b>Team focus</b>
+        <span className="text-muted-foreground ml-2 break-words">Team time zone · {focus.time_zone}</span>
+      </summary>
+      <div className="grid gap-3 md:grid-cols-3 border-t p-3 break-words">
+        <div className="space-y-1 min-w-0">
+          <p><b>Locations</b> · {focus.locations.join(", ") || "Any"}</p>
+          <p><b>Project types</b> · {focus.project_types.join(", ") || "Any"}</p>
+          <p><b>CCS contractor IDs</b> · {focus.contractor_ids.join(", ") || "Any"}</p>
+        </div>
+        <div className="space-y-1 min-w-0">
+          <b>Target titles by trade</b>
+          {focus.packages.length ? focus.packages.map(({ trade, roles }) => (
+            <p key={trade}>{trade} · {roles.join(", ") || "Any title"}</p>
+          )) : <p>Any trade</p>}
+          <p className="muted">Verify who buys each package, even if the listed title matches.</p>
+        </div>
+        <div className="space-y-1 min-w-0">
+          <b>Team practice</b>
+          <p>CRM · {practice[focus.crm]} &nbsp; Mail · {practice[focus.mail]}</p>
+          <p className="muted">Access and account activity are unverified here.</p>
+          <p>Deadlines and date filters use the UK calendar.</p>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+export const fitLabels: Record<string, string> = { match: "In focus", check: "Check fit", outside: "Outside focus" };
+
+export function FitEvidence({ result }: { result: Fit }) {
+  const { fit, trade, roles, missing, different, site_role_match } = result;
+  return (
+    <span className="block text-xs mt-1">
+      <b className={fit === "match" ? "blue" : fit === "check" ? "amber" : "text-muted-foreground"}>
+        {fitLabels[fit]}
+      </b>
+      {trade && " · " + trade}
+      {different.length > 0 && <span> · {describe(different)}</span>}
+      {missing.length > 0 && <span className="block amber">Missing · {describe(missing)}</span>}
+      {roles.length > 0 && (
+        <span className="block">
+          Target titles · {roles.join(", ")}
+          <span className="block muted">
+            {site_role_match == null ? "Site title unknown" : site_role_match ? "Site title matches" : "Site title differs"}
+            {" · Verify buying authority"}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}

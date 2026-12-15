@@ -280,6 +280,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await button('Morning brief').click();
           const order=p.getByRole('combobox',{name:'Morning order'});
           assert.equal(await order.inputValue(),t?'discovery,tenders,tasks':'tasks,tenders,discovery');
+          await p.getByText('Team focus',{exact:true}).click();
+          const focus=await p.locator('details').filter({hasText:'Team focus'}).innerText();
+          assert.match(focus,t?/Groundworks · Project manager/:/Flooring · Estimator/);
+          assert.match(focus,t?/CRM · Not configured.*Mail · Not configured/:/CRM · External.*Mail · External/);
+          assert.doesNotMatch(focus,t?/Flooring|Europe\/London/:/Groundworks|Europe\/Dublin/);
+          console.log('PASS team focus and declared tools',i,t);
           const tasks=p.getByRole('region',{name:'Tasks',exact:true});
           assert.match(await tasks.innerText(),t?/No CRM task source configured/:/external task list/);
           if(t){

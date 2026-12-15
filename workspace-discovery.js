@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { sourceProjectType } from './src/teamFocus.js';
 import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','last_week','7','30','90'];
@@ -6,9 +7,7 @@ export const contactGroups = ['new_uncontacted','contacted','queued','review','o
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 // Source labels only. Reserve "unknown" for the missing-value filter.
-export const projectTypeFilter = z.string().max(80).refine(value =>
-  /^[\p{L}][\p{L}\p{M}\p{N} &’'()/–-]*$/u.test(value) && value === value.trim() &&
-  (value === 'unknown' || value.toLowerCase() !== 'unknown'));
+export const projectTypeFilter = z.string().max(80).refine(value => value==='unknown' || sourceProjectType(value));
 
 export const priorityRules = z.array(z.strictObject({
   main_contractor_id: companyIdFilter,

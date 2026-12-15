@@ -1,5 +1,7 @@
 import { companyResearch, researchReview } from '../src/companyResearch.js';
 import { reviewSection, validMorning } from '../src/morning.js';
+import { focusFor, validFocus } from '../src/teamFocus.js';
+import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
@@ -166,6 +168,7 @@ const companyCheck=z.strictObject({
   company:z.string().trim().min(1).max(240),
   domain:z.string().trim().min(1).max(253).optional(),
   role:roleGroup.optional(),
+  trade:z.string().trim().min(1).max(80).optional().describe('Use a configured workspace_focus package trade to count exact target titles. Does not confirm employment or purchasing authority.'),
   proposal:z.strictObject({
     provider:z.enum(['apollo','lusha','lemlist']),
     max_credits:z.number().int().nonnegative().optional(),
@@ -173,8 +176,10 @@ const companyCheck=z.strictObject({
 });
 const coverageRows=z.strictObject({
   workspace_id:z.uuid(),
+  workspace_focus:z.custom(validFocus).optional(),
   results:z.array(z.strictObject({
     company:z.string().trim().min(1), domain:z.string().nullable(), role:roleGroup,
+    target_trades:z.array(z.string()).optional(),
     signals:z.strictObject({crm_match:z.boolean(),crm_unresolved:z.boolean(),email_evidence:z.boolean(),
       licensed:z.boolean(),apollo:z.boolean()}),
     decision:z.enum(['approved','rejected','pending','investigate']),
@@ -184,9 +189,14 @@ const coverageRows=z.strictObject({
 
 // Report counts of observations only. Never return provider text, URLs,
 // addresses, names or candidate identifiers through the agent tool.
-function companyCoverage(rows,check) {
+function companyCoverage(rows,check,focus) {
+  const trades=focus?.packages.map(p=>p.trade);
+  if ((check.trade && !trades?.includes(check.trade)) ||
+      rows.some(row=>focus ? !row.target_trades || row.target_trades.some(t=>!trades.includes(t))
+        : row.target_trades!==undefined)) throw Error('Check the configured trade and workspace.');
   const scope=companyResearch(rows,check.company,check.domain);
-  const records=scope.rows.filter(r=>!check.role || r.role===check.role);
+  const records=scope.rows.filter(r=>(!check.role || r.role===check.role) &&
+    (!check.trade || r.target_trades.includes(check.trade)));
   const available=scope.state!=='ambiguous';
   const decisions={pending:0,investigate:0,approved:0,rejected:0};
   let latest=null;
@@ -198,6 +208,7 @@ function companyCoverage(rows,check) {
     }
   }
   return {state:scope.state,records:available ? records.length : null,
+    ...(check.trade && {trade:check.trade,match_basis:'Configured job titles only. Verify the package and buying authority.'}),
     before_lookup:researchReview(scope,check.role,check.proposal?.provider,check.proposal?.max_credits),
     decisions:available ? decisions : null,latest_found_day:latest,
     guidance:'Review all company findings across roles before any paid lookup. Counts can overlap and do not identify people or prove charges. Confirm current CRM, exclusions, verified fields, provider history and cost. Check whether Lemlist already tried Lusha. Employment, project involvement and purchasing authority need separate evidence. No lookup, edit or outreach authorised.'};
@@ -251,11 +262,13 @@ export function createSiteFinderMcpServer(options = {}) {
     annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},
   }, async () => {
     try {
-      const {workspace_id,workspace_name,role,workspace_morning}=await client.identity();
+      const {workspace_id,workspace_name,role,workspace_morning,workspace_focus}=await client.identity();
       checkWorkspace(workspace_id);
       if (workspace_morning!==undefined && !validMorning(workspace_morning))
         throw Error('Cannot verify workspace morning settings.');
-      return result({workspace_id,workspace_name,role,workspace_morning});
+      if (workspace_focus!==undefined && !validFocus(workspace_focus))
+        throw Error('Cannot verify workspace research criteria.');
+      return result({workspace_id,workspace_name,role,workspace_morning,workspace_focus});
     } catch (error) {
       return errorResult(error);
     }
@@ -288,6 +301,7 @@ export function createSiteFinderMcpServer(options = {}) {
     inputSchema: {
       ...briefingScope,
       task_context_digest: taskSnapshot,
+      team_fit: z.enum(['match','check','outside']).optional().describe('Filter new research and related firms using workspace focus. Leaves tasks, quotes and the full arrivals list intact. Repeat on every shortlist page.'),
       new_since: z.enum(discoveryPeriods).optional().describe('Discovery window only. last_week covers the previous UK Monday through Sunday. Defaults to saved personal review, or explicitly labelled last 7 UK days if none.'),
       priorities: priorityRules.optional().describe('Optional ordered rules for a separate new-business shortlist. Use only this workspace’s confirmed preferences. If the user chooses a workspace_shortlists entry, repeat its new_since and priorities. All fields within a rule must match: exact CCS IDs (not CRM IDs), local authority, exact supplied project type, main stage or recorded package trade. First matching rule wins; newest first within each rule. Never infer a relationship.'),
       shortlist_cursor: z.strictObject({
@@ -317,6 +331,7 @@ export function createSiteFinderMcpServer(options = {}) {
       ...(client.workspace ? {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
+        team_fit: z.enum(['match','check','outside']).optional().describe('Match the selected workspace research criteria. Use check for missing evidence, outside for conflicting criteria. Repeat the workspace and task context digest for continuation. Research only.'),
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
         tracking_assignee: assignmentFilter.optional().describe('Recorded SiteFinder project assignment against the current login. Unknown includes missing user IDs. Verify the CRM conversation owner separately.'),
         project_type: projectTypeFilter.optional().describe('Exact, case-sensitive source project type or unknown when missing. Publication date is separate from first seen.'),
@@ -326,7 +341,7 @@ export function createSiteFinderMcpServer(options = {}) {
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
         updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
-        discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For new_since, updated_since, seen_from or seen_to: repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
+        discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For team_fit, new_since, updated_since, seen_from or seen_to repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership), email_check (uncertain send or possible reply on this site; do not retry) and do_not_contact (blocked). No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
@@ -378,16 +393,21 @@ export function createSiteFinderMcpServer(options = {}) {
     } = args;
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
-      const dated=new_since || updated_since || seen_from || seen_to;
-      if (args.discovery_digest && !dated) throw Error('Repeat the original discovery window.');
-      if (dated && offset && (!args.discovery_digest || !expected_workspace_id))
+      const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit;
+      if (args.discovery_digest && !scopedDiscovery) throw Error('Repeat the original discovery window or fit.');
+      if (scopedDiscovery && offset && (!args.discovery_digest || !expected_workspace_id))
         throw Error('Restart discovery at offset zero. Repeat the workspace and discovery_digest on later pages.');
       if (daily_review && !expected_workspace_id) throw Error('Daily review requires a verified workspace.');
       if (daily_review_digest && !daily_review) throw Error('A daily review digest requires the original review date.');
       if (daily_review && offset && !daily_review_digest)
         throw Error('Restart daily review at offset zero and repeat daily_review_digest on later pages.');
       if (args.task_context_digest && !expected_workspace_id) throw Error('Briefing lists require a verified workspace.');
-      const feed = await readRegister(expected_workspace_id,expected_revision,Boolean(args.task_context_digest));
+      if (args.team_fit && (!expected_workspace_id || (offset && !args.task_context_digest)))
+        throw Error('Check the workspace and repeat task_context_digest after the first page.');
+      const feed = await readRegister(expected_workspace_id,expected_revision,Boolean(args.task_context_digest || args.team_fit));
+      if (client.workspace) checkedViews(feed.shortlistProfile,feed.workspace);
+      const focus=client.workspace && feed.shortlistProfile?.focus;
+      if (args.team_fit && !focus) throw Error('No workspace research criteria configured.');
       const related = client.workspace ? contractorHistory(feed.projects) : null;
       const coverage = client.workspace ? registerCoverage(feed.projects) : null;
       if ((quote_review || quote_award) && coverage?.missingHistory)
@@ -404,7 +424,7 @@ export function createSiteFinderMcpServer(options = {}) {
       const snapshot=client.workspace && discoverySnapshot(feed,today);
       const taskDigest=snapshot && checkTaskSnapshot(snapshot,args.task_context_digest);
       let version;
-      if (dated) {
+      if (scopedDiscovery) {
         const filters={...args};
         for(const key of ['limit','offset','expected_workspace_id','expected_revision','task_context_digest','discovery_digest','daily_review_digest'])
           delete filters[key];
@@ -418,6 +438,7 @@ export function createSiteFinderMcpServer(options = {}) {
           if (!matchesSiteFinish(project,site_finish_quarter)) return false;
           if (!matchesPackage(project,main_contract_stage,trade_start_quarter)) return false;
           if (!discover(project)) return false;
+          if (args.team_fit && focusFor(project,focus).fit!==args.team_fit) return false;
           if (missing_site_contact!==undefined && (project.SiteClosed === true ||
               missing_site_contact!==missingSiteContact(project))) return false;
           if (site_check_needed!==undefined && site_check_needed!==siteCheckNeeded(project)) return false;
@@ -443,7 +464,10 @@ export function createSiteFinderMcpServer(options = {}) {
         matches.sort(quote_review || quote_award ? compareQuotes : action_due_by ? earliestAction : updated_since ? latestChangeFirst : newestFirst);
       }
       const total = daily ? daily.length : matches.length;
-      const present = project=>publicProject(project,client.workspace,related?.get(project.Id),today);
+      const present = project=>({
+        ...publicProject(project,client.workspace,related?.get(project.Id),today),
+        ...(focus && {team_focus:focusFor(project,focus)}),
+      });
       return result({
         source: feed.source,
         feed_updated_at: feed.updatedAt,
@@ -456,7 +480,7 @@ export function createSiteFinderMcpServer(options = {}) {
         } : {}),
         feed_stale: feed.stale ?? null,
         ...(daily ? {daily_review_digest:digest} : {}),
-        ...(dated ? {discovery_digest:version} : {}),
+        ...(scopedDiscovery ? {discovery_digest:version} : {}),
         total_matches: total,
         offset,
         returned: Math.min(limit, Math.max(0, total - offset)),
@@ -561,7 +585,8 @@ export function createSiteFinderMcpServer(options = {}) {
         checkRevision(expected_revision,true);
         if (!data.success) throw Error('Company research unavailable. Check the recorded findings.');
         checkWorkspace(data.data.workspace_id);
-        return result({workspace_id:data.data.workspace_id,company_check:companyCoverage(data.data.results,company_check)});
+        return result({workspace_id:data.data.workspace_id,
+          company_check:companyCoverage(data.data.results,company_check,data.data.workspace_focus)});
       }
       const feed = await readRegister(expected_workspace_id,expected_revision);
       if (client.workspace) {
