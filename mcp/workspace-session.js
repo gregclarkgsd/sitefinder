@@ -46,6 +46,23 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     if (award && (!args.task_context_digest || data.award_site_id!==args.award_site_id ||
         data.award_company!==args.company_check?.company || data.lookup_authorised!==false ||
         data.contact_authorised!==false || data.company_check?.before_lookup?.lookup_authorised!==false)) stop();
+    if (name==='list_contractors' && args.research_trade!==undefined) {
+      const overview=data.team_research;
+      const pack=packages.find(p=>p.trade===args.research_trade);
+      if (!pack || !researchCompanies.length || !Array.isArray(overview?.companies) ||
+          overview.companies.length!==researchCompanies.length) stop();
+      const companies=overview.companies.map((row,i)=>{
+        const states=row?.title_states;
+        if (!['matched','unmatched','ambiguous'].includes(row?.state)) stop();
+        if (row.state==='ambiguous' ? states!==null :
+          !Array.isArray(states) || states.length!==pack.roles.length ||
+          states.some(state=>!['no_finding','rejected_only','reviewed','check_date','review_required'].includes(state)
+            || (row.state==='unmatched' && state!=='no_finding'))) stop();
+        return {company:researchCompanies[i],state:row.state,title_states:states};
+      });
+      if (!isDeepStrictEqual(overview,{trade:pack.trade,titles:pack.roles,companies,
+          current_crm:'not_checked',lookup_authorised:false,contact_authorised:false})) stop();
+    }
     if (name==='list_contractors' && args.company_check?.trade!==undefined) {
       const result=data.company_check;
       const trade=args.company_check.trade;
@@ -201,6 +218,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         (lookup.manual_search!==undefined && !isDeepStrictEqual(lookup.manual_search,manual))) stop();
   }
   const packages=structuredClone(identity.workspace_focus?.packages ?? []);
+  const researchCompanies=[...(identity.workspace_focus?.research_companies ?? [])];
   const channelReview=identity.workspace_focus?.channels ?
     {...identity.workspace_focus.channels,contact_authorised:false} : undefined;
   const scope = {expected_workspace_id:workspaceId,

@@ -60,6 +60,22 @@ export function companyTitleChecks(scope,roles,now=Date.now()) {
   });
 }
 
+// One trade at a time, in the team's order. Only return configured labels
+// and fixed states. Never resolve a domain conflict using the visible rows.
+export function teamResearch(rows,companies,pack,now=Date.now()) {
+  return {
+    trade:pack.trade,titles:[...pack.roles],
+    companies:companies.map(company=>{
+      const scope=companyResearch(rows,company,'');
+      const checks=companyTitleChecks(scope,pack.roles,now);
+      return {company,state:scope.state,title_states:checks
+        ? checks.map(check=>check.state==='reviewed' && check.undated ? 'check_date' : check.state)
+        : null};
+    }),
+    current_crm:'not_checked',lookup_authorised:false,contact_authorised:false,
+  };
+}
+
 // Count findings, never people or previous charges. Use the entire company
 // before text, role, decision or page filtering. A role change can describe
 // the same person. Do not join on a shared domain or name alone.

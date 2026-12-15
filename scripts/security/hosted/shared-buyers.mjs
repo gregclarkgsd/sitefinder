@@ -386,6 +386,14 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
       assert.deepEqual(company_check.title_checks.map(row=>row.title),pack.roles);
       assert.ok(company_check.title_checks.every(row=>row.state==="no_finding"));
       console.log("PASS configured title checks",version,role,names[t]);
+      const summary=await call("list_contractors",{...args,research_trade:pack.trade});
+      assert.deepEqual(summary.team_research,{
+        trade:pack.trade,titles:pack.roles,current_crm:"not_checked",lookup_authorised:false,contact_authorised:false,
+        companies:brief.workspace_focus.research_companies.map(company=>({
+          company,state:"unmatched",title_states:pack.roles.map(()=>"no_finding")
+        })),
+      });
+      console.log("PASS isolated company overview",version,role,names[t]);
       const directory=await call("list_contractors",{...args,portfolio_role:"main_contractor",task_context_digest:brief.task_context_digest});
       assert.equal(directory.lookup_authorised,false);
       const group=directory.companies.find(row=>row.company===(t?"Birch Roofing":"Alder Finishes"));

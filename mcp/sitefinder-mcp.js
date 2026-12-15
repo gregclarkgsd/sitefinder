@@ -1,4 +1,4 @@
-import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
+import { companyResearch, companyTitleChecks, researchReview, teamResearch } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
 import { importChecks, projectChanges, validImportTimes } from '../src/projectInbox.js';
 import { identityFacts, portfolioMembers, portfolioPage } from './company-portfolios.js';
@@ -630,6 +630,7 @@ export function createSiteFinderMcpServer(options = {}) {
         portfolio_cursor:z.strictObject({offset:z.number().int().positive(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional()
           .describe('Repeat next_cursor with the original role, query, workspace, revision and task_context_digest. Stop at null.'),
         company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.'),
+        research_trade:z.string().trim().min(1).max(80).optional().describe('Use one exact workspace package trade alone to compare all team research companies, even without projects. Read team_research.title_states on each company in titles order. Ambiguous means verify the domain first. Reviewed findings do not establish current employment, buying authority or permission to contact.'),
         award_site_id:z.string().regex(/^[1-9]\d{0,63}$/).optional().describe('For award_research, repeat the site number with company_check and task_context_digest from the same workspace brief or search.'),
         task_context_digest:taskSnapshot,
       } : {}),
@@ -642,8 +643,10 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,award_site_id,task_context_digest,portfolio_role,portfolio_cursor }) => {
+  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,research_trade,award_site_id,task_context_digest,portfolio_role,portfolio_cursor }) => {
     try {
+      if (research_trade && (company_check || portfolio_role || portfolio_cursor || task_context_digest || award_site_id))
+        throw Error('Use research_trade on its own with the verified workspace.');
       if (portfolio_role || portfolio_cursor) {
         if (!portfolio_role || !expected_workspace_id || company_check || award_site_id ||
             (portfolio_cursor && !task_context_digest)) throw Error('Use a verified company portfolio separately. Repeat the original task digest when paging.');
@@ -654,7 +657,7 @@ export function createSiteFinderMcpServer(options = {}) {
       }
       if ((award_site_id || task_context_digest) && !(award_site_id && task_context_digest && company_check))
         throw Error('Use the site, company check and register snapshot together for award research.');
-      if (company_check) {
+      if (company_check || research_trade) {
         if (!client.workspace || query!==undefined || !expected_workspace_id)
           throw Error('Choose a verified workspace and use company_check separately.');
         checkWorkspace(expected_workspace_id);
@@ -674,6 +677,16 @@ export function createSiteFinderMcpServer(options = {}) {
         checkRevision(expected_revision,true);
         if (!data.success) throw Error('Company research unavailable. Check the recorded findings.');
         checkWorkspace(data.data.workspace_id);
+        if (research_trade) {
+          const {workspace_focus:focus,results}=data.data;
+          const pack=focus?.packages.find(p=>p.trade===research_trade);
+          const names=focus?.research_companies;
+          if (!pack || !names?.length || limit<names.length)
+            throw Error('Check the configured trade, company list and result limit. No partial overview available.');
+          const rows=results.map(row=>({company:row.company,domain:row.domain,title:configuredTitle(row,focus),
+            decision:row.decision,foundAt:row.foundAt}));
+          return result({workspace_id:data.data.workspace_id,team_research:teamResearch(rows,names,pack)});
+        }
         if (award_site_id) {
           const focus=await confirmAward();
           if (JSON.stringify(canonical(focus))!==JSON.stringify(canonical(data.data.workspace_focus)))

@@ -677,6 +677,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
   const views=teams.map((workspace_id,i)=>({workspace_id,
     focus:{locations:[],project_types:[],contractor_ids:[],time_zone:i?'Europe/Dublin':'Europe/London',
+      research_companies:['Fictional Supplies','Independent Works'],
       packages:[i?{trade:'Groundworks',roles:['Buyer']}:{trade:'Flooring',roles:['Estimator']}],
       crm:i?'not_configured':'external',mail:i?'not_configured':'external'},
     morning:i ? {task_source:'not_configured',order:['discovery','tenders','tasks']}
@@ -906,6 +907,21 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.ok((await checkCompany(criteria,{expected_workspace_id:undefined})).isError);
     const coverage=async details=>JSON.parse((await checkCompany(details)).content[0].text).company_check;
     const trade=views[i].focus.packages[0].trade;
+    const overview=(patch={})=>httpTool(id,200,{name:'list_contractors',
+      arguments:{expected_workspace_id:id,research_trade:trade,...patch}});
+    const teamReview=async()=>{
+      const response=await overview();
+      assert.ok(!response.isError,response.content[0].text);
+      assert.doesNotMatch(response.content[0].text,/secret|first\.test|private|candidate1|https?:/);
+      return JSON.parse(response.content[0].text).team_research;
+    };
+    assert.deepEqual((await teamReview()).companies,[
+      {company:'Fictional Supplies',state:'matched',title_states:[i?'rejected_only':'review_required']},
+      {company:'Independent Works',state:'unmatched',title_states:['no_finding']},
+    ]);
+    for (const patch of [{query:''},{portfolio_role:'client'},{company_check:criteria},{limit:1},
+      {research_trade:'Unconfigured'},{expected_workspace_id:undefined},{expected_workspace_id:teams[1-i]}])
+      assert.ok((await overview(patch)).isError);
     const targeted=await coverage({...criteria,trade});
     assert.equal(targeted.records,i?0:1);
     assert.equal(targeted.before_lookup.company.findings,2);
@@ -925,6 +941,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await coverage({company:criteria.company})).decisions.rejected,1);
     assert.equal((await coverage({company:'unlisted'})).state,'unmatched');
     ambiguousDomain=true;
+    assert.deepEqual((await teamReview()).companies[0],{company:'Fictional Supplies',state:'ambiguous',title_states:null});
     assert.equal((await coverage({...criteria,trade})).title_checks,null);
     assert.equal((await coverage({...criteria,trade,domain:'first.test'})).title_checks[0].state,
       i?'no_finding':'review_required');

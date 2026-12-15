@@ -121,6 +121,15 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
       const names=identity.workspace_focus.research_companies;
       assert.deepEqual(names,['Kitebridge Construction',alder?'Northwick Build':'Moorfield Works']);
+      const research_trade=alder?'Decorating':'Roofing';
+      const overview=checked(await session.read('list_contractors',{research_trade})).team_research;
+      assert.deepEqual(overview.companies,[
+        {company:names[0],state:'matched',title_states:[alder?'no_finding':'rejected_only','review_required']},
+        {company:names[1],state:'unmatched',title_states:['no_finding','no_finding']},
+      ]);
+      assert.deepEqual(overview.titles,identity.workspace_focus.packages[0].roles);
+      assert.equal(overview.lookup_authorised,false);
+      assert.doesNotMatch(JSON.stringify(overview),/Casey|Alex Vale|Sam Vale|\.test|https?:/);
       const titleReview=checked(await session.read('list_contractors',{company_check:{
         company:names[0],trade:alder?'Decorating':'Roofing'}})).company_check;
       const absent=checked(await session.read('list_contractors',{company_check:{company:names[1]}})).company_check;

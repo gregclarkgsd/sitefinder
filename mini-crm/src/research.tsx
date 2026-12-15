@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { LookupDecision } from "./lookup-decision";
 import { BuyerEvidence } from "./buyer-evidence";
 import { heading } from "./project-grid";
-import { companyResearch, companyTitleChecks, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
+import { companyResearch, companyTitleChecks, findingDay, researchReview, researchSignals, teamResearch } from "../../src/companyResearch.js";
 import { buyerRole, londonDay } from "../../src/projectInbox.js";
 import {
   displayDate,
@@ -563,6 +563,63 @@ function CompanyCheck({
   );
 }
 
+const researchStates:Record<string,string>={
+  review_required:"To review",check_date:"Check date",rejected_only:"Rejected only",
+  no_finding:"No exact title",reviewed:"Reviewed",
+};
+
+function TeamResearch({focus,rows,select}:{
+  focus:TeamFocus;rows:Candidate[];select:(company:string,trade:string)=>void;
+}) {
+  const [expanded,toggle]=useState(false);
+  const [trade,choose]=useState("");
+  const pack=focus.packages.find(p=>p.trade===trade) ?? focus.packages[0];
+  const names=focus.research_companies;
+  const overview=useMemo(()=>expanded && names?.length && pack ? teamResearch(rows,names,pack) : null,
+    [expanded,rows,names,pack]);
+  if(!names?.length || !pack) return null;
+  return <section className="rounded-lg border my-3 text-sm">
+    <button type="button" className="flex w-full gap-2 items-center text-left p-3 font-semibold"
+      aria-expanded={expanded} onClick={()=>toggle(!expanded)}>
+      <Building2 size={16} className="blue"/>Buyer research by company · {names.length}
+      <ChevronRight aria-hidden size={16} className={"ml-auto "+(expanded?"rotate-90":"")}/>
+    </button>
+    {overview && <div role="region" aria-label="Team buyer research" className="px-3 pb-2 space-y-2">
+      {focus.packages.length===1 ? <b className="break-words">{pack.trade}</b> :
+        <label className="flex items-center gap-2 flex-wrap">Compare trade
+          <select className="field min-w-0 max-w-full" value={pack.trade} onChange={e=>choose(e.target.value)}>
+            {focus.packages.map(p=><option key={p.trade}>{p.trade}</option>)}
+          </select>
+        </label>}
+      <p className="muted text-xs break-words">Target titles · {pack.roles.join(" · ")}</p>
+      <p className="muted text-xs">Includes findings hidden by table filters. Check the company, current employer
+        and buying authority before acting. A missing title doesn’t rule out earlier research.</p>
+      <ul className="divide-y max-h-96 overflow-auto">
+        {overview.companies.map(({company,state,title_states}:{
+          company:string;state:string;title_states:string[]|null;
+        })=><li key={company}>
+          <button type="button" aria-label={"Check research for "+company}
+            className="w-full text-left py-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center hover:bg-muted"
+            onClick={()=>{select(company,pack.trade);toggle(false)}}>
+            <span className="grid gap-1 break-words">
+              <b className="blue">{company}</b>
+              {state==="ambiguous" ? <span className="text-xs amber">Check company domain before comparing titles</span>
+                : state==="unmatched" ? <span className="text-xs muted">No findings for this company name</span>
+                : Object.entries(researchStates).map(([code,label])=>{
+                  const titles=pack.roles.filter((_,i)=>title_states?.[i]===code);
+                  return titles.length>0 && <span key={code}
+                    className={"text-xs "+(code==="rejected_only" || code==="check_date"?"amber":"muted")}>
+                    <b>{label}</b> · {titles.join(" · ")}</span>;
+                })}
+            </span>
+            <ChevronRight size={16} aria-hidden className="muted"/>
+          </button>
+        </li>)}
+      </ul>
+    </div>}
+  </section>;
+}
+
 function Results({
   workspace,
   focus,
@@ -593,6 +650,7 @@ function Results({
   const [selected, open] = useState<Candidate | null>(null);
   const [target, check] = useState<Target | null>(null);
   const [targetRevision,resetTarget]=useState(0);
+  const [companyTrade,setCompanyTrade]=useState("");
   const scope = useMemo(
     () => target && companyResearch(rows, target.company, target.domain),
     [rows, target],
@@ -684,6 +742,7 @@ function Results({
           {!pendingUpdate && !!focus?.research_companies?.length && (
             <select className="field max-w-48" aria-label="Companies to research" value=""
               onChange={e=>{
+                setCompanyTrade("");
                 check({company:e.target.value,domain:""});
                 resetTarget(n=>n+1);
               }}>
@@ -693,7 +752,7 @@ function Results({
           )}
           {!!focus?.packages.length && (
             <select className="field max-w-48" aria-label="Target titles by trade"
-              value={trade} onChange={event=>setTrade(event.target.value)}>
+              value={trade} onChange={event=>{setCompanyTrade("");setTrade(event.target.value)}}>
               <option value="">All trade targets</option>
               {focus.packages.map(p=><option key={p.trade} value={p.trade}>{p.trade}</option>)}
             </select>
@@ -723,7 +782,7 @@ function Results({
             ))}
           </select>
           <Button variant="outline" aria-expanded={!!target}
-            onClick={() => check(target ? null : { company: "", domain: "" })}>
+            onClick={() => {setCompanyTrade("");check(target ? null : { company: "", domain: "" })}}>
             <Building2 />{target ? "Clear company check" : "Check a company"}
           </Button>
           <Button onClick={refresh}>Refresh</Button>
@@ -732,9 +791,14 @@ function Results({
       {pack && (
         <p className="text-xs muted px-4 py-2 break-words">Target titles · {pack.roles.join(", ")}. Verify employment and purchasing authority separately. Company checks include findings across all trades.</p>
       )}
+      {!pendingUpdate && focus && <TeamResearch focus={focus} rows={rows} select={(company,trade)=>{
+        setCompanyTrade(trade);
+        check({company,domain:""});
+        resetTarget(n=>n+1);
+      }}/>}
       {target && scope && (
         <CompanyCheck key={JSON.stringify([trade,targetRevision])} target={target} change={check} rows={rows} scope={scope} visible={data}
-          role={role} initialTrade={trade} packages={focus?.packages ?? []} open={open} context={{projects,crmConfigured,pendingUpdate}} />
+          role={role} initialTrade={companyTrade || trade} packages={focus?.packages ?? []} open={open} context={{projects,crmConfigured,pendingUpdate}} />
       )}
       {scope?.state==="matched" && data.length<scope.rows.length && (
         <p className="mb-2 text-sm font-medium" role="status">

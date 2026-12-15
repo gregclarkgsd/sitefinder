@@ -105,6 +105,21 @@ that two employers are the same.
 
 ### Check a company without a project
 
+In **Research → Buyer research by company**, compare all companies in
+your team's research list for one trade. Select a company to inspect
+its recorded findings. The overview includes results hidden by table
+filters. A company with several domains requires an identity check.
+
+An agent can use `list_contractors` with `research_trade` set to one
+exact package trade from the verified workspace context. Include the
+workspace ID and release where applicable. Omit the other filters and
+leave the default limit. Require `team_research` with every configured
+company in order. Each company's `title_states` follows the order of
+`titles`. Ambiguous names have no breakdown. Use `company_check` to
+inspect one match in more detail. A reviewed finding covers a source
+decision only. Verify dates, employment and buyer responsibilities,
+and check existing records before proposing a lookup.
+
 Open **Research → Check a company**. Use the exact company name and, when
 known, its official domain. Narrow the table by title and decision. A matching
 title is a clue. Confirm employment, job assignment and purchasing authority

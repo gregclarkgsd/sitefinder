@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {companyResearch,companyTitleChecks} from './src/companyResearch.js';
+import {companyResearch,companyTitleChecks,teamResearch} from './src/companyResearch.js';
 import {targetPosition,configuredTitle,validFocus} from './src/teamFocus.js';
 import {openWorkspaceSession} from './mcp/workspace-session.js';
 
@@ -10,6 +10,49 @@ const focus={locations:[],project_types:[],contractor_ids:[],time_zone:'Europe/L
     {trade:'Cladding',roles:['Chargé d’Affaires','Project manager']},
   ]};
 const now=Date.parse('2026-12-15T12:00:00Z');
+
+test('team research compares every configured company in order independently for each trade',()=>{
+  const names=['Multiple','Empty','Works'];
+  const rows=[
+    ['Multiple','first.test','Buyer','pending','2026-01-01'],
+    ['Multiple','second.test','Buyer','rejected','2026-09-15'],
+    ['Works','one.test','Buyer','approved',null],
+    ['Works','one.test','Chargé d’affaires','approved','2026-01-04'],
+    ['Works','one.test','Project manager','investigate','2026-01-04'],
+    ['Elsewhere','one.test','Buyer','pending','2026-02-04'],
+  ].map(([company,domain,title,decision,foundAt])=>({company,domain,title,decision,foundAt}));
+  for(const pack of focus.packages) {
+    const report=teamResearch(rows,names,pack,now);
+    assert.deepEqual(report.titles,pack.roles);
+    assert.deepEqual(report.companies,[
+      {company:'Multiple',state:'ambiguous',title_states:null},
+      {company:'Empty',state:'unmatched',title_states:['no_finding','no_finding']},
+      {company:'Works',state:'matched',title_states:pack.trade==='Roofing'
+        ? ['check_date','reviewed']:['reviewed','review_required']},
+    ]);
+    assert.doesNotMatch(JSON.stringify(report),/Elsewhere|\.test|2026-/);
+  }
+});
+
+test('team overview refuses changed targets, missing rows and decisions outside its scope',async()=>{
+  const workspace_id='20000000-0000-4000-8000-000000000001';
+  const row={company:'Works',state:'matched',title_states:['no_finding','review_required']};
+  const valid={trade:'Roofing',titles:focus.packages[0].roles,companies:[row],
+    current_crm:'not_checked',lookup_authorised:false,contact_authorised:false};
+  for(const patch of [{companies:[]},{companies:[{...row,company:'Other'}]},
+    {companies:[{...row,state:'ambiguous'}]},{companies:[{...row,state:'unmatched'}]},
+    {companies:[{...row,person:'Private'}]},{companies:[{...row,title_states:['reviewed']}]},
+    {companies:[{...row,title_states:['call','no_finding']}]},{titles:['Buyer','Other']},
+    {contact_authorised:true},{current_crm:'checked'},{lookup_authorised:true},null]){
+    const session=await openWorkspaceSession({callTool:async({name})=>{
+      const data=name==='get_workspace_context'?{workspace_focus:{...focus,research_companies:['Works']}}:
+        patch?{team_research:{...valid,...patch}}:{contractors:[]};
+      return {content:[{type:'text',text:JSON.stringify({workspace_id,...data})}]};
+    }},workspace_id);
+    session.identity.workspace_focus.research_companies[0]='Other';
+    await assert.rejects(session.read('list_contractors',{research_trade:'Roofing'}),/Discard the briefing/);
+  }
+});
 
 test('coverage exposes only configured title positions including shared roles',()=>{
   assert.ok(validFocus(focus));
