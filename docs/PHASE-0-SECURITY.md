@@ -190,6 +190,25 @@ it does not remove earlier publications. Stop imports and reconcile existing
 rows and ownership separately before changing the reviewed list. No live
 history transfer, automatic creation of holds or hosted rollout.
 
+## 15 December · Optional marker facts in the local importer
+
+The isolated PostgreSQL 17 UTF-8 [catalogue command](../scripts/tenancy/import-ccs.sql)
+accepts explicit `ProjectType` labels and `PublicationDate` calendar dates on
+the marker. Each date must be valid and no later than the London day of that
+batch's source capture. No date is inferred from site visits, details or
+discovery. A missing or invalid optional field clears that fact on a refreshed
+marker. A project omitted from a batch is left alone. Held markers and
+conflicting site identifiers stop the batch before it publishes.
+
+These facts participate in the existing marker comparison. A correction
+updates the change reason and keeps the original first-seen time. As with
+other changed markers, an existing detail snapshot needs fresh verification
+if it is absent from the update. An unchanged replay leaves the change time
+alone. A source type or date never permits outreach.
+
+See the [two-workspace rehearsal](../scripts/security/hosted/README.md#check-imported-changes-through-the-signed-in-workspace).
+Actual feed coverage and source rights still need independent confirmation.
+
 ## 13 December · 00:07 UTC · workspace imports (historical, local only)
 
 [Private catalogue command](../scripts/tenancy/import-ccs.sql) for the full

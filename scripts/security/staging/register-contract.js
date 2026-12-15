@@ -120,13 +120,24 @@ for (const [index,{identity,...view}] of views.entries()) {
     if(replay){
       const listed=projects.find(p=>p.Id==='site7000');
       const review=changeReview(listed);
-      assert.deepEqual(review?.kinds,[alpha?'contractor':'name']);
+      const type=alpha?'Education':'Health & care', date=alpha?'2024-02-29':'2024-03-05';
+      assert.equal(listed.ProjectType,type);
+      assert.equal(listed.PublicationDate,date);
+      assert.deepEqual(review?.kinds,[alpha?'contractor':'name','project_type','publication']);
       assert.equal(review.contact_authorised,false);
       assert.deepEqual(changeReview(await getProject('7000')),review);
       const updated=await session.read('get_project',{site_id:'7000'});
+      const typed=await session.read('search_projects',{project_type:type});
+      assert.deepEqual(typed.projects.map(p=>p.site_id),['7000']);
+      assert.equal((await session.read('search_projects',{project_type:alpha?'Health & care':'Education'})).total_matches,0);
       assert.deepEqual(updated.latest_source_change,review);
       const brief=await session.read('get_bd_brief');
       const checks=brief.catch_up.change_checks;
+      for(const entry of [updated,typed.projects[0],checks.examples.find(p=>p.site_id==='7000')]){
+        assert.equal(entry.publication_date,date);
+        assert.equal(entry.project_type,type);
+        assert.equal(entry.first_seen_at,listed.FirstSeenAt);
+      }
       assert.equal(checks.identified,1);
       assert.deepEqual(checks.examples.filter(p=>p.latest_source_change).map(p=>p.site_id),['7000']);
       assert.deepEqual(checks.examples.find(p=>p.site_id==='7000').latest_source_change,review);

@@ -44,6 +44,79 @@ do $$ begin
     then raise exception 'New or unchanged site replaced change evidence'; end if;
 end $$;
 
+savepoint optional_facts;
+-- Keep prior receipt dates out of this calendar-boundary example.
+update sitefinder_authz.ccs_licences set refreshed_at='2024-06-01T00:00:00Z'
+  where importer='sf_alder_import';
+set session authorization sf_alder_import;
+do $$
+declare
+  team uuid:='20000000-0000-4000-8000-000000000001';
+  marker jsonb:='{"Id":"1","Name":"Updated","LaId":"sample","SiteId":1}';
+  invalid jsonb;
+  batch jsonb;
+begin
+  for invalid in select value from jsonb_array_elements(
+    '[{"held":true},{"SiteID":2},{"SiteId":null},{"SiteID":["1"]}]') loop
+    begin
+      perform sitefinder_authz.import_ccs(team,gen_random_uuid(),'2024-07-01T23:01Z',
+        jsonb_build_array(marker||invalid));
+      raise exception 'Held or ambiguous source accepted';
+    exception when raise_exception then
+      if sqlerrm<>'Invalid or out-of-territory CCS marker' then raise; end if;
+    end;
+  end loop;
+  select jsonb_agg(marker||item||jsonb_build_object('Id',(900+i)::text,'SiteId',900+i))
+    into batch from jsonb_array_elements('[
+      {"ProjectType":"Éducation","PublicationDate":"2024-07-02"},
+      {"ProjectType":"Health & care","PublicationDate":"2024-07-03"},
+      {"ProjectType":"Unknown","PublicationDate":"2024-02-29"},
+      {"ProjectType":"Housing ","PublicationDate":"2024-02-30"},
+      {"ProjectType":"Private@example.test","PublicationDate":"2024-07-01T02:00Z"},
+      {"ProjectType":["Retail"],"PublicationDate":20240701},
+      {"ProjectType":"Office\nBlock","PublicationDate":"yesterday"},
+      {"ProjectType":null,"LastVisitDate":"2024-01-01","Sector":"Retail"}
+    ]') with ordinality as t(item,i);
+  perform sitefinder_authz.import_ccs(team,gen_random_uuid(),'2024-07-01T23:15Z',batch);
+  perform sitefinder_authz.import_ccs(team,gen_random_uuid(),'2024-07-01T23:20Z',
+    jsonb_build_array(marker||'{"PublicationDate":"2024-02-29"}'));
+end $$;
+reset session authorization;
+do $$ begin
+  if (select count(*) from public.ccs_projects where source_data ? 'ProjectType')<>2
+    or (select count(*) from public.ccs_projects where source_data ? 'PublicationDate')<>3
+    or not exists(select from public.ccs_projects where project_id='site901'
+      and source_data @> '{"ProjectType":"Éducation","PublicationDate":"2024-07-02"}')
+    or not exists(select from public.ccs_projects where project_id='site902'
+      and source_data->>'ProjectType'='Health & care' and not source_data ? 'PublicationDate')
+    or not exists(select from public.ccs_projects where project_id='site903'
+      and source_data->>'PublicationDate'='2024-02-29' and not source_data ? 'ProjectType')
+    or not exists(select from public.ccs_projects where project_id='site1' and not discovered_after_baseline
+      and last_change_evidence->'kinds'='["publication"]')
+    then raise exception 'Optional source facts lost or inferred'; end if;
+end $$;
+set session authorization sf_alder_import;
+do $$
+declare
+  team uuid:='20000000-0000-4000-8000-000000000001';
+  marker jsonb:='[{"Id":"1","Name":"Updated","LaId":"sample","PublicationDate":"2024-02-29","ProjectType":"Retail"}]';
+begin
+  if sitefinder_authz.import_ccs(team,gen_random_uuid(),'2024-07-01T23:25Z',marker)
+      <> '{"baseline":false,"accepted":1,"new":0,"changed":1,"withheld":0}'::jsonb
+    then raise exception 'Type correction did not change the old job'; end if;
+  if sitefinder_authz.import_ccs(team,gen_random_uuid(),'2024-07-01T23:30Z',marker)
+      <> '{"baseline":false,"accepted":1,"new":0,"changed":0,"withheld":0}'::jsonb
+    then raise exception 'Type replay counted twice'; end if;
+end $$;
+reset session authorization;
+do $$ begin
+  if not exists(select from public.ccs_projects where project_id='site1' and not discovered_after_baseline
+    and source_data->>'ProjectType'='Retail' and last_change_evidence->'kinds'='["project_type"]')
+    then raise exception 'Type replay replaced change reason'; end if;
+end $$;
+rollback to optional_facts;
+\echo 'PASS optional marker facts, UK capture day, held and conflicting aliases, type correction and replay'
+
 savepoint classified;
 update sitefinder_authz.ccs_licences set site_details=true where importer='sf_alder_import';
 set session authorization sf_alder_import;

@@ -522,6 +522,26 @@ test('Due lists omit held or invalid dates, preserve precision and withhold part
     assert.equal(contractorHistory([first,next,{Id:'site3',Contact}]).size,0);
 });
 
+test('a revised listing date or project type changes the review without restarting discovery',()=>{
+  const at='2025-04-07T09:00:00Z',cutoff='2025-04-05T11:00:00Z';
+  for(const [kind,label,prompt] of [
+    ['publication','Publication date',/First seen/],
+    ['project_type','Project type',/shortlist criteria/],
+  ]){
+    const project={Id:'site7000',FirstSeenAt:'2025-01-01T10:00:00Z',DiscoveredAfterBaseline:true,
+      PublicationDate:'2025-04-06',ProjectType:'Education',LastChangedAt:at,
+      LastChangeEvidence:{at,kinds:[kind]}};
+    const check=inbox.changeReview(project);
+    assert.deepEqual(check.labels,[label]);
+    assert.match(check.check,prompt);
+    assert.equal(check.contact_authorised,false);
+    assert.equal(inbox.discoveredAfter(project,cutoff),false);
+    assert.equal(inbox.updatedAfter(project,cutoff),true);
+    assert.deepEqual(registerCatchUp([project],'2025-04-08',cutoff),{period:'review',arrivals:0,changes:1});
+    assert.equal(inbox.updatedAfter(project,at),false);
+  }
+});
+
 test('only validated marker facts establish publication date and project type',()=>{
   const receipt={capturedAt:'2026-07-01T23:15:00Z'};
   const read=marker=>sourceMarkerFacts(marker,'site42',receipt);

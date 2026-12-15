@@ -698,11 +698,13 @@ sample=$(SF_REGISTER_SAMPLE=1 bash scripts/security/hosted/offline.sh |
 
 The native rehearsal ages a fictional baseline by 45 days. It imports a
 contractor change and a name change for site 7000 under separate logins.
-The restored users' filtered rows go through the register and agent tools.
+The same two jobs carry distinct project types and source publication
+dates. The restored users' filtered rows go through the register and agent tools.
 Only the two fixed examples with their original import times and change
 categories pass to the second, network-disabled database. The signed-in
 browser checks both administrators and each workspace of the shared viewer
-through the local API. The browser bridge forwards those responses unchanged.
+through the local API, including the type filter and separate publication
+and discovery dates. The browser bridge forwards those responses unchanged.
 No hosted setup, source service or production accounts are involved.
 
 ## Repeat on the existing staging project only

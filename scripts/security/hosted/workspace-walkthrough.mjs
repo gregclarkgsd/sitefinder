@@ -175,6 +175,7 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false){
 
 async function verifyImports(context,accounts,mark){
   const titles=['Baseline','Birch House'],labels=['Main contractor listing','Project name'];
+  const types=['Education','Health & care'],published=['29 Feb 2024','5 Mar 2024'];
   for(const [i,t] of [[0,0],[1,1],[2,0],[2,1]]){
     const p=await context.newPage();
     const button=name=>p.getByRole('button',{name,exact:true});
@@ -189,30 +190,42 @@ async function verifyImports(context,accounts,mark){
     step('project');
     await button(titles[t]).waitFor();
     assert.equal(await button(titles[1-t]).count(),0);
+    step('project type');
+    const type=p.getByRole('combobox',{name:'Project type',exact:true});
+    assert.ok(!(await type.innerText()).includes(types[1-t]));
+    await type.selectOption(types[t]);
+    assert.equal(await p.locator('tbody tr').count(),1);
+    await button(titles[t]).waitFor();
+    await button('Reset').click();
     step('brief');
     await button('Morning brief').click();
     const backlog=p.getByRole('region',{name:'Register catch-up'});
     await backlog.locator('summary').click();
     const changes=await backlog.locator('details').innerText();
-    assert.ok(changes.includes(titles[t]) && changes.includes(labels[t]));
+    const reason=labels[t]+' · Project type · Publication date';
+    assert.ok(changes.includes(titles[t]) && changes.includes(reason));
     assert.ok(!changes.includes(titles[1-t]) && !changes.includes(labels[1-t]));
     step('filter');
     await button('Updated in 30 days · 1').click();
-    await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();
+    await p.locator('tbody').getByText(reason,{exact:true}).waitFor();
     assert.equal(await p.locator('tbody tr').count(),1);
     step('drawer');
     await button(titles[t]).click();
     const panel=p.getByRole('dialog');
     await panel.getByText('Latest listing change',{exact:true}).waitFor();
     const detail=await panel.innerText();
+    const field=label=>panel.locator('dt').getByText(label,{exact:true}).locator('..').locator('dd').innerText();
+    assert.equal(await field('Source publication'),published[t]);
+    assert.equal(await field('Project type'),types[t]);
+    assert.notEqual(await field('First seen'),published[t]);
     assert.ok(detail.includes(labels[t]) && !detail.includes(titles[1-t]));
-    assert.match(detail,t?/Check the latest listing against your project records/:/listing cannot confirm an award/);
+    assert.match(detail,t?/target sectors and shortlist criteria/:/listing cannot confirm an award/);
     await p.keyboard.press('Escape');
     step('logout');
     await button('Sign out').click();
     await p.getByText('Signed out.').waitFor();
     await p.close();
-    console.log('PASS imported change in signed-in brief, register and detail',i,t);
+    console.log('PASS imported type filter, publication and first-seen dates, signed-in brief, register and detail',i,t);
   }
 }
 

@@ -13,9 +13,10 @@ export function changedSample(rows) {
     assert.ok(Date.parse(last_changed_at)-Date.parse(first_seen_at)>=45*86400000);
     assert.deepEqual(row,{
       tenant_id,project_id:'site7000',discovered_after_baseline:false,first_seen_at,last_changed_at,
-      source_data:n===1?{Name:'Baseline',LaId:'sample',MainContractor:'Alder Build'}:
-        {Name:'Birch House',LaId:'sample'},
-      last_change_evidence:{at:last_changed_at,kinds:[n===1?'contractor':'name']},
+      source_data:n===1?{Name:'Baseline',LaId:'sample',MainContractor:'Alder Build',
+        ProjectType:'Education',PublicationDate:'2024-02-29'}:
+        {Name:'Birch House',LaId:'sample',ProjectType:'Health & care',PublicationDate:'2024-03-05'},
+      last_change_evidence:{at:last_changed_at,kinds:[n===1?'contractor':'name','project_type','publication']},
     });
     return row;
   });

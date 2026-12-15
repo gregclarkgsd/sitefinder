@@ -96,11 +96,13 @@ update public.ccs_projects set first_seen_at=now()-interval '45 days'
   where project_id='site7000' and not discovered_after_baseline;
 set session authorization sf_alder_import;
 select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
-  now()-interval '2 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build"}]');
+  now()-interval '2 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build",
+    "ProjectType":"Education","PublicationDate":"2024-02-29"}]');
 reset session authorization;
 set session authorization sf_birch_import;
 select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_random_uuid(),
-  now()-interval '2 hours','[{"Id":"7000","Name":"Birch House","LaId":"sample"}]');
+  now()-interval '2 hours','[{"Id":"7000","Name":"Birch House","LaId":"sample",
+    "ProjectType":"Health & care","PublicationDate":"2024-03-05"}]');
 reset session authorization;
 do $$ begin
   if (select count(*) from public.workspace_imports where accepted=1 and new_projects=0

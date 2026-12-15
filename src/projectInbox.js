@@ -204,7 +204,8 @@ export function changeTime(project, now = Date.now()) {
 
 const changeLabels={
   returned:'Back on the register',contractor:'Main contractor listing',client:'Client listing',
-  name:'Project name',location:'Location',details_added:'Site details added',
+  name:'Project name',project_type:'Project type',publication:'Publication date',
+  location:'Location',details_added:'Site details added',
   details_unavailable:'Site details unavailable',status:'Site status',programme:'Site dates',
   contact:'Site contact details',site_record:'Site information',
 };
@@ -234,6 +235,8 @@ export function changeReview(project) {
     : kinds.includes('contact') ? 'Verify the current contact and their role on this job.'
     : kinds.includes('programme') || kinds.includes('status') ? 'Review the programme with estimating. Confirm the package dates separately.'
     : kinds.includes('returned') ? 'Check earlier activity and any contact holds before reopening the job.'
+    : kinds.includes('project_type') ? 'Check the project against your team’s target sectors and shortlist criteria.'
+    : kinds.includes('publication') ? 'Check the source publication date. First seen is when your team discovered the project.'
     : 'Check the latest listing against your project records.';
   return {...evidence,labels:kinds.map(k=>changeLabels[k]),check,contact_authorised:false};
 }

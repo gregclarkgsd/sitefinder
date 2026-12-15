@@ -156,6 +156,11 @@ begin
       or jsonb_typeof(m->'ClientId') not in ('null','string','number')
       or jsonb_typeof(m->'Latitude') not in ('null','number')
       or jsonb_typeof(m->'Longitude') not in ('null','number')
+      or (m ? 'held' and m->'held' not in ('false'::jsonb,'null'::jsonb))
+      or exists(select from jsonb_each(m) alias where alias.key in ('SiteId','SiteID')
+        and (jsonb_typeof(alias.value) not in ('string','number')
+          or regexp_replace(m->>alias.key,'^site','')<>regexp_replace(m->>'Id','^site','')
+          or (jsonb_typeof(alias.value)='number' and alias.value>'9007199254740991'::jsonb)))
       or m ?| array['tenant_id','workspace','project_id'])
     then raise exception 'Invalid or out-of-territory CCS marker'; end if;
 
@@ -194,6 +199,19 @@ begin
       jsonb_strip_nulls(jsonb_build_object(
         'Name',btrim(m->>'Name'),'LaId',m->>'LaId','MainContractor',m->>'MainContractor',
         'MainContractorId',m->'MainContractorId','Client',m->>'Client','ClientId',m->'ClientId',
+        -- Validate at this marker's capture, never a later refresh of a
+        -- different job. Invalid optional facts stay unknown independently.
+        'PublicationDate',case when jsonb_typeof(m->'PublicationDate')='string'
+          and m->>'PublicationDate' ~ '^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$'
+          and pg_input_is_valid(m->>'PublicationDate','date')
+          and (m->>'PublicationDate') collate "C" <= to_char(captured_at at time zone 'Europe/London','YYYY-MM-DD')
+          then m->>'PublicationDate' end,
+        'ProjectType',case when jsonb_typeof(m->'ProjectType')='string'
+          and length(m->>'ProjectType') between 1 and 80
+          and lower((m->>'ProjectType') collate pg_catalog.pg_c_utf8)<>'unknown'
+          and right(m->>'ProjectType',1)<>' '
+          and (m->>'ProjectType') collate pg_catalog.pg_c_utf8 ~ '^[[:alpha:]][[:alnum:] &’''()/–-]*$'
+          then m->>'ProjectType' end,
         'Latitude',m->'Latitude','Longitude',m->'Longitude')) as data,
       case when m ? 'Detail' then jsonb_strip_nulls(jsonb_build_object(
         'Address',m->'Detail'->'Address','Summary',m->'Detail'->'Summary',
@@ -242,6 +260,8 @@ begin
           case when (p.source_data->'Client',p.source_data->'ClientId') is distinct from
             (excluded.source_data->'Client',excluded.source_data->'ClientId') then 'client' end,
           case when p.source_data->'Name' is distinct from excluded.source_data->'Name' then 'name' end,
+          case when p.source_data->'ProjectType' is distinct from excluded.source_data->'ProjectType' then 'project_type' end,
+          case when p.source_data->'PublicationDate' is distinct from excluded.source_data->'PublicationDate' then 'publication' end,
           case when (p.source_data->'LaId',p.source_data->'Latitude',p.source_data->'Longitude') is distinct from
             (excluded.source_data->'LaId',excluded.source_data->'Latitude',excluded.source_data->'Longitude') then 'location' end,
           case when p.detail_data is null and excluded.detail_data is not null then 'details_added'
