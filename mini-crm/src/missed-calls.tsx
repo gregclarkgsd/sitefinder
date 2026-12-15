@@ -61,6 +61,8 @@ function Calculator({focus}:Context) {
         <select className="field min-w-0 w-full" value={status} onChange={e=>setStatus(e.target.value)}>
           <option value="">Checks outstanding</option>
           <option value="promise">Agreed callback or window</option>
+          <option value="coordinate_buyer_callback">Callback on another task for this buyer</option>
+          <option value="check_callback">Callback missing or older than the call</option>
           <option value="task">Existing task or deadline</option>
           <option value="compare_follow_ups">Several tasks for one invitation</option>
           <option value="coordinate_buyers">Different buyers on one invitation</option>

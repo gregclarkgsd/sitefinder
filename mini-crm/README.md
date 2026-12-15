@@ -122,6 +122,14 @@ email. Alder's Market Yard remains **Do not contact** even in the queue.
 Don't add the worklist totals together. MCP `outreach_pending` is null
 when history is unavailable. Queue membership never authorises a send.
 
+In **Morning brief → Review unanswered calls**, check **Owner, replies
+and commitments**. If another job has a callback for this buyer, choose
+**Callback on another task for this buyer**. If the call records an
+agreement but the date is absent or too early, choose **Callback missing
+or older than the call**. Both choices pause retry suggestions. Check
+the conversation with its owner and keep the original deadlines. This
+manual check reads no external records and clears on close.
+
 **Needs review** separates **Check other job** from **Do not contact**.
 Use `contact=other_job` or `contact=do_not_contact` on the register API or
 the equivalent `contact` value on `search_projects`. Both are subsets of

@@ -545,6 +545,20 @@ confirm the next step with the conversation owner. The manual equivalent
 is **Morning brief → Review unanswered calls → Owner, replies and
 commitments**. Neither path updates the task list.
 
+When a native or imported call records an agreement but the callback
+is missing or predates that call, `check_callback` withholds the timing
+date. For the same verified invitation, even matching task dates need
+reconciliation if a call contradicts them. Keep the original dates on
+the tasks so the owner can check them against the conversation.
+
+For another task with the same verified buyer, `coordinate_buyer_callback`
+flags a missing promise on the selected task when a different task has
+a callback or an unresolved agreement. Check with the owner even if the
+other job is unverified. The selected card keeps its own deadline for
+internal review. No date, window, bidder or call history is copied across.
+Distinct jobs with their own promises keep their respective dates.
+The check covers only the tasks supplied in this account snapshot.
+
 The private presenter also receives `buyer_projects` when buyer access
 and the tender board are verified. These are other sites with open tasks
 linked to the same person, board and bidder in this snapshot. Each site

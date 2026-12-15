@@ -13,7 +13,6 @@ const checks={
   disputed_owner:'Reconcile the competing ownership claims in the shared record.',
   unknown_history:'Check the shared conversation history with the account owner.',
   stale_evidence:'Refresh the authorised evidence before relying on it.',
-  check_callback:'Check the latest promised date against the call record.',
   check_quote_outcome:'Ask estimating to confirm the package decision separately from receipt.',
   verify_person:'Verify the buyer against the original task.',
   check_current_calls:'Check current phone calls in the authorised account.',
@@ -85,6 +84,7 @@ export function followUpReviews(tasks,rows,cards,invitationChecks) {
     site.work.get(key).push(task);
   }
   const result=[];
+  const covered=new Set();
   function review(group,reason) {
     for (const entry of group) entry.reasons.push(reason);
     result.push({reason,task_indices:group.map(t=>t.task_index),verification:checks[reason]});
@@ -95,8 +95,17 @@ export function followUpReviews(tasks,rows,cards,invitationChecks) {
       if (invitationChecks.has(key)) review(group,invitationChecks.get(key));
       if (group.length<2) continue;
       const promises=new Set(group.filter(t=>t.agreed_callback).map(t=>JSON.stringify(t.agreed_callback)));
-      review(group,promises.size>1?'reconcile_callbacks':'compare_follow_ups');
+      if (promises.size) for (const entry of group) covered.add(entry);
+      const disputed=promises.size>1 || (promises.size>0 && group.some(t=>t.reasons.includes('check_callback')));
+      review(group,disputed?'reconcile_callbacks':'compare_follow_ups');
     }
+  }
+  // These entries already belong to one verified person. A promise can
+  // pause a second approach without establishing that the bids are linked.
+  const hasCommitment=entry=>entry.agreed_callback || entry.reasons.includes('check_callback');
+  if (tasks.some(hasCommitment)) {
+    const others=tasks.filter(entry=>!hasCommitment(entry) && !covered.has(entry));
+    if (others.length) review(others,'coordinate_buyer_callback');
   }
   return result.sort((a,b)=>a.task_indices[0]-b.task_indices[0]);
 }

@@ -483,6 +483,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(await timing.innerText(),t?/Team review · 7 Feb 2026/:/Team review · 21 Feb 2026/);
           assert.equal((await timing.innerText()).includes('email'),!t);
           for (const [state,expected] of [['compare_follow_ups',/one next step/],
+            ['coordinate_buyer_callback',/other task with its owner/],['check_callback',/latest promised date/],
             ['coordinate_buyers',/Agree who will follow up/],['verify_invitation_contacts',/Confirm the buyers and owners/],
             ['parallel_sequence',/second approach/],['check_campaign_stops',/all linked accounts/],
             ['check_intervening_send',/Delivery and reply remain unconfirmed/],

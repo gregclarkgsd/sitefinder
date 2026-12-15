@@ -12,6 +12,8 @@ export const followUpAdvice=Object.freeze({
   verify_invitation_contacts:'A buyer is unverified on this invitation. Confirm the buyers and owners before planning a follow-up.',
   compare_follow_ups:'Check the purpose and owner of each task for this invitation. Agree one next step before adding a reminder.',
   reconcile_callbacks:'Confirm the agreed callback with the conversation owner. Keep the original promises on each task until then.',
+  coordinate_buyer_callback:'Check the callback on this buyer’s other task with its owner. Keep the jobs separate and use this deadline for internal review only.',
+  check_callback:'Check the latest promised date against the call record. Keep the original deadline for internal review only.',
   verify_follow_up_scope:'Check the site, board, bidder, package and invitation round. Keep separate bids apart while you check for overlapping tasks.',
 });
 

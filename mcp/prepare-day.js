@@ -407,15 +407,20 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   for (const group of cards) {
     const followUps=followUpReviews(group.tasks,rows,tasks.cards,sharedBids);
     for (const entry of group.tasks) {
-      if (entry.callback_check && entry.reasons.includes('reconcile_callbacks')) {
+      if (entry.callback_check && entry.reasons.includes('check_callback')) {
         entry.callback_check={state:'conflict',task_vs_callback:null,review_vs_callback:null,
-          advice:'Keep both promises. Confirm the dates with the owner before planning a follow-up.',
+          advice:'A later call records a callback agreement. Confirm the promised date with its owner.',
+          contact_authorised:false};
+      } else if (entry.callback_check && entry.reasons.includes('reconcile_callbacks')) {
+        entry.callback_check={state:'conflict',task_vs_callback:null,review_vs_callback:null,
+          advice:'Keep the original records. Confirm the promises with the owner before planning a follow-up.',
           contact_authorised:false};
       }
     }
     group.to_check=taskChecks(group.tasks,followUps);
     group.holds=[...new Set(group.to_check.map(item=>item.reason))];
-    const checkCallback=new Set();
+    const checkCallback=new Set(group.tasks.filter(t=>t.reasons.includes('check_callback') ||
+      t.reasons.includes('coordinate_buyer_callback')).map(t=>t.task_index));
     for (const {reason,task_indices} of followUps) {
       if (reason!=='compare_follow_ups' && reason!=='reconcile_callbacks') continue;
       const promised=task_indices.some(i=>rows[i].callback);
