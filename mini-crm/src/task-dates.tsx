@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { readTaskDates, taskDateReview } from "../../src/taskDates.js";
-import { displayDate } from "./projects";
+import { readTaskDates, taskDateReview, taskProjectRows } from "../../src/taskDates.js";
+import { assignmentLabels, assignmentStatus, matchesContact } from "../../src/projectInbox.js";
+import { displayDate, title, type Project } from "./projects";
 import { useTeamCalendar } from "./use-team-calendar";
 
 const deadlines:Record<string,string>={overdue:"Overdue",today:"Due today",later:"Later",undated:"No deadline"};
 const promises:Record<string,string>={today:"Today",past:"Check outcome",future:"Wait until",window:"Confirm window"};
 
-function DateList({zone}:{zone?:string}) {
+type Props={zone?:string; projects:Project[]; openProject:(project:Project)=>void};
+
+function DateList({zone,projects,openProject}:Props) {
   const calendar=useTeamCalendar(zone);
   const [input,edit]=useState("");
   const [invalid,warn]=useState<number|null>(null);
@@ -23,8 +26,9 @@ function DateList({zone}:{zone?:string}) {
     choose("All rows");
     edit("");
   };
-  const results=selection.map(({due,callback},index)=>({
-    row:index+1,due,promised:callback?.day,...taskDateReview(calendar.day,due,callback),
+  const links=taskProjectRows(selection,projects);
+  const results=selection.map(({due,callback,reference},index)=>({
+    row:index+1,due,reference,promised:callback?.day,...links[index],...taskDateReview(calendar.day,due,callback),
   }));
   const groups:Record<string,typeof results>={
     "All rows":results,
@@ -34,21 +38,26 @@ function DateList({zone}:{zone?:string}) {
     "Past callbacks":results.filter(r=>r.callback==="past"),
     "Missing dates":results.filter(r=>r.deadline==="undated" || r.callback==="window"),
   };
+  if (results.some(r=>r.reference)) {
+    groups["Check reference"]=results.filter(r=>r.reference && !r.project);
+    groups["Repeated site"]=results.filter(r=>r.repeated);
+  }
   const visible=groups[filter];
   return <div className="mt-3 grid gap-2 min-w-0 max-w-2xl">
     <p>{displayDate(calendar.day)} · {calendar.time_zone}</p>
     {!results.length ? <>
-      <p>Paste one or two columns from your task list, without headings. Put the deadline first and any promised callback second.
-        Use a tab or comma between them. Leave out names, notes and contact details.</p>
+      <p>Paste tasks for this workspace without headings. Put the deadline first, any promised callback second
+        and an optional site reference third. Use a tab or comma between columns. Leave out names, notes and contact details.</p>
       <label className="grid gap-1 min-w-0 font-medium">Deadline and callback dates
         <textarea className="field min-w-0 w-full font-mono text-sm" rows={3} spellCheck={false} autoComplete="off"
-          placeholder={"DD/MM/YYYY, DD/MM/YYYY\nYYYY-MM-DD\n-, window"}
+          placeholder={"DD/MM/YYYY, DD/MM/YYYY\nYYYY-MM-DD,,CCS 44\n-, window"}
           value={input} onChange={e=>{edit(e.target.value);warn(null)}}
           onDrop={e=>e.preventDefault()}
           onPaste={e=>{e.preventDefault();check(e.clipboardData.getData("text/plain"))}}/>
       </label>
       <p className="muted">Use day/month/year or YYYY-MM-DD. Enter a dash for no deadline and “window” for a callback without an exact date. Pasting checks the whole list straight away.</p>
-      {invalid && <p role="alert" className="amber">Check row {invalid}. Enter only dates, a dash or a callback window. No rows were kept.</p>}
+      <p className="muted">For a project check, use the exact reference such as CCS 44. Leave the second column blank if there’s no callback.</p>
+      {invalid && <p role="alert" className="amber">Check row {invalid}. Use dates or a dash, an optional callback date or window, and only a CCS reference in column three. No rows were kept.</p>}
       <Button className="justify-self-start" size="sm" disabled={!input} onClick={()=>check(input)}>Check dates</Button>
     </> : <>
       <div role="group" aria-label="Filter task dates" className="flex flex-wrap gap-1">
@@ -60,12 +69,23 @@ function DateList({zone}:{zone?:string}) {
         <span>Row</span><span>Deadline</span><span>Callback</span>
       </div>
       <ol aria-label="Dates in task list order">
-        {visible.slice(0,limit).map(({row,due,deadline,callback,promised})=>
+        {visible.slice(0,limit).map(({row,due,deadline,callback,promised,reference,project,repeated})=>
           <li key={row} value={row} className="grid grid-cols-[2.5rem_1fr_1fr] gap-x-2 border-t py-2">
             <span>{row}</span>
             <div><b className={deadline==="overdue"?"amber":""}>{deadlines[deadline]}</b>{due && <p>{displayDate(due)}</p>}</div>
             <div>{callback ? <><b className={callback==="past" || callback==="window"?"amber":""}>{promises[callback]}</b>
               {promised && <p>{displayDate(promised)}</p>}</> : <span className="muted">Not supplied</span>}</div>
+            {reference && <div className="col-start-2 col-span-2 mt-1 min-w-0 break-words">
+              {project ? <>
+                <button type="button" className="text-left blue font-semibold py-1 hover:underline"
+                  onClick={()=>openProject(project)}>{title(project)} · {reference}</button>
+                <p className={matchesContact(project,"review")?"bad font-semibold":""}>{project.Contact.label}
+                  {project.Contact.queued && project.Contact.group!=="queued" && " · In queue"}</p>
+                <p className="muted">{assignmentLabels[assignmentStatus(project)]}
+                  {project.Contact.projectTasks && (project.Contact.projectTasks==="open" ? " · Open project task" : " · Check task status")}</p>
+              </> : <p className="amber">{reference} · Check reference with your team. No verified match here.</p>}
+              {repeated && <p className="amber">Same site on another row. Check for overlapping follow-ups.</p>}
+            </div>}
           </li>)}
       </ol>
       {!visible.length && <p role="status">No matching rows in these dates.</p>}
@@ -79,12 +99,12 @@ function DateList({zone}:{zone?:string}) {
   </div>;
 }
 
-export function TaskDates({zone}:{zone?:string}) {
+export function TaskDates(props:Props) {
   const [open,toggle]=useState(false);
   return <div className="border-t px-3 py-2 text-xs">
     <Button variant="outline" size="sm" aria-expanded={open} onClick={()=>toggle(!open)}>
       {open?"Close task dates":"Check task dates"}
     </Button>
-    {open && <DateList zone={zone}/>}
+    {open && <DateList {...props}/>}
   </div>;
 }

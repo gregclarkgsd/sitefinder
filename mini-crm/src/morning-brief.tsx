@@ -318,7 +318,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
                     : selected !== "all" ? "No projects in this group. Select all eligible sites to see the full list."
                     : "No eligible projects in this window."}
                 </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}
-              {!sample && key==="tasks" && <TaskDates key={JSON.stringify([workspace,focus?.time_zone,profile?.task_source])} zone={focus?.time_zone}/>}
+              {!sample && key==="tasks" && <TaskDates key={JSON.stringify([workspace,focus?.time_zone,profile?.task_source])}
+                zone={focus?.time_zone} projects={projects} openProject={open}/>}
               {!sample && key==="tasks" && focus && <MissedCalls key={JSON.stringify([workspace,focus])} workspace={workspace} focus={focus}/>}
               {!sample && key==="tenders" && (
                 <TenderIntake key={JSON.stringify([workspace,focus,profile])} crm={focus?.crm} zone={focus?.time_zone} />

@@ -1,6 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readTaskDates,taskDateReview} from './taskDates.js';
+import {readTaskDates,taskDateReview,taskProjectRows} from './taskDates.js';
+import {demoRegister} from './demoRegister.js';
+import {taskProjectContext} from '../mcp/bd-brief.js';
+import {assignmentStatus} from './projectInbox.js';
+
+test('browser and agent share project and ownership checks with and without a CRM',()=>{
+  for (const workspace of ['alder','birch']) for (const role of ['admin','viewer']) {
+    const {projects}=demoRegister(workspace,role);
+    const keys=['44','46','51','600','44'];
+    const manual=taskProjectRows(readTaskDates(keys.map(k=>'-,,CCS '+k).join('\n')).rows,projects);
+    const agent=taskProjectContext({projects,workspace},keys);
+    assert.deepEqual(agent.results.map(r=>r.matched?[r.project,r.contact,r.tracking_assignee]:null),
+      manual.map(({project:p})=>p?[p.Name,p.Contact.label,assignmentStatus(p)]:null));
+    for (const Id of ['site44','044','44','Site44',' 44']) {
+      const conflicted=[...projects,{...projects[0],Id}];
+      assert.throws(()=>taskProjectContext({projects:conflicted,workspace},keys),/Conflicting site/);
+      assert.equal(taskProjectRows([{reference:'CCS 44'}],conflicted)[0].project,null);
+    }
+  }
+});
+
+test('optional third column takes only an explicit, exact CCS reference and keeps source positions',()=>{
+  const ref='CCS 9007199254740993';
+  const list=readTaskDates('1/2/2026\t\t'+ref+'\r\n-, window, CCS 44\r\n-,15/2/2026,\r\n');
+  assert.deepEqual(list,{invalid:null,rows:[
+    {due:'2026-02-01',callback:null,reference:ref},
+    {due:null,callback:{window:true},reference:'CCS 44'},
+    {due:null,callback:{day:'2026-02-15'}},
+  ]});
+  for (const bad of ['44','CCS 044','site44','CCS 0','CCS 4.4','CCS '+'5'.repeat(65),
+    'CCS 44,','CCS 44@example.test','+441234567890','=CCS 44','CCS 44 and 45']) {
+    assert.deepEqual(readTaskDates('-,window,CCS 44\n-,,'+bad),{invalid:2,rows:[]});
+  }
+});
+
+test('manual task references keep repeats and holds within the current authorised register only',()=>{
+  const {rows}=readTaskDates('-,window,CCS 44\n-\n-,,CCS 51\n-,1/1/2027,CCS 44\n-,,CCS 600');
+  const projects=id=>demoRegister(id,'viewer').projects;
+  const alder=taskProjectRows(rows,projects('alder'));
+  const birch=taskProjectRows(rows,projects('birch'));
+  assert.deepEqual(alder.map(r=>r.project?.Name),['Foundry Court',undefined,'Market Yard','Foundry Court',undefined]);
+  assert.deepEqual(birch.map(r=>r.project?.Name),['Victoria Mills',undefined,undefined,'Victoria Mills',undefined]);
+  assert.equal(alder[2].project.Contact.label,'Do not contact');
+  assert.deepEqual(alder.map(r=>r.repeated),[true,false,false,true,false]);
+  const current=alder[0].project;
+  for (const other of [current,{...current,Id:'site44'},{...current,Id:'044'},
+    {...current,Id:'44',Contact:{referenceConflict:true,label:'Check project reference'}}]) {
+    assert.equal(taskProjectRows(rows,[current,other])[0].project,null);
+    assert.equal(taskProjectRows(rows,[other,current])[0].project,null);
+  }
+  for (const Contact of [null,{label:'History unavailable'},{referenceConflict:true,label:'Call logged'}]) {
+    assert.equal(taskProjectRows(rows,[{...current,Contact}])[0].project,null);
+  }
+});
 
 test('a column of open tasks preserves blank deadlines, repeat dates and callback windows',()=>{
   const {rows,invalid}=readTaskDates('29/2/2028\t1/3/2028\r\n-\tWINDOW\r\n2028-02-29\t\r\n\t29/02/2028\r\n-\r\n');

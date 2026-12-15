@@ -562,6 +562,20 @@ export function contractorId(project) {
 
 export const workspaceSitePattern = /^(?:site)?([1-9]\d{0,63})$/;
 
+// One authorised register per check. An unrecognised spelling might
+// duplicate another site. Never choose the first row or guess a match.
+export function taskProjectIndex(projects) {
+  const byId=new Map();
+  for (const project of projects) {
+    if (missingContactHistory(project))
+      throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
+    const id=typeof project.Id==='string' && workspaceSitePattern.exec(project.Id)?.[1];
+    if (!id || byId.has(id)) throw Error('Conflicting site identifiers. Check project links.');
+    byId.set(id,project);
+  }
+  return byId;
+}
+
 // Never construct a thread URL or use the source's contact fields as
 // mailbox identity. This reference is for manual search, not a match.
 export function conversationReference(id) {

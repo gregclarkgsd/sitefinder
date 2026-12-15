@@ -29,6 +29,19 @@ today or earlier appear together. Compare the dates and check the owner
 and any contact restrictions before following up. Use **Use team order**
 to switch back. A new team without a saved order starts in the date view.
 
+In **Check task dates**, try these fictional rows in the offline demo.
+
+```text
+14/12/2026,17/12/2026,CCS 44
+-,window,CCS 46
+15/12/2026,,CCS 44
+```
+
+Open the project from either repeated row. Alder sees Foundry Court
+and Birch sees Victoria Mills. Check the existing assignment and queue
+before planning another call. The dates stay in this browser until you
+close the check or leave the workspace. No new tasks or links are saved.
+
 ### Choosing the right company after sign-in
 
 When two memberships show the same name, look for **Workspace code**

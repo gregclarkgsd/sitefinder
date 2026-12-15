@@ -55,6 +55,30 @@ async function verifyFirstMorning(context,accounts,mark){
       await button('Clear order').click();
       await due.waitFor();
       assert.equal(await order.inputValue(),'date');
+      mark('task references '+i+' '+t);
+      const list=due.getByRole('list',{name:'Dates in task list order'});
+      assert.equal(await list.count(),0);
+      await button('Check task dates').click();
+      const input=due.getByLabel('Deadline and callback dates',{exact:true});
+      assert.equal(await input.inputValue(),'');
+      await input.fill('1/1/2026,window,CCS 42\n-,1/2/2026,CCS 42\n-,,CCS 600');
+      await button('Check dates').click();
+      await list.waitFor();
+      assert.equal(await list.getByRole('button').count(),2);
+      assert.equal(await list.getByText(/Same site on another row/).count(),2);
+      assert.match(await list.innerText(),/No verified match/);
+      assert.ok(!(await list.innerText()).includes(names[1-t]));
+      await list.getByRole('button',{name:names[t]+' · CCS 42',exact:true}).first().click();
+      const detail=p.getByRole('dialog');
+      await detail.waitFor();
+      await detail.getByRole('region',{name:'Call preparation'}).waitFor();
+      assert.ok((await detail.innerText()).includes(names[t]));
+      assert.ok(!(await detail.innerText()).includes(names[1-t]));
+      await p.keyboard.press('Escape');
+      await detail.waitFor({state:'hidden'});
+      assert.equal(await list.getByRole('listitem').count(),3);
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      console.log('PASS task reference, repeated site, unknown project and drawer',i,t,width);
       await order.selectOption('tasks,tenders,discovery');
       await nav('Switch workspace');
       console.log('PASS date overview, personal order and reset',i,t,width);
@@ -102,7 +126,7 @@ export async function isolatedBrowser(node,accounts,firstMorning=false){
       renderRevision:'a'.repeat(40),interrupt:value=>{offline=value},mark:name=>{phase=name}});
     if(failed)throw Error();
   }catch(error){
-    const line=error.stack?.match(/workspace-walkthrough\.mjs:(\d+)/)?.[1];
+    const line=error.stack?.match(/(?:workspace-walkthrough|isolated-browser)\.mjs:(\d+)/)?.[1];
     console.error('Isolated browser stopped during',phase,'at line',line??'unknown');
     throw Error('Isolated browser failed');
   }finally{

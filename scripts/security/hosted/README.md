@@ -149,7 +149,10 @@ Run `node scripts/security/hosted/local-expiry.mjs --first-morning` after
 the standard workspace build. This uses the isolated staging launcher
 without the optional synthetic profiles. Verify the unconfigured date
 view, task access warning, personal order, reset and workspace switch
-for the two administrators and shared viewer. No hosted change is needed.
+for the two administrators and shared viewer. A manual list with two
+rows for CCS 42 must open the correct company's project and keep the
+unmatched row separate. Switching companies must clear the list.
+No hosted change is needed.
 
 ## Identical workspace names · disposable fixture only
 

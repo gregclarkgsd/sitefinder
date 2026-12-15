@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
   assignmentHold, assignmentStatus, awardResearch, callPreparation, changeReview, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
-  buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
+  buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact, taskProjectIndex,
   contractorChangeAt, matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, projectTaskDay, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded, tenderBidderCheck,
 } from '../src/projectInbox.js';
 
@@ -76,14 +76,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
   checkedViews(feed.shortlistProfile,feed.workspace);
   const focus=feed.shortlistProfile?.focus;
   const today = londonDay(Date.now());
-  if (registerCoverage(projects).missingHistory)
-    throw Error('Contact history unavailable. Keep the CRM tasks unchanged and retry.');
-  const byId = new Map();
-  for (const project of projects) {
-    const id = project.Id.replace(/^site/i, '');
-    if (byId.has(id)) throw Error('Conflicting site identifiers. Check project links.');
-    byId.set(id,project);
-  }
+  const byId=taskProjectIndex(projects);
   const digest = checkTaskSnapshot(discoverySnapshot(feed,today),expectedDigest);
   const results = siteIds.map(raw => {
     const site_id = raw.replace(/^site/, '');

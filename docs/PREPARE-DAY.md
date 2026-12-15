@@ -18,10 +18,12 @@ authorises contact.
 
 ## Which tasks need attention today?
 
-Open **Morning brief → Tasks → Check task dates**. For a manual check,
-copy one or two columns from your own authorised list of open tasks.
+Open **Morning brief → Check task dates** under **Tasks** or **Due and
+overdue**. Copy up to three columns from the selected team's open tasks.
 Leave out headings, names, contact details and notes. The first column
 is the team deadline and the second is the optional buyer callback.
+The optional third column takes a reference such as `CCS 44`. Keep the
+second column blank if the task has a site and no promised callback.
 Use day/month/year or YYYY-MM-DD. Paste cells from a spreadsheet or
 type one task per line with a comma between columns. Use a dash for
 a missing deadline and `window` for a promise without an exact day.
@@ -35,7 +37,16 @@ a missing deadline and `window` for a promise without an exact day.
 Pasting replaces the selection. A malformed row rejects the whole
 selection. Filters keep the positions within the copied range, starting
 at one. The same row can appear under both deadlines and callbacks.
-The browser checks dates only and clears them on close. It cannot
+The browser compares references only with the selected register. Confirm
+that the task belongs to this workspace. Open a project to check the
+assignment, queue and contact restrictions. Repeated sites remain flagged
+even when another row is filtered out. They may involve different buyers.
+A missing or disputed match leaves the row and its dates visible. Missing
+history or conflicting site numbers disable project links across the list.
+The same project checks apply to agent task context, which requires a
+verified register before returning any project cards.
+
+Closing the check or switching workspace clears the list. It cannot
 verify ownership, eligibility to call, completion or the full task list.
 It never updates the connected task source or the workspace.
 
