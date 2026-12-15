@@ -607,6 +607,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           if(renderRevision) assert.equal(await p.getByRole('button',{name:/^(Approve|Reject|Investigate)$/}).count(),0);
           await p.keyboard.press('Escape');
         }else await p.getByText('No research results recorded in this workspace.').waitFor();
+        if(origin===app && !renderRevision && !files && !buyers){
+          mark('signed-in connections '+i+':'+t);
+          await button('Connections').click();
+          if(i===2) await p.getByText('Only workspace administrators can verify test accounts.').waitFor();
+          else await p.getByText('Not configured',{exact:true}).first().waitFor();
+          assert.equal(await p.getByRole('region',{name:'Campaign review'}).count(),0);
+          assert.equal(await p.getByRole('combobox',{name:'Campaign example'}).count(),0);
+          assert.equal(await p.getByRole('button',{name:/^(Verify |Connect test |Compare company)/}).count(),0);
+          console.log('PASS signed-in connections exclude offline campaign controls',i,t);
+        }
         if(renderRevision){
           mark('Render sandbox '+i+':'+t);
           await button('Connections').click();

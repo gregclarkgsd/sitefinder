@@ -12,6 +12,7 @@ export type Team = {
   stagingRevision?: string;
   previewPackage?: (project: Project) => PackagePreview | undefined;
   previewCorrespondence?: (project: Project) => React.ReactNode;
+  campaignExample?: React.ReactNode;
   syntheticFile?: boolean;
   review?: Review;
   markReviewed?: (capturedAt: string, signal: AbortSignal) => Promise<Response>;

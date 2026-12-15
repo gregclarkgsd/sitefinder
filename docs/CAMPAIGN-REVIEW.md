@@ -38,3 +38,48 @@ The caller remains responsible for authentication, accurate source
 mapping, completeness and freshness. This checks the consistency of
 supplied evidence only. It cannot create or approve a campaign, enrol
 a person, launch a sequence or verify live provider behaviour.
+
+## Verify stops across systems
+
+For a checked campaign and audience, the caller must independently supply
+the intended recipient set and every system that can start a follow-up.
+The private selection includes `stop_scope.recipients`, a list of stable
+opaque person IDs, and `stop_scope.routes`, a list of system and account ID
+pairs. Include the selected campaign account and every relevant CRM, mail
+or other follow-up account. Do not invent an account for a contractor
+without that integration. A complete and authorised identity map is a
+prerequisite. Never use names, email addresses or unverified similarities
+to combine recipients. Use a new audience revision when membership changes.
+
+Read the current campaign and its complete active stop history, then
+check each route for each recipient. The [two-person example](../campaign-review.test.js)
+shows the exact inputs. Repeat the selected workspace, operator, provider
+workspace, campaign, proposal and audience revisions on the history,
+each event and each readback. An unavailable read must stay unavailable.
+The following evidence belongs only in the authorised caller.
+
+- `stop_history.events` contains every active objection, opt-out,
+  suppression, reply, bounce, leaver, uncertain send and promised callback.
+  Use a stable event ID unique across connected sources. A duplicate with
+  matching facts counts once. Conflicting retries invalidate the review.
+- `stop_history.readbacks` contains one result per person and account.
+  Verify the current block, pending follow-ups, complete send history and
+  most recent send. A null last send requires confirmed empty history.
+  Use unknown state, null pending count or incomplete history for gaps.
+  Never substitute a zero. Check the history no earlier than the campaign
+  capture and route results no earlier than the history. Keep the actual
+  observation times and the original permission expiries.
+- A recipient with a stop event must be blocked everywhere with no pending
+  steps. A send at or after the earliest active stop requires investigation.
+  An unexplained block, pending action, stale check, information gap or
+  missing route keeps `check_stops` in the review. The legacy
+  `stops_verified` flag alone cannot verify any audience.
+- The review returns counts and fixed reasons. Even when every system
+  confirms a stop, the underlying hold remains. Check every decision,
+  delivery state and reason separately. Discard on expiry or access change.
+  These observations cannot stop a real delivery or approve a launch.
+
+In the offline demo, choose **Admin**, a fictional team and **Connections**.
+The **Campaign review** example shows how a campaign named “Draft” can
+be running, how a launch decision can be revoked and why one unchecked
+follow-up matters. This example has no provider account or delivery control.

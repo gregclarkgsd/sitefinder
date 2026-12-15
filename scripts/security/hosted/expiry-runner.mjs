@@ -46,7 +46,7 @@ try {
       if(edit&&path!=='/api/workspace/notes/42')throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
       const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
-      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|research|access))$/.test(path);
+      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|research|access|connections))$/.test(path);
       if(!app&&!auth&&!rest)throw Error();
       const headers={'Content-Type':'application/json'};
       if(token)headers.Authorization=token;

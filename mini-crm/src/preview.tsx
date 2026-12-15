@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Register } from "./register";
 import { previewPackage } from "./preview-package";
 import { previewCorrespondence } from "./preview-correspondence";
+import { CampaignExample } from "./preview-campaign";
 import {
   compareFixture,
   testDomain,
@@ -31,6 +32,7 @@ const teams: Team[] = [
     ...team,
     previewPackage: previewPackage(team.id, trade),
     previewCorrespondence: previewCorrespondence(team.id, "admin"),
+    campaignExample: <CampaignExample key={team.id} alder={team.id==="alder"} />,
     async markReviewed(capturedAt, signal) {
       signal.throwIfAborted();
       if (capturedAt !== date(-1) + "T02:00:00Z")

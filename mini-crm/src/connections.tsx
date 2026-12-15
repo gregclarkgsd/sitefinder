@@ -471,6 +471,7 @@ export function Connections({
             ))}
           </div>
         )}
+        {preview && state?.admin && team.campaignExample}
         {state?.admin && rehearsal && <TestInbox key={team.id} team={team} />}
         {state && team.syntheticFile && (
           <WorkspaceFile key={team.id} team={team} read={read} />
