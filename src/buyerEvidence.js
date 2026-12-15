@@ -5,7 +5,21 @@ import { londonDay, siteDate } from './projectInbox.js';
 export const buyerQuestions=['employment','involvement','authority'];
 export const buyerSources=['employer','project_team','tender','conversation','crm','directory'];
 export const buyerHolds=['bounce','leaver','suppression','objection','ownership','identity','reply',
-  'contact_hold','stale','unknown_history'];
+  'contact_hold','stale','unknown_history','project_block','other_job','project_bounce'];
+
+// These warnings belong to the project. They do not establish that the
+// selected person was the recipient of any previous correspondence.
+export function projectBuyerHolds({ownership,stale,review,queued,task,packageHold,label,last,bounce}) {
+  const holds=[];
+  if (ownership) holds.push('ownership');
+  if (stale) holds.push('stale');
+  if (label==='Do not contact') holds.push('project_block');
+  if (label==='Check other job') holds.push('other_job');
+  if (bounce || label==='Check bounce') holds.push('project_bounce');
+  if (label==='Reply received' || last==='Reply received') holds.push('reply');
+  if (review || queued || task || packageHold) holds.push('contact_hold');
+  return holds;
+}
 
 export function supportsQuestion(source,question) {
   return buyerSources.includes(source) && buyerQuestions.includes(question) &&

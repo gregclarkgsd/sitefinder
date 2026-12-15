@@ -37,7 +37,9 @@ No record is updated. Never use a different channel to bypass a hold.
 
 ## Authorised private callers
 
-For a combined buyer and provider review use [reviewBuyerLookup](BUYER-EVIDENCE.md).
+For a combined buyer and provider review use the [buyer checks](BUYER-EVIDENCE.md).
+When a job is selected, use `reviewWorkspaceBuyerLookup` to include its
+current restrictions before requesting separate approval.
 For the field and provider checks alone use `reviewLookup` from [mcp/lookup-review.js](../mcp/lookup-review.js)
 with two independently sourced inputs. The first is the trusted selection.
 The second is a snapshot supplied by the authorised adapter. Never accept

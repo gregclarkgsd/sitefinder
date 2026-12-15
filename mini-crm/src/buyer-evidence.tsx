@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { buyerEvidence, buyerQuestions, buyerSources, supportsQuestion } from "../../src/buyerEvidence.js";
+import { buyerEvidence, buyerQuestions, buyerSources, projectBuyerHolds, supportsQuestion } from "../../src/buyerEvidence.js";
 import {
   assignmentHold, checkedConversationReference, conversationReference, londonDay,
   matchesContact, packageHold, siteCheckNeeded, siteDate,
@@ -34,17 +34,19 @@ const restrictions: Record<string,string> = {
   objection:"Objection", ownership:"Ownership unclear", identity:"Identity unclear",
   reply:"Reply to review", unknown_history:"History unavailable",
   rejected:"Finding rejected", contact_hold:"Project or contact hold", stale:"Check current site details",
+  project_block:"Do not contact on this project", other_job:"Check the other job with its owner",
+  project_bounce:"Review the bounced email on this project",
 };
 const manualHolds=["identity","leaver","bounce","suppression","objection","reply","ownership","unknown_history"];
 
-function projectHolds(p?: Project) {
+function projectHolds(p: Project | undefined,packageSelected:boolean) {
   if (!p) return [];
-  const flags=[];
-  if (assignmentHold(p)) flags.push("ownership");
-  if (p.SiteClosed || siteCheckNeeded(p)) flags.push("stale");
-  if (matchesContact(p,"review") || matchesContact(p,"queued") || p.Contact?.projectTasks || packageHold(p)) flags.push("contact_hold");
-  if (p.Contact?.label==="Reply received" || p.Contact?.last?.label==="Reply received") flags.push("reply");
-  return flags;
+  return projectBuyerHolds({
+    ownership:assignmentHold(p),stale:p.SiteClosed || siteCheckNeeded(p),
+    review:matchesContact(p,"review"),queued:matchesContact(p,"queued"),
+    task:p.Contact?.projectTasks,packageHold:packageHold(p) || (packageSelected && p.Package===undefined),label:p.Contact?.label,
+    last:p.Contact?.last?.label,bounce:matchesContact(p,"bounce"),
+  });
 }
 
 function Observation({ available, crm, add }: {
@@ -198,7 +200,7 @@ export function BuyerScope({candidate, projects, fixedProject, crmConfigured, su
         </div>
       </details>
       <Review key={JSON.stringify([selected,work.trim(),crmConfigured])} site={!!current} work={!!current && !!work.trim()}
-        summary={summary} decision={candidate.decision} holds={[...flags,...projectHolds(current)]} crm={crmConfigured!==false}/>
+        summary={summary} decision={candidate.decision} holds={[...flags,...projectHolds(current,!!work.trim())]} crm={crmConfigured!==false}/>
     </div>
   );
 }

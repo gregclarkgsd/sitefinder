@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewLookup } from './mcp/lookup-review.js';
-import { reviewBuyerLookup } from "./mcp/buyer-review.js";
+import { reviewBuyerLookup, reviewWorkspaceBuyerLookup } from './mcp/buyer-review.js';
+import { demoRegister } from './src/demoRegister.js';
+import { contactIndex } from './src/projectInbox.js';
+import { taskProjectContext } from './mcp/bd-brief.js';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 const now=Date.now();
@@ -184,12 +187,12 @@ function combined(changes={},companyOnly=false) {
     checked_at:time(-1),valid_until:time(10),holds:[],observations};
   const review=(patch={},source=lookup)=>reviewBuyerLookup(
     {buyer,lookup:source.expected},{buyer:{...evidence,...patch},lookup:source.evidence});
-  return {lookup,observations,review};
+  return {lookup,observations,review,buyer,evidence};
 }
 
 test('only current, applicable buyer checks can progress to a separate spending decision',()=>{
   const {review,observations:[job,site,work]}=combined();
-  receipt(review(),'approval_required');
+  receipt(review(),'check','check_project');
   receipt(review({observations:[]}), 'check','check_employment');
   receipt(review({observations:[job,work]}),'check','check_involvement');
   for (const through of [null,'2025-01-02'])
@@ -201,6 +204,102 @@ test('only current, applicable buyer checks can progress to a separate spending 
   const other=manual.review();
   receipt(other,'approval_required');
   assert.equal(other.buyer.checks.authority.state,'out_of_scope');
+});
+
+function projectLookup(crm=true) {
+  const feed=demoRegister(crm?'alder':'birch','viewer');
+  const workspace_id=feed.workspace=feed.shortlistProfile.workspace_id=teams[crm?0:1];
+  const {lookup,buyer,evidence}=combined({workspace_id,crm_workspace_id:crm?'private-crm':null});
+  buyer.role=evidence.role='viewer';
+  for (const entry of evidence.observations) entry.role='viewer';
+  if (!crm) {
+    lookup.expected.team_register_id=null;
+    lookup.evidence.team_register={...lookup.target,state:'not_configured',register_id:null};
+  }
+  const expected={buyer,lookup:lookup.expected}, snapshots={buyer:evidence,lookup:lookup.evidence};
+  const options={offline_demo:false,staging_revision:'b'.repeat(40)};
+  const calls=[];
+  const run=alter=>reviewWorkspaceBuyerLookup({async callTool(request) {
+    calls.push(request);
+    const data={workspace_id,staging_revision:options.staging_revision,
+      ...request.name==='get_workspace_context'?{role:'viewer',workspace_focus:feed.shortlistProfile.focus}
+        :taskProjectContext(feed,request.arguments.site_ids)};
+    alter?.(data,calls.length);
+    return {content:[{type:'text',text:JSON.stringify(data)}]};
+  }},expected,snapshots,options);
+  return {feed,job:feed.projects[0],calls,run,expected,snapshots,options};
+}
+
+test('a linked buyer needs a current project check for either team and discloses no private inputs',async()=>{
+  for (const crm of [true,false]) {
+    const {run,calls}=projectLookup(crm);
+    const result=await run();
+    receipt(result,'approval_required');
+    assert.deepEqual(calls.map(r=>r.name),['get_workspace_context','get_task_project_context','get_workspace_context']);
+    assert.deepEqual(calls[1].arguments.site_ids,['42']);
+    assert.doesNotMatch(JSON.stringify([calls,result]),/private-|lusha|apollo|lemlist|Alder|Birch|Greenbank|Northern|@/);
+  }
+});
+
+test('other jobs, opt-outs and project history override a clean private review without attributing contact',async()=>{
+  for (const crm of [true,false]) {
+    const {job,run}=projectLookup(crm);
+    const recipient_email='buyer@example.test';
+    const input={projects:[job],history:{42:{marker_email:recipient_email.toUpperCase()}},tracking:{},
+      leads:[{project_id:'inactive',recipient_email,status:'queued'}],communications:[],suppressions:[],ready:true};
+    for (const reason of ['other_job','project_block']) {
+      if (reason==='project_block') input.suppressions.push({email:recipient_email});
+      job.Contact=contactIndex(input).get('42');
+      const result=await run();
+      receipt(result,'hold','buyer_hold');
+      assert.ok(result.buyer.holds.includes(reason));
+      assert.doesNotMatch(JSON.stringify(result),/inactive|suppression|example/);
+    }
+    job.Contact=contactIndex({...input,leads:[],suppressions:[]}).get('42');
+    receipt(await run(),'approval_required');
+  }
+  for (const [patch,reason] of [
+    [{queued:true},'contact_hold'],[{bounceReview:true},'project_bounce'],
+    [{projectTasks:'open'},'contact_hold'],[{assignment:{status:'verify'}},'ownership'],
+    [{last:{label:'Reply received',at:time(-3)}},'reply'],
+  ]) {
+    const {job,run}=projectLookup();
+    Object.assign(job.Contact,patch);
+    const result=await run();
+    receipt(result,'hold','buyer_hold');
+    assert.ok(result.buyer.holds.includes(reason));
+  }
+  for (const patch of [{SiteClosed:true},{Package:undefined},{Package:{quote_status:'returned'}}]) {
+    const {job,run}=projectLookup();
+    Object.assign(job,patch);
+    receipt(await run(),'hold','buyer_hold');
+  }
+});
+
+test('linked lookup rejects changed access, missing project evidence and changed selections',async()=>{
+  for (const change of [
+    data=>data.workspace_id=teams[1],data=>data.staging_revision='a'.repeat(40),
+    data=>data.offline_demo=true,data=>data.contact_authorised=true,
+    (data,n)=>{if(n===3)data.role='member'},
+    data=>{if(data.workspace_focus)data.workspace_focus.crm='not_configured'},
+    data=>{if(data.results)data.results[0].matched=false},
+    data=>{if(data.results)data.results[0].site_id='43'},
+    data=>{if(data.results)delete data.results[0].needs_review},
+    data=>{if(data.results)delete data.task_context_digest},
+    data=>data.captured_at=time(-0.5),data=>data.captured_at=null,
+  ]) await assert.rejects(projectLookup().run(change),/Cannot verify/);
+  const a=projectLookup();
+  a.expected.buyer.person_id='private-other';
+  await assert.rejects(a.run(),/Cannot verify/);
+  assert.deepEqual(a.calls,[]);
+  const b=projectLookup();
+  await assert.rejects(b.run(()=>b.snapshots.buyer.holds.push('bounce')),/Cannot verify/);
+});
+
+test('linked lookup rechecks private buyer expiry after the final role read',async t=>{
+  t.mock.timers.enable({apis:['Date'],now});
+  const {run}=projectLookup();
+  await assert.rejects(run((_,n)=>{if(n===3)t.mock.timers.tick(600000)}),/Cannot verify/);
 });
 
 test('buyer restrictions and contrary evidence survive prior results and budget checks',()=>{

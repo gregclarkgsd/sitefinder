@@ -1,7 +1,9 @@
 // Private caller only. The authenticated client independently maps the
 // employer and person, and attests access to the complete selected scope.
 import { z } from 'zod/v4';
-import { lookupWithBuyer, buyerEvidence, buyerHolds, buyerQuestions, buyerSources, supportsQuestion } from '../src/buyerEvidence.js';
+import { isDeepStrictEqual } from 'node:util';
+import { lookupWithBuyer, buyerEvidence, buyerHolds, buyerQuestions, buyerSources, projectBuyerHolds, supportsQuestion } from '../src/buyerEvidence.js';
+import { openWorkspaceSession } from './workspace-session.js';
 import { londonDay, siteDate } from '../src/projectInbox.js';
 import { compareStamp, instant, observed } from './evidence-time.js';
 import { reviewLookup } from './lookup-review.js';
@@ -68,12 +70,71 @@ export function reviewBuyer(expected,snapshot) {
 // Join private evidence only after the caller has selected the intended
 // person and company independently in both systems. Never accept a client
 // assertion of the result (or an earlier receipt) instead of the records.
-export function reviewBuyerLookup(expected,snapshots) {
+function combinedEvidence(expected,snapshots) {
   const buyer=reviewBuyer(expected?.buyer,snapshots?.buyer);
   const lookup=reviewLookup(expected?.lookup,snapshots?.lookup);
   check(['workspace_id','operator_id','company_id','person_id','crm_workspace_id']
     .every(key=>expected.buyer[key]===expected.lookup[key]));
   const now=Date.now();
   check(!observed(snapshots.buyer.valid_until,now) && !observed(snapshots.lookup.valid_until,now));
-  return lookupWithBuyer(buyer,lookup);
+  return {buyer,lookup};
+}
+
+export function reviewBuyerLookup(expected,snapshots) {
+  const {buyer,lookup}=combinedEvidence(expected,snapshots);
+  const result=lookupWithBuyer(buyer,lookup);
+  if (expected.buyer.site_id && result.state==='approval_required')
+    return {...result,state:'check',reasons:[...result.reasons,'check_project']};
+  return result;
+}
+
+const connection=z.strictObject({
+  offline_demo:z.boolean(),staging_revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),
+}).refine(r=>!r.offline_demo || !r.staging_revision);
+const project=z.object({
+  matched:z.literal(true),site_id:target.site_id.unwrap(),
+  site_status:z.enum(['open','closed','check']),site_check_needed:z.boolean(),
+  assignment_hold:z.string().min(1).nullable(),needs_review:z.boolean(),queued:z.boolean(),
+  contact:z.string().min(1),last_contact:z.object({label:z.string().min(1)}).nullable(),
+  bounce_review:z.literal(true).optional(),project_task_check:z.enum(['open','verify']).optional(),
+  package_evidence_available:z.boolean(),package_hold:z.string().min(1).nullable(),
+});
+
+// Only the workspace and site reference cross the boundary. Recheck the
+// private grants after the last read in case access expired while waiting.
+export async function reviewWorkspaceBuyerLookup(client,expected,snapshots,options) {
+  const config=connection.safeParse(options);
+  check(config.success);
+  const saved=structuredClone({expected,snapshots});
+  combinedEvidence(saved.expected,saved.snapshots);
+  const selected=saved.expected.buyer;
+  check(selected.site_id!==null);
+  const {offline_demo,staging_revision}=config.data;
+  const safe={async callTool(request) {
+    const response=await client.callTool(request);
+    const data=JSON.parse(response.content[0].text);
+    check(data.offline_demo===(offline_demo?true:undefined) &&
+      (data.contact_authorised===false || (!offline_demo && data.contact_authorised===undefined)));
+    return response;
+  }};
+  const session=await openWorkspaceSession(safe,selected.workspace_id,staging_revision);
+  check(session.identity.role===selected.role &&
+    session.identity.workspace_focus?.crm===(selected.crm_workspace_id===null?'not_configured':'external'));
+  const context=await session.read('get_task_project_context',{site_ids:[selected.site_id]});
+  const parsed=project.safeParse(context.results?.[0]);
+  check(context.results?.length===1 && parsed.success && parsed.data.site_id===selected.site_id &&
+    !!context.task_context_digest && instant.safeParse(context.captured_at).success &&
+    compareStamp(context.captured_at,saved.snapshots.buyer.checked_at)<=0 &&
+    compareStamp(context.captured_at,saved.snapshots.lookup.checked_at)<=0);
+  const row=parsed.data;
+  const holds=projectBuyerHolds({
+    ownership:row.assignment_hold,stale:row.site_status!=='open' || row.site_check_needed,
+    review:row.needs_review,queued:row.queued,task:row.project_task_check,
+    packageHold:row.package_hold || (selected.package_id && !row.package_evidence_available),
+    label:row.contact,last:row.last_contact?.label,bounce:row.bounce_review,
+  });
+  await session.confirmRole();
+  check(isDeepStrictEqual(saved,{expected,snapshots}) && isDeepStrictEqual(options,config.data));
+  const {buyer,lookup}=combinedEvidence(saved.expected,saved.snapshots);
+  return lookupWithBuyer({...buyer,holds:[...new Set([...buyer.holds,...holds])]},lookup);
 }

@@ -16,7 +16,9 @@ Choose the scope first. Changing projects or packages clears the dated
 entries. The project drawer fixes the job. Company-only checks cover
 employment. A disputed project reference needs resolving before use.
 Restrictions you add follow this person during the check. The selected
-project can add its own holds. Closing the buyer check clears it.
+project can add its own holds. Resolve a warning about another job with
+its owner. A project bounce or contact restriction does not identify
+which person received a message. Closing the buyer check clears it.
 
 Record both supporting and contrary findings, each with the original
 source, date and any known validity and confidence. Validity includes the
@@ -56,11 +58,21 @@ prompts, MCP responses and shared logs.
   restrictions. Partial history adds a hold. Use a unique observation ID,
   question, answer, source, original day, valid-through day or null and
   confidence from zero to one or null. An exact replay counts once.
-- For a proposed lookup use `reviewBuyerLookup(expected, snapshots)`.
+- For company-only research use `reviewBuyerLookup(expected, snapshots)`.
   Both arguments contain `buyer` and `lookup` inputs. Provide the complete
   [lookup evidence](LOOKUP-REVIEW.md) independently. Discard mismatched
   selections or expired grants. The result includes buyer checks and
   reasons for the next internal step. All authority flags stay false.
+- For a selected job the private review alone returns `check_project`
+  before any spending decision. Use
+  `await reviewWorkspaceBuyerLookup(client, expected, snapshots, options)`
+  with the authenticated read-only workspace client. Select `offline_demo`
+  explicitly and pin `staging_revision` for staging. Verify the buyer and
+  package mapping independently. Only the workspace scope, revision and
+  selected site number go to SiteFinder. The caller checks the project
+  restrictions and rechecks the role and grants. If a newer import arrived
+  since either review, refresh the evidence first. A valid import timestamp
+  alone cannot establish how recently the contractor checked the source.
 
 See [buyer cases](../buyer-review.test.js) and
 [combined cases](../lookup-review.test.js) for synthetic examples.
