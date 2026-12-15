@@ -31,6 +31,7 @@ const checks={
   check_package_decision:'Verify the reported package decision with estimating.',
   confirm_callback_window:'Keep the promised window and confirm the precise date internally.',
   wait_for_callback:'Keep the agreed callback date ahead of any default review interval.',
+  check_callback_outcome:'Check whether the agreed callback happened, its outcome and the current owner before planning another task.',
   resolve_conversation_owner:'Confirm the current owner and accepted handover in the source.',
   await_handover:'Check acceptance with the proposed new owner before following up.',
   conversation_with_colleague:'Ask the conversation owner to confirm who will follow up.',

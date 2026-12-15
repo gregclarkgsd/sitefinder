@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
+import { QuoteCommitments } from "./quote-commitments";
 import { TenderComparison } from "./tender-comparison";
 import { PursuitReview } from "./pursuit-review";
 import { ChannelReview, type TeamFocus } from "./team-focus";
@@ -364,6 +365,7 @@ export function ProjectDrawer({
   const [section, selectSection] = useState("");
   const alert = contactCheck(p, !!refresh, !!detail && !failed);
   const canReview = !!reference && !failed && !!focus?.qualification;
+  const canCompareDates = !!reference && !failed && !!p.Contact?.quoteReview;
   const awardTarget = reference && !failed ? awardResearch(p) : null;
   const canResearch = (!!p.MainContractor || !!awardTarget) && !!detail && !refresh && !failed;
   // Keep the sections mounted so a jump never drops an unsaved note or a
@@ -402,6 +404,7 @@ export function ProjectDrawer({
             <option value="notes">Team note</option>
             {canResearch && <option value="buyers">Buyer research</option>}
             {canReview && <option value="fit">Opportunity fit</option>}
+            {canCompareDates && <option value="dates">Quote follow-up</option>}
             {prep && <option value="call">Call preparation</option>}
             <option value="outreach">Contact history</option>
             {otherProjects && otherProjects.length > 0 && <option value="related">Other projects</option>}
@@ -565,7 +568,7 @@ export function ProjectDrawer({
           </div>
         )}
         {p.Contact?.quoteReview && (
-          <div className="my-3 rounded-lg border p-3 text-sm">
+          <div data-part="dates" tabIndex={-1} className="my-3 rounded-lg border p-3 text-sm">
             <strong>{p.Contact.quoteReview.source === "package"
               ? "Package quote · internal review"
               : "Quoting · internal review"}</strong>
@@ -578,6 +581,8 @@ export function ProjectDrawer({
               Check the tender board for the return date, buyer and award.
               A team action or trade start is not a quote deadline.
             </p>
+            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact.quoteReview,today])}
+              recorded={p.Contact.quoteReview.at} today={today}/>}
           </div>
         )}
         {prep && (

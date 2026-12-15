@@ -382,6 +382,32 @@ other projects listed against the same main contractor. Never treat that
 company match as evidence of the buyer's involvement.
 All actions remain internal review. No task, stage or contact history changes.
 
+### Comparing a callback with a task and an internal review
+
+Open a project with a quote review. In **Jump to section**, choose
+**Quote follow-up** and **Go**, then **Compare callback dates**. Verify
+the owner, buyer, package and revision against one invitation. An agreed
+window stays a window. If two promises conflict, keep both and check
+with the owner. Enter a precise date only when you have one. Add the
+existing task date if known. The comparison uses the recorded SiteFinder
+review date without changing it. It never fills in a missing date.
+
+For example, a review on 15 December can be an internal check while
+the buyer expects a call on 27 January. A task dated 28 January does
+not move the promise. If the callback date has passed, check what
+happened and who handled it. Contact holds still apply on the day.
+Closing the check or switching records clears these private entries.
+
+In the private `prepareDay` result, `callback_check` compares the original
+task with its own promise. `task_vs_callback` can be `earlier`, `later`,
+`same_day` or null. A site number cannot establish the bidder, package
+and revision. The agent therefore leaves `review_vs_callback` null.
+For conflicting promises on the same invitation, check the original task
+positions and keep each date. An elapsed promise needs an outcome check
+unless a conflicting call record already requires a callback check.
+These private values stay outside workspace requests. No task, send or
+new reminder is authorised.
+
 ### Quote review timing in the private call card
 
 The authorised caller can supply an optional contractor preference in the

@@ -12,6 +12,7 @@ import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteRev
 import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
+import { commitmentReview } from '../src/commitmentReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { taskChecks, followUpReviews } from './task-checks.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -279,8 +280,10 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
       (crm && call && crm.subject===call.subject && crm.outcome!==call.outcome))
     reasons.add('resolve_award_evidence');
   // Never coerce "late January" to a specific day, or move a CRM deadline.
-  if (row.callback?.window) reasons.add('confirm_callback_window');
-  if (row.callback?.day>today) reasons.add('wait_for_callback');
+  const promise=row.callback && commitmentReview({today,callback:row.callback,taskDay:row.due});
+  if (promise?.state==='window') reasons.add('confirm_callback_window');
+  if (promise?.state==='future') reasons.add('wait_for_callback');
+  if (promise?.state==='past' && !reasons.has('check_callback')) reasons.add('check_callback_outcome');
   const ownership=conversationOwnership(operator,row.owner_id,row.conversation_owner,
     row.holds.includes('disputed_owner') || disputed.has(row.conversation_owner?.conversation_id));
   if (ownership.check) reasons.add(ownership.check);
@@ -288,6 +291,7 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
   if (check_call_order) reasons.add('check_call_order');
   return {
     task_index:index, due:row.due, agreed_callback:row.callback, ownership,
+    ...(promise && {callback_check:promise}),
     ...(history && {call_history:{calls:current,imported}}),
     latest_conversation,unanswered_since,
     current_calls:row.current_calls, reasons:[...reasons],
@@ -381,6 +385,13 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   const privateTasks=new Map();
   for (const group of cards) {
     const followUps=followUpReviews(group.tasks,rows,tasks.cards);
+    for (const entry of group.tasks) {
+      if (entry.callback_check && entry.reasons.includes('reconcile_callbacks')) {
+        entry.callback_check={state:'conflict',task_vs_callback:null,review_vs_callback:null,
+          advice:'Keep both promises. Confirm the dates with the owner before planning a follow-up.',
+          contact_authorised:false};
+      }
+    }
     group.to_check=taskChecks(group.tasks,followUps);
     group.holds=[...new Set(group.to_check.map(item=>item.reason))];
     const checkCallback=new Set();

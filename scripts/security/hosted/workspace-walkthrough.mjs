@@ -261,6 +261,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
                 ['client','programme'].includes(change)?/Client, site or programme changed/:/Contractor or package details changed/;
               await drawer.getByText(warning).waitFor();
               assert.equal(await prep.count(),0);
+              assert.equal(await button('Compare callback dates').count(),0);
               assert.equal(await drawer.getByRole('button',{name:'Copy project reference'}).count(),0);
               if(change==='client'||change==='programme'){
                 await drawer.getByText(/Site contact hidden/).waitFor();
@@ -787,6 +788,30 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               await nav.getByRole('button',{name:'Go',exact:true}).click();
               assert.equal(await drawer.locator('[data-part="'+part+'"]').evaluate(el=>el===document.activeElement),true);
             };
+            if(origin===app){
+              assert.equal(await button('Compare callback dates').count(),t);
+              if(t){
+                await jump('dates');
+                await button('Compare callback dates').click();
+                const compare=drawer.getByRole('region',{name:'Compare callback dates'});
+                const source=compare.getByRole('checkbox');
+                const type=compare.getByLabel('Buyer commitment');
+                assert.equal(await type.count(),0);
+                await source.check();
+                await type.selectOption('date');
+                await compare.getByLabel('Agreed callback',{exact:true}).fill('2099-01-02');
+                await compare.getByLabel('Existing task date, if known').fill('2098-12-30');
+                assert.match(await compare.innerText(),/SiteFinder review · Date unknown.*before the callback.*internal checks only/s);
+                await type.selectOption('window');
+                assert.match(await compare.innerText(),/Keep the agreed window/);
+                assert.doesNotMatch(await compare.innerText(),/2098|2099/);
+                await button('Close date check').click();
+                await button('Compare callback dates').click();
+                assert.equal(await source.isChecked(),false);
+                await button('Close date check').click();
+              }
+              console.log('PASS quote callback boundary and undated review',i,t);
+            }
             await jump('fit');
             await button('Check opportunity fit').click();
             const review=drawer.getByRole('region',{name:'Opportunity fit'});

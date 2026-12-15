@@ -1281,6 +1281,11 @@ test('reconcile exact follow-ups without selecting a competing promise or combin
   assert.ok(group.holds.includes('colleague_handling'));
   assert.deepEqual(group.tasks[0].agreed_callback,first.callback);
   assert.deepEqual(group.tasks[2].agreed_callback,{window:'late January'});
+  for (const i of [0,2]) {
+    assert.equal(group.tasks[i].callback_check.state,'conflict');
+    assert.equal(group.tasks[i].callback_check.task_vs_callback,null);
+    assert.equal(group.tasks[i].callback_check.contact_authorised,false);
+  }
   assert.deepEqual(group.tasks.map(r=>r.task_index),[0,1,2,3,4,5,6,7,9,10,11]);
   assert.doesNotMatch(JSON.stringify([group,requests]),/private-|bidder-a|invitation-a|package-a|quote-a/);
   group.to_check.length=0;
@@ -1490,4 +1495,28 @@ test('deal access requires its own CRM binding and honours disabled or unknown s
       assert.doesNotMatch(JSON.stringify(response),/private-|outlook|v1/);
     }
   }
+});
+
+test('callback comparison preserves task dates and never attributes an unrelated site quote to a bidder',async t=>{
+  const {agent,requests}=await fixture(t);
+  for (const [callback,due,state,position] of [
+    [{day:'2026-11-12'},'2026-11-11','future','earlier'],
+    [{day:'2026-11-11'},'2026-11-11','today','same_day'],
+    [{day:'2026-11-09'},'2026-11-11','past','later'],
+    [{day:'2026-11-12'},null,'future',null],
+    [{window:'next financial year'},'2026-11-12','window',null],
+  ]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[{...task,callback,due,site_id:'43'}]});
+    const group=day.sections[1].cards[0];
+    const [entry]=group.tasks;
+    assert.ok(group.holds.includes('check_sitefinder_hold'));
+    assert.equal(group.holds.includes('check_callback_outcome'),state==='past');
+    assert.equal(entry.callback_check.state,state);
+    assert.equal(entry.callback_check.task_vs_callback,position);
+    assert.equal(entry.callback_check.review_vs_callback,null);
+    assert.equal(entry.callback_check.contact_authorised,false);
+    assert.deepEqual(entry.agreed_callback,callback);
+    assert.equal(entry.due,due);
+  }
+  assert.doesNotMatch(JSON.stringify(requests),/next financial year|2026-11-12|check_callback_outcome|callback_check/);
 });
