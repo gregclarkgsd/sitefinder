@@ -1,6 +1,6 @@
 import { companyResearch, companyTitleChecks, findingDay, researchReview, teamResearch } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
-import { importChecks, projectChanges, validImportTimes } from '../src/projectInbox.js';
+import { importChecks, projectChanges, verifyWorkspaceRegister } from '../src/projectInbox.js';
 import { identityFacts, portfolioMembers, portfolioPage } from './company-portfolios.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
@@ -160,6 +160,8 @@ export function createSiteFinderClient(
       stop();
     }
     if (!response.ok) {
+      if (workspaceId && pathname==='/api/projects' && response.status===422)
+        throw Error('Cannot verify the full project register. Check the import with your team before retrying.');
       throw new Error(`${pathname} returned HTTP ${response.status}`);
     }
     const data=await response.json();
@@ -168,8 +170,7 @@ export function createSiteFinderClient(
       if (stopped || (current!==null && (typeof current!=='string' || !/^[a-f0-9]{40}$/.test(current))) ||
           (revision!==undefined && revision!==current)) stop();
       revision=current;
-      if (pathname==='/api/projects' && data.lastImport!=null && !validImportTimes(data.lastImport))
-        throw Error('Cannot verify the workspace import or review. Refresh the register.');
+      if (pathname==='/api/projects') verifyWorkspaceRegister(data);
     }
     return data;
   }

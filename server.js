@@ -40,7 +40,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { discoveryFilter, discoveryIssue, discoveryQuery, legacyDiscoveryQuery, newestFirst, latestChangeFirst } from './workspace-discovery.js';
 import { buyerRole, buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
-  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, importChecks, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
+  matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, importChecks, validImportCounts, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
 import { loadWorkspaceViews, settingsVersion } from './workspace-views.js';
@@ -392,6 +392,7 @@ async function registerReceipt(workspace) {
 
 function sameReceipt(a,b) {
   return a?.capturedAt===b?.capturedAt && a?.importedAt===b?.importedAt &&
+    a?.baseline===b?.baseline && a?.accepted===b?.accepted && a?.added===b?.added && a?.changed===b?.changed &&
     a?.reviewedThrough===b?.reviewedThrough;
 }
 
@@ -555,7 +556,7 @@ if (useWorkspaces) {
       const receipt=await registerReceipt(req.workspace);
       if (receipt?.capturedAt!==captured) return res.sendStatus(409);
       const coverage=registerCoverage(await loadWorkspaceRegister(req.workspace,receipt));
-      if (!coverage.projects || coverage.missingDiscovery || coverage.missingHistory ||
+      if (!validImportCounts(receipt,coverage.projects) || coverage.missingDiscovery || coverage.missingHistory ||
           (receipt.reviewedThrough && coverage.missingChanges))
         return res.status(422).json({error:'Incomplete register. Refresh before marking reviewed.'});
       if (!sameReceipt(receipt,await registerReceipt(req.workspace))) return res.sendStatus(409);
@@ -743,6 +744,9 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     const all = legacy ? legacy.projects : await loadWorkspaceRegister(req.workspace,receipt);
     if (req.workspace && receiptsEnabled) {
       const after=await registerReceipt(req.workspace);
+      if (receipt && !validImportCounts(receipt,all.length))
+        return res.status(422).set('Cache-Control','private, no-store')
+          .json({error:'Incomplete workspace register. Check the import before reviewing.'});
       if (!sameReceipt(receipt,after)) {
         return res.status(503).set('Cache-Control','private, no-store')
           .json({error:'Import or review changed during read. Refresh the register.'});

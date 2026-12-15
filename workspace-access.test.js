@@ -353,11 +353,40 @@ test('import and review receipts require real timestamps in database order, incl
   }
 });
 
+test('browser and agent reject partial full registers and repeated site numbers',async t=>{
+  const stamp='2025-01-02T00:00:00Z';
+  const lastImport={capturedAt:stamp,importedAt:stamp,baseline:false,accepted:1,added:0,changed:1};
+  const projects=[{Id:'site42'},{Id:'43'}];
+  const feed={workspace:a,role:'viewer',total:2,coverage:{projects:2},projects,lastImport};
+  let data=feed;
+  const reply=()=>Response.json(data);
+  t.mock.method(globalThis,'fetch',async()=>reply());
+  const client=createSiteFinderClient('https://example.test','fictional',a);
+  for(const read of [client.listProjects,()=>loadProjectFeed(reply())]){
+    data=feed;
+    assert.deepEqual((await read()).projects,projects);
+    for(const change of [
+      {projects:projects.slice(1)},{projects:[...projects.slice(0,1),{Id:'42'}]},
+      {projects:[projects[1],projects[1]]},{projects:[null,projects[0]]},
+      {projects:[projects[0],{Id:'043'}]},{total:undefined},{total:'2'},{total:1},
+      {coverage:null},{coverage:{projects:3}},{total:1,projects:projects.slice(1)},
+      ...[{accepted:3},{accepted:0},{accepted:'1'},{added:1},{changed:-1},{baseline:null}]
+        .map(patch=>({lastImport:{...lastImport,...patch}})),
+    ]){
+      data={...feed,...change};
+      await assert.rejects(read(),/register|import/i);
+    }
+    data={...feed,projects:[],total:0,coverage:{projects:0},lastImport:null};
+    assert.deepEqual((await read()).projects,[]);
+  }
+});
+
 test('both clients reject a malformed import or review before showing the register',async t=>{
   const stamp='2024-02-29T00:00:00.123456Z';
   const later='2024-02-29T00:00:00.123457Z';
-  const receipt={capturedAt:stamp,importedAt:stamp,reviewedThrough:'2024-02-29T01:00:00.123456+01:00'};
-  const feed={workspace:a,projects:[],lastImport:receipt};
+  const receipt={capturedAt:stamp,importedAt:stamp,reviewedThrough:'2024-02-29T01:00:00.123456+01:00',
+    baseline:false,accepted:1,added:0,changed:0};
+  const feed={workspace:a,projects:[{Id:'42'}],total:1,coverage:{projects:1},lastImport:receipt};
   const reply=()=>Response.json(feed);
   t.mock.method(globalThis,'fetch',async()=>reply());
   const client=createSiteFinderClient('https://example.test','fictional',a);
@@ -370,7 +399,7 @@ test('both clients reject a malformed import or review before showing the regist
       await assert.rejects(read(),/import or review/);
     }
     feed.lastImport=null;
-    assert.deepEqual((await read()).projects,[]);
+    assert.deepEqual((await read()).projects,feed.projects);
   }
 });
 
@@ -1176,7 +1205,7 @@ test('MCP passes workspace and user credentials on each lookup, refuses redirect
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     calls.push([url,options.headers.Authorization,options.headers['X-SiteFinder-Workspace'],options.redirect]);
-    return Response.json({});
+    return Response.json({workspace:a,projects:[],total:0,coverage:{projects:0}});
   });
   const client = createSiteFinderClient('https://fixture.invalid','session',a);
   await client.listProjects();

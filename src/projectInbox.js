@@ -220,6 +220,31 @@ export function validImportTimes({capturedAt,importedAt,reviewedThrough},now=Dat
     compareStamp(capturedAt,importedAt)<=0 && (reviewedThrough==null ||
       (recordedAt(reviewedThrough,now) && compareStamp(reviewedThrough,importedAt)<=0));
 }
+
+// An import upserts every accepted site as active. Earlier publications
+// can remain active too, so this is a lower bound, never a filter count.
+export function validImportCounts({baseline,accepted,added,changed},size) {
+  return typeof baseline==='boolean' && [accepted,added,changed].every(n=>Number.isSafeInteger(n) && n>=0) &&
+    accepted>0 && added+changed<=accepted && accepted<=size;
+}
+
+// Only for the unfiltered workspace register used by the UI and MCP.
+// An exact total alone cannot detect a repeated row replacing another.
+export class RegisterIntegrityError extends Error {}
+
+export function verifyWorkspaceRegister(feed) {
+  const {projects,total,coverage,lastImport}=feed ?? {};
+  if (!Array.isArray(projects) || total!==projects.length || coverage?.projects!==total ||
+      (lastImport!=null && (!validImportTimes(lastImport) || !validImportCounts(lastImport,total))))
+    throw new RegisterIntegrityError('Cannot verify the workspace import or review. Refresh the register.');
+  const numbers=new Set();
+  for (const project of projects) {
+    const number=typeof project?.Id==='string' && workspaceSitePattern.exec(project.Id)?.[1];
+    if (!number || numbers.has(number))
+      throw new RegisterIntegrityError('Cannot verify project references. Refresh the register.');
+    numbers.add(number);
+  }
+}
 export function validReviewPoint(cutoff,today=londonDay(Date.now())) {
   return (!!siteDate(cutoff) || recordedAt(cutoff,Date.now())) && londonDay(cutoff)<=today;
 }

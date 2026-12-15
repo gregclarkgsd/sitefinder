@@ -524,6 +524,7 @@ function Selected({
   const [settingsVersion, setSettingsVersion] = useState<string>();
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [failed, fail] = useState(false);
+  const [incomplete, setIncomplete] = useState(false);
   const [retrying, reconnect] = useState(false);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [pendingUpdate, setPendingUpdate] = useState(false);
@@ -632,7 +633,8 @@ function Selected({
         show(rows);
       },
       recover: true,
-      reset: (error: boolean, retry: boolean) => {
+      reset: (error: boolean, retry: boolean, incomplete: boolean) => {
+        setIncomplete(incomplete);
         drawerOpen.current = false;
         setPendingUpdate(false);
         setTeamViews(undefined);
@@ -651,7 +653,9 @@ function Selected({
     return (
       <main className="p-6 space-y-4">
         <p role="status">
-          {retrying
+          {incomplete
+            ? "We couldn’t verify the full project list. Check the latest import with your team before retrying."
+            : retrying
             ? "Connection interrupted. Reconnecting to this workspace…"
             : failed
               ? "Workspace unavailable. Check your connection and retry."

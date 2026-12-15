@@ -54,7 +54,9 @@ test('stale, missing, malformed and cross-workspace comparisons never become ver
     assert.match(scheduleWarning(read),/Could not compare/);
   }
   const load=data=>loadProjectFeed(Response.json(data));
-  assert.equal(Object.hasOwn(await load({...feed,workspace:'fictional'}),'scheduleComparison'),false);
+  await assert.rejects(load({...feed,workspace:'fictional'}),/Refresh the register/);
+  const workspace=await load({...feed,workspace:'fictional',coverage:{projects:1}});
+  assert.equal(Object.hasOwn(workspace,'scheduleComparison'),false);
   assert.deepEqual((await load(feed)).scheduleComparison,comparison);
 });
 

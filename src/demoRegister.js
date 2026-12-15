@@ -1,4 +1,4 @@
-import { londonDay } from "./projectInbox.js";
+import { londonDay, registerCoverage } from "./projectInbox.js";
 
 // Fictional inputs shared by the offline register and the read-only demo agent.
 // Browser-only review edits and notes never enter this module.
@@ -223,6 +223,7 @@ export function demoRegister(id, role, now = Date.now()) {
   const capturedAt = date(-1) + "T02:00:00Z";
   return {
     projects,
+    total:projects.length,coverage:registerCoverage(projects),
     workspace: id,
     role,
     shortlistProfile: {

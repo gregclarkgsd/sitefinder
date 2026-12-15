@@ -57,6 +57,12 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false,sa
         if(elapsed>=2000 || path==='/api/workspace/notes/42')
           console.log('CHECK fixture',req.method(),path,result.status,elapsed,'ms');
         if(imported)return route.fulfill({...result,headers});
+        if(outage==='partial-list' && path==='/api/projects' && result.status===200){
+          const feed=JSON.parse(result.body);
+          assert.ok(feed.projects.length>0);
+          feed.projects.pop();
+          result.body=JSON.stringify(feed);
+        }
         const yardDetails={MainContractor:'Example Build',MainContractorId:27,LaId:'Camden',
           Client:'Example Client',ClientId:10,SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'};
         if(buyers && path==='/api/projects' && result.status===200){
@@ -1022,6 +1028,17 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button('Projects').click();
             await button(names[t]).waitFor();
             console.log('PASS changed projects, separate arrival count during missing update history and recovery',i,t);
+            interrupt('partial-list');
+            await button('Refresh').click();
+            await p.getByText(/couldn’t verify the full project list/).waitFor();
+            assert.equal(await p.locator('table').count(),0);
+            assert.equal(await button('Mark reviewed').count(),0);
+            assert.equal(await button(names[t]).count(),0);
+            interrupt(false);
+            await button('Retry').click();
+            await button(names[t]).waitFor();
+            assert.equal(await p.getByText(/couldn’t verify the full project list/).count(),0);
+            console.log('PASS missing project clears the register until a complete read',i,t);
           }
         }
         if(catchup){

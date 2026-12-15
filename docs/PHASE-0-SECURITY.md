@@ -640,6 +640,24 @@ bindings remained. No hosted update or password rotation.
    marker ordering assumption. See the release record for precise coverage.
    Revalidate the final production candidate separately.
 
+### Checking the workspace register against an import
+
+The workspace importer writes every accepted site as active. Older
+publications can remain visible. Before applying any search filter or
+saving a personal review, compare the full active count with the latest
+accepted batch. A smaller register needs investigation. A larger one can
+be legitimate. If the receipt or its counts change during the read,
+refresh before reviewing. Leave the saved review point in place.
+
+The browser and agent require the row count, unfiltered coverage total
+and response total to agree on a full register read. Repeated site numbers
+including aliases such as 42 and site42 invalidate the list. The browser
+clears the list and offers a manual retry for a failed integrity check.
+These checks cannot detect one valid site replacing another with the same
+counts. They cannot demonstrate that the original feed was complete.
+Reconcile the source and any deliberate removals separately. Do not run
+another import to investigate a gap.
+
 ### Checking a legacy feed difference locally
 
 The [stored import comparison](../scripts/security/import-counts.sql)

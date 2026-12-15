@@ -1,4 +1,5 @@
 import { latestRequest, loadProjectFeed } from './projectSession.js';
+import { RegisterIntegrityError } from './projectInbox.js';
 import { validMorning } from './morning.js';
 import { validFocus } from './teamFocus.js';
 
@@ -12,10 +13,10 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
   let timer;
   let attempts=0;
 
-  function clear(failed, retrying=false) {
+  function clear(failed, retrying=false, incomplete=false) {
     requests.cancel();
     page.clearTimeout(timer);
-    reset(failed,retrying);
+    reset(failed,retrying,incomplete);
   }
 
   function unavailable(signal,transient) {
@@ -88,7 +89,10 @@ export function watchRegister({id, read, reset, show, onUpdate=()=>{}, recover=f
           (shortlistProfile.morning!==undefined && !validMorning(shortlistProfile.morning)))) throw Error();
       show(projects,lastImport,role,shortlistProfile?.views,shortlistProfile?.morning,shortlistProfile?.focus,settingsVersion,privateViews);
       schedule(signal,role,lastImport,settingsVersion,profileDigest);
-    } catch {
+    } catch (error) {
+      if (stopped || signal.aborted) return;
+      if (error instanceof RegisterIntegrityError || response?.status===422)
+        return clear(true,false,true);
       unavailable(signal,retryable(response));
     }
   }

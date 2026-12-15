@@ -75,7 +75,8 @@ function fixture(empty=false) {
   const version=settingsVersion(origin,id,entry);
   const capture='2026-12-12T00:00:00Z', cutoff='2026-12-10T00:00:00Z';
   const feed={workspace:id,role:'admin',projects,shortlistProfile:entry,settingsVersion:version,
-    lastImport:{capturedAt:capture,importedAt:capture,reviewedThrough:cutoff}};
+    total:projects.length,coverage:{projects:projects.length},
+    lastImport:{capturedAt:capture,importedAt:capture,reviewedThrough:cutoff,baseline:false,accepted:1,added:1,changed:0}};
   const controller=new AbortController();
   const args={current,draft,id,projects,version,capture,cutoff,today:londonDay(Date.now()),signal:controller.signal,
     read:async (team,route,signal)=>{

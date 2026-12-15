@@ -690,7 +690,8 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   let changeReview=false, reviewed=cutoff, withAssignments=false;
   const reviewWrites=[];
   let extraReviewTeam;
-  let missingDate=false, empty=false;
+  let missingDate=false, empty=false, omitActive=false, changeCount=false;
+  let accepted=4;
   let badJoin=false, researchRoleChange=false, ambiguousDomain=false;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
@@ -739,12 +740,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
           source_kind:team==='Alder' && n===2?'apollo':'private-source',
           created_at:now,name:'secret name',source_url:'private',evidence_excerpt:'private'})));
       case '/rest/v1/workspace_imports':return rows([{captured_at:now,imported_at:now,baseline:false,
-        accepted:4,new_projects:0,changed_projects:0}]);
+        accepted,new_projects:0,changed_projects:0}]);
       case '/rest/v1/workspace_register_reviews':
         assert.equal(q.get('user_id'),'eq.'+user);
         return rows([{user_id:user,workspace_imports:{imported_at:reviewed}}]);
       case '/rest/v1/ccs_projects': {
         if(empty)return rows([]);
+        if(changeCount) accepted=3;
         if(changeReview) reviewed=now;
         if(changeFault==='old' && q.get('select')?.includes('last_changed_at'))
           return Response.json({code:'42703',message:'Missing column'},{status:400});
@@ -768,6 +770,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
                 i===1 ? {ProjectType:{text:'hidden-type'},PublicationDate:'2026-02-29'} : {})},
             detail_data:{SiteClosed:false,PublicationDate:'2001-01-01',ProjectType:'Wrong source',
               LastVisitDate:'2026-02-01'},site_closed:false,detail_last_checked_at:now}))
+          .filter(row=>!omitActive || row.project_id!=='site45')
           .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')').concat(old));
       }
       case '/rest/v1/outreach_communications':{
@@ -1297,6 +1300,23 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.deepEqual(reviewWrites.splice(0),expected===204?[{tenant_id:id,captured_at:now}]:[]);
     };
     await markReview(409,cutoff);
+    // A successful three-row query is still incomplete for four accepted
+    // sites. No filtered result, agent briefing or personal review may pass.
+    omitActive=true;
+    await markReview(422);
+    assert.equal((await api({},422)).projects,undefined);
+    assert.equal((await api({new_since:'7'},422)).projects,undefined);
+    assert.ok((await httpBrief(id,200)).isError);
+    assert.deepEqual(forwarded.splice(0),[id]);
+    omitActive=false;
+    changeCount=true;
+    await markReview(409);
+    accepted=4;
+    assert.equal((await api({},503)).projects,undefined);
+    changeCount=false;
+    // Older publications remain in the register after a smaller batch.
+    assert.equal((await api({})).projects.length,4);
+    accepted=4;
     for (reviewed of ['2026-02-29T00:00:00Z','2026-07-03T09:00:00.000001Z']) {
       await api({new_since:'review'},502);
       await markReview(502);
