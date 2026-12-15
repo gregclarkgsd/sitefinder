@@ -255,10 +255,14 @@ to contact anyone.
    For each matched `results` row, look up its normalised `site_id` in
    `call_preparation_by_site`. Repeated tasks share the site checks only;
    their bidders, contacts, prices and callbacks may all differ.
-   Use `conversation_lookup_by_site[site_id].reference` for manual search
-   in an authorised CRM or mailbox only. Unmatched tasks have no entry.
-   The reference identifies a site, not a thread. Check each task's mailbox,
-   bidder and scope separately. Never build a message URL or infer a send.
+   For matched tasks, `conversation_lookup_by_site[site_id]` and the
+   project's `conversation_lookup` give a site reference and `manual_search`.
+   The project drawer and agent use the same team instructions. Check the
+   CRM and mailbox choices separately. A team can use either, both or
+   neither. Register reads leave both record access fields at `not_checked`.
+   Use team records and ask the owner where to check missing information.
+   Verify each task's bidder, scope and original thread separately. Keep
+   contact holds in place. Never build a message URL or infer a send.
    Use `other_jobs_by_site[site_id]` for a separate company section. It
    excludes the current job and disputed references and offers up to three
    examples, newest first by discovery date. The register shows these

@@ -3,7 +3,7 @@
 import { demoDetail, demoRegister, demoResearch } from '../src/demoRegister.js';
 import { buyerRole, londonDay, workspaceSitePattern } from '../src/projectInbox.js';
 import { researchSignals } from '../src/companyResearch.js';
-import { targetPosition } from '../src/teamFocus.js';
+import { correspondencePractice, targetPosition } from '../src/teamFocus.js';
 import { createSiteFinderMcpServer } from './sitefinder-mcp.js';
 
 const teams=new Map([
@@ -40,7 +40,7 @@ export function demoWorkspace(team,role) {
       current();
       const project=feed.projects.find(p=>p.Id===workspaceSitePattern.exec(id)?.[1]);
       if (!project) throw Error('No such project in this fictional workspace.');
-      return {...demoDetail(project),contactChannels:focus.channels};
+      return {...demoDetail(project),contactChannels:focus.channels,correspondencePractice:correspondencePractice(focus)};
     },
     researchCoverage(){
       current();

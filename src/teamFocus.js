@@ -3,6 +3,11 @@ import { contractorId } from './projectInbox.js';
 // Team-visible criteria only. No connector identifiers, write permissions,
 // provider credentials or private task data belong in this configuration.
 const sources = ['external','not_configured','unknown'];
+// Project detail needs only the team's source choices, never an account or a record.
+export function correspondencePractice(focus) {
+  const practice=value=>sources.includes(value) ? value : 'unknown';
+  return {crm:practice(focus?.crm),mail:practice(focus?.mail)};
+}
 const fields = ['locations','project_types','contractor_ids','packages','time_zone','crm','mail'];
 const exact = (obj,keys) => !!obj && typeof obj==='object' && !Array.isArray(obj) &&
   Object.keys(obj).length===keys.length && keys.every(k=>Object.hasOwn(obj,k));

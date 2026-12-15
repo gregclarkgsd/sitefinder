@@ -9,6 +9,7 @@ import {companyBuyerChecks,companyGroups,portfolioActivity,registerCoverage} fro
 import {checkWorkspaceAgent} from './mcp/agent-readiness.js';
 import {openWorkspaceSession} from './mcp/workspace-session.js';
 import {prepareDay} from './mcp/prepare-day.js';
+import {manualSearch} from './src/morning.js';
 
 const entry=fileURLToPath(new URL('./mcp/demo.js',import.meta.url));
 const env={SITEFINDER_URL:'https://fictional.invalid',SITEFINDER_MCP_TOKEN:'never-use-this',
@@ -69,6 +70,17 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(detail.site_manager,feed.projects[0].SiteContact.name);
       assert.equal(detail.package_evidence.trade,alder?'Decorating':'Roofing');
       const tasks=checked(await session.read('get_task_project_context',{site_ids:['44','999','44']}));
+      const manual=detail.conversation_lookup.manual_search;
+      assert.equal(manual.contact_authorised,false);
+      assert.deepEqual(manual.crm,{practice:alder?'external':'not_configured',record_access:'not_checked'});
+      // Offline Birch uses external email without a CRM. The signed-in fixture uses neither.
+      assert.deepEqual(manual.mail,{practice:'external',record_access:'not_checked'});
+      assert.deepEqual(tasks.conversation_lookup_by_site['44'].manual_search,manual);
+      assert.equal(tasks.conversation_lookup_by_site['999'],undefined);
+      assert.deepEqual((await session.taskCards(['44'])).cards[0].manual_search,manual);
+      assert.match(manual.search,alder?/your CRM and your authorised mailbox/:/your team records/);
+      assert.match(manual.mail_step,/access not checked/);
+      if (!alder) assert.doesNotMatch(JSON.stringify(manual),/your CRM|linked project/);
       const rules=alder ? {phone:'owner_review',personal_email:'manager_review',campaign:'disabled'}
         : {phone:'manager_review',personal_email:'disabled',campaign:'unknown'};
       assert.deepEqual(tasks.channel_review,{...rules,contact_authorised:false});
@@ -241,6 +253,52 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
       assert.match(report,/Civic Exchange.*Same award name/);
       assert.match(report,/No CRM task list configured/);
       assert.doesNotMatch(report,/Alder|Phoenix Projects|Market Yard/);
+    }
+  }
+});
+
+test('manual correspondence handles mixed and unknown systems independently without disclosing account details',()=>{
+  for (const crm of ['external','not_configured','unknown']) {
+    for (const mail of ['external','not_configured','unknown']) {
+      const result=manualSearch({crm,mail,mailbox_id:'private@example.test',crm_workspace_id:'secret'});
+      assert.equal(result.contact_authorised,false);
+      assert.equal(result.search.includes('your CRM'),crm==='external');
+      assert.equal(result.search.includes('authorised mailbox'),mail==='external');
+      assert.equal(result.search.includes('your team records'),crm!=='external');
+      for (const field of ['crm','mail']) {
+        assert.equal(result[field].record_access,'not_checked');
+        const choice=field==='crm'?crm:mail;
+        assert.equal(result[field].practice,choice);
+        assert.match(result[field+'_step'],choice==='external'?/access not checked/:
+          choice==='unknown'?/setup unknown/:/not configured/);
+      }
+      assert.doesNotMatch(JSON.stringify(result),/secret|@|https?:|mailto:/);
+    }
+  }
+  assert.deepEqual(manualSearch({crm:'checked',mail:'example.test'}),manualSearch());
+});
+
+test('project and task reads reject swapped correspondence settings and unverified access claims',async()=>{
+  const workspace_id=teams.alder;
+  const workspace_focus=demoRegister('alder','admin').shortlistProfile.focus;
+  const channel_review={...workspace_focus.channels,contact_authorised:false};
+  for(const name of ['get_project','get_task_project_context']){
+    const original=manualSearch(workspace_focus);
+    for(const [site,manual_search] of [
+      ['43',original],
+      ['42',manualSearch(demoRegister('birch','admin').shortlistProfile.focus)],
+      ['42',{...original,contact_authorised:true}],
+      ['42',{...original,mail:{practice:'external',record_access:'checked'}}],
+    ]){
+      const lookup={reference:'CCS 42',thread_verified:false,manual_search};
+      const session=await openWorkspaceSession({async callTool(request){
+        const result=request.name==='get_workspace_context' ? {role:'admin',workspace_focus} :
+          name==='get_project' ? {channel_review,site_id:'42',conversation_lookup:lookup} :
+            {channel_review,conversation_lookup_by_site:{42:lookup}};
+        return {content:[{type:'text',text:JSON.stringify({workspace_id,...result})}]};
+      }},workspace_id);
+      await assert.rejects(session.read(name,name==='get_project'?{site_id:site}:{site_ids:[site]}),/Discard/);
+      await assert.rejects(session.confirmRole(),/Discard/);
     }
   }
 });

@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
 import {compareStamp, dailyReview, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
-import {reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
+import {manualSearch, reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
 import {discoveryPeriods, priorityRules} from '../workspace-discovery.js';
 
@@ -54,6 +54,18 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     }
     if (['get_task_project_context','get_project','search_projects'].includes(name) &&
         !isDeepStrictEqual(data.channel_review,channelReview)) stop();
+    if (name==='get_project' && data.conversation_lookup!=null) {
+      const id=workspaceSitePattern.exec(args.site_id)?.[1];
+      if (!id || data.site_id!==id) stop();
+      checkLookup(data.conversation_lookup,id);
+    }
+    if (name==='get_task_project_context') {
+      const requested=new Set((Array.isArray(args.site_ids)?args.site_ids:[]).map(site=>workspaceSitePattern.exec(site)?.[1]));
+      for (const [id,lookup] of Object.entries(data.conversation_lookup_by_site ?? {})) {
+        if (!requested.has(id)) stop();
+        checkLookup(lookup,id);
+      }
+    }
     if (name==='get_bd_brief' && (settingsKey(data)!==initialPlan ||
         (data.source_coverage!==undefined && !isDeepStrictEqual(data.source_coverage,
           sourceCoverage(identity.workspace_focus,identity.workspace_morning))))) stop();
@@ -128,6 +140,12 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
     return JSON.stringify([planKey(data.workspace_morning),canonical(focus)]);
   }
   const initialPlan=settingsKey(identity);
+  const manual=manualSearch(identity.workspace_focus);
+  function checkLookup(lookup,id) {
+    // Previous releases provided only the checked reference and thread flag.
+    if (lookup?.reference!=='CCS '+id || lookup.thread_verified!==false ||
+        (lookup.manual_search!==undefined && !isDeepStrictEqual(lookup.manual_search,manual))) stop();
+  }
   const packages=structuredClone(identity.workspace_focus?.packages ?? []);
   const channelReview=identity.workspace_focus?.channels ?
     {...identity.workspace_focus.channels,contact_authorised:false} : undefined;
@@ -482,11 +500,10 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           }
           const checks = data.call_preparation_by_site?.[id];
           const lookup = data.conversation_lookup_by_site?.[id];
-          if (!checks || lookup?.reference !== 'CCS ' + id || lookup.thread_verified !== false ||
-              !Object.hasOwn(data.other_jobs_by_site ?? {}, id)) stop();
+          if (!checks || !lookup || !Object.hasOwn(data.other_jobs_by_site ?? {}, id)) stop();
           cards.set(id, {matched:true, site_id:id, project:row, checks,
             ...(channelReview && {channel_review:channelReview}),
-            other_jobs:data.other_jobs_by_site[id], manual_reference:lookup.reference});
+            other_jobs:data.other_jobs_by_site[id], manual_reference:lookup.reference,manual_search:manual});
         }
       }
       return {

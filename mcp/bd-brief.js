@@ -1,7 +1,7 @@
 import { checkedViews } from '../workspace-views.js';
 import { canonical, channelReview, focusFor } from '../src/teamFocus.js';
 import { pursuitSignal } from '../src/pursuitReview.js';
-import { morningChecks, morningCompanies, registerCatchUp, reviewSection, sourceCoverage } from '../src/morning.js';
+import { manualSearch, morningChecks, morningCompanies, registerCatchUp, reviewSection, sourceCoverage } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -41,13 +41,14 @@ function summary(p, today) {
   };
 }
 
-export function conversationLookup(project) {
+export function conversationLookup(project,focus) {
   const reference = checkedConversationReference(project);
   if (!reference) return null;
   return {
     reference,
     thread_verified: false,
-    guidance: 'Manual search only. Confirm the mailbox, job, bidder and scope for each task. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
+    manual_search:manualSearch(focus),
+    guidance: 'Manual search only. Confirm the job, bidder and scope for each task. Missing correspondence does not prove no contact. Never construct a thread URL or send.',
   };
 }
 
@@ -114,7 +115,7 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
     other_jobs_by_site: Object.fromEntries([...linked].map(id => [id,otherJobs(id)])),
     other_jobs_guidance: 'Same CCS main contractor ID in this register only, excluding the current project and disputed references. Null means unavailable. Up to three examples. Activity is on those jobs, not proof of the same buyer, quote recipient or permission to contact. Check CRM history separately.',
     call_preparation_by_site: Object.fromEntries([...linked].map(id => [id,callPreparation(byId.get(id))])),
-    conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(byId.get(id))])),
+    conversation_lookup_by_site: Object.fromEntries([...linked].map(id => [id,conversationLookup(byId.get(id),focus)])),
   };
 }
 

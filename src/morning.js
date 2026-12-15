@@ -3,6 +3,7 @@ import {
   compareQuotes, portfolioActivity, registerCoverage, discoveredAfter, inboxRange,
   londonDay, newDiscovery, validReviewPoint, siteDate, updatedAfter, updatedDuring,
 } from './projectInbox.js';
+import { correspondencePractice } from './teamFocus.js';
 
 // This names the team's intended task source. It says nothing about today's
 // access, the current operator or the contents of any external task list.
@@ -29,14 +30,35 @@ export function registerCatchUp(projects,today,cutoff,coverage=registerCoverage(
 // Only private callers can contribute a checked task inventory. A team's
 // choice of system is never an account check or evidence of an empty list.
 export function sourceCoverage(focus,morning,taskState='not_checked') {
-  const practice=value=>['external','not_configured'].includes(value) ? value : 'unknown';
+  const {crm,mail}=correspondencePractice(focus);
   const tasks=['checked','denied','stale','unknown','unavailable','not_configured'].includes(taskState)
     ? taskState : 'not_checked';
   return {
-    crm:{practice:practice(focus?.crm),record_access:'not_checked'},
-    mail:{practice:practice(focus?.mail),record_access:'not_checked'},
-    tasks:{practice:practice(morning?.task_source),record_access:tasks},
+    crm:{practice:crm,record_access:'not_checked'},
+    mail:{practice:mail,record_access:'not_checked'},
+    tasks:{practice:['external','not_configured'].includes(morning?.task_source) ? morning.task_source : 'unknown',record_access:tasks},
     contact_authorised:false,
+  };
+}
+
+// A register read cannot check a private thread. Keep CRM and mailbox choices independent.
+export function manualSearch(focus) {
+  const {crm,mail,contact_authorised}=sourceCoverage(focus);
+  const records=crm.practice==='external' ? 'your CRM' : 'your team records';
+  const mailbox=mail.practice==='external' ? ' and your authorised mailbox' : '';
+  return {
+    crm,mail,contact_authorised,
+    search:`Search ${records}${mailbox} by project name or reference. Check the bidder and package.`,
+    crm_step:{
+      external:'CRM access not checked. Match the CCS reference to the linked project, then check the deal, company and buyer. Ask the owner if they disagree.',
+      not_configured:'CRM not configured. Check who owns the conversation and any promised callbacks.',
+      unknown:'CRM setup unknown. Ask the owner where the team records calls and follow-ups.',
+    }[crm.practice],
+    mail_step:{
+      external:'Mailbox access not checked. Verify the sender and original thread before relying on a match.',
+      not_configured:'Mailbox not configured. Ask the owner for the original correspondence.',
+      unknown:'Mailbox setup unknown. Confirm who can check the original thread.',
+    }[mail.practice],
   };
 }
 export function validOrder(order) {

@@ -1034,6 +1034,9 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await jump('outreach');
             const where=await drawer.getByRole('region',{name:'Find correspondence'}).innerText();
             assert.match(where,t?/your team records/:/your CRM and your authorised mailbox/);
+            assert.match(where,t?/CRM not configured/:/CRM access not checked/);
+            assert.match(where,t?/Mailbox not configured/:/Mailbox access not checked/);
+            assert.match(where,/bidder and package/);
             if(t) assert.doesNotMatch(where,/your CRM|authorised mailbox|linked project/);
             else assert.match(where,/Match the CCS reference to the linked project/);
             assert.equal(await drawer.getByRole('button',{name:/^CRM (deal|project|company|person)$/}).count(),0);

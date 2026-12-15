@@ -10,6 +10,8 @@ import { SupplyReview } from "./supply-review";
 import { PursuitReview } from "./pursuit-review";
 import { ChannelReview, type TeamFocus } from "./team-focus";
 import { sameSettings } from "../../src/teamProposal.js";
+import { correspondencePractice } from "../../src/teamFocus.js";
+import { manualSearch } from "../../src/morning.js";
 import {
   assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, checkedConversationReference,
   companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
@@ -51,6 +53,7 @@ function ConversationLookup({ reference, focus, children }: {
   reference: string; focus?: TeamFocus; children?: React.ReactNode;
 }) {
   const [message, setMessage] = useState("");
+  const steps=manualSearch(focus);
   async function copy() {
     try {
       await navigator.clipboard.writeText(reference);
@@ -62,11 +65,11 @@ function ConversationLookup({ reference, focus, children }: {
   return (
     <section className="my-3 rounded-lg border p-3 space-y-2 text-sm" aria-label="Find correspondence">
       <strong>Find correspondence</strong>
-      {children ?? <><p>No verified email link. Search {focus?.crm === "external" ? "your CRM" : "your team records"}
-        {focus?.mail === "external" && " and your authorised mailbox"} by project name or reference.
-        Check the bidder and package before relying on a match.</p>
-        {focus?.crm==="external" && <p className="muted">Match the CCS reference to the linked project, then check the deal,
-          company and buyer. If the links disagree, ask the owner before using the record.</p>}</>}
+      {children ?? <>
+        <p>No verified email link. {steps.search}</p>
+        <p className="muted">{steps.crm_step}</p>
+        <p className="muted">{steps.mail_step}</p>
+      </>}
       <div className="flex flex-wrap items-center gap-2">
         <code className="select-all">{reference}</code>
         <Button size="sm" variant="outline" onClick={copy}>Copy project reference</Button>
@@ -340,7 +343,8 @@ export function ProjectDrawer({
         );
         if (!response.ok) throw Error();
         const data = await response.json();
-        if (data?.Id !== listed.Id || !sameSettings(data.contactChannels,focus?.channels)) throw Error();
+        if (data?.Id !== listed.Id || !sameSettings(data.contactChannels,focus?.channels) ||
+            !sameSettings(data.correspondencePractice,correspondencePractice(focus))) throw Error();
         if (!request.signal.aborted) setDetail(data);
       } catch {
         if (!request.signal.aborted) setFailed(true);

@@ -567,7 +567,7 @@ export function createSiteFinderMcpServer(options = {}) {
           ...channelReview(detail.contactChannels),
           first_seen_at: discoveryTime(detail) === undefined ? null : detail.FirstSeenAt,
           call_preparation:callPreparation(detail),
-          conversation_lookup: conversationLookup(detail),
+          conversation_lookup: conversationLookup(detail,detail.correspondencePractice),
           ...contactSummary(detail),
           ...buyingSummary({...detail,SiteContact:manager ? {name:manager,role:detail.SiteManagerJobTitle} : undefined}),
           site_details_available:detail.SiteDetailsAvailable ?? null,

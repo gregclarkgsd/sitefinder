@@ -4,6 +4,7 @@ import { Register } from "./register";
 import { demoDetail, demoRegister, demoResearch } from "../../src/demoRegister.js";
 import { previewPackage } from "./preview-package";
 import { previewCorrespondence } from "./preview-correspondence";
+import { correspondencePractice } from "../../src/teamFocus.js";
 import { PreviewMail } from "./preview-mail";
 import { CampaignExample } from "./preview-campaign";
 import type { Channels } from "./team-focus";
@@ -149,7 +150,8 @@ function previewReader(role: "admin" | "viewer"): Read {
     }
     const project = feed.projects.find(p => path === "projects/" + p.Id);
     if (!project) return new Response(null, { status: 404 });
-    return Response.json({...demoDetail(project),contactChannels:feed.shortlistProfile.focus.channels});
+    const {focus}=feed.shortlistProfile;
+    return Response.json({...demoDetail(project),contactChannels:focus.channels,correspondencePractice:correspondencePractice(focus)});
   };
 }
 const readers = {
