@@ -63,6 +63,53 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
 }
 
 for (const team of ['Alder','Birch']) {
+  test(team+': a bounce linked only by lead ID stops another approach without copying activity',async()=>{
+    const lead={id:'old-message',project_id:'inactive',status:'sent',recipient_email:address,
+      sent_at:past,gmail_message_id:'private-receipt'};
+    const bounced={project_id:'inactive',outreach_lead_id:lead.id,channel:'email',
+      direction:'outbound',status:'bounced',occurred_at:past};
+    const jobs=await register(team,{leads:[lead],calls:[bounced]});
+    assert.equal(jobs.filter(p=>matchesContact(p,'new_uncontacted')).length,0);
+    assert.ok(jobs.every(p=>matchesContact(p,'other_job') && !p.Contact.last && !p.Contact.bounceReview));
+    for(const event of [{...bounced,outreach_lead_id:null},{...bounced,outreach_lead_id:'different'},
+      {...bounced,status:'sent'},{...bounced,direction:'inbound',status:'received'}]){
+      const unrelated=await register(team,{leads:[lead],calls:[event]});
+      assert.ok(unrelated.every(p=>matchesContact(p,'new_uncontacted')));
+    }
+    for(const change of [{status:'failed'},{status:'draft'},{status:'received',direction:'inbound',occurred_at:new Date().toISOString()}]){
+      const related=await register(team,{leads:[lead],calls:[{...bounced,...change}]});
+      assert.ok(related.every(p=>matchesContact(p,'other_job') && !p.Contact.last));
+    }
+  });
+
+  test(team+': review bounces separately from sent evidence, opt-outs and open dispatch checks',async()=>{
+    const lead={id:'first',status:'sent',recipient_email:address,sent_at:past,
+      gmail_message_id:'private-receipt',gmail_thread_id:'private-thread',follow_up_step:0,
+      follow_up_enabled:true,next_follow_up_at:'2025-01-03T09:00:00Z'};
+    const message={channel:'email',direction:'outbound',status:'bounced',occurred_at:past};
+    for(const data of [
+      {leads:[{...lead,status:'bounced'}]}, {leads:[{...lead,last_bounce_at:future}]},
+      {leads:[lead],calls:[{...message,outreach_lead_id:'first'}]},
+      {calls:[message]}, {calls:[message],leads:[{...lead,send_error:'private'}]},
+      {calls:[message],blocks:[{email:address}]},
+    ]){
+      const projects=await register(team,data);
+      const [job]=projects;
+      assert.equal(job.Contact.bounceReview,true);
+      assert.equal(job.Contact.label,data.blocks?'Do not contact':data.leads?.[0]?.send_error?'Check send':'Check bounce');
+      assert.ok(matchesContact(job,'email_check') && matchesContact(job,'bounce'));
+      assert.equal(matchesContact(job,'contacted'),!!data.leads);
+      assert.equal(job.Contact.next,undefined);
+      const context=taskProjectContext({projects,workspace:team},['42','43']);
+      const mail=bdBrief({projects,workspace:team},{limit:3}).bounce_check;
+      assert.equal(mail.total,1);
+      assert.equal(mail.examples[0].bounce_review,true);
+      assert.equal(context.results[0].bounce_review,true);
+      assert.ok(context.call_preparation_by_site['42'].checks.some(check=>check.includes('bounce')));
+      assert.doesNotMatch(JSON.stringify([context,mail]),/private|old-message|@example.test/);
+    }
+  });
+
   test(team+': an earlier email review keeps the team deadline on the same daily card',async()=>{
     const sent={id:'first',status:'sent',recipient_email:address,gmail_message_id:'receipt',gmail_thread_id:'thread',
       sent_at:past,follow_up_step:0,follow_up_enabled:true,next_follow_up_at:'2025-01-02T08:00:00.000001Z'};

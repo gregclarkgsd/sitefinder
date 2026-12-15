@@ -81,6 +81,14 @@ export async function walkWorkspace(node,accounts,buyers=false){
           for(const project of feed.projects)delete project.Contact;
           result.body=JSON.stringify(feed);
         }
+        if(outage==='bounce' && (path==='/api/projects' || path==='/api/projects/42') && result.status===200){
+          const data=JSON.parse(result.body);
+          for(const row of data.projects ?? [data])row.Contact={
+            group:'review',label:'Do not contact',bounceReview:true,contacted:true,
+            last:{label:'Email sent',at:new Date(reviewTime-2*86400000).toISOString()},
+          };
+          result.body=JSON.stringify(data);
+        }
         if(outage==='actions' && (path==='/api/projects' || path==='/api/projects/42') && result.status===200){
           const resultData=JSON.parse(result.body);
           for(const job of resultData.projects ?? [resultData])job.Contact={
@@ -702,6 +710,23 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal(await stage.inputValue(),'');
           assert.equal(await start.inputValue(),'');
           if(origin===app && !buyers){
+            mark('bounce and block '+i+':'+t);
+            interrupt('bounce');
+            await button('Refresh').click();
+            await button(names[t]).waitFor();
+            await p.getByRole('button',{name:/^Needs review/}).click();
+            await button('Bounce checks · 1').click();
+            await p.locator('tbody').getByText('Bounce warning').waitFor();
+            assert.equal(await p.locator('tbody tr').count(),1);
+            assert.equal(await button(names[1-t]).count(),0);
+            await button(names[t]).click();
+            const warning=p.getByRole('dialog');
+            await warning.getByRole('status').filter({hasText:/Check the bounce with the mailbox owner/}).waitFor();
+            assert.match(await warning.innerText(),/Keep the contact block in place.*do not try another channel/is);
+            assert.equal(await button('Preview package enquiry').count(),0);
+            await p.keyboard.press('Escape');
+            await p.getByRole('button',{name:/^All projects/}).click();
+            console.log('PASS bounce and contact block',i,t);
             mark('overlapping actions '+i+':'+t);
             interrupt('actions');
             await button('Refresh').click();

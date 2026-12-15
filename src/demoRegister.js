@@ -108,7 +108,7 @@ export function demoRegister(id, role, now = Date.now()) {
           : i === 4 ? (id === "alder" ? "Check reply" : "Check send")
           : "Reply received · Review",
         contacted: i === 4 || i === 10,
-        ...(i === 4 && { last: sent() }),
+        ...(i === 4 && { last: sent(), bounceReview: true }),
         ...(i === 10 && { last: { at: date(-2), label: "Reply received" } }),
         quoteReview: { at: i === 7 ? null : date(i === 10 ? -2 : i === 4 ? 0 : 3) },
       };

@@ -629,8 +629,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
               LastVisitDate:'2026-02-01'},site_closed:false,detail_last_checked_at:now}))
           .filter(row=>!selection||selection==='in.('+row.project_id.slice(4)+','+row.project_id+')').concat(old));
       }
-      case '/rest/v1/outreach_communications':return rows([{id:'call',project_id:team==='Alder'?'site43':'site44',
-        channel:'phone',status:'logged',occurred_at:now}]);
+      case '/rest/v1/outreach_communications':{
+        const events=[{id:'call',project_id:team==='Alder'?'site43':'site44',
+          channel:'phone',status:'logged',occurred_at:now}];
+        if (['bounce','local-bounce'].includes(conflict) && unresolvedTeam===tenant_id)
+          events.push({id:'delivery',project_id:conflict==='bounce'?'inactive':'site42',
+            outreach_lead_id:'older',channel:'email',direction:'outbound',status:'bounced',occurred_at:'2026-06-02T12:00:00Z'});
+        return rows(events);
+      }
       case '/rest/v1/outreach_suppressions':
         if(outage)return Response.json({message:'offline'},{status:400});
         return rows([]);
@@ -660,7 +666,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
           follow_up_enabled:true,follow_up_step:0,next_follow_up_at:'2026-07-02T11:00:00Z',
         }]);
         if(unresolvedTeam)return rows([{
-          id:'older',project_id:conflict==='local'?'site42':'inactive',recipient_email:'Buyer@example.test',status:'sent',
+          id:'older',project_id:['local','local-bounce'].includes(conflict)?'site42':'inactive',recipient_email:'Buyer@example.test',status:'sent',
           sent_at:'2026-06-01T12:00:00Z',gmail_message_id:'private-receipt',
         }]);
         if(queuedCallTeam===tenant_id)return rows([{
@@ -1329,7 +1335,7 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       await open(i?'44':'43',heldHere?'Check other job':'Call logged',heldHere,true);
     }
     heldTeam=undefined;
-    for (conflict of ['dispatch','reply','outcome']) for (unresolvedTeam of [id,teams[1-i]]) {
+    for (conflict of ['dispatch','reply','outcome','bounce']) for (unresolvedTeam of [id,teams[1-i]]) {
       const args={new_since:'review',contact:'new_uncontacted'};
       const expected=unresolvedTeam===id?[]:[team+(i?1:2)];
       assert.deepEqual((await api(args)).projects.map(p=>p.Name),expected);
@@ -1356,6 +1362,23 @@ test('API and agent: two contractors catch up without misclassifying old or cont
         assert.equal(page.projects[0].last_contact.label,'Email sent');
       }
       assert.doesNotMatch(JSON.stringify([page,emails]),/private-receipt|buyer@example.test/i);
+    }
+    conflict='local-bounce';
+    for (unresolvedTeam of [id,teams[1-i]]) {
+      const summary=await brief({priorities});
+      const expected=unresolvedTeam===id?['42']:[];
+      assert.equal(summary.bounce_check.total,expected.length);
+      assert.equal(summary.email_check.total,expected.length);
+      assert.deepEqual((await api({contact:'bounce'})).projects.map(p=>p.Id),expected.map(n=>'site'+n));
+      const page=JSON.parse((await search(summary.bounce_check.search_projects)).content[0].text);
+      assert.deepEqual(page.projects.map(p=>p.site_id),expected);
+      if (expected.length) {
+        await open('42','Check bounce',true,true);
+        assert.equal(summary.other_job.total,3);
+        assert.equal(page.projects[0].last_contact.label,'Email sent');
+        assert.equal(page.projects[0].bounce_review,true);
+      }
+      assert.doesNotMatch(JSON.stringify([page,summary]),/private-receipt|buyer@example.test/i);
     }
     unresolvedTeam=undefined;
     for (pendingTeam of [id,teams[1-i]]) {

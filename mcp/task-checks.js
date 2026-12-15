@@ -30,6 +30,7 @@ const checks={
   check_site_link:'Confirm the site reference on the original task.',
   check_project_assignment:'Reconcile the project assignment with the team.',
   review_project_reply:'Check the project reply with the conversation owner.',
+  review_project_bounce:'Check the project bounce with the mailbox owner. Pause follow-up and do not try another channel.',
   check_sitefinder_hold:'Open the project and verify the contact restrictions and site status.',
   resolve_award_evidence:'Compare each dated claim with written confirmation for the same scope.',
   check_deal_fields:'Check both maintained deal fields with the owner.',

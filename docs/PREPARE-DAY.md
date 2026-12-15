@@ -465,6 +465,13 @@ disabled. A buyer permission check older than the task snapshot is
 rejected. An email bounce alone still requires review but does not
 establish a phone restriction.
 
+The discovery section includes `bounce_check` for project delivery issues.
+An attached task gets `review_project_bounce` even when a stronger block
+is present. The project may involve more than one person. Confirm the
+failed address with the mailbox owner before follow-up and keep existing
+contact restrictions in place. Never infer a buyer opt-out from a bounce.
+Related projects receive only a general review warning.
+
 When a private card is available, show its `number_hold` to the reviewer.
 Keep any promised date on record. A callback never overrides the hold.
 Independently authorised quote evidence remains available. These checks

@@ -88,6 +88,7 @@ export type Project = {
     label: string;
     contacted?: boolean;
     referenceConflict?: boolean;
+    bounceReview?: boolean;
     assignment?: {status: "mine" | "other" | "verify"; trackingUpdatedAt?: string};
     queued?: boolean;
     quoteReview?: { at: string | null; source?: "package" };

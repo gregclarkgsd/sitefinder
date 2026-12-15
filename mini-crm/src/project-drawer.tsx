@@ -37,6 +37,7 @@ function contactCheck(project: Project, changed: boolean, ready: boolean) {
   if (siteCheckNeeded(project)) return "Check site details";
   if (assignmentStatus(project) === "other") return "Assigned elsewhere";
   if (activity.label === "Check other job") return "Check other job";
+  if (activity.bounceReview) return "Check bounce";
   if (activity.label === "Reply received" || activity.last?.label === "Reply received") return "Review reply";
   if (activity.group === "review") return "Contact on hold";
   if (matchesContact(project, "queued")) return "Check queue";
@@ -438,6 +439,9 @@ export function ProjectDrawer({
           <p className="font-semibold">{assignmentLabels[assignmentStatus(p)]} · SiteFinder</p>
           <p>{!p.Contact || p.Contact.referenceConflict ? "Check project history" :
             p.Contact.label === "Do not contact" ? "Keep the contact block in place." : p.Contact.label}</p>
+          {p.Contact?.bounceReview && <p role="status" className="amber">
+            Check the bounce with the mailbox owner. An earlier send does not confirm delivery. Pause follow-up and do not try another channel.
+          </p>}
           {projectActions(p).map(action=>
             <p key={action.label}>{action.label} · {displayDate(action.at)}</p>)}
         </div>}

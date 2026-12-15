@@ -13,6 +13,7 @@ import {
 export function sourceSummary(project) {
   const research=awardResearch(project);
   return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
+    ...(project.Contact?.bounceReview && {bounce_review:true}),
     assignment_hold:assignmentHold(project) ?? null,
     tracking_updated_at:project.Contact?.assignment?.trackingUpdatedAt ?? null,
     publication_date:project.PublicationDate ?? null, project_type:project.ProjectType ?? null};
@@ -273,6 +274,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     guidance: 'Keep assigned tasks in their original system. Lists overlap. Due signals and quotes are internal reviews, not instructions to call. An award check compares names only: verify the winning contractor and buyer, never assume the package was lost. The recorded project assignee does not establish who owns a conversation. Check shared records or ask the team before chasing. Never infer permission from missing contact.',
     other_job: list({contact:'other_job'}, projects.filter(p => matchesContact(p,'other_job'))),
     email_check: list({contact:'email_check'}, projects.filter(p => matchesContact(p,'email_check'))),
+    bounce_check: list({contact:'bounce'}, projects.filter(p => matchesContact(p,'bounce'))),
     do_not_contact: list({contact:'do_not_contact'}, projects.filter(p => matchesContact(p,'do_not_contact'))),
     new_projects: list({new_since:period}, arrivals),
     [period==='review' ? 'updated_since_review' : 'updated_in_period']:unavailable ? null : {

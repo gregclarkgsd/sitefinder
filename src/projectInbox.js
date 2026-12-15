@@ -267,7 +267,8 @@ export function contactLogged(project) {
 }
 export function matchesContact(p, filter) {
   const record = p.Contact;
-  if (filter === 'email_check') return record?.group === 'review' && mailChecks.has(record.label);
+  if (filter === 'bounce') return record?.bounceReview === true;
+  if (filter === 'email_check') return record?.group === 'review' && (mailChecks.has(record.label) || record.bounceReview === true);
   if (filter === 'other_job') return record?.group === 'review' && record.label === 'Check other job';
   if (filter === 'do_not_contact') return record?.group === 'review' && record.label === 'Do not contact';
   if (filter === 'contacted') return contactLogged(p) === true;
@@ -328,7 +329,9 @@ function teamQuestions(project) {
   if (matchesContact(project, 'other_job'))
     return ['Who owns the other conversation, and what did they agree?'];
   const mail = mailChecks.get(project.Contact?.label);
-  if (mail) return mail.map(item => item.question);
+  const questionsForMail = (mail ?? []).map(item => item.question);
+  if (project.Contact?.bounceReview) questionsForMail.push('Who can check which address failed with the mailbox owner?');
+  if (questionsForMail.length) return questionsForMail;
   if (missingContactHistory(project) || !['none','contacted','queued'].includes(project.Contact.group))
     return ['Who can resolve the missing or disputed contact history?'];
   if (matchesContact(project, 'queued'))
@@ -372,8 +375,10 @@ export function callPreparation(project) {
     checks.push('Check the other job with its owner before any further approach.');
   else if (mailChecks.has(record?.label))
     checks.push(...mailChecks.get(record.label).map(item => item.check));
-  else if (held)
+  else if (held && record?.label !== 'Check bounce')
     checks.push('Resolve the project or contact history hold with your team.');
+  if (record?.bounceReview)
+    checks.push('Check the bounce with the mailbox owner. Pause follow-up and do not try another channel.');
   if (matchesContact(project, 'queued'))
     checks.push('Check the existing queue entry. Do not start a second approach.');
   if (project.SiteClosed !== false || siteCheckNeeded(project))
@@ -809,7 +814,9 @@ function otherJobReview(leads, communications, now, tracking, history) {
       hold(history[id]?.marker_email, id);
   }
   const recent = at => !recordedAt(at, now) || Date.parse(at) >= now - 86_400_000;
+  const byLead = new Map();
   for (const lead of leads) {
+    if (present(lead.id)) byLead.set(lead.id, lead);
     if (pendingLead(lead.status) || ['bounced','followup_due'].includes(lead.status)
         || lead.last_bounce_at != null || lead.next_follow_up_at != null
         || needsHistoryReview(lead, now) || (lead.sent_at != null && recent(lead.sent_at))
@@ -821,8 +828,13 @@ function otherJobReview(leads, communications, now, tracking, history) {
     if (c.channel !== 'email') continue;
     // Only confirmed sends and replies age out. A draft, failure or
     // ambiguous delivery needs review regardless of when it was logged.
-    if (recent(c.occurred_at) || !(emailSent(c) || emailReceived(c)))
+    if (recent(c.occurred_at) || !(emailSent(c) || emailReceived(c))) {
       hold(communicationParty(c), c.project_id);
+      // Delivery events may omit the address. Only follow a link within the same project.
+      const linked = byLead.get(c.outreach_lead_id);
+      if (linked && present(c.project_id) && linked.project_id === c.project_id)
+        hold(linked.recipient_email, c.project_id);
+    }
   }
   return (address, id) => {
     const key = email(address);
@@ -850,7 +862,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     if (!r) continue;
     r.blocked ||= lead.status==='suppressed'||Boolean(lead.last_unsubscribe_at)||blocked.has(email(lead.recipient_email));
     r.related ||= checkOther(lead.recipient_email,lead.project_id);
-    r.review ||= Boolean(lead.last_bounce_at);
+    r.bounce ||= lead.status === 'bounced' || lead.last_bounce_at != null;
     r.checkSend ||= unresolvedDispatch(lead);
     r.checkReply ||= unresolvedReply(lead);
     r.review ||= !['sent','replied','followup_due','approved','queued','reviewing'].includes(lead.status);
@@ -864,7 +876,9 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
   }
   for (const c of communications) {
     const r=records.get(c.project_id);
-    if (!r || c.channel==='note') continue;
+    if (!r) continue;
+    r.bounce ||= c.status === 'bounced';
+    if (c.channel==='note') continue;
     const party = communicationParty(c);
     r.blocked ||= blocked.has(email(party));
     if (c.channel==='email') r.related ||= checkOther(party,c.project_id);
@@ -880,7 +894,8 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     if (!ready) return [id,{group:'review',label:'History unavailable'}];
     // Pending work overlaps activity and holds; it must never replace the hold.
     const pending = r.queued ? {queued:true} : {};
-    const review = label => [id,{group:'review',label,contacted:Boolean(evidence),...pending}];
+    const review = label => [id,{group:'review',label,contacted:Boolean(evidence),...pending,
+      ...(r.bounce && {bounceReview:true})}];
     if (r.blocked) return review('Do not contact');
     if (r.closed || (r.disposition && r.disposition!=='open')) {
       const label=r.closed?'Site closed':r.disposition==='deal_created'?'Deal created':
@@ -890,6 +905,7 @@ export function contactIndex({projects,history,tracking,leads,communications,sup
     if (r.checkSite) return review('Check site details');
     if (r.checkSend) return review(r.checkReply ? 'Check send & reply' : 'Check send');
     if (r.checkReply) return review('Check reply');
+    if (r.bounce) return review('Check bounce');
     if (r.review) return review(evidence?evidence+' · Review':'Check history');
     if (r.related) return review('Check other job');
     if (evidence) return [id,{group:'contacted',label:evidence,...pending}];

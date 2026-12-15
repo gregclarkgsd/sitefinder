@@ -135,6 +135,7 @@ export function ProjectGrid({
               <small className="block muted">{assignmentLabels[assignmentStatus(row.original)]}</small>
             )}
             {priorities && <small className="blue whitespace-normal">{priorities.get(row.original.Id)}</small>}
+            {row.original.Contact?.bounceReview && <small className="block amber">Bounce warning</small>}
             {row.original.Contact?.label === "Do not contact" && (
               <small className="bad">Do not contact</small>
             )}

@@ -336,6 +336,7 @@ const holdFilters = [
   ["unknown", "Contact unknown"],
   ["other_job", "Check other job"],
   ["email_check", "Email checks"],
+  ["bounce", "Bounce checks"],
   ["do_not_contact", "Do not contact"],
 ] as const;
 const registerContacts = [

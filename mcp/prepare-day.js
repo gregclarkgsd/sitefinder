@@ -276,6 +276,7 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
       reasons.add('check_project_assignment');
     if (p.contact === 'Reply received' || p.last_contact?.label === 'Reply received')
       reasons.add('review_project_reply');
+    if (p.bounce_review) reasons.add('review_project_bounce');
     if (p.needs_review || p.queued || p.site_check_needed || p.site_status!=='open' || p.package_hold)
       reasons.add('check_sitefinder_hold');
   }
@@ -508,6 +509,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
       companies:review.morning_companies,catch_up:review.catch_up ?? null,
       ...(review.import_checks && {import_checks:review.import_checks}),
+      ...(review.bounce_check && {bounce_check:review.bounce_check}),
       buyer_checks:review.buyer_checks,changed:review.new_since==='review' ? review.updated_since_review : review.updated_in_period},
   };
   // Do not treat cards or due reviews as instructions to approach someone.

@@ -128,6 +128,14 @@ the equivalent `contact` value on `search_projects`. Both are subsets of
 review, not extra leads. Unknown history pauses both filters. Only a
 shared update can clarify who owns a conversation; no private mail is read.
 
+Under **Needs review**, **Bounce checks** shows delivery problems on
+this project. The same jobs also appear in **Email checks**. A recorded
+send can coexist with a bounce, an unresolved reply or a contact block.
+Check with the mailbox owner before any follow-up. Use `contact=bounce`
+in the workspace API or agent search. When a delivery event omits the
+address, a matching lead on the same project can still flag other jobs
+for review without disclosing the delivery record on those jobs.
+
 **Check other job** means a matching address has recent email activity
 (within 24 hours), an outstanding draft, queue entry, approval, pending
 follow-up or unresolved history elsewhere in this workspace. A pending

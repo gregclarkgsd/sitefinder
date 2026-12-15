@@ -39,6 +39,18 @@ async function fixture(t,workspace=alder,assignment,morning){
   return {agent,requests,plan,projects};
 }
 
+test('a project bounce pauses the task without asserting a buyer opt-out',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].Contact={group:'review',label:'Check bounce',bounceReview:true};
+  const day=await prepareDay(agent,scope,checked);
+  const card=day.sections[1].cards[0];
+  assert.ok(card.holds.includes('review_project_bounce'));
+  assert.ok(card.holds.includes('check_sitefinder_hold'));
+  assert.ok(!card.holds.includes('opt_out') && !card.holds.includes('bounce'));
+  assert.equal(day.sections[2].bounce_check.total,1);
+  assert.equal(day.contact_authorised,false);
+});
+
 test('a project assigned elsewhere holds the whole buyer card even when both CRM tasks are mine',async t=>{
   const {agent}=await fixture(t,alder,{status:'other',trackingUpdatedAt:at});
   const {sections,contact_authorised}=await prepareDay(agent,scope,{...checked,
