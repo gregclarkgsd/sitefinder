@@ -1773,6 +1773,7 @@ function Board({
               key={chosen.Id}
               pendingUpdate={pendingUpdate}
               project={chosen}
+              projects={projects}
               related={related.get(chosen.Id)}
               workspace={team}
               read={read}

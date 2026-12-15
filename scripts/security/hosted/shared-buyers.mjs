@@ -260,6 +260,13 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
         console.log("PASS configured morning order and distinct review counts",role,names[t]);
       }
       assert.equal(Object.hasOwn(tasks.results[0],"project_type"),version==="candidate");
+      assert.equal(Object.hasOwn(tasks.results[0],"site_status"),version==="candidate");
+      if(plan){
+        const site=tasks.results[0];
+        assert.ok(["open","closed","check"].includes(site.site_status));
+        assert.equal(site.site_status==="check",site.site_check_needed);
+        console.log("PASS explicit task site status",role,names[t]);
+      }
       const daily=brief.daily_review.search_projects;
       assert.equal(brief.daily_review.total,t);
       assert.match(daily.daily_review_digest,/^[a-f0-9]{64}$/);

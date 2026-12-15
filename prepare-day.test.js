@@ -884,3 +884,114 @@ test('conflicting owner claims hold every linked task but preserve unrelated buy
   assert.deepEqual(shown.timing,{basis:'callback',day:'2027-01-27',contact_authorised:false});
   assert.deepEqual(shown.task.holds,group.holds);
 });
+
+test('private history counts only unanswered native attempts since the most recent verified conversation',async t=>{
+  const {agent,requests}=await fixture(t);
+  const event=(id,at,outcome)=>({...phone,event_id:'private-e'+id,record_id:'private-r'+id,at,outcome});
+  const missed=event(1,'2026-11-10T06:01:01.000003Z','no_answer');
+  const spoke=event(2,'2026-11-10T06:01:01.000002Z','spoke');
+  const day=await prepareDay(agent,scope,{...checked,tasks:[priced],call_records:[
+    missed,spoke,missed,event(3,at,'voicemail'),event(4,'2026-11-10T06:01:01.000001Z','no_answer'),
+    {...archive,outcome:'spoke',at},
+  ]});
+  const [row]=day.sections[1].cards[0].tasks;
+  assert.deepEqual(row.latest_conversation,{at:spoke.at,outcome:'spoke'});
+  assert.equal(row.unanswered_since,2);
+  assert.deepEqual(row.call_history.calls.map(c=>c.outcome),['voicemail','no_answer','spoke','no_answer']);
+  assert.deepEqual(row.call_history.imported,[{at,outcome:'spoke'}]);
+  row.call_history.calls.length=0;
+  let detail;
+  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,c=>{detail=c;return true});
+  assert.equal(detail.task.call_history.calls.length,4);
+  assert.equal(detail.task.unanswered_since,2);
+  assert.doesNotMatch(JSON.stringify([receipt,requests]),/voicemail|no_answer|private-|spoke/);
+});
+
+test('omitted, denied and checked empty call histories stay distinct from imported activity',async t=>{
+  const {agent}=await fixture(t);
+  for(const [state,evidence,expected,attempts] of [
+    ['checked',{},undefined,null],['checked',{call_records:[]},[],0],
+    ['denied',{call_records:[{...archive,outcome:'spoke'}]},null,null],
+    ['checked',{call_records:[archive]},[],0],
+  ]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[{...priced,current_calls:state}],...evidence});
+    const [row]=day.sections[1].cards[0].tasks;
+    assert.deepEqual(row.call_history?.calls,expected);
+    assert.equal(row.unanswered_since,attempts);
+    assert.equal(row.latest_conversation,null);
+    if(state==='denied') assert.ok(row.reasons.includes('check_current_calls'));
+  }
+});
+
+test('private buyer projects require exact verified scope, group aliases and never expose competing task data',async t=>{
+  const {agent,requests,projects}=await fixture(t);
+  projects[1].SiteClosed=true;
+  projects[2].Package={quote_status:'Returned',priced_for:'Private competing quote'};
+  projects[3].SiteClosed=null;
+  const other=(index,site_id,invitation=invite,person_id=task.person_id)=>({
+    ...task,task_id:'private-other'+index,site_id,person_id,invitation,
+  });
+  const day=await prepareDay(agent,scope,{...checked,tasks:[
+    {...priced,site_id:'site42'},other(1,'44'),other(2,'site44'),other(3,'43'),other(4,'45'),
+    other(5,'42'),other(6,'44',{...invite,bidder_id:'rival'}),other(7,'44',{...invite,board_id:'rival'}),
+    other(8,'44',invite,'other-person'),other(9,'99'),{...task,site_id:'44',task_id:'private-other10'},
+  ]});
+  day.morning.tasks.cards[1].project.project='Unexpected edit';
+  let detail;
+  const show=c=>{detail=c;return true};
+  const receipt=await day.reviewCall(0,k=>k==='person'?person:quote,show);
+  assert.deepEqual(detail.buyer_projects,[
+    {site_id:'44',project:'Alder job 44',status:'open',task_indices:[1,2],review_required:true},
+    {site_id:'43',project:'Alder job 43',status:'closed',task_indices:[3],review_required:true},
+    {site_id:'45',project:'Alder job 45',status:'check',task_indices:[4],review_required:true},
+  ]);
+  assert.doesNotMatch(JSON.stringify(detail.buyer_projects),/Private|rival|Returned|receipt|price/);
+  assert.doesNotMatch(JSON.stringify([requests,receipt]),/Alder job 44|other-person|private-/);
+  await day.reviewCall(0,k=>k==='person'?null:quote,show);
+  assert.equal(detail.buyer_projects,null);
+  projects[2].SiteClosed=true;
+  await assert.rejects(day.reviewCall(0,()=>assert.fail(),()=>assert.fail()),/Discard/);
+});
+
+test('closed project cannot clear the private review or trigger an interval by appearing current',async t=>{
+  const {agent,projects}=await fixture(t);
+  projects[0].SiteClosed=true;
+  const day=await prepareDay(agent,{...scope,quote_review:{workspace_id:alder,calendar_days:2}},
+    {...checked,tasks:[{...priced,due:null,conversation_owner:ownerEvidence(priced)}]});
+  assert.deepEqual(day.sections[1].cards[0].holds,['check_sitefinder_hold']);
+  let shown;
+  await day.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+  assert.equal(shown.timing.basis,'held');
+});
+
+test('a held secondary task changes review needs without changing the open project or revealing its reason',async t=>{
+  const {agent}=await fixture(t);
+  const secondary={...task,task_id:'other',site_id:'44',invitation:invite};
+  const verified={...secondary,conversation_owner:ownerEvidence(secondary)};
+  const sibling={...secondary,task_id:'sibling',holds:['opt_out']};
+  for (const extra of [[],[sibling]]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[priced,verified,...extra]});
+    let jobs;
+    await day.reviewCall(0,k=>k==='person'?person:quote,c=>{jobs=c.buyer_projects;return true});
+    assert.equal(jobs.length,1);
+    assert.equal(jobs[0].status,'open');
+    assert.equal(jobs[0].review_required,extra.length>0);
+    assert.doesNotMatch(JSON.stringify(jobs),/opt_out|other|sibling/);
+  }
+});
+
+test('a legacy task response without a site status leaves a hold, even without a site check flag',async t=>{
+  const {agent}=await fixture(t);
+  const legacy={async callTool(request){
+    const result=await agent.callTool(request);
+    if (request.name==='get_task_project_context') {
+      const data=JSON.parse(result.content[0].text);
+      assert.equal(data.results[0].site_check_needed,false);
+      delete data.results[0].site_status;
+      result.content[0].text=JSON.stringify(data);
+    }
+    return result;
+  }};
+  const day=await prepareDay(legacy,scope,{...checked,tasks:[{...priced,conversation_owner:ownerEvidence(priced)}]});
+  assert.deepEqual(day.sections[1].cards[0].holds,['check_sitefinder_hold']);
+});

@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
 import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
 import { TenderComparison } from "./tender-comparison";
-import { assignmentLabels, assignmentStatus, buyerResearch, callPreparation, contractorId, checkedConversationReference, projectChanges, siteDate } from "../../src/projectInbox.js";
+import {
+  assignmentLabels, assignmentStatus, buyerResearch, callPreparation, checkedConversationReference,
+  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteDate,
+} from "../../src/projectInbox.js";
 import {
   buyerActions,
   displayDate,
@@ -209,8 +212,42 @@ function TeamNote({
   );
 }
 
+function OtherProjects({ rows }: { rows: Project[] }) {
+  return (
+    <details className="my-3 rounded-lg border p-3 text-sm">
+      <summary className="font-semibold cursor-pointer">Other contractor projects · {rows.length}</summary>
+      <p className="muted my-2">
+        {rows.length > 3 && "Showing the three newest. "}
+        Same CCS contractor ID. Site activity may involve a different person or company.
+      </p>
+      <ul>
+        {rows.slice(0, 3).map(project => {
+          const contact = project.Contact;
+          const review = matchesContact(project, "review");
+          const reference = checkedConversationReference(project);
+          return (
+            <li key={project.Id} className="border-t py-2 last:pb-0 space-y-1">
+              <b>{project.Name || "Unnamed project"}</b>
+              <p className="muted">{reference}
+                {discoveryTime(project) !== undefined && " · First seen " + displayDate(project.FirstSeenAt)}
+              </p>
+              <div className="flex flex-wrap items-center gap-1 text-xs">
+                {review && <span className="status tone4">Needs review</span>}
+                <span className={review ? "bad font-semibold" : ""}>{contact?.label}</span>
+                {matchesContact(project, "queued") && contact?.label !== "In queue" &&
+                  <span className="status tone0">In queue</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 export function ProjectDrawer({
   project: listed,
+  projects,
   related,
   pendingUpdate,
   workspace,
@@ -220,6 +257,7 @@ export function ProjectDrawer({
   company,
 }: {
   project: Project;
+  projects: Project[];
   pendingUpdate: boolean;
   workspace: Team;
   read: Read;
@@ -282,6 +320,11 @@ export function ProjectDrawer({
       request.abort();
     };
   }, [team, p.Id, read, previewRequest]);
+  const otherProjects = useMemo<Project[] | null>(() => reference && !failed
+    ? contractorProjects(projects, listed) : null, [reference, failed, projects, listed]);
+  // The register's aggregate can also include a disputed project reference.
+  const relatedVerified = otherProjects && related && related.count === companyContactCount(otherProjects)
+    && (!related.latest || checkedConversationReference(related.latest));
   const category = identityChanged ? null : buyerResearch(p);
   const finish = !pendingUpdate && detail?.SiteDetailsAvailable && !checkChanged && finishLabel(p);
   const buyer = category && buyerActions[category];
@@ -516,7 +559,7 @@ export function ProjectDrawer({
             )}
           </dl>
         )}
-        {related && detail && !identityChanged && !pendingUpdate && (
+        {related && relatedVerified && (
           <div className="my-3 rounded-lg border p-3 text-sm">
             <strong>
               {packageReview ? "Same CCS contractor" : "Same main contractor"} · {related.count} other{" "}
@@ -535,6 +578,7 @@ export function ProjectDrawer({
             </small>
           </div>
         )}
+        {otherProjects && otherProjects.length > 0 && <OtherProjects rows={otherProjects} />}
         {p.Contact?.group === "none" && detail && !refresh && (
           <p className="muted">Check the CRM before making contact.</p>
         )}

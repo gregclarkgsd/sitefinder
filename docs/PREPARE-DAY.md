@@ -111,6 +111,16 @@ person. Keep free text, recordings, phone numbers and prices in the source.
   calls for an internal outcome check. It proves neither appointment nor loss.
   This helper never schedules a task, writes a call or changes a deadline.
 
+Each task's `latest_conversation` reports the newest native call with
+a recorded conversation, callback agreement or price acknowledgement.
+`unanswered_since` counts later no-answer and voicemail records. Where
+there is no such conversation, it counts those attempts across the
+supplied current records. Other outcomes still appear in the dated list.
+Omit `call_records` for unknown coverage. Supply an empty array only
+when the authorised history check found no entries. Unknown coverage
+and inaccessible current calls give null for the count. Imported records
+remain separate even when more recent. Counts never trigger a retry.
+
 ## Matching the register's Morning brief
 
 A [workspace morning profile](WORKSPACE-SHORTLISTS.md#morning-brief)
@@ -200,8 +210,20 @@ The returned status carries no direct number, price or source identifiers.
 The task retains buyer-wide holds, agreed callback, dated calls, separate
 historical activity and opposing award evidence. Related task indices
 identify other tasks for that verified person. The site listing is
-separate and its bidder match is unverified. Look up the company portfolio
-in the morning review, never as evidence of a personal relationship.
+separate and its bidder match is unverified.
+
+The private presenter also receives `buyer_projects` when buyer access
+and the tender board are verified. These are other sites with open tasks
+linked to the same person, board and bidder in this snapshot. Each site
+appears once, in original task order, with its `task_indices`. Null means
+access or scope is insufficient. An empty list covers these tasks only.
+Show only `open` sites as confirmed open, with `closed` and `check` kept
+separate. An open site may still have `review_required` because a linked
+task needs a check. Keep buyer-wide holds in place.
+
+Use the separate company section in the register or morning review for
+other projects listed against the same main contractor. Never treat that
+company match as evidence of the buyer's involvement.
 All actions remain internal review. No task, stage or contact history changes.
 
 ### Quote review timing in the private call card

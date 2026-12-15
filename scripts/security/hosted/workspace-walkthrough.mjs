@@ -44,7 +44,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
         const edit=path==='/api/workspace/notes/42'&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
-        const yardDetails={MainContractor:'Example Build',LaId:'Camden',
+        const yardDetails={MainContractor:'Example Build',MainContractorId:27,LaId:'Camden',
           Client:'Example Client',ClientId:10,SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'};
         if(buyers && path==='/api/projects' && result.status===200){
           const feed=JSON.parse(result.body);
@@ -197,6 +197,13 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.equal(await lookup.getByRole('button').count(),1);
             assert.ok(await lookup.getByRole('button',{name:'Copy project reference'}).isVisible());
             assert.doesNotMatch(await lookup.innerText(),/Offline example|Estimating inbox/);
+            mark('other jobs on a held site '+i+':'+t);
+            const summary=drawer.getByText('Other contractor projects · 1',{exact:true});
+            await summary.click();
+            const jobs=await summary.locator('..').innerText();
+            assert.ok(jobs.includes(fresh) && jobs.includes('CCS '+(44-t)) && !jobs.includes(held));
+            assert.match(jobs,/First seen/);
+            assert.doesNotMatch(jobs,/Yard 45|[A-Za-z]+@/);
           }
           assert.equal(await lookup.getByRole('link').count(),0);
           assert.equal(await button('Preview package enquiry').count(),0);
@@ -209,6 +216,13 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await button(fresh).click();
             await button('Preview package enquiry').waitFor();
             assert.doesNotMatch(await prep.innerText(),/other job with its owner/);
+            const summary=drawer.getByText('Other contractor projects · 1',{exact:true});
+            await summary.click();
+            const jobs=await summary.locator('..').innerText();
+            assert.ok(jobs.includes(held) && !jobs.includes(fresh));
+            assert.match(jobs,/Needs review/);
+            assert.match(jobs,/Check other job/);
+            console.log('PASS scoped contractor projects and contact holds',i,t);
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
             for(const change of ['opt-out','award','quote','contractor','client','programme']){
@@ -233,6 +247,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
                 assert.doesNotMatch(await drawer.innerText(),/Example Build|New Contractor/);
               }
               assert.equal(await button('Preview package enquiry').count(),0);
+              assert.equal(await drawer.getByText(/Other contractor projects/).count(),0);
               interrupt(false);
               await p.keyboard.press('Escape');
               await drawer.waitFor({state:'hidden'});

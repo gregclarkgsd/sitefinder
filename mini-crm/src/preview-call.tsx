@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { reviewCallCard } from "../../src/callCard.js";
 import { quoteReview } from "../../src/quoteReview.js";
 import { conversationOwnership } from "../../src/conversationOwner.js";
+import { buyerProjects, callSummary } from "../../src/callHistory.js";
 import { displayDate } from "./projects";
 
 type Card = {
@@ -23,6 +24,50 @@ function Ownership({alder}:{alder:boolean}) {
         <p className="amber">Handover pending. Confirm acceptance and check the current owner in the CRM before following up.</p>
       </> : <p>No CRM connected. Check the conversation owner in your team records before following up.</p>}
     </div>
+  );
+}
+
+function History({alder}:{alder:boolean}) {
+  // Fictional, already verified task associations in this example only.
+  const summary = alder ? callSummary("checked", {
+    calls: [
+      {at:"2026-12-11T09:12:00Z",outcome:"voicemail"},
+      {at:"2026-12-08T14:20:00Z",outcome:"spoke"},
+      {at:"2026-12-12T15:00:00Z",outcome:"callback_agreed"},
+    ],
+    imported:[{at:"2025-11-18T08:10:00Z",outcome:"no_answer"}],
+  }) : callSummary("not_configured", null);
+  const selected = {
+    site_id:"46", person_id:"alder-buyer",
+    invitation:{board_id:"alder-tenders", bidder_id:"Phoenix"},
+  };
+  const jobs = alder ? buyerProjects(selected,[{
+    row:{...selected, site_id:"52"}, index:1,
+    site:{site_id:"52", project:"Old Library", site_status:"open", site_check_needed:false, review_required:true},
+  }]) : null;
+  const labels: Record<string,string> = {
+    spoke:"Spoke", voicemail:"Voicemail", callback_agreed:"Callback agreed", no_answer:"No answer",
+  };
+  return (
+    <section aria-label="Buyer history" className="space-y-2 border-t pt-2">
+      <strong>Previous calls</strong>
+      {summary.current ? <>
+        <ul>
+          {summary.current.map(({at,outcome}) => <li key={at}>{displayDate(at)} · {labels[outcome]}</li>)}
+        </ul>
+        <details>
+          <summary className="cursor-pointer">Imported history · {summary.imported?.length}</summary>
+          {summary.imported?.map(({at,outcome}) => <p key={at}>{displayDate(at)} · {labels[outcome]}</p>)}
+        </details>
+      </> : <p>Call history unavailable. Check the team’s last conversation and agreed date.</p>}
+      <strong className="block">Other projects for this buyer</strong>
+      {jobs ? jobs.map(job => (
+        <div key={job.site_id}>
+          <p>{job.project} · CCS {job.site_id} · {job.status === "open" ? "Open" : "Check site"}</p>
+          {job.review_required && <p className="amber">Review the other task with your team before any follow-up.</p>}
+        </div>
+      )) : <p>No verified task list. Check who handled earlier jobs.</p>}
+    </section>
   );
 }
 
@@ -98,6 +143,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
             </>
           ) : <p>No verified submission. Check the reply and the estimator’s return deadline.</p>}
           <Timing alder={alder} card={card}/>
+          {card.buyer && <History alder={alder}/>}
         </section>
       )}
     </div>

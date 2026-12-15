@@ -11,6 +11,7 @@ import { reviewCallCard, submission } from '../src/callCard.js';
 import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
+import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -150,9 +151,6 @@ function taskHistory(input) {
     const group = history.get(row.task_id);
     (current ? group.calls : group.imported).push({at:record.at,outcome:record.outcome});
   }
-  for (const {calls,imported} of history.values()) {
-    for (const items of [calls,imported]) items.sort((a,b)=>compareStamp(b.at,a.at));
-  }
   return history;
 }
 
@@ -197,7 +195,7 @@ function reviewTask(row, index, card, operator, today, history, disputed) {
       reasons.add('check_project_assignment');
     if (p.contact === 'Reply received' || p.last_contact?.label === 'Reply received')
       reasons.add('review_project_reply');
-    if (p.needs_review || p.queued || p.site_check_needed || p.package_hold)
+    if (p.needs_review || p.queued || p.site_check_needed || p.site_status!=='open' || p.package_hold)
       reasons.add('check_sitefinder_hold');
   }
   const {crm_award:crm,call_award:call} = row;
@@ -210,11 +208,11 @@ function reviewTask(row, index, card, operator, today, history, disputed) {
   const ownership=conversationOwnership(operator,row.owner_id,row.conversation_owner,
     row.holds.includes('disputed_owner') || disputed.has(row.conversation_owner?.conversation_id));
   if (ownership.check) reasons.add(ownership.check);
+  const {current,imported,latest_conversation,unanswered_since}=callSummary(row.current_calls,history);
   return {
     task_index:index, due:row.due, agreed_callback:row.callback, ownership,
-    ...(history && {call_history:{
-      calls:row.current_calls==='checked' ? history.calls : null, imported:history.imported,
-    }}),
+    ...(history && {call_history:{calls:current,imported}}),
+    latest_conversation,unanswered_since,
     current_calls:row.current_calls, reasons:[...reasons],
     ...(crm && {crm_award:crm}), ...(call && {call_award:call}),
   };
@@ -285,7 +283,8 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         if (row.person_id) people.set(row.person_id, group);
         cards.push(group);
       }
-      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,history.get(row.task_id),disputed);
+      const activity=history.get(row.task_id) ?? (input.call_records ? {calls:[],imported:[]} : null);
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,activity,disputed);
       group.tasks.push(entry);
       group.holds = [...new Set([...group.holds,...entry.reasons])];
     }
@@ -293,8 +292,17 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   const privateTasks=new Map();
   for (const group of cards) {
     const indices=group.tasks.map(entry=>entry.task_index);
+    // Copy the minimum project data before returning the mutable morning
+    // review. Recheck the same digest and role when the user opens a card.
+    const linked=group.tasks.map(({task_index:index,reasons})=>{
+      const {matched,project}=tasks.cards[index];
+      const site=matched ? {site_id:project.site_id,project:project.project,
+        site_status:project.site_status,site_check_needed:project.site_check_needed,
+        review_required:reasons.length>0} : null;
+      return {row:rows[index],site,index};
+    });
     for (const entry of group.tasks) {
-      privateTasks.set(entry.task_index,{entry:structuredClone({...entry,holds:group.holds}),indices});
+      privateTasks.set(entry.task_index,{entry:structuredClone({...entry,holds:group.holds}),indices,linked});
     }
   }
   async function selectedTask(index) {
@@ -356,14 +364,16 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       const {row,card,target}=await selectedTask(index);
       if (!row.invitation || !row.person_id) return {state:'unavailable',contact_authorised:false};
       const {bidder_id,package_id,invitation_id,board_id}=row.invitation;
-      const {entry,indices}=privateTasks.get(index);
+      const {entry,indices,linked}=privateTasks.get(index);
       const {site_id,project,location,contractor,stage,awarded_to}=card.project;
       // A site's listed contractor and its portfolio need not be the bidder.
       // Omit site-level pricing and company histories from a private bid card.
       const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
       const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
         person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
-        details=>present({...details,timing:quoteReview({
+        details=>present({...details,
+          buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
+          timing:quoteReview({
           workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
           callback:entry.agreed_callback,due:entry.due,
           held:!details.buyer || entry.holds.length>0 || indices.length>1 ||

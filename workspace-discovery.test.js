@@ -10,7 +10,7 @@ import { settingsVersion } from './workspace-views.js';
 import { morningChecks } from './src/morning.js';
 import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
-import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, contractorProjects, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
 test('internal questions separate appointment, buying and delivery without carrying private values',()=>{
   const project={SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01T12:00:00Z',
@@ -365,11 +365,30 @@ test('call cards show other listed jobs without guessing a buyer or joining by n
   assert.equal(data[7].total,0);
   assert.equal(data[1].total,4);
   assert.deepEqual(data[1].examples.map(p=>p.site_id),['5','4','3']);
+  assert.deepEqual(data[1].examples.map(p=>p.first_seen_at),
+    contractorProjects(rows,rows[0]).slice(0,3).map(p=>p.FirstSeenAt));
   assert.equal(data[1].jobs_with_contact,1);
   assert.equal(data[1].jobs_with_returned_price,1);
   assert.doesNotMatch(JSON.stringify(data),/Unrelated bidder/);
   delete rows[1].Package;
   assert.equal(read()[1].jobs_with_returned_price,null);
+});
+
+test('drawer and agent omit disputed references, skip name matches and stop on aliases or incomplete history',()=>{
+  const project={Id:'42',MainContractor:'A',MainContractorId:'9',Contact:{group:'none',label:'No contact logged'}};
+  const rows=[project,{...project,Id:'43',Contact:{...project.Contact,referenceConflict:true}},
+    {...project,Id:'44',MainContractorId:9},{...project,Id:'45',MainContractorId:10,ClientId:9}];
+  const read=()=>taskProjectContext({workspace:'a',projects:rows},['42']).other_jobs_by_site['42'];
+  assert.deepEqual(contractorProjects(rows,project).map(r=>r.Id),['44']);
+  assert.deepEqual(read().examples.map(r=>r.site_id),['44']);
+  assert.equal(contractorProjects(rows,{...project,Id:'43'}),null);
+  assert.equal(contractorProjects(rows,{...project,MainContractorId:10}),null);
+  rows.push({...project,Id:'site42'});
+  assert.equal(contractorProjects(rows,project),null);
+  assert.throws(read,/Conflicting site/);
+  rows[4]={...project,Id:'46',Contact:undefined};
+  assert.equal(contractorProjects(rows,project),null);
+  assert.throws(read,/history unavailable/);
 });
 
 test('company portfolio separates pricing, returns, activity and reviews on listed jobs',()=>{

@@ -206,7 +206,10 @@ to contact anyone.
    bidder and scope separately. Never build a message URL or infer a send.
    Use `other_jobs_by_site[site_id]` for a separate company section. It
    excludes the current job and disputed references and offers up to three
-   examples, newest first.
+   examples, newest first by discovery date. The register shows these
+   under **Other contractor projects** in the project drawer. For each
+   matched task use `site_status` to distinguish open, closed and
+   unconfirmed sites. Treat any missing status as unconfirmed.
    Pass `search_all_including_current` to `search_projects` for the full
    listing. A null section means no reliable contractor ID. Never attribute
    another project's contact or quote to this person or bidder. A zero

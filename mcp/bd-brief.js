@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
   assignmentHold, assignmentStatus, callPreparation, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst,
-  buyerResearch, compareQuotes, contractorId, earliestAction, londonDay, matchesBuyer, matchesContact,
+  buyerResearch, compareQuotes, contractorId, contractorProjectIndex, earliestAction, londonDay, matchesBuyer, matchesContact,
   matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
@@ -74,27 +74,24 @@ export function taskProjectContext(feed, siteIds, expectedDigest) {
     const p = byId.get(site_id);
     if (p && !checkedConversationReference(p))
       return {matched:false,site_id,reason:'Check project reference'};
-    return p ? {matched:true, ...summary(p,today)} : {matched:false,site_id};
+    return p ? {matched:true, ...summary(p,today),
+      site_status:p.SiteClosed===true ? 'closed' : siteCheckNeeded(p) ? 'check' : 'open',
+    } : {matched:false,site_id};
   });
   const linked = new Set(results.filter(row => row.matched).map(row => row.site_id));
   // Limit to firms of matched tasks in this one authorised feed. A missing
   // source ID is unknown; a similar name or a client ID is not a substitute.
-  const firms = new Map();
-  for (const id of linked) {
-    const firm = contractorId(byId.get(id));
-    if (firm) firms.set(firm, []);
-  }
-  for (const p of projects) if (checkedConversationReference(p)) firms.get(contractorId(p))?.push(p);
-  for (const rows of firms.values()) rows.sort(newestFirst);
+  const portfolio = contractorProjectIndex(projects);
   const otherJobs = id => {
     const current = byId.get(id);
     const firm = contractorId(current);
-    if (!firm) return null;
-    const others = firms.get(firm).filter(p => p !== current);
+    const others = portfolio(current);
+    if (!others) return null;
     return {
       total: others.length, ...portfolioActivity(others),
       examples: others.slice(0,3).map(p => ({
-        site_id:p.Id.replace(/^site/i,''), project:p.Name, contact:p.Contact.label, ...sourceSummary(p),
+        site_id:p.Id.replace(/^site/i,''), project:p.Name, first_seen_at:p.FirstSeenAt ?? null,
+        contact:p.Contact.label, ...sourceSummary(p),
         needs_review:matchesContact(p,'review'), queued:matchesContact(p,'queued'),
         package_evidence_available:p.Package !== undefined, quote_status:p.Package?.quote_status ?? null,
       })),

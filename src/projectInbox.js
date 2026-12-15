@@ -390,6 +390,37 @@ export function checkedConversationReference(project) {
   return conversationReference(project.Id);
 }
 
+// One index per authorised register. Never join on a client ID or name.
+export function contractorProjectIndex(projects) {
+  const firms=new Map(), sites=new Map(), sorted=new Set();
+  for (const project of projects) {
+    if (missingContactHistory(project)) return () => null;
+    const site=conversationReference(project.Id);
+    if (!site) continue;
+    if (sites.has(site)) return () => null;
+    const firm=checkedConversationReference(project) && contractorId(project);
+    sites.set(site,firm);
+    if (!firm) continue;
+    if (!firms.has(firm)) firms.set(firm,[]);
+    firms.get(firm).push(project);
+  }
+  return current=>{
+    const site=checkedConversationReference(current);
+    const firm=contractorId(current);
+    if (!site || !firm || sites.get(site)!==firm) return null;
+    const rows=firms.get(firm);
+    if (!sorted.has(firm)) {
+      rows.sort(newestFirst);
+      sorted.add(firm);
+    }
+    return rows.filter(p=>conversationReference(p.Id)!==site);
+  };
+}
+
+export function contractorProjects(projects,current) {
+  return contractorProjectIndex(projects)(current);
+}
+
 const priorityFields=['main_contractor_id','client_id','location','project_type','trade','main_contract_stage'];
 const normalCriterion=(field,value)=>field==='project_type' ? value : value.trim().toLowerCase();
 const criteria=rule=>Object.keys(rule).filter(k=>k!=='points' && rule[k]!==undefined);
