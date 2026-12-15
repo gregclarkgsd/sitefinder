@@ -278,6 +278,12 @@ deadline, current decision and estimator. You can prepare an internal
 bid recommendation or decline reason without a CRM or project listing.
 The tender owner retains the decision in the existing system.
 
+For a materials enquiry, open a current project and choose
+**[Review supply enquiry](../docs/CONSTRUCTION-WORKFLOWS.md#following-a-specification-enquiry)**.
+You can start with just a package and a designer referral. Add the
+installer, purchaser and delivery information as you check the records.
+The review is private and clears when closed.
+
 In a project drawer, choose **Compare tenders** and expand **Return
 deadline and buying window** for each bidder or revision. Use the
 documented quote deadline, the expected purchase decision and the trade

@@ -6,6 +6,7 @@ import { PackageEnquiry } from "./package-enquiry";
 import { recordedPackage } from "./package-review";
 import { QuoteCommitments } from "./quote-commitments";
 import { TenderComparison } from "./tender-comparison";
+import { SupplyReview } from "./supply-review";
 import { PursuitReview } from "./pursuit-review";
 import { ChannelReview, type TeamFocus } from "./team-focus";
 import { sameSettings } from "../../src/teamProposal.js";
@@ -400,6 +401,7 @@ export function ProjectDrawer({
             <option disabled value="">Jump to section…</option>
             <option value="summary">Overview</option>
             {packageReview && <option value="package">Package and tenders</option>}
+            {reference && !failed && <option value="supply">Supply enquiry</option>}
             <option value="project">Project and site</option>
             <option value="notes">Team note</option>
             {canResearch && <option value="buyers">Buyer research</option>}
@@ -442,6 +444,9 @@ export function ProjectDrawer({
         {packageReview && <div data-part="package" tabIndex={-1} className="scroll-mt-20">{packageReview.panel}</div>}
         {detail && !refresh && <TenderComparison key={JSON.stringify([team,p.Id])}
           listedAward={packageReview?.award} trade={p.Package?.trade} today={today}/>}
+        {reference && !failed && <div data-part="supply" tabIndex={-1} className="scroll-mt-20">
+          <SupplyReview key={JSON.stringify([team,p.Id])}/>
+        </div>}
         <h3 data-part="project" tabIndex={-1} className="scroll-mt-20">Project</h3>
         <dl>
           <div>

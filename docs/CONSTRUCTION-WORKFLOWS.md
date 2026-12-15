@@ -103,6 +103,39 @@ Measure time to an owned next step, overdue submissions, unresolved handovers,
 duplicate chases and conversion by scope. Compare within a workspace, not
 across unrelated trades. Do not count multiple bidders as separate project wins.
 
+## Following a specification enquiry
+
+Open the project drawer and choose **Review supply enquiry**. You can
+also jump to **Supply enquiry**. Refresh first if the source has changed.
+
+1. Enter the supply package and designer or referrer. Use company labels
+   only. Leave the installer and buying route open while appointments are
+   outstanding. Check the original specification for any amendments.
+2. When the installer is appointed, check who places the order. If the
+   client buys directly, choose **Separate purchaser**. Verify employment,
+   project involvement and authority to buy this package independently.
+3. Enter the required delivery date, range or quarter from the supply
+   documents. Keep estimates labelled. For a written date or range, use
+   the full lead time in calendar days. Include approvals and closures.
+   Leave it blank if the source only gives working days.
+4. Enter when you checked the records. Use the earliest supported
+   validity date across those records. Leave it blank if unknown.
+   Mark disagreements so the team can resolve them before relying on dates.
+5. Choose **Review supply plan**. Read the next internal check alongside
+   the timing. If the day changes, review the sources again.
+
+For example, delivery on 3–7 January with a 20-calendar-day lead time
+gives 14–18 December for planning. To meet the earliest delivery the
+team needs to check the 14th. Waiting until the 18th risks missing it.
+This calculation can flag time pressure while the purchaser is unknown.
+It sets no contractual deadline and gives no permission to place an
+order or contact anyone. Project completion never enters the calculation.
+
+Keep the actual enquiry and evidence in the existing authorised system.
+Changing the package, closing the review or switching workspaces clears
+the form. [Private agent review](PREPARE-DAY.md#check-a-supply-enquiry)
+uses independently selected records.
+
 ## Keeping several register filters to hand
 
 In Projects, choose a list, narrow the results, then open **My views**.

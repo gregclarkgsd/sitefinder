@@ -155,7 +155,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
     let failed=false;
     p.on('pageerror',()=>{failed=true;});
     if (origin===app) p.on('request',request=>{
-      if (/Private(?:Tender|Buyer)Fixture/.test(request.url()+(request.postData() ?? ''))) failed=true;
+      if (/Private(?:Tender|Buyer|Supply)Fixture/.test(request.url()+(request.postData() ?? ''))) failed=true;
     });
     await p.goto(origin+'/workspace/');
     const button=name=>p.getByRole('button',{name,exact:true});
@@ -924,6 +924,29 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
               assert.equal(await drawer.locator('[data-part="'+part+'"]').evaluate(el=>el===document.activeElement),true);
             };
             if(origin===app){
+              mark('private specification enquiry '+i+':'+t);
+              await jump('supply');
+              await button('Review supply enquiry').click();
+              const supply=drawer.getByRole('region',{name:'Supply enquiry'});
+              const material=supply.getByLabel('Supply package',{exact:true});
+              assert.equal(await material.inputValue(),'');
+              await material.fill('PrivateSupplyFixture'+t);
+              await supply.getByLabel('Designer or referrer').fill('Design studio');
+              await supply.getByLabel('Records checked').fill('2026-01-02');
+              await supply.getByLabel('Evidence valid through').fill('2099-03-03');
+              await button('Review supply plan').click();
+              assert.match(await supply.getByRole('status').innerText(),/who will install/);
+              await button('Edit supply details').click();
+              await supply.getByLabel('Appointed installer').fill('Trade partner');
+              await supply.getByLabel('Who places the order?').selectOption('installer');
+              await supply.getByLabel('Required delivery').selectOption('day');
+              await supply.getByLabel('Delivery date').fill('2099-03-03');
+              await supply.getByLabel('Delivery evidence').selectOption('written');
+              await supply.getByLabel('Order to delivery').fill('3');
+              await button('Review supply plan').click();
+              assert.match(await supply.getByRole('status').innerText(),/buying authority.*28 Feb 2099/s);
+              await button('Close supply review').click();
+              console.log('PASS private specification, installer and delivery dates',i,t);
               assert.equal(await button('Compare callback dates').count(),t);
               if(t){
                 await jump('dates');

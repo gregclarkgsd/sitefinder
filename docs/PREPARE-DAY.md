@@ -745,3 +745,46 @@ phone route cannot generate a retry date. A disabled or unknown personal
 email route cannot suggest requesting email approval. Team contact rules
 remain visible to members while attempts, intervals and commercial
 amounts stay in the caller.
+
+## Check a supply enquiry
+
+Use [reviewSupply](../mcp/supply-review.js) inside the authorised private
+client. This helper adds no hosted tool or connector. Select the workspace,
+operator, role, CRM workspace (null without a CRM), canonical site number
+and package independently. Use the same field names as
+[buyer evidence](BUYER-EVIDENCE.md), omitting company and person from this
+first selection. Verify that the correct enquiry and revision are current.
+
+Pass four arguments to `reviewSupply(expected, source, selected, buyer)`.
+
+- `expected` holds the six selection fields.
+- `source` repeats those fields and supplies `complete: true`,
+  `authorised: true`, `checked_at` and `valid_until` timestamps and a
+  `pack` like the one below. Map company references to stable IDs in the
+  same namespace as buyer evidence. Use null for unknown parties.
+- Use null for both remaining inputs until a purchaser is identified.
+  Then supply the independent target and original evidence snapshot for
+  `reviewBuyer`. The company must match the purchaser. A supported result
+  requires a current approved record, all three findings and no holds.
+
+```js
+const pack = {
+  checked: "2026-12-14", valid_through: "2026-12-20", state: "current",
+  designer: "studio-7", installer: "trade-4", route: "direct",
+  purchaser: "client-3",
+  delivery: {from: "2027-01-03", through: "2027-01-07", basis: "written", lead_days: 20}
+};
+```
+
+Use UK calendar dates. Set `valid_through` to the earliest documented
+validity date, or null if unknown. Use `state: "disputed"` for conflicting
+records. Choose `unknown`, `installer` or `direct` for the route. Use null
+for missing delivery evidence. A quarter such as `2027-Q1` or a single
+day requires a null end. Use `estimate` for an unconfirmed forecast and
+null for unknown lead days.
+
+Read the internal `action` and `timing` together. The optional
+`order_review` compares both delivery endpoints with the calendar lead
+time. Do not treat timing as approval to buy or contact. Keep source
+references and results private. Discard the result on an error, changed
+source, selection change, access expiry or change of UK day.
