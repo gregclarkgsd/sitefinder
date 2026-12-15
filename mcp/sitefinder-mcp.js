@@ -1,3 +1,4 @@
+import { companyResearch } from '../src/companyResearch.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
@@ -152,10 +153,46 @@ export function createSiteFinderClient(
     workspaceId: workspaceId?.toLowerCase(),
     get revision(){return revision;},
     identity: () => request('/api/workspace/identity'),
+    researchCoverage: () => request('/api/workspace/research/coverage'),
     listProjects: () => request('/api/projects'),
     getProject: id => request(`/api/projects/${encodeURIComponent(siteNumber(id))}`),
     health: () => request('/health'),
   };
+}
+
+const roleGroup=z.enum(['qs','estimating','commercial','project','procurement','other']);
+const companyCheck=z.strictObject({
+  company:z.string().trim().min(1).max(240),
+  domain:z.string().trim().min(1).max(253).optional(),
+  role:roleGroup.optional(),
+});
+const coverageRows=z.strictObject({
+  workspace_id:z.uuid(),
+  results:z.array(z.strictObject({
+    company:z.string().trim().min(1), domain:z.string().nullable(), role:roleGroup,
+    decision:z.enum(['approved','rejected','pending','investigate']),
+    foundAt:z.iso.datetime({offset:true}).nullable(),
+  })),
+});
+
+// Report counts of observations only. Never return provider text, URLs,
+// addresses, names or candidate identifiers through the agent tool.
+function companyCoverage(rows,check) {
+  const scope=companyResearch(rows,check.company,check.domain);
+  const records=scope.rows.filter(r=>!check.role || r.role===check.role);
+  const available=scope.state!=='ambiguous';
+  const decisions={pending:0,investigate:0,approved:0,rejected:0};
+  let latest=null;
+  for(const row of records) {
+    decisions[row.decision]++;
+    if (row.foundAt && Date.parse(row.foundAt)<=Date.now()) {
+      const day=londonDay(row.foundAt);
+      if (!latest || day>latest) latest=day;
+    }
+  }
+  return {state:scope.state,records:available ? records.length : null,
+    decisions:available ? decisions : null,latest_found_day:latest,
+    guidance:'Recorded findings only. A name or domain cannot establish identity, employment, project involvement or buying authority. Resolve ambiguity in Research. Check prior lookups, CRM and holds separately. Never authorises contact or a paid lookup.'};
 }
 
 export function createSiteFinderMcpServer(options = {}) {
@@ -484,23 +521,37 @@ export function createSiteFinderMcpServer(options = {}) {
   });
 
   server.registerTool('list_contractors', {
-    title: 'List active contractors',
+    title: client.workspace ? 'List contractors or check recorded company research' : 'List active contractors',
     description: client.workspace
-      ? 'Group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Activity is on listed jobs, not proof of contact, quote recipient or customer relationship. Check priced_for on each project. Null means unavailable.'
+      ? 'Use company_check for exact company research counts even without a project. Supply expected_workspace_id and revision when present. Otherwise group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Activity is on listed jobs, not proof of contact, quote recipient or customer relationship. Check priced_for on each project. Null means unavailable.'
       : 'Rank main contractors by their number of active SiteFinder projects.',
-    inputSchema: {
+    inputSchema: z.strictObject({
       query: z.string().trim().max(200).optional().describe('Optional contractor-name search'),
+      ...(client.workspace ? {company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.')} : {}),
       ...optionalWorkspace,
       limit: z.number().int().min(1).max(100).default(25),
-    },
+    }),
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ query, limit, expected_workspace_id, expected_revision }) => {
+  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check }) => {
     try {
+      if (company_check) {
+        if (!client.workspace || query!==undefined || !expected_workspace_id)
+          throw Error('Choose a verified workspace and use company_check separately.');
+        checkWorkspace(expected_workspace_id);
+        checkRevision(expected_revision,true);
+        let data;
+        try { data=coverageRows.safeParse(await client.researchCoverage()); }
+        catch { throw Error('Company research unavailable. Recheck workspace access.'); }
+        checkRevision(expected_revision,true);
+        if (!data.success) throw Error('Company research unavailable. Check the recorded findings.');
+        checkWorkspace(data.data.workspace_id);
+        return result({workspace_id:data.data.workspace_id,company_check:companyCoverage(data.data.results,company_check)});
+      }
       const feed = await readRegister(expected_workspace_id,expected_revision);
       if (client.workspace) {
         const projects = feed.projects;

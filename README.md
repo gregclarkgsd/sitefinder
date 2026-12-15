@@ -40,6 +40,25 @@ When no verified link exists, the drawer and workspace `get_project` give
 the same CCS reference for manual correspondence lookup. Confirm mailbox,
 project and bidder before relying on a match. No inbox access or send.
 
+### Check a company without a project
+
+Open **Research → Check a company**. Use the exact company name and, when
+known, its official domain. Narrow the table by title and decision. A matching
+title is a clue. Confirm employment, job assignment and purchasing authority
+separately. Check existing records and prior provider lookups before any
+authorised enrichment. A missing candidate does not prove no lookup occurred.
+
+On a verified workspace connection, use `list_contractors` with the expected
+workspace and revision plus `company_check`, for example
+`{"company":"Fictional Supplies","domain":"first.test","role":"estimating"}`.
+Omit the optional role for all findings, or use `qs`, `commercial`, `project`,
+`procurement`, `estimating` or `other`. Omit the ordinary query. Require a
+`company_check` response. An older contractor list provides no research proof.
+It counts records, including separate rejected decisions, without exposing
+people or source text. An ambiguous name needs a domain, and a matched firm
+can have zero findings for a requested role. Treat errors as unavailable.
+Check the evidence in Research before taking any action.
+
 ### BD manager via an agent (workspace candidate)
 
 For Claude or ChatGPT, use steps 1 and 4 for standalone discovery. Steps

@@ -88,7 +88,7 @@ try {
   }else start(db,'postgres:17',{POSTGRES_PASSWORD:dbPassword},[],['-c','wal_level=logical']);
   await ready(db,[db,'pg_isready','-h','127.0.0.1','-d','postgres','-U',realtime?'supabase_admin':'postgres']);
   phase='isolated Node runner';
-  const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','src/attioComparison.js','workspace-history.js','supabase/functions/_shared/read-pages.js',
+  const files=['node_modules','package.json','scripts/security/hosted','src/projectInbox.js','src/companyResearch.js','src/attioComparison.js','workspace-history.js','supabase/functions/_shared/read-pages.js',
     'supabase/functions/_shared/sync-safety.js','supabase/functions/_shared/legacy-boundary.js',
     'server.js','mcp/sitefinder-mcp.js','mcp/bd-brief.js','mcp/workspace-session.js','credential-utils.js','workspace-discovery.js','workspace-views.js',
     'research-agent-ingest.js','research-agent-actions.js','research-agent-queue.js','workspace-access.js','workspace-research.js','workspace-connections.js','workspace-files.js',

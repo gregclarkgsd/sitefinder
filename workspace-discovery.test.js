@@ -357,12 +357,13 @@ test('API and agent: two contractors catch up without misclassifying old or cont
   let changeReview=false, reviewed=cutoff;
   const reviewWrites=[];
   let missingDate=false, empty=false;
+  let badJoin=false, researchRoleChange=false, ambiguousDomain=false;
   let workspaceOrigin, changeRole=false, wrongIdentity=false, disputedTeam;
   const forwarded=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     const {origin,pathname,searchParams:q}=new URL(url);
     if(origin==='http://127.0.0.1:8787' && workspaceOrigin) {
-      assert.ok(['/api/projects','/api/workspace/identity'].includes(pathname));
+      assert.ok(['/api/projects','/api/workspace/identity','/api/workspace/research/coverage'].includes(pathname));
       const headers=new Headers(init.headers);
       assert.equal(headers.get('authorization'),'Bearer synthetic');
       if (pathname==='/api/projects') forwarded.push(headers.get('X-SiteFinder-Workspace'));
@@ -391,6 +392,15 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       headers:{'Content-Range':data.length?'0-'+(data.length-1)+'/'+data.length:'*/0'}});
     switch(pathname){
       case '/rest/v1/tenant_members':return rows([{role}]);
+      case '/rest/v1/research_tasks':
+        return rows([1,2].map(n=>({id:'task'+n,company_id:'org'+n,run_id:'run',
+          company_name:'Fictional Supplies',domain:n===2 && ambiguousDomain ? 'different.test':'first.test'})));
+      case '/rest/v1/research_candidates':
+        assert.equal(q.get('select'),'tenant_id,id,run_id,task_id,company_id,job_title,review_status,created_at');
+        if (researchRoleChange) role='viewer';
+        return rows([1,2].map(n=>({id:'candidate'+n,run_id:'run',task_id:'task'+n,company_id:badJoin?'other':'org'+n,
+          job_title:n===1?'Estimator':'Buyer',review_status:n===2?'rejected':team==='Alder'?'pending':'approved',
+          created_at:now,name:'secret name',source_url:'private',evidence_excerpt:'private'})));
       case '/rest/v1/workspace_imports':return rows([{captured_at:now,imported_at:now,baseline:false,
         accepted:4,new_projects:0,changed_projects:0}]);
       case '/rest/v1/workspace_register_reviews':
@@ -519,6 +529,39 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       }
     }
     assert.deepEqual(forwarded,[]);
+    const checkCompany=(company_check,patch={})=>httpTool(id,200,{name:'list_contractors',
+      arguments:{expected_workspace_id:id,company_check,...patch}});
+    const criteria={company:'Fictional Supplies',role:'estimating'};
+    for (const access of ['admin','viewer']) {
+      role=access;
+      const response=await checkCompany(criteria);
+      assert.ok(!response.isError,response.content[0].text);
+      assert.doesNotMatch(response.content[0].text,/secret|Fictional|first.test|private|candidate1|Estimator/);
+      const result=JSON.parse(response.content[0].text);
+      assert.equal(result.workspace_id,id);
+      assert.equal(result.company_check.records,1);
+      assert.equal(result.company_check.decisions[i?'approved':'pending'],1);
+      assert.equal(result.company_check.latest_found_day,'2026-07-03');
+    }
+    role='admin';
+    assert.deepEqual(forwarded,[]);
+    assert.ok((await checkCompany(criteria,{expected_workspace_id:teams[1-i]})).isError);
+    assert.ok((await checkCompany(criteria,{query:'other'})).isError);
+    assert.ok((await checkCompany(criteria,{expected_workspace_id:undefined})).isError);
+    const coverage=async details=>JSON.parse((await checkCompany(details)).content[0].text).company_check;
+    assert.equal((await coverage({company:criteria.company})).decisions.rejected,1);
+    assert.equal((await coverage({company:'unlisted'})).state,'unmatched');
+    ambiguousDomain=true;
+    assert.equal((await coverage(criteria)).decisions,null);
+    assert.equal((await coverage({...criteria,domain:'first.test'})).records,1);
+    ambiguousDomain=false;
+    badJoin=true;
+    assert.ok((await checkCompany(criteria)).isError);
+    badJoin=false;
+    researchRoleChange=true;
+    assert.ok((await checkCompany(criteria)).isError);
+    researchRoleChange=false;
+    role='admin';
     const replyBrief=await httpBrief(id);
     assert.ok(!replyBrief.isError,replyBrief.content[0].text);
     assert.deepEqual(forwarded.splice(0),[id]);
@@ -982,4 +1025,23 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     outage=false;
     await markReview(204);
   }
+});
+
+test('legacy list_contractors cannot silently turn a workspace company check into a register read',async t=>{
+  let reads=0;
+  const server=createSiteFinderMcpServer({client:{workspace:false,listProjects:async()=>{
+    reads++;
+    return {projects:[]};
+  }}});
+  const agent=new Client({name:'legacy-scope',version:'1'});
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  t.after(async()=>{await agent.close();await server.close()});
+  await server.connect(right);
+  await agent.connect(left);
+  const call=args=>agent.callTool({name:'list_contractors',arguments:args});
+  const response=await call({company_check:{company:'Fictional'},expected_workspace_id:'20000000-0000-4000-8000-000000000001'});
+  assert.equal(reads,0);
+  assert.ok(response.isError);
+  assert.ok(!(await call({query:'Fictional'})).isError);
+  assert.equal(reads,1);
 });

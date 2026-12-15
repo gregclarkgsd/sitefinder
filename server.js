@@ -35,7 +35,7 @@ import { workspaceMode, resolveWorkspace, stillSelected, canReturnPreview, works
 
 import { stillAdmin, lastImport, reviewedThrough } from './workspace-access.js';
 import { discoveryFilter, discoveryIssue, discoveryQuery, legacyDiscoveryQuery, newestFirst, latestChangeFirst } from './workspace-discovery.js';
-import { buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
+import { buyerRole, buyerFilters, compareQuotes, contractorHistory, dailyReviewRows, earliestAction, londonDay, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish,
   matchesQuoteAward, projectSearchText, quoteAwards, quoteFilters, registerCoverage, siteQuarterPattern, workspaceSitePattern } from './src/projectInbox.js';
 import { loadConnections, pairingSession } from './workspace-connections.js';
 import { workspaceFiles } from './workspace-files.js';
@@ -568,20 +568,27 @@ if (useWorkspaces) {
       return res.status(502).json({error:'Could not confirm note save'});
     }
   });
-  app.get('/api/workspace/research', requireSiteFinderAuth, async (req,res) => {
+  app.get(['/api/workspace/research','/api/workspace/research/coverage'], requireSiteFinderAuth, async (req,res) => {
+    const coverage=/\/coverage\/?$/i.test(req.path);
+    res.set('Cache-Control','private, no-store');
     const {db,id} = req.workspace;
     try {
       const rows = (table,fields) => readPages(options=>db.from(table)
         .select('tenant_id,id,'+fields,options).eq('tenant_id',id),'id');
       const [tasks,candidates]=await Promise.all([
         rows('research_tasks','run_id,company_id,company_name,domain'),
-        rows('research_candidates','run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,confidence,created_at'),
+        rows('research_candidates',coverage ? 'run_id,task_id,company_id,job_title,review_status,created_at'
+          : 'run_id,task_id,company_id,name,job_title,source_kind,source_url,evidence_excerpt,review_status,crm_comparison,email_status,confidence,created_at'),
       ]);
       const byId=new Map(tasks.map(t=>[t.id,t]));
       const results=candidates.map(c=>{
         const t=byId.get(c.task_id);
         if(c.tenant_id!==id || t?.tenant_id!==id || t.run_id!==c.run_id || t.company_id!==c.company_id)
           throw Error('Invalid research attribution');
+        if (coverage) return {
+          company:t.company_name, domain:t.domain, role:buyerRole(c.job_title),
+          decision:c.review_status, foundAt:c.created_at,
+        };
         return {
           id:c.id, name:c.name, title:c.job_title, company:t.company_name, domain:t.domain,
           source:c.source_url, kind:c.source_kind, excerpt:c.evidence_excerpt,
@@ -590,8 +597,9 @@ if (useWorkspaces) {
         };
       });
       const canReview=!stagingRevision && ['admin','member'].includes(req.workspace.role);
-      const allowed=canReview?canReturnPreview:stillSelected;
+      const allowed=canReview && !coverage ? canReturnPreview : stillSelected;
       if(!await allowed(req.workspace))return res.status(403).json({error:'Workspace access changed'});
+      if (coverage) return res.json({workspace_id:id,results});
       return res.json({results,canReview});
     } catch {
       return res.status(502).json({error:'Research results unavailable'});

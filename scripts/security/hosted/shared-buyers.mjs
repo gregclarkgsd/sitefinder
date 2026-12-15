@@ -259,6 +259,13 @@ async function conversation(base,token,team,t,role,version,revision,buyers) {
     assert.deepEqual(list.projects.map(row=>row.site_id),buyers?[site_id]:[]);
     if(buyers)assert.equal((await call("get_project",{...args,site_id})).project_contact_history,"Check other job");
     else assert.equal(project.project_contact_history,t?"Call logged":"No contact logged");
+    if (version==="candidate") {
+      const coverage=await call("list_contractors",{...args,company_check:{company:"No recorded candidates",domain:"example.test"}});
+      assert.equal(coverage.company_check.state,"unmatched");
+      assert.equal(coverage.company_check.records,0);
+      assert.equal(coverage.company_check.decisions.pending,0);
+      assert.doesNotMatch(JSON.stringify(coverage),/example\.test|https?:|fixture/i);
+    }
     const firms=await call("list_contractors",args);
     assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");
     assert.equal(firms.contractors[0].jobs_with_returned_price,t);
