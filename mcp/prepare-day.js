@@ -15,7 +15,7 @@ import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview } from '../src/commitmentReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
-import { taskChecks, followUpReviews } from './task-checks.js';
+import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
@@ -392,8 +392,9 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     }
   }
   const privateTasks=new Map();
+  const sharedBids=refs ? invitationChecks(rows,tasks.cards) : new Map();
   for (const group of cards) {
-    const followUps=followUpReviews(group.tasks,rows,tasks.cards);
+    const followUps=followUpReviews(group.tasks,rows,tasks.cards,sharedBids);
     for (const entry of group.tasks) {
       if (entry.callback_check && entry.reasons.includes('reconcile_callbacks')) {
         entry.callback_check={state:'conflict',task_vs_callback:null,review_vs_callback:null,
@@ -405,7 +406,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     group.holds=[...new Set(group.to_check.map(item=>item.reason))];
     const checkCallback=new Set();
     for (const {reason,task_indices} of followUps) {
-      if (reason==='verify_follow_up_scope') continue;
+      if (reason!=='compare_follow_ups' && reason!=='reconcile_callbacks') continue;
       const promised=task_indices.some(i=>rows[i].callback);
       for (const i of task_indices) {
         if (reason==='reconcile_callbacks' || (promised && !rows[i].callback)) checkCallback.add(i);

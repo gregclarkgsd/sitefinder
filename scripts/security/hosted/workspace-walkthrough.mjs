@@ -424,6 +424,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.match(await timing.innerText(),t?/Team review · 7 Feb 2026/:/Team review · 21 Feb 2026/);
           assert.equal((await timing.innerText()).includes('email'),!t);
           for (const [state,expected] of [['compare_follow_ups',/one next step/],
+            ['coordinate_buyers',/Agree who will follow up/],['verify_invitation_contacts',/Confirm the buyers and owners/],
             ['reconcile_callbacks',/original promises/],['verify_follow_up_scope',/separate bids/]]) {
             await commitments.selectOption(state);
             assert.match(await timing.innerText(),expected);

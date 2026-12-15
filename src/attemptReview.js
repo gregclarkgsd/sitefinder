@@ -3,6 +3,8 @@ import { channelNeedsReview, reviewRoute } from './teamFocus.js';
 
 // Shared by the manual review and private task checks. No source values.
 export const followUpAdvice=Object.freeze({
+  coordinate_buyers:'Different buyers have tasks for this invitation. Agree who will follow up and with whom. Keep each buyer’s promises separate.',
+  verify_invitation_contacts:'A buyer is unverified on this invitation. Confirm the buyers and owners before planning a follow-up.',
   compare_follow_ups:'Check the purpose and owner of each task for this invitation. Agree one next step before adding a reminder.',
   reconcile_callbacks:'Confirm the agreed callback with the conversation owner. Keep the original promises on each task until then.',
   verify_follow_up_scope:'Check the site, board, bidder, package and invitation round. Keep separate bids apart while you check for overlapping tasks.',

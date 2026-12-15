@@ -423,6 +423,16 @@ bidder, package and invitation round. Each matching group retains its
 own task positions, even if two groups need the same check. Missing
 links need verification. Preserve separate work and every original task.
 
+An invitation can also have tasks for a surveyor and a commercial
+manager. With an exact site, board, bidder, package and invitation match
+in the authorised task list, `coordinate_buyers` asks the team to agree
+who will follow up with whom. If any buyer on that invitation is unknown,
+`verify_invitation_contacts` asks the team to check identities first.
+Each card keeps only its own task positions, calls, restrictions and
+promises. Both checks pause new review dates and retry suggestions.
+On the manual form choose **Different buyers on one invitation** or
+**Unverified buyer on a shared invitation**. The form has no CRM access.
+
 If promises differ, the call card returns `check_callback` without a
 suggested date. It does the same for a task with no promise when another
 task for that invitation has one. Keep the original deadlines visible and

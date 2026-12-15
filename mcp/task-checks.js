@@ -39,10 +39,28 @@ const checks={
   ...followUpAdvice,
 };
 
-// Called for one verified person at a time. A site alone cannot establish
-// that two tasks cover the same invitation. Never return the private keys.
-export function followUpReviews(tasks,rows,cards) {
-  if (tasks.length<2) return [];
+function invitationKey(row,card) {
+  const scope=row.invitation;
+  if (!card.matched || !scope?.board_id) return null;
+  return JSON.stringify([card.site_id,scope.board_id,scope.bidder_id,scope.package_id,scope.invitation_id]);
+}
+
+// One validated account snapshot. Share only a reason with the separate
+// buyer groups. An unresolved identity can never establish a second buyer.
+export function invitationChecks(rows,cards) {
+  const seen=new Map(), checks=new Map();
+  for (const [index,row] of rows.entries()) {
+    const key=invitationKey(row,cards[index]);
+    if (!key) continue;
+    if (!seen.has(key)) seen.set(key,row.person_id);
+    else if (!row.person_id || !seen.get(key)) checks.set(key,'verify_invitation_contacts');
+    else if (seen.get(key)!==row.person_id && !checks.has(key)) checks.set(key,'coordinate_buyers');
+  }
+  return checks;
+}
+
+// Each buyer sees only their own task positions, including for a shared bid.
+export function followUpReviews(tasks,rows,cards,invitationChecks) {
   const sites=new Map();
   for (const task of tasks) {
     const index=task.task_index;
@@ -51,12 +69,11 @@ export function followUpReviews(tasks,rows,cards) {
     if (!sites.has(site_id)) sites.set(site_id,{work:new Map(),unlinked:[],count:0});
     const site=sites.get(site_id);
     site.count++;
-    const scope=rows[index].invitation;
-    if (!scope?.board_id) {
+    const key=invitationKey(rows[index],cards[index]);
+    if (!key) {
       site.unlinked.push(task);
       continue;
     }
-    const key=JSON.stringify([scope.board_id,scope.bidder_id,scope.package_id,scope.invitation_id]);
     if (!site.work.has(key)) site.work.set(key,[]);
     site.work.get(key).push(task);
   }
@@ -67,7 +84,8 @@ export function followUpReviews(tasks,rows,cards) {
   }
   for (const {work,unlinked,count} of sites.values()) {
     if (count>1 && unlinked.length) review(unlinked,'verify_follow_up_scope');
-    for (const group of work.values()) {
+    for (const [key,group] of work) {
+      if (invitationChecks.has(key)) review(group,invitationChecks.get(key));
       if (group.length<2) continue;
       const promises=new Set(group.filter(t=>t.agreed_callback).map(t=>JSON.stringify(t.agreed_callback)));
       review(group,promises.size>1?'reconcile_callbacks':'compare_follow_ups');

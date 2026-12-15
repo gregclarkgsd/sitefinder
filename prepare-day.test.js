@@ -1303,6 +1303,10 @@ test('reconcile exact follow-ups without selecting a competing promise or combin
     ['reconcile_callbacks',[0,2]],['compare_follow_ups',[1,6]],['verify_follow_up_scope',[9]],
   ]);
   assert.deepEqual(checks(independent),[]);
+  const coordination=g=>g.to_check.filter(c=>c.reason==='coordinate_buyers').map(c=>c.task_indices);
+  assert.deepEqual(coordination(group),[[0,2]]);
+  assert.deepEqual(coordination(independent),[[8]]);
+  assert.ok(!independent.holds.includes('reconcile_callbacks'));
   assert.ok(group.holds.includes('colleague_handling'));
   assert.deepEqual(group.tasks[0].agreed_callback,first.callback);
   assert.deepEqual(group.tasks[2].agreed_callback,{window:'late January'});
@@ -1321,6 +1325,58 @@ test('reconcile exact follow-ups without selecting a competing promise or combin
   assert.deepEqual(card.task.agreed_callback,{day:'2027-01-27'});
   assert.deepEqual(checks(card.task)[0].task_indices,[0,2]);
   assert.doesNotMatch(JSON.stringify([receipt,requests]),/private-|2027-01|late January/);
+});
+
+test('another contact on one invitation suspends retry advice without sharing their history or promises',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const config={...scope,missed_call_review:missed,quote_review:{workspace_id:alder,calendar_days:7}};
+  const other={...priced,task_id:'other-task',person_id:'other-buyer',owner_id:'colleague',
+    site_id:'site42',callback:{day:'2027-01-24'},holds:['opt_out']};
+  for (const records of [[],[attempt],[attempt,message]]) {
+    for (const tasks of [[openTask,other],[other,openTask]]) {
+      const day=await prepareDay(agent,config,{...checked,tasks,call_records:records});
+      const index=tasks.indexOf(openTask);
+      const groups=day.sections[1].cards;
+      assert.equal(groups.length,2);
+      const mine=groups[index], theirs=groups[1-index];
+      assert.deepEqual(mine.holds,['coordinate_buyers']);
+      mine.holds.length=0;
+      let card;
+      const receipt=await day.reviewCall(index,k=>k==='person'?person:quote,c=>{card=c;return true});
+      assert.deepEqual(card.timing,{basis:'held',day:null,contact_authorised:false});
+      assert.deepEqual(card.task.holds,['coordinate_buyers']);
+      assert.deepEqual(card.task.related_task_indices,[]);
+      assert.deepEqual(card.task.to_check.map(c=>c.task_indices),[[index]]);
+      assert.ok(theirs.holds.includes('coordinate_buyers'));
+      assert.ok(theirs.holds.includes('opt_out'));
+      assert.deepEqual(theirs.tasks[0].agreed_callback,other.callback);
+      assert.equal(theirs.tasks[0].callback_check.state,'future');
+      assert.doesNotMatch(JSON.stringify([card,mine]),/2027-01-24|opt_out|other-buyer|colleague/);
+      assert.doesNotMatch(JSON.stringify([requests,receipt]),/coordinate_buyers|other-task|other-buyer|private-|opt_out|2027-01/);
+    }
+  }
+});
+
+test('invitation coordination requires a verified site and full tender key within one account',async t=>{
+  const {agent,requests}=await fixture(t);
+  const other={...priced,task_id:'other-task',person_id:'other-buyer'};
+  const prepare=tasks=>prepareDay(agent,scope,{...checked,tasks});
+  for (const changes of [{site_id:'44'},{site_id:null},{site_id:'999'},{invitation:undefined},
+    {invitation:{...invite,board_id:null}},...['board_id','bidder_id','package_id','invitation_id']
+      .map(field=>({invitation:{...invite,[field]:'other'}}))]) {
+    const day=await prepare([openTask,{...other,...changes}]);
+    assert.deepEqual(day.sections[1].cards[0].holds,[]);
+  }
+  const unknown=await prepare([openTask,{...other,person_id:null}]);
+  const [mine,theirs]=unknown.sections[1].cards;
+  assert.deepEqual(mine.holds,['verify_invitation_contacts']);
+  assert.ok(theirs.holds.includes('verify_person'));
+  assert.ok(theirs.holds.includes('verify_invitation_contacts'));
+  const count=requests.length;
+  for(const mismatch of [{workspace_id:birch},{provider_workspace_id:'other'},{operator_id:'other'}])
+    await assert.rejects(prepare([openTask,{...other,...mismatch}]));
+  assert.equal(requests.length,count);
 });
 
 test('a linked promise blocks an earlier task date without copying a callback to another task',async t=>{

@@ -63,6 +63,8 @@ function Calculator({focus}:Context) {
           <option value="promise">Agreed callback or window</option>
           <option value="task">Existing task or deadline</option>
           <option value="compare_follow_ups">Several tasks for one invitation</option>
+          <option value="coordinate_buyers">Different buyers on one invitation</option>
+          <option value="verify_invitation_contacts">Unverified buyer on a shared invitation</option>
           <option value="reconcile_callbacks">Conflicting callback dates</option>
           <option value="verify_follow_up_scope">Unclear which bid a task covers</option>
           <option value="hold">Reply, team activity, hold or uncertainty</option>
