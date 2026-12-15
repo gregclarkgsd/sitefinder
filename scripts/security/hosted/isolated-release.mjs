@@ -30,7 +30,7 @@ function transport(local,send,deny) {
       signal:req.signal,redirect:'error',
     });
     if (origin===base || origin===local) {
-      if (get && /^\/(?:health|workspace\/config|api\/(?:projects(?:\/42)?|workspace\/(?:access|identity|file|notes\/42|research(?:\/coverage)?|connections)))$/.test(pathname))
+      if (get && /^\/(?:health|workspace\/(?:config)?|api\/(?:projects(?:\/42)?|workspace\/(?:access|identity|file|notes\/42|research(?:\/coverage)?|connections)))$/.test(pathname))
         return forward(local);
       if (origin===base && (get || post) && pathname==='/mcp') return forward(local);
     }

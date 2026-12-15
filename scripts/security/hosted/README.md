@@ -58,6 +58,26 @@ logout. No real CRM, mailbox or directory connections. Confirm idle counts
 independently at the end. Do not combine with the temporary buyer data,
 browser, expiry, or changed-site exercises.
 
+## Sign-in during a version change
+
+After building the standard workspace, use
+`node scripts/security/hosted/local-startup.mjs` with the local Playwright
+and Chromium setup below. The browser intercepts all requests. Only a
+loopback app supplies the scripts and settings. No account signs in.
+
+On the dedicated staging host, the browser must match its loaded script
+to `stagingEntry` from the current configuration before it displays the
+form. A missing release, wrong project, pairing enabled or incomplete
+profile configuration also stops startup. Reload after the release has
+settled. Check the project, build and deployment if the warning persists.
+
+The Render operator checks the entry path against the served HTML before
+rotating synthetic accounts for a pinned deployment. Keep the separate
+file checksum checks. A matching path alone cannot prove file contents.
+Use the previous build's verifier when restoring an older revision that
+lacks this field. This check does not replace authentication or access
+control, and older tabs still require a reload.
+
 ## Agent release checks · no hosted login
 
 After the standard workspace build, run

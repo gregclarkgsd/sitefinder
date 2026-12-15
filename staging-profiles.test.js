@@ -71,15 +71,24 @@ test('profile verification cannot turn a setup, recovery or unpinned check into 
 test('preflight rejects an error body with matching metadata, wrong profile mode and active providers',async()=>{
   const health={ok:true,mode:'workspace',workspaceUI:'ready',markerCacheStatus:'disabled',stagingRevision:revision};
   const config={key,url:origin,stagingRevision:revision,syntheticFile:true,temporaryConnections:false,
-    stagingProfiles:'synthetic-v1',stagingCatchup:true};
-  const check=(patch={},error,profiles=true)=>verifyService({url:origin,key,revision,files:true,profiles},
-    async path=>Response.json(path==='/health'?health:{...config,...patch},
-      {status:path===error?503:path==='/api/projects'?401:200}));
+    stagingProfiles:'synthetic-v1',stagingCatchup:true,stagingEntry:'/workspace/assets/index-fixture.js'};
+  const html='<script type="module" crossorigin src="/workspace/assets/index-fixture.js"></script>';
+  const check=(patch={},error,profiles=true,page=html)=>verifyService({url:origin,key,revision,files:true,profiles},
+    async path=>{
+      const status=path===error?503:path==='/api/projects'?401:200;
+      return path==='/workspace/' ? new Response(page,{status}) :
+        Response.json(path==='/health'?health:{...config,...patch},{status});
+    });
   assert.equal(await check(),true);
   assert.equal(await check({stagingProfiles:undefined},null,false),true);
-  for(const route of ['/health','/workspace/config','/api/projects'])await assert.rejects(check({},route));
+  for(const route of ['/health','/workspace/config','/workspace/','/api/projects'])await assert.rejects(check({},route));
+  for(const page of ['',html+html,html.replace(' src=',' data-src='),html.replace('fixture','other')])
+    await assert.rejects(check({},null,true,page),/entry script/);
+  await assert.rejects(check({stagingEntry:'/workspace/assets/different.js'}),/entry script/);
   await assert.rejects(check({},null,false));
   for(const patch of [{stagingProfiles:undefined},{stagingProfiles:'other'},{temporaryConnections:true},
+    {stagingEntry:undefined},{stagingEntry:['/workspace/assets/entry.js']},{stagingEntry:'/assets/other.js'},
+    {stagingEntry:'https://other.test/entry.js'},{stagingEntry:'/workspace/assets/index.css'},
     {stagingCatchup:false},{syntheticFile:false},{key:'wrong'}])
     await assert.rejects(check(patch));
 });

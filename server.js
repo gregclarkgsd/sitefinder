@@ -1009,6 +1009,10 @@ if (useWorkspaces) {
     const bundle = path.join(root, 'mini-crm', 'dist');
     const index = path.join(bundle, 'index.html');
     const html = readFileSync(index, 'utf8');
+    const scripts = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)];
+    const entry = scripts[0]?.[1];
+    if (stagingRevision && (scripts.length !== 1 || !/^\/workspace\/assets\/[\w.-]+\.js$/.test(entry)))
+      throw Error('Expected one staging workspace entry script');
     const assets = [...html.matchAll(/(?:src|href)="\/workspace\/assets\/([\w.-]+\.(?:js|css))"/g)].map(match => match[1]);
     if (!assets.some(file => file.endsWith('.js')) || !assets.some(file => file.endsWith('.css')) ||
         !assets.every(file => statSync(path.join(bundle, 'assets', file)).size > 0)) {
@@ -1030,6 +1034,7 @@ if (useWorkspaces) {
     });
     workspace.get('/config',(_req,res)=>res.json({url:url.origin,key:supabaseKey,
       syntheticFile:Boolean(fileReader), stagingRevision, stagingCatchup,
+      ...(stagingRevision && {stagingEntry:entry}),
       stagingProfiles,
       temporaryConnections:Boolean(pairingForGoogle || attioPairing)}));
     workspace.get(['/', '/index.html'], (_req, res) => res.sendFile('index.html', {root:bundle,cacheControl:false}));

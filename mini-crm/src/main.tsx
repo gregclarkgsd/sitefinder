@@ -580,7 +580,23 @@ async function start() {
     syntheticFile: allowFile,
     temporaryConnections: allowPairing,
     stagingRevision,
+    stagingEntry,
+    stagingProfiles,
+    stagingCatchup,
   } = await config.json();
+  // A version switch between the HTML and config requests can leave
+  // an old script running with a new server. Stop before creating Auth.
+  if (/^sitefinder-workspace-staging(?:-[a-z0-9-]+)?\.onrender\.com$/.test(location.hostname)) {
+    if (
+      location.protocol !== "https:" || location.port ||
+      url !== "https://ezkqrrufvstfvbtrdjao.supabase.co" ||
+      typeof stagingRevision !== "string" || !/^[0-9a-f]{40}$/.test(stagingRevision) ||
+      typeof stagingEntry !== "string" || !/^\/workspace\/assets\/[\w.-]+\.js$/.test(stagingEntry) ||
+      location.origin + stagingEntry !== import.meta.url ||
+      allowPairing !== false || typeof allowFile !== "boolean" || typeof stagingCatchup !== "boolean" ||
+      (stagingProfiles !== undefined && (stagingProfiles !== "synthetic-v1" || !allowFile || !stagingCatchup))
+    ) throw Error("Check the staging release");
+  }
   temporaryConnections =
     allowPairing === true && location.protocol === "https:";
   if (url === "https://ezkqrrufvstfvbtrdjao.supabase.co") {
@@ -601,8 +617,8 @@ async function start() {
         stagingLabel.startsWith("Staging · Read-only · "))) &&
     url === "https://ezkqrrufvstfvbtrdjao.supabase.co";
   if (
-    !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
-    !/^sb_publishable_[\w-]+$/.test(key)
+    typeof url !== "string" || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
+    typeof key !== "string" || !/^sb_publishable_[\w-]+$/.test(key)
   )
     throw Error();
   const db = createClient(url, key, {

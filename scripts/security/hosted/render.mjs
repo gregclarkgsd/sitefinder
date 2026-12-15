@@ -130,12 +130,18 @@ export async function verifyService({ url, key, revision, files = false, profile
   const config = await read("/workspace/config");
   assert.ok(
     matchesProfileMode(config,profiles) && config.url === staging &&
+      typeof config.stagingEntry === 'string' && /^\/workspace\/assets\/[\w.-]+\.js$/.test(config.stagingEntry) &&
+      typeof config.stagingCatchup === 'boolean' &&
       (!profiles || (files === true && config.stagingCatchup === true)) &&
       config.key === key &&
       config.stagingRevision === revision &&
       config.syntheticFile === files &&
       config.temporaryConnections === false,
   );
+  const page=await get('/workspace/');
+  assert.equal(page.status,200);
+  const scripts=[...(await page.text()).matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)];
+  assert.ok(scripts.length===1 && scripts[0][1]===config.stagingEntry,'Check the staging workspace entry script');
   assert.equal((await get("/api/projects")).status, 401);
   return config.stagingCatchup === true;
 }
