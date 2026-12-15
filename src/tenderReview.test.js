@@ -19,6 +19,26 @@ test('one project can have competing bidders, separate packages, revision histor
   result.rows[0].reference='changed';
   assert.equal(bid.reference,'Q4 R1');
 });
+test('award checks point to existing submissions and separate the trades without copying bids',()=>{
+  const follow=rows=>compareTenders({...input,rows}).award_follow_up;
+  const [other,winner,second]=input.rows;
+  const current=follow([other,winner,second,{...other,bidder:'Another'}]);
+  assert.deepEqual(current.map(r=>[r.trade,r.state]),[['Groundworks','submitted'],['Drainage','pricing']]);
+  assert.doesNotMatch(JSON.stringify(current),/Crown|Another|Q4 R1|2026-12-09/);
+  assert.equal(follow([other,second])[0].state,'check_invitation');
+  assert.equal(follow([other,{...winner,bidder:'  BARTON   Civil',trade:'GROUNDWORKS'}])[0].state,'submitted');
+  assert.equal(follow([other,{...winner,outcome:'confirmed_lost'}])[0].state,'decision');
+  assert.equal(follow([other,{...winner,outcome:'disputed'}])[0].state,'decision');
+  assert.equal(follow([other,{...other,bidder:'Second',outcome:'confirmed_won'}])[0].state,'decision');
+  assert.equal(follow([other,winner,{...winner,reference:'R2'}])[0].state,'reconcile');
+  const identical=compareTenders({...input,rows:[winner,winner]},['secret-1','secret-2']);
+  assert.equal(identical.award_follow_up[0].state,'reconcile');
+  assert.doesNotMatch(JSON.stringify(identical),/secret-/);
+  const issued={...winner,round:'ITT 7',status:'received',submitted_day:'2026-12-01'};
+  const currentBid={...issued,reference:'Q4 R2',replaces:issued.reference,submitted_day:'2026-12-03'};
+  assert.equal(follow([currentBid,issued])[0].state,'submitted');
+  assert.equal(follow([currentBid,{...issued,receipt_day:'2026-12-04'}])[0].state,'reconcile');
+});
 test('unconfirmed appointment, conflicting award names and missing decisions never settle an award',()=>{
   for (const [listedAward,award,main] of [
     [null,null,'unknown'],[null,{...notice,source:'report'},'reported'],['Other',notice,'conflict'],
@@ -26,6 +46,7 @@ test('unconfirmed appointment, conflicting award names and missing decisions nev
     const result=compareTenders({...input,listedAward,award});
     assert.equal(result.main,main);
     assert.equal(result.award_name,null);
+    assert.deepEqual(result.award_follow_up,[]);
     assert.ok(result.rows.every(r=>r.comparison==='unresolved' && r.outcome==='unknown'));
   }
   const same=compareTenders({...input,listedAward:' BARTON   Civil '});

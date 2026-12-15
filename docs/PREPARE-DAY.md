@@ -734,6 +734,23 @@ version reached the buyer. Do not chase a superseded issue. A reference
 loop, two successors for the same issue or an out-of-scope link withholds
 the comparison. None of these fields changes the package outcome.
 
+The private presenter receives `award_follow_up` when the register or
+client notice gives a main award name. An unresolved or disputed name
+leaves the list empty. The rows are internal checks grouped by trade
+label. Compare the actual company, invitation and scope independently.
+The list contains no bidder references or prices.
+
+| State | Internal check |
+| --- | --- |
+| `submitted` | A matching name and trade already have an issued quote. Confirm the current version with the owner. |
+| `pricing` | Check work in progress with estimating. |
+| `reconcile` | Several records could apply or an old revision has a later receipt. Check the source records. |
+| `decision` | Check the package evidence in its original invitation, including disputes. |
+| `check_invitation` | Check the board for existing work. The supplied entries may be incomplete. |
+
+Keep these prompts with the private comparison. They create no task,
+merge no invitations and cannot establish a win or authorise an approach.
+
 #### Return deadline and buying evidence
 
 Each authorised tender row can include the following independent fields.

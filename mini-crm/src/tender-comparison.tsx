@@ -18,7 +18,7 @@ const noDates = {
 const blank = (trade:string) => ({
   ...noDates,
   bidder:"", trade, reference:"", status:"", outcome:"unknown", day:"",
-  round:"", submitted_day:"", receipt_day:"", replaces:"",
+  round:"", submitted_day:"", receipt_day:"", replaces:"", recheck:false,
 });
 type Row = ReturnType<typeof blank>;
 type Props = { today:string; listedAward?:string; trade?:string };
@@ -116,7 +116,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
   const [attempted, setAttempted] = useState(false);
   const {issue,review} = tenderComparison({
     listedAward:listedAward ?? null, today, award:source ? {company,source,day} : null,
-    rows:rows.map(({round,submitted_day,receipt_day,replaces,deadline,precision,buyingFrom,buyingThrough,
+    rows:rows.map(({round,submitted_day,receipt_day,replaces,recheck,deadline,precision,buyingFrom,buyingThrough,
       buyingBasis,startQuarter,startBasis,...row})=>({
       ...row,...(round && {round}),...(submitted_day && {submitted_day}),
       ...(receipt_day && {receipt_day}),...(replaces && {replaces}),
@@ -132,11 +132,19 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
     other.replaces && other.replaces===prior.reference && sameInvitation(other,prior)
       ? {...other,replaces:""} : other;
   const update = (i:number, patch:Partial<Row>) => {
-    const binding=["bidder","trade","round","reference"].some(key=>Object.hasOwn(patch,key));
+    const edited=(key:keyof Pick<Row,"bidder"|"trade"|"round"|"reference">)=>
+      patch[key]!==undefined && rows[i][key]!==patch[key];
+    const changedParty=edited("bidder") || edited("trade");
+    const binding=changedParty || edited("round") || edited("reference");
     setRows(rows.map((r,j)=>{
       if (i!==j) return binding || patch.status==="pricing" ? unlink(r,rows[i]) : r;
       const changed={...r,...patch};
-      if (binding) Object.assign(changed,noDates);
+      if (binding) {
+        if (changedParty) Object.assign(changed,{reference:"",round:""});
+        Object.assign(changed,noDates,{status:"",day:"",outcome:"unknown",submitted_day:"",receipt_day:"",
+          recheck:r.recheck || !!(r.status || r.day || r.outcome!=="unknown" || r.deadline || r.precision || r.startQuarter)});
+      }
+      if (changed.status && changed.day) changed.recheck=false;
       if (binding || changed.status==="pricing") changed.replaces="";
       if (changed.status==="pricing") changed.submitted_day="";
       if (changed.status!=="received") changed.receipt_day="";
@@ -161,9 +169,20 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
             {review.main==="conflict"
               ? <p className="amber">Names conflict. Verify the main appointment and scope with the client before relying on either name.</p>
               : review.award_name
-              ? <p>Check the package buyer and buying deadline at {review.award_name}. A matching name still needs an identity check.</p>
+              ? <p>Verify the company and package buyer at {review.award_name}. These checks compare names only.</p>
               : <p className="amber">Main award unconfirmed. Check for a client notice or a new tender round.</p>}
           </div>
+          {review.award_follow_up.length>0 && (
+            <section aria-label="Award follow-up" className="space-y-2 break-words">
+              <b>Before another approach</b>
+              <ul className="space-y-2">
+                {review.award_follow_up.map(item=><li key={item.trade}>
+                  <p className="font-medium">{item.trade} · {item.label}</p>
+                  <p className="muted">{item.check}</p>
+                </li>)}
+              </ul>
+            </section>
+          )}
           {review.rows.map((r,i)=>(
             <article key={i} className="border-t pt-2 space-y-1 break-words">
               <b>{r.bidder} · {r.trade}</b>
@@ -177,7 +196,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
               {r.late_receipt && <p className="amber">Receipt came after replacement. Check which issue the buyer has.</p>}
               {r.revision_state==="compare" && <p className="amber">Several issues remain. Confirm the current revision before follow-up.</p>}
               <p>Our package · {outcomes[r.outcome]}</p>
-              {!r.replaced_by && r.comparison==="different" && <p className="amber">Different award name. Keep this bid private. Verify whether the appointed contractor still needs this trade.</p>}
+              {!r.replaced_by && r.comparison==="different" && <p className="amber">Different award name. Keep this bid private.</p>}
               {!r.replaced_by && r.comparison==="same" && <p>Same award name. Confirm the package decision separately.</p>}
               {r.check_outcome && <p className="amber">Check the package outcome with the owner. Keep all versions until the evidence agrees.</p>}
             </article>
@@ -199,7 +218,7 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
           </label>
           {source && <div className="grid min-w-0 gap-2 sm:grid-cols-2">
             <label className="grid min-w-0 gap-1">Company named
-              <Input autoComplete="off" value={company} onChange={e=>setCompany(e.target.value)}/>
+              <Input autoComplete="off" value={company} onChange={e=>{setCompany(e.target.value);setDay("")}}/>
             </label>
             <label className="grid min-w-0 gap-1">Evidence date
               <Input type="date" max={today} value={day} onChange={e=>setDay(e.target.value)}/>
@@ -219,9 +238,13 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
                 <label className="grid min-w-0 gap-1">Trade or scope
                   <Input autoComplete="off" value={r.trade} onChange={e=>update(i,{trade:e.target.value})}/>
                 </label>
+                <label className="grid min-w-0 gap-1">Invitation reference
+                  <Input value={r.round} placeholder="Optional" autoComplete="off" onChange={e=>update(i,{round:e.target.value})}/>
+                </label>
                 <label className="grid min-w-0 gap-1">Quote ref and revision
                   <Input autoComplete="off" placeholder="e.g. Q24 R2" value={r.reference} onChange={e=>update(i,{reference:e.target.value})}/>
                 </label>
+                {r.recheck && <p className="amber sm:col-span-2" role="status">Entry changed. Check the references and re-enter this quote’s status, outcome and dates.</p>}
                 <label className="grid min-w-0 gap-1">Quote status
                   <select className={field} value={r.status} onChange={e=>update(i,{status:e.target.value})}>
                     <option value="" disabled>Choose status</option>
@@ -241,9 +264,6 @@ function Comparison({ today, listedAward, trade="", close }: Props & {close:()=>
                 <summary className="cursor-pointer font-medium">Invitation, dates and revisions</summary>
                 <p className="muted">Use the same invitation reference for revisions of one bid. Leave unknown dates blank. Only link a replacement confirmed by your records.</p>
                 <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-                  <label className="grid min-w-0 gap-1">Invitation reference
-                    <Input value={r.round} autoComplete="off" onChange={e=>update(i,{round:e.target.value})}/>
-                  </label>
                   {(r.status==="received" || r.status==="submitted") && <>
                     <label className="grid min-w-0 gap-1">Submitted on
                       <Input type="date" max={r.day || today} value={r.submitted_day}

@@ -126,6 +126,38 @@ function checkRevisions(rows,keys,privateBoard) {
   })};
 }
 
+// Group only the internal checks by trade label. Award names are clues,
+// never a key for moving evidence between bidders or joining invitations.
+const awardSteps={
+  check_invitation:['Check for an existing invitation','No entry here matches both names. Check the tender records and scope with estimating before considering new work.'],
+  pricing:['Pricing already in progress','Confirm the bidder, scope and deadline with the estimator before opening another enquiry.'],
+  submitted:['Quote already submitted','Check the company, scope, latest issue and any promised callback with the owner before another approach.'],
+  reconcile:['Check the current quote','Several entries could apply or an older issue was acknowledged later. Verify the invitation and revision with estimating.'],
+  decision:['Review the package decision','Check the decision and scope with the owner. Keep any award or loss on its own invitation.'],
+};
+function awardFollowUp(rows) {
+  const groups=new Map();
+  for (const row of rows) {
+    const key=name(row.trade);
+    const group=groups.get(key) ?? {trade:row.trade,matching:0,submitted:false,reconcile:false,decision:false};
+    groups.set(key,group);
+    // Even a documented decision on an earlier or different bid deserves
+    // review before a second approach. It never settles this bid.
+    if (row.outcome!=='unknown') group.decision=true;
+    if (row.comparison!=='same') continue;
+    if (row.late_receipt) group.reconcile=true;
+    if (row.revision_state==='superseded') continue;
+    group.matching++;
+    if (row.status!=='pricing') group.submitted=true;
+  }
+  return Array.from(groups.values(),group=>{
+    const state=group.decision?'decision':group.reconcile || group.matching>1?'reconcile':
+      !group.matching?'check_invitation':group.submitted?'submitted':'pricing';
+    const [label,check]=awardSteps[state];
+    return {trade:group.trade,state,label,check};
+  });
+}
+
 // In manual mode names flag possible conflicts only. A trusted board
 // supplies private keys so names alone never join two invitations.
 export function tenderComparison(input, scopes=undefined) {
@@ -172,16 +204,17 @@ export function tenderComparison(input, scopes=undefined) {
   const main=conflict?'conflict':award?.source==='client_notice'?'notice':
     listedAward?'recorded':award?'reported':'unknown';
   const award_name=conflict?null:award?.source==='client_notice'?award.company:listedAward;
+  const compared=rows.map((row,index)=>{
+    const known=outcomes.get(keys[index]);
+    const revision=revisions.states[index];
+    const timing=tenderTiming(row,today,revision);
+    return {...row,...revision,...(timing && {timing}),
+      comparison:!award_name?'unresolved':name(row.bidder)===name(award_name)?'same':'different',
+      check_outcome:known.size>1 || known.has('disputed') || row.outcome==='reported'};
+  });
   return {issue:null,review:{
-    main,listedAward,award,award_name,
-    rows:rows.map((row,index)=>{
-      const known=outcomes.get(keys[index]);
-      const revision=revisions.states[index];
-      const timing=tenderTiming(row,today,revision);
-      return {...row,...revision,...(timing && {timing}),
-        comparison:!award_name?'unresolved':name(row.bidder)===name(award_name)?'same':'different',
-        check_outcome:known.size>1 || known.has('disputed') || row.outcome==='reported'};
-    }),
+    main,listedAward,award,award_name,rows:compared,
+    award_follow_up:award_name ? awardFollowUp(compared) : [],
     contact_authorised:false,
   }};
 }

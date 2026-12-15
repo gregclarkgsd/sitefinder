@@ -1073,6 +1073,7 @@ test('a private board works without a CRM and only its presenter sees competing 
   assert.equal(shown.listedAward,'Listed contractor');
   assert.equal(shown.main,'conflict');
   assert.equal(shown.award_name,null);
+  assert.deepEqual(shown.award_follow_up,[]);
   assert.deepEqual(shown.rows.map(r=>[r.bidder,r.comparison,r.outcome]),[
     ['Private North','unresolved','unknown'],['Private South','unresolved','unknown']]);
   assert.doesNotMatch(JSON.stringify(shown),/workspace_id|operator_id|board_id|bidder_id|package_id|invitation_id|private-/);
@@ -1080,6 +1081,25 @@ test('a private board works without a CRM and only its presenter sees competing 
   await day.reviewTenders('42',tenders.board_id,()=>({...tenders,award:null}),review=>{shown=review;return true});
   assert.equal(shown.main,'recorded');
   assert.equal(shown.award,null);
+  assert.equal(shown.award_follow_up[0].state,'check_invitation');
+});
+
+test('the private tender board checks prior quotes for the winner without sending the competing records',async t=>{
+  const {agent,requests}=await fixture(t,alder,undefined,local);
+  const day=await prepareDay(agent,{workspace_id:alder,role:'viewer',operator_id:scope.operator_id},
+    {state:'not_configured'});
+  requests.length=0;
+  let shown;
+  const read=rows=>day.reviewTenders('42',tenders.board_id,()=>({...tenders,rows}),review=>{shown=review;return true});
+  const receipt=await read(tenders.rows);
+  assert.deepEqual(receipt,{state:'review',contact_authorised:false});
+  assert.deepEqual(shown.award_follow_up.map(r=>[r.trade,r.state]),[['Steel','submitted']]);
+  const namesake={...tenderRow,bidder_id:'private-third',package_id:'private-other',invitation_id:'private-round'};
+  await read([...tenders.rows,namesake]);
+  assert.equal(shown.award_follow_up[0].state,'reconcile');
+  assert.deepEqual(shown.rows.map(r=>r.outcome),['unknown','unknown','unknown']);
+  assert.doesNotMatch(JSON.stringify(shown.award_follow_up),/private-|Private North|Private South|Revision A/);
+  assert.doesNotMatch(JSON.stringify([requests,day,receipt]),/private-|Private North|Private South|Revision A|award_follow_up/);
 });
 
 test('private buying windows stay on the authorised bidder and never travel through agent requests',async t=>{

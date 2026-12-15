@@ -369,8 +369,18 @@ labelled. Unknown fields can stay blank.
 
 Choose **Check awards** to see timing conflicts alongside the main award
 and private package outcome. Check a possible deadline extension with
-estimating. A passed window leaves the outcome open. Changing the bidder,
-trade, invitation or revision clears that entry’s timing fields. Closing
+estimating. A passed window leaves the outcome open.
+
+**Before another approach** groups the checks by trade. Compare each one
+with the actual appointment and the invitation. A matching name can point
+to a price already submitted or in preparation. Check with the owner
+before starting more work. Several matching bids or a late receipt on an
+older issue need a revision check. Each bidder retains its own evidence.
+
+Enter the bidder, trade, optional invitation and quote reference before
+the status and dates. Changing any reference clears that entry’s status,
+package outcome and dates. Changing bidder or trade also clears both
+references. Changing the company on a notice clears its evidence date. Closing
 the comparison clears the entries. This private check creates no reminder
 and cannot change a promised callback or shared register. See the
 [agent workflow](../docs/PREPARE-DAY.md#return-deadline-and-buying-evidence).

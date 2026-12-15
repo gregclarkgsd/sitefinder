@@ -193,7 +193,8 @@ award. The recorded staff listing does not verify who buys decorating.
 ## Checking several tender returns on one project
 
 Open the project and choose **Compare tenders**. Use only records you
-can review together privately. Enter a bidder, trade or scope, quote
+can review together privately. Enter a bidder, trade or scope, invitation
+reference if available, quote
 reference including revision, status, package outcome and date checked.
 Add an entry for each further bidder or revision. Keep references distinct
 within each bidder and trade. When two invitations share a label, include
@@ -210,7 +211,9 @@ trade and invitation. A price still in preparation cannot replace a quote.
 If several issued versions remain unlinked, verify which one is current
 before following up. A late receipt belongs to the version acknowledged.
 Check which revision the buyer has and keep the older record for history.
-Recheck links after editing a reference or removing a row.
+Recheck links after editing a reference or removing a row. When a bidder
+or trade changes, re-enter both references. Changes to the bidder, trade
+or either reference clear the status, outcome and dates on that entry.
 
 **Check awards** compares the register's main award with any additional
 evidence you entered. A report alone leaves the appointment unconfirmed.
@@ -218,6 +221,14 @@ Different names require a client check, even when one record is newer.
 A name match still needs verification. If the appointment names someone
 else, check the winning firm's package buyer, scope and buying deadline
 separately. Never forward the original quote.
+
+Read **Before another approach** with the owner of each trade. For
+example, if two bidders received groundworks quotes and the successful
+bidder's name matches one of them, check that submission first. A
+drainage quote for the same company stays separate. A tender round
+with several possible matches needs a manual check. Use the firm's
+actual records to verify company identity and whether the work is
+still available.
 
 A receipt describes delivery. Only record a documented win or loss from a
 decision on that package. Check conflicting revisions with the owner.
