@@ -251,6 +251,34 @@ function expectedRemoteForState(state) {
   return EXPECTED_LOCAL_VERSIONS;
 }
 
+// The CLI list is blind to edits under an unchanged timestamp. Compare
+// independently captured, digest-only receipts, not SQL or customer data.
+export function verifyLedgerReceipts(before, current, state) {
+  if (!REPAIR_STATES.has(state)) throw new Error('Unknown metadata checkpoint');
+  function parse(input, versions) {
+    const rows = new Map();
+    for (const line of input.replace(/\r?\n$/, '').split(/\r?\n/)) {
+      const match = /^(\d{12,14})\|([a-f0-9]{64})$/.exec(line);
+      if (!match || !versions.includes(match[1]) || rows.has(match[1]))
+        throw new Error('Invalid or duplicate migration receipt');
+      rows.set(match[1], match[2]);
+    }
+    if (rows.size !== versions.length) throw new Error('Incomplete migration receipt');
+    return rows;
+  }
+  const original = parse(before, expectedRemoteForState('before'));
+  const actual = parse(current, expectedRemoteForState(state));
+  const additions = JSON.parse(fs.readFileSync(new URL('./security/migration-additions.json', import.meta.url), 'utf8'));
+  if (Object.keys(additions).length !== REPAIRED_LOCAL_STEMS.length ||
+      REPAIRED_LOCAL_STEMS.some(stem => !/^[a-f0-9]{64}$/.test(additions[stem.split('_')[0]])))
+    throw new Error('Invalid migration additions manifest');
+  for (const [version, digest] of actual) {
+    if (digest !== (original.get(version) ?? additions[version]))
+      throw new Error('Migration metadata mismatch at ' + version);
+  }
+  return actual.size;
+}
+
 function validateTimestampTopology(rows, state, errors) {
   const paired = rows.filter((row) => row.remote && row.local);
   const remoteOnly = rows.filter((row) => row.remote && !row.local);
@@ -382,6 +410,10 @@ function cli() {
   const args = process.argv.slice(2);
   const frozen = args.indexOf('--frozen');
   if (frozen >= 0) args.splice(frozen, 1);
+  const receiptFlag = args.indexOf('--receipts');
+  const receipts = receiptFlag < 0 ? [] : args.splice(receiptFlag, 3).slice(1);
+  if (receiptFlag >= 0 && (frozen < 0 || receipts.length !== 2 || receipts.some(path => path.startsWith('--'))))
+    throw new Error('Use --frozen --receipts <approved-before> <current>');
   const stateFlag = args.indexOf('--state');
   let state = 'before';
   if (stateFlag >= 0) {
@@ -392,7 +424,7 @@ function cli() {
   const [snapshotPath, migrationsDirectory = 'supabase/migrations'] = args;
   if (!snapshotPath || args.length > 2 || args.some(arg => arg.startsWith('--'))) {
     process.stderr.write(
-      'Usage: node scripts/verify-supabase-migration-drift.mjs [--frozen] [--state before|intermediate|after] '
+      'Usage: node scripts/verify-supabase-migration-drift.mjs [--frozen --receipts <approved-before> <current>] [--state before|intermediate|after] '
       + '<snapshot.json|snapshot.txt> [migrations-directory]\n',
     );
     process.exitCode = 2;
@@ -411,6 +443,15 @@ function cli() {
   verifyBaselineBytes(migrationsDirectory);
   if (frozen >= 0 && (report.pendingMigrations.length || report.pairedOutsideBaseline.length)) {
     throw new Error('Frozen repair requires only the 30 baseline files. Stop; do not repair from this checkout.');
+  }
+  if (frozen >= 0) {
+    if (!receipts.length) throw new Error('Frozen repair requires --receipts <approved-before> <current>');
+    const [reference, current] = receipts.map(path => fs.lstatSync(path, {bigint:true}));
+    if (!reference.isFile() || !current.isFile() ||
+        (reference.dev === current.dev && reference.ino === current.ino))
+      throw new Error('Expected two separate regular migration receipt files');
+    verifyLedgerReceipts(fs.readFileSync(receipts[0],'utf8'), fs.readFileSync(receipts[1],'utf8'), state);
+    process.stdout.write('Migration metadata matches the supplied baseline and expected additions.\n');
   }
   process.stdout.write(
     `Verified ${report.state} baseline: ${report.remoteCount} remote, ${report.localCount} local (SHA-256 checked).\n`

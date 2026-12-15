@@ -105,12 +105,27 @@ those 9.
    identity, or authorise a repair. Without `--frozen` this is diagnostic only;
    additional pairs and unpaired files are reported outside baseline counts.
    With `--frozen` either condition stops the check.
-5. Run the repository guard against the saved snapshot. It is read-only and
+5. For a separately approved rehearsal, use the current reviewed guard
+   with **only** the frozen 30 files in the migration directory. Capture
+   [the metadata query](../scripts/security/migration-receipt.sql) as raw
+   unaligned, tuples-only output with a single pipe separator, no headings,
+   errors or row counts, using a trusted read-only PostgreSQL 17 session.
+   Keep the independently reviewed 29-row receipt with the before backup;
+   lock that file against replacement. Re-read into a separate file for
+   each decision, including after any recovery. Never overwrite a prior
+   receipt. Use the same verified target and deployment freeze as the
+   listing. Stop on any concurrent activity or uncertainty. Separate
+   files cannot prove their own origin, freshness or a shared snapshot.
+   These private receipts contain version and SHA-256 only; they cannot
+   replace the secure original ledger export or authorise any action.
+6. Run the repository guard against the saved snapshot. It is read-only and
    must pass before any human enters a repair command:
 
    ```sh
    node scripts/verify-supabase-migration-drift.mjs \
-     --frozen --state before /secure/path/migration-list-before.json
+     --frozen --state before \
+     --receipts /secure/path/approved-before.txt /secure/path/recheck-before.txt \
+     /secure/path/migration-list-before.json
    ```
 
    Recapture the CLI listing from the verified target for every decision.
@@ -150,6 +165,16 @@ rejects each incomplete prefix of the two batches (20 additions scenarios,
 19 removal scenarios) at all three checkpoints, including a partial addition
 that happens to leave 30 rows. No repair or normal recovery is safe from
 an unrecognised state; stop for incident review.
+
+**15 December · entry contents.** The [21 additional fingerprints](../scripts/security/migration-additions.json)
+come from CLI 2.110.0 recording the pinned files on disposable PostgreSQL
+17.10, not from hosted statements. Each binds the version, name, ordered
+statement array and dimensions. The 29 original entries use the supplied
+before receipt; the nine retained entries must still match after removal.
+The old check passed an edited addition with an unchanged version. The
+rehearsal now rejects renamed, replaced, reordered and missing contents
+before removal. Unexpected output requires review, not regeneration of
+the manifest. The offline check does not hold a lock across CLI calls.
 
 The real CLI produced these results on a fictional ledger:
 
@@ -214,7 +239,9 @@ versions:
 npx --no-install supabase migration list --linked --output-format json \
   > /secure/path/migration-list-intermediate.json
 node scripts/verify-supabase-migration-drift.mjs \
-  --frozen --state intermediate /secure/path/migration-list-intermediate.json
+  --frozen --state intermediate \
+  --receipts /secure/path/approved-before.txt /secure/path/intermediate.txt \
+  /secure/path/migration-list-intermediate.json
 ```
 
 If phase 1 or this guard fails, do not assume the CLI exit status proves whether
@@ -270,7 +297,9 @@ not exist.
    npx --no-install supabase migration list --linked --output-format json \
      > /secure/path/migration-list-after.json
    node scripts/verify-supabase-migration-drift.mjs \
-     --frozen --state after /secure/path/migration-list-after.json
+     --frozen --state after \
+     --receipts /secure/path/approved-before.txt /secure/path/after.txt \
+     /secure/path/migration-list-after.json
    ```
 2. Compare the schema/app health checks captured before repair with the same
    checks afterwards. The repair must not change table counts, policies,

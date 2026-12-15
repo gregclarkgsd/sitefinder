@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ALREADY_PAIRED_MIGRATIONS,
   EXPECTED_REMOTE_TO_LOCAL,
   REQUIRED_LOCAL_ONLY_MIGRATION,
+  verifyLedgerReceipts,
   verifyMigrationSnapshot,
 } from './scripts/verify-supabase-migration-drift.mjs';
 
@@ -64,6 +65,28 @@ test('accepts the exact verified semantic before-state mapping', () => {
   assert.equal(report.localCount, 30);
 });
 
+const additions = JSON.parse(readFileSync('scripts/security/migration-additions.json', 'utf8'));
+function receipt(state) {
+  const versions = [...alreadyPairedVersions, ...(state === 'after' ? [] : expectedOldRemote),
+    ...(state === 'before' ? [] : expectedLocalVersions)];
+  return versions.map(version => version + '|' + (additions[version] ?? version.padEnd(64,'0'))).join('\n');
+}
+
+test('reject edits under unchanged versions and incomplete or duplicated receipts', () => {
+  const before = receipt('before');
+  for (const [state,count] of [['before',29],['intermediate',50],['after',30]]) {
+    const rows = receipt(state).split('\n');
+    assert.equal(verifyLedgerReceipts(before,rows.toReversed().join('\r\n')+'\r\n',state),count);
+    for (const index of [0,rows.length-1]) {
+      const altered = rows.with(index,rows[index].split('|')[0]+'|'+'f'.repeat(64));
+      assert.throws(()=>verifyLedgerReceipts(before,altered.join('\n'),state), /metadata mismatch/);
+    }
+    assert.throws(()=>verifyLedgerReceipts(before,rows.slice(1).join('\n'),state),/Incomplete/);
+    assert.throws(()=>verifyLedgerReceipts(before,rows.with(1,rows[0]).join('\n'),state),/duplicate/);
+    assert.throws(()=>verifyLedgerReceipts(before,rows.join('\n')+'|unexpected',state),/Invalid/);
+  }
+});
+
 test('frozen CLI checks SQL bytes and excludes extra migrations in every repair state', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'sitefinder-history-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -71,14 +94,21 @@ test('frozen CLI checks SQL bytes and excludes extra migrations in every repair 
   for (const file of expectedLocalFiles) {
     copyFileSync(join('supabase/migrations', file), join(root, file));
   }
-  function run(state, extra = '', frozen = true, listing = stateTable(state)) {
+  const baseline = join(root,'approved.txt');
+  const current = join(root,'current.txt');
+  writeFileSync(baseline,receipt('before'));
+  function run(state, extra = '', frozen = true, listing = stateTable(state), inputs = [baseline,current]) {
     writeFileSync(snapshot, listing + extra);
+    writeFileSync(current,receipt(state));
     return spawnSync(process.execPath, [
       'scripts/verify-supabase-migration-drift.mjs', ...(frozen ? ['--frozen'] : []),
+      ...(frozen && inputs.length ? ['--receipts',...inputs] : []),
       '--state', state, snapshot, root,
     ], { encoding: 'utf8' });
   }
   const states = ['before', 'intermediate', 'after'];
+  assert.match(run('before','',true,undefined,[]).stderr,/requires --receipts/);
+  assert.match(run('before','',true,undefined,[baseline,baseline]).stderr,/two separate/);
   const mapping = run('before', '', true, exactSnapshot);
   assert.notEqual(mapping.status, 0);
   assert.match(mapping.stderr, /requires a migration list/);
@@ -87,6 +117,7 @@ test('frozen CLI checks SQL bytes and excludes extra migrations in every repair 
     const result = run(state);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /30 local \(SHA-256 checked\)/);
+    assert.match(result.stdout, /Migration metadata matches/);
   }
   const changed = expectedLocalFiles[0];
   writeFileSync(join(root, changed), 'SELECT 1;');

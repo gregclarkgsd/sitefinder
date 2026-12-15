@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   EXPECTED_REMOTE_TO_LOCAL, REQUIRED_LOCAL_ONLY_MIGRATION,
-  ALREADY_PAIRED_MIGRATIONS, verifyBaselineBytes, verifyMigrationSnapshot,
+  ALREADY_PAIRED_MIGRATIONS, verifyBaselineBytes, verifyMigrationSnapshot, verifyLedgerReceipts,
 } from '../verify-supabase-migration-drift.mjs';
 
 assert.equal(process.argv.length, 2, 'This fixture takes no arguments');
@@ -51,6 +51,7 @@ try {
   // from the query; even a fallback must not select a real database role.
   const address='postgresql://'+role+'@127.0.0.1:1/'+database+'?host='+encodeURIComponent(cwd)+'&port=5432&sslmode=disable';
   const migration = (...args) => run(cli,['migration',...args,'--db-url',address]);
+  const receipt = () => run('psql',[...psql(database),'-f',join(root,'scripts/security/migration-receipt.sql')]);
   const verify = state => {
     verifyBaselineBytes(migrations);
     const snapshot = migration('list','--output-format','json');
@@ -61,6 +62,7 @@ try {
     const expected = state === 'before' ? original : [...retained, ...repaired.map(version)];
     const stored = sql('select version from supabase_migrations.schema_migrations order by version');
     assert.deepEqual(stored.split('\n'), [...expected].sort());
+    assert.equal(verifyLedgerReceipts(before,receipt(),state),report.remoteCount);
     assert.equal(sql(`select not exists(
       select * from fixture.original where version in ('${retained.join("','")}')
       except all table supabase_migrations.schema_migrations)`),'t',
@@ -122,9 +124,21 @@ try {
   assert.deepEqual(application('sf_recovery'),baseline,'Original application not restored');
   const restore = run('pg_restore',['-a','-n','supabase_migrations','-t','schema_migrations','-f','-',archive]);
   assert.match(restore,/^COPY supabase_migrations\.schema_migrations \(version, name, statements\) FROM stdin;$/m);
+  const before = receipt();
   verify('before');
   add();
   verify('intermediate');
+  const altered = version(repaired[0]);
+  sql(`create table fixture.addition as select * from supabase_migrations.schema_migrations where version='${altered}'`);
+  for (const edit of ["name='changed'", "statements=array['select 99;']",
+    'statements=statements[2:] || statements[1]', 'statements=null']) {
+    sql(`update supabase_migrations.schema_migrations set ${edit} where version='${altered}'`);
+    assert.throws(()=>verify('intermediate'), /Migration metadata mismatch/);
+    sql(`update supabase_migrations.schema_migrations m set name=a.name, statements=a.statements
+      from fixture.addition a where m.version=a.version`);
+  }
+  verify('intermediate');
+  console.log('PASS rejected renamed, replaced, reordered and missing statements before removal');
   revert(repaired.map(version));
   verify('before');
   assert.equal(originalMatches(),'t');
@@ -161,6 +175,7 @@ try {
     sql(change);
     const changed = sql(snapshot);
     assert.notEqual(changed,after);
+    assert.throws(()=>verifyLedgerReceipts(before,receipt(),'after'),/Migration metadata mismatch|Invalid or duplicate/);
     assert.throws(()=>restoreLedger(restore),/Ledger changed since review/);
     assert.equal(sql(snapshot),changed,'Unexpected ledger update was lost');
     sql(`delete from supabase_migrations.schema_migrations where version='20991231000000';
