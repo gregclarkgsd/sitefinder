@@ -201,7 +201,8 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
       assert.match(report,/Station Quarter.*Check date/);
       assert.doesNotMatch(report,/Birch/);
     } else {
-      assert.match(report,/Changed since last review · Unknown/);
+      assert.match(report,/New projects · 3 · Updated in the same period · 0/);
+      assert.doesNotMatch(report,/Changed since last review/);
       assert.match(report,/Civic Exchange.*Same award name/);
       assert.match(report,/No CRM task list configured/);
       assert.doesNotMatch(report,/Alder|Phoenix Projects|Market Yard/);

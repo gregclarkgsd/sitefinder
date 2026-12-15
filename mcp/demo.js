@@ -16,8 +16,9 @@ function formatBrief(name,role,day) {
     '',review.captured_at
       ? 'Source captured '+review.captured_at+(londonDay(review.captured_at)===review.london_day?'':' · No capture today')
       : 'Source capture unconfirmed',
-    '', 'New projects · '+review.new_projects.total+' · Changed since last review · '+
-      (review.updated_since_review?.total ?? 'Unknown')+' · Contact checks · '+review.review.total,
+    '', 'New projects · '+review.new_projects.total+
+      (review.new_since==='review' ? ' · Changed since last review · ' : ' · Updated in the same period · ')+
+      ((review.updated_since_review ?? review.updated_in_period)?.total ?? 'Unknown')+' · Contact checks · '+review.review.total,
     ...(review.do_not_contact.total ? ['','**Do not contact** · '+
       review.do_not_contact.examples.map(p=>p.project+' (CCS '+p.site_id+')').join(', ')] : []),
     '', 'No external tasks, mail or tender board were read. No contact or changes authorised.',

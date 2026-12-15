@@ -145,7 +145,9 @@ export function ProjectGrid({
         cell: ({ row, getValue }) =>
           getValue() === undefined
             ? "—"
-            : displayDate(mode === "updates" ? row.original.LastChangedAt : row.original.FirstSeenAt),
+            : mode === "updates" ? <>{displayDate(row.original.LastChangedAt)}
+                <small className="block muted">First seen {displayDate(row.original.FirstSeenAt)}</small>
+              </> : displayDate(row.original.FirstSeenAt),
       },
       {
         accessorKey: "MainContractor",

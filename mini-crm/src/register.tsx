@@ -68,6 +68,7 @@ import {
   discoveryTime,
   discoveredAfter,
   updatedAfter,
+  updatedDuring,
 } from "../../src/projectInbox.js";
 import { Directory } from "./directory";
 import { RegisterViews } from "./register-views";
@@ -682,6 +683,7 @@ const views = [
   ["New yesterday", CalendarPlus, "Companies"],
   ["New last week", CalendarClock, "Projects"],
   ["New in last 30 days", CalendarClock, "Tasks"],
+  ["Updated projects", CalendarClock, "Projects"],
   ["Finishing in 90 days", CalendarCheck, "People"],
   ["Missing dates", CalendarX, "Opportunities"],
   ["Site checks needed", Search, "Tasks"],
@@ -807,7 +809,19 @@ function Board({
   );
   const [month] = inboxRange({ period: "30", since: "", until: "" }, today);
   const cutoff = receipt?.reviewedThrough;
-  const updates = view === "Updated since my review";
+  const datedUpdates = view === "Updated projects";
+  const updates = datedUpdates || view === "Updated since my review";
+  const invalidWindow = datedUpdates && (!since || !untilSeen || since > untilSeen || untilSeen > today);
+  const changeStart = datedUpdates ? since : month;
+  const changeEnd = datedUpdates ? untilSeen : today;
+  const customChanges = changeStart !== month || changeEnd !== today;
+  function openChanges(period = "30") {
+    const [start, end] = inboxRange({ period, since: "", until: "" }, today);
+    select("Updated projects");
+    from(start);
+    to(end);
+    showRange(true);
+  }
   const buyers = view === "Buyer research";
   const companyChecks = buyers && subset && "companyKey" in subset ? subset : null;
   const catchUp =
@@ -856,6 +870,7 @@ function Board({
       "All projects": projects,
       "Since my review": projects.filter((p) => discoveredAfter(p, cutoff)),
       "Updated since my review": projects.filter((p) => updatedAfter(p, cutoff)),
+      "Updated projects": projects.filter((p) => updatedDuring(p, changeStart, changeEnd)),
       "New yesterday": projects.filter(
         (p) => newDiscovery(p) && day(p.FirstSeenAt) === yesterday,
       ),
@@ -879,7 +894,7 @@ function Board({
       ),
       "Site checks needed": projects.filter(siteCheckNeeded),
     }),
-    [projects, today, yesterday, weekStart, weekEnd, month, until, cutoff],
+    [projects, today, yesterday, weekStart, weekEnd, month, until, cutoff, changeStart, changeEnd],
   );
   const companies = useMemo(
     () => distinct(projects.map((p) => p.MainContractor)),
@@ -923,9 +938,10 @@ function Board({
           (!subset || ("gaps" in subset ? missingSiteContact(p) :
             companyGroupKey(p, subset.role) === subset.companyKey &&
             (view !== "Buyer research" || matchesBuyer(p, "needs_check")))) &&
+          (datedUpdates ||
           (!(since || untilSeen) || discoveryTime(p) !== undefined) &&
           (!since || (day(p.FirstSeenAt) ?? "") >= since) &&
-          (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen) &&
+          (!untilSeen || (day(p.FirstSeenAt) ?? "9999-99-99") <= untilSeen)) &&
           (!firm || firm === p.MainContractor) &&
           (!location || location === p.LaId) &&
           (!assignee || assignee === assignmentStatus(p)) &&
@@ -940,7 +956,7 @@ function Board({
           (projectSearchText(p).includes(query.trim().toLowerCase()) ||
             Boolean(packages?.get(p.Id)?.award?.toLowerCase().includes(query.trim().toLowerCase()))),
       ),
-    [groups, view, firm, location, projectType, assignee, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
+    [groups, view, datedUpdates, firm, location, projectType, assignee, query, since, untilSeen, subset, finish, packages, awardFilter, comparison, recorded, tradeStart],
   );
   const coverage = useMemo(() => registerCoverage(projects), [projects]);
   const hasDates = coverage.missingDiscovery < projects.length;
@@ -951,7 +967,8 @@ function Board({
   const checksPaused = filtersPaused || Boolean(companyChecks && !hasPackages);
   const canCompare = !!cutoff && Number.isFinite(Date.parse(cutoff)) && !coverage.missingDiscovery;
   const canCheckChanges = canCompare && !coverage.missingChanges;
-  const reviewUnavailable = updates ? !canCheckChanges :
+  const changeDatesReady = !coverage.missingDiscovery && !coverage.missingChanges;
+  const reviewUnavailable = datedUpdates ? invalidWindow || !changeDatesReady : updates ? !canCheckChanges :
     !canCompare && (view === "Since my review" || (buyers && sinceReview));
   const historyUnavailable = !hasContacts && (!!assignee || historyViews.has(view) ||
     ((catchUp || view === "Needs review") && contactFilter !== "all" && contactFilter !== "review"));
@@ -1003,8 +1020,8 @@ function Board({
       ["Since my review", "New since review", CalendarPlus, canCompare],
       ["Updated since my review", "Updated since review", CalendarClock, canCheckChanges],
     ] as const : [
-      ["New yesterday", "Added yesterday", CalendarPlus, !coverage.missingDiscovery],
       ["New in last 30 days", "Added in 30 days", CalendarClock, !coverage.missingDiscovery],
+      ["Updated projects", "Updated in 30 days", CalendarClock, changeDatesReady],
     ] as const),
     ["Daily review", "Actions or quotes due", CalendarCheck, hasContacts],
     // Unknown histories belong in this list even while daily work is paused.
@@ -1066,15 +1083,24 @@ function Board({
                         }
                         onClick={() => {
                           clear();
-                          select(label);
-                          showRange(label === "New, no contact");
+                          if (label === "Updated projects") {
+                            select(label);
+                            from(changeStart);
+                            to(changeEnd);
+                            showRange(true);
+                          }
+                          else {
+                            select(label);
+                            showRange(label === "New, no contact");
+                          }
                           setOpenMobile(false);
                         }}
                       >
                         <Icon data-page={page} />
-                        {label}
+                        {label === "Updated projects" && !customChanges ? "Updated in last 30 days" : label}
                         <span className="count">
                           {(label === "Since my review" && !canCompare) ||
+                          (label === "Updated projects" && (!changeDatesReady || invalidWindow)) ||
                           (label === "Updated since my review" && !canCheckChanges) ||
                           (!hasDates && label.startsWith("New")) ||
                           (!hasContacts && historyViews.has(label))
@@ -1201,9 +1227,10 @@ function Board({
               company={company} previewPackage={preview ? team.previewPackage : undefined}
               projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}
               pending={pendingUpdate} open={open} reload={reload}
-              visit={target => {
+              visit={(target, period) => {
                 clear();
                 if (target === "Shortlist") navigate(target);
+                else if (target === "Updated projects") openChanges(period);
                 else select(target);
               }} />
           ) : section === "Connections" ? (
@@ -1363,7 +1390,7 @@ function Board({
                     <CalendarPlus />
                     {since || untilSeen
                       ? [since || "Start", untilSeen || "Today"].join(" – ")
-                      : "First seen"}
+                      : datedUpdates ? "Last updated" : "First seen"}
                   </Button>
                   <Button
                     variant="ghost"
@@ -1408,7 +1435,7 @@ function Board({
                     (view === "Since my review" &&
                       !!cutoff &&
                       contactFilter === "all") ||
-                    (updates &&
+                    (view === "Updated since my review" &&
                       contactFilter === "all")) &&
                   projects.length &&
                   !coverage.missingDiscovery &&
@@ -1423,14 +1450,16 @@ function Board({
               )}
               {reviewUnavailable && (
                 <p role="alert">
-                  {updates ? "Update history is incomplete. Refresh before checking what changed."
+                  {invalidWindow ? "Choose both dates in order, ending today or earlier."
+                    : updates ? "Update history is incomplete. Refresh before checking what changed."
                     : "Review unavailable. Reset the view and choose a date range."}
                 </p>
               )}
               {updates && !reviewUnavailable && (
                 <p className="my-3 text-sm muted">
-                  Active sites you already knew about that changed or returned since your review.
-                  New arrivals are listed separately. An update does not confirm an award.
+                  {datedUpdates ? "Older active projects only. Each shows its latest update or return. Later changes replace earlier ones."
+                    : "Active sites you already knew about that changed or returned since your review. New arrivals are listed separately."}{" "}
+                  An update does not confirm an award.
                 </p>
               )}
               {(coverage.missingDiscovery > 0 ||
@@ -1489,8 +1518,8 @@ function Board({
               )}
               {range && (
                 <div className="tools filters pb-3 text-xs">
-                  <b>First seen</b>
-                  {!catchUp &&
+                  <b>{datedUpdates ? "Last updated · UK dates" : "First seen"}</b>
+                  {(!catchUp || datedUpdates) &&
                     (["yesterday", "last_week", "7", "30", "90"] as const).map((period) => {
                       const [start, end] = inboxRange(
                         { period, since: "", until: "" },
@@ -1547,7 +1576,7 @@ function Board({
                   >
                     Clear dates
                   </Button>
-                  {since && untilSeen && since > untilSeen && (
+                  {!datedUpdates && since && untilSeen && since > untilSeen && (
                     <span role="alert">
                       Choose a start date before the end date.
                     </span>
@@ -1700,7 +1729,7 @@ function Board({
                     },
                   ]}
                 />
-              ) : catchUp || prospects || view === "Site checks needed" ? (
+              ) : datedUpdates ? null : catchUp || prospects || view === "Site checks needed" ? (
                 <Stats
                   hasHydrated
                   stats={[
@@ -1751,7 +1780,8 @@ function Board({
                         disabled={!ready}
                         onClick={() => {
                           clear();
-                          select(target);
+                          if (target === "Updated projects") openChanges();
+                          else select(target);
                         }}
                       >
                         <span className="space-y-1 whitespace-normal">

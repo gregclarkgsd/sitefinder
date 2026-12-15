@@ -80,6 +80,16 @@ export async function walkWorkspace(node,accounts,buyers=false){
           for(const project of feed.projects)delete project.Contact;
           result.body=JSON.stringify(feed);
         }
+        if((outage==='older-job'||outage==='unknown-update') && path==='/api/projects' && result.status===200){
+          const feed=JSON.parse(result.body);
+          for(const row of feed.projects){
+            row.FirstSeenAt=new Date(Date.now()-40*86400000).toISOString();
+            row.DiscoveredAfterBaseline=false;
+            if(outage==='unknown-update') delete row.LastChangedAt;
+            else row.LastChangedAt=new Date(Date.now()-2*86400000).toISOString();
+          }
+          result.body=JSON.stringify(feed);
+        }
         if(result.status>=400)console.log('Workspace fixture HTTP',path,result.status);
         if(switchMode && url.origin===app){
           if(req.headers()['x-sitefinder-revision']!==pinned)badPin=true;
@@ -631,6 +641,26 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await button('Reset').click();
           assert.equal(await stage.inputValue(),'');
           assert.equal(await start.inputValue(),'');
+          if(origin===app && !buyers){
+            mark('change window '+i+':'+t);
+            interrupt('older-job');
+            await button('Refresh').click();
+            await button(names[t]).waitFor();
+            await p.getByRole('button',{name:/^Updated in last 30 days/}).click();
+            await button('Last updated').waitFor();
+            await button(names[t]).waitFor();
+            assert.equal(await button(names[1-t]).count(),0);
+            assert.equal(await button('Mark reviewed').count(),0);
+            interrupt('unknown-update');
+            await button('Refresh').click();
+            await p.getByText(/Update history is incomplete/).waitFor();
+            assert.equal(await p.locator('table').count(),0);
+            await button('Reset').click();
+            interrupt(false);
+            await button('Refresh').click();
+            await button(names[t]).waitFor();
+            console.log('PASS changed projects, missing history and recovery',i,t);
+          }
         }
         if(catchup){
           mark('review history '+i+':'+t);

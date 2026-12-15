@@ -207,7 +207,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
   const eligible = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
   const candidates = eligible.filter(selected);
-  const changes = {updated_since:'review'};
+  const changes = {updated_since:period};
   const unavailable = discoveryIssue(changes,lastImport,coverage);
   if (shortlist_cursor && !priorities) throw Error('Repeat the original priorities to continue a shortlist.');
   const allRanked = priorities && rankOpportunities(projects,priorities,period,lastImport?.reviewedThrough,today);
@@ -252,7 +252,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     } : null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
     warnings: [
-      ...(period==='review' && unavailable ? [unavailable] : []),
+      ...(unavailable ? [unavailable] : []),
       ...(ranked === null ? ['Shortlist unavailable: requested stage or trade evidence is unavailable.'] : []),
       ...(!new_since && period === '7' ? ['No saved review. Showing the last 7 UK calendar days.'] : []),
       ...(!lastImport ? ['No confirmed import. Saved register only.'] :
@@ -264,10 +264,10 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
     email_check: list({contact:'email_check'}, projects.filter(p => matchesContact(p,'email_check'))),
     do_not_contact: list({contact:'do_not_contact'}, projects.filter(p => matchesContact(p,'do_not_contact'))),
     new_projects: list({new_since:period}, arrivals),
-    ...(period==='review' ? {updated_since_review:unavailable ? null : {
+    [period==='review' ? 'updated_since_review' : 'updated_in_period']:unavailable ? null : {
       ...list(changes,projects.filter(discoveryFilter(changes,lastImport,today)),latestChangeFirst),
-      guidance:'Existing sites changed or reactivated, not new leads or confirmed awards.',
-    }} : {}),
+      guidance:'Existing active sites by latest change or return only. Earlier changes are unavailable. No award or permission to contact implied.',
+    },
     new_without_contact: {
       ...list({new_since:period,contact:'new_uncontacted',...(team_fit && {team_fit})}, candidates),
       guidance:'Register evidence only. On every page, including ranked examples, compare exact site IDs with the supplied active tasks. Keep assigned sites with those tasks, not in new outreach. Flag missing links and unavailable task history. Never treat these counts as permission to contact.',

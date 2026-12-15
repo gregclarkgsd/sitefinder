@@ -9,7 +9,7 @@ import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from
 import { morningChecks, morningCompanies } from "../../src/morning.js";
 import {
   assignmentLabels, assignmentStatus, matchesContact, quoteTiming,
-  quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter,
+  quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
 } from "../../src/projectInbox.js";
 import { day, displayDate, title, type Project, type Team } from "./projects";
 import type { ShortlistView } from "./shortlist";
@@ -21,7 +21,7 @@ export type MorningProfile = {
   order: Section[];
   task_source: "not_configured" | "external" | "unknown";
 };
-type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review";
+type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects";
 type Props = {
   workspace: string;
   projects: Project[];
@@ -39,7 +39,7 @@ type Props = {
   open: (project: Project) => void;
   company: (project: Project) => void;
   previewPackage?: Team["previewPackage"];
-  visit: (target: Destination) => void;
+  visit: (target: Destination, period?: string) => void;
 };
 const names = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
 const icons = { tasks: ListChecks, tenders: Files, discovery: Telescope };
@@ -154,6 +154,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
   const summary = useMemo(() => {
     const checks = morningChecks(projects, today);
     const coverage = registerCoverage(projects);
+    const [start,end] = inboxRange({period,since:"",until:""},today);
     const ranked = rankOpportunities(projects, saved?.rules ?? [], period, cutoff, today);
     const due = ({ project, review }: Due): Row => ({
       project, overdue: review.day < today,
@@ -179,8 +180,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
     };
     return { rows, coverage,
       holds: projects.filter(p => matchesContact(p,"review")).length,
-      changes: cutoff && !coverage.missingDiscovery && !coverage.missingChanges
-        ? projects.filter(p => updatedAfter(p,cutoff)).length : null,
+      changes: (period !== "review" || cutoff) && !coverage.missingDiscovery && !coverage.missingChanges
+        ? projects.filter(p => period === "review" ? updatedAfter(p,cutoff) : updatedDuring(p,start,end)).length : null,
       packages: projects.every(p => p.Package !== undefined),
     };
   }, [projects, today, saved, period, cutoff, focus]);
@@ -224,8 +225,10 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         {focus && <TeamFocusPanel focus={focus} />}
         <div className="flex flex-wrap gap-2 items-center pb-3">
           <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
-          {summary.changes!==null && <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Updated since my review")}>Changed since review · {summary.changes}</Button>}
-          {cutoff && summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
+          {summary.changes!==null && <Button disabled={sample} size="sm" variant="outline"
+            onClick={()=>visit(period==="review" ? "Updated since my review" : "Updated projects",period)}>
+            {period==="review" ? "Changed since review" : "Updated · "+periodLabel} · {summary.changes}</Button>}
+          {summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
           <span className="muted text-xs">Internal review only. A team action due with a quote appears once under Tenders.</span>
         </div>
         {order?.map((key,index) => {

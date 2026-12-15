@@ -249,6 +249,14 @@ includes today. Neither changes the personal review. An explicit
 `updated_since_review` separately: already-known active sites whose source
 changed or returned, latest change first. Continue with its supplied
 `search_projects` arguments (`updated_since:"review"`, not `new_since`).
+For other periods, `updated_in_period` uses the same window as new projects.
+For an inclusive London date range use `search_projects` with
+`{"updated_since":"custom","updated_from":"2026-06-01","updated_to":"2026-06-30"}`.
+Both dates are required and must be through today. The register's **Updated
+projects** view starts with the last 30 days. Only active projects first
+seen before the window qualify. Only the latest change or return is known,
+so a later update can move a project out of a past window. A missing change
+date pauses the list. Viewing changes leaves your review point untouched.
 For new and updated lists, retain the workspace, discovery_digest and all
 filters from the supplied arguments. Change only limit and offset; advance
 by the returned count. If the digest is absent, changes, or a read fails,

@@ -12,6 +12,21 @@ import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, contractorProjects, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
 
+test('changed sites use UK calendar boundaries across the spring clock change without a review',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-03-29T23:05:00Z')});
+  const projects=['2026-03-22T23:59:59Z','2026-03-23T00:00:00Z','2026-03-29T22:59:59Z',
+    '2026-03-29T23:00:00Z','2026-03-29T16:00:00Z'].map((LastChangedAt,i)=>({
+      Id:String(40+i),LastChangedAt,FirstSeenAt:i===4?'2026-03-23T00:00:00Z':'2026-03-01T00:00:00Z',
+      DiscoveredAfterBaseline:i===4,Contact:{group:'none',label:'No contact logged'},
+    }));
+  const read=new_since=>bdBrief({projects},{new_since,limit:5});
+  const week=read('last_week');
+  assert.deepEqual(week.updated_in_period.examples.map(p=>p.site_id),['42','41']);
+  assert.deepEqual(week.new_projects.examples.map(p=>p.site_id),['44']);
+  assert.deepEqual(read('yesterday').updated_in_period.examples.map(p=>p.site_id),['42','44']);
+  assert.equal(week.reviewed_through,null);
+});
+
 test('internal questions separate appointment, buying and delivery without carrying private values',()=>{
   const project={SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01T12:00:00Z',
     Contact:{group:'none'},Package:{stage:'Tender',quote_status:'Pricing',priced_for:'Private bidder'}};
@@ -890,6 +905,11 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       [{main_contractor_id:tasks[0].main_contractor_id},[2,1,3]],
       [{new_since:'review',contact:'new_uncontacted'},i?[1]:[2]],
       [{updated_since:'review'},i?[3]:[3,0]],
+      [{updated_since:'yesterday'},[]],
+      [{updated_since:'last_week'},[]],
+      [{updated_since:'30'},[3]],
+      [{updated_since:'custom',updated_from:'2026-07-02',updated_to:'2026-07-03'},[1,3]],
+      [{updated_since:'custom',updated_from:'2026-07-03',updated_to:'2026-07-03'},[2,1,3]],
       [{contact:'contacted'},i?[2]:[1]],
       [{new_since:'yesterday',location:'cam',contractor:team},[2]],
       [{contractor:team,exact_match:true},[]],
@@ -915,6 +935,23 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       if (args.project_type==='unknown')
         assert.ok(matches.every(p=>p.project_type===null && p.publication_date===null));
     }
+    const window={updated_since:'custom',updated_from:'2026-07-03',updated_to:'2026-07-03'};
+    for(const invalid of [
+      {updated_from:window.updated_from},{updated_to:window.updated_to},
+      {updated_since:'custom'}, {updated_since:'custom',updated_from:window.updated_from},
+      {...window,updated_since:'30'},
+      {...window,updated_to:'2026-07-02'}, {...window,updated_to:'2026-07-04'},
+      {...window,updated_to:'2026-06-31'}, {...window,new_since:'7'},
+    ]){
+      await api(invalid,400);
+      assert.ok((await search(invalid)).isError);
+    }
+    const firstChanges={...window,limit:1,expected_workspace_id:id};
+    const changePage=JSON.parse((await search(firstChanges)).content[0].text);
+    assert.equal(changePage.projects[0].project_name,team+'2');
+    const moreChanges={...firstChanges,offset:1,discovery_digest:changePage.discovery_digest};
+    assert.equal(JSON.parse((await search(moreChanges)).content[0].text).projects[0].project_name,team+'1');
+    assert.ok((await search({...moreChanges,updated_from:'2026-07-02'})).isError);
     for (const dates of [{seen_from:'2026-07-01'}, {seen_to:'2026-07-02'},
       {seen_from:'2026-07-01',seen_to:'2026-07-02'}]) {
       const first={...dates,limit:1,expected_workspace_id:id};
@@ -1006,6 +1043,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok((await search({updated_since:'review'})).isError);
       const partial=await brief();
       assert.equal(partial.updated_since_review,null);
+      await api({updated_since:'30'},503);
+      assert.ok((await search(window)).isError);
+      assert.equal((await brief({new_since:'30'})).updated_in_period,null);
       assert.equal(partial.new_projects.total,2);
       assert.equal(partial.contacted.total,morning.contacted.total);
     }
@@ -1178,6 +1218,14 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await markReview(403);
     await taskContext();
     assert.equal((await brief()).new_since,'7');
+    const month=await brief({new_since:'30'});
+    assert.equal(month.updated_since_review,undefined);
+    assert.equal(month.updated_in_period.total,1);
+    assert.equal(month.updated_in_period.examples[0].site_id,'45');
+    assert.equal(month.new_projects.total,3);
+    assert.equal((await api({updated_since:'30'})).total,1);
+    const follow=await search(month.updated_in_period.search_projects);
+    assert.deepEqual(JSON.parse(follow.content[0].text).projects.map(p=>p.project_name),[team+'3']);
     assert.ok((await briefing({new_since:'review'})).isError);
     assert.deepEqual((await api(checks,200,withPackages)).projects.map(p=>p.Name),[team+'2',team+'3']);
     await api({new_since:'review'},503);

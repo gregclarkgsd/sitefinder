@@ -187,6 +187,13 @@ export function updatedAfter(project, cutoff) {
   return changeTime(project)!==undefined && compareStamp(project.FirstSeenAt,cutoff)<=0 &&
     compareStamp(project.LastChangedAt,cutoff)>0;
 }
+// Only the most recent change is recorded. An arrival in this window
+// stays in the new list even if a later import changed the same site.
+export function updatedDuring(project, start, end) {
+  const changed = londonDay(changeTime(project));
+  const first = londonDay(discoveryTime(project));
+  return !!(first && changed && start && end && first < start && changed >= start && changed <= end);
+}
 export function latestChangeFirst(a,b) {
   return compareStamp(b.LastChangedAt,a.LastChangedAt) || newestFirst(a,b);
 }

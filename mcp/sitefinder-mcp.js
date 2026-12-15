@@ -6,7 +6,7 @@ import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
-import { assignmentFilter, priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
+import { assignmentFilter, priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, changePeriods, validChangeWindow, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
@@ -350,7 +350,9 @@ export function createSiteFinderMcpServer(options = {}) {
         main_contractor_id: companyIdFilter.describe('Exact CCS main contractor ID as a positive decimal string; no name fallback.'),
         client_id: companyIdFilter.describe('Exact CCS client ID as a positive decimal string; no name fallback.'),
         seen_from: z.string().date().optional().describe('First imported on or after this UK calendar date'),
-        updated_since: z.literal('review').optional().describe('Existing active sites changed or reactivated after my saved review, latest change first. Excludes new arrivals. Do not combine with new_since. Not evidence of a contract award.'),
+        updated_since: z.enum(changePeriods).optional().describe('Sites first seen before the selected UK date window whose latest update or return falls within it, or changes since personal review. Excludes new arrivals. Never combine with new_since. No award implied.'),
+        updated_from: z.iso.date().optional().describe('Inclusive UK start date. Supply both dates only for updated_since custom.'),
+        updated_to: z.iso.date().optional().describe('Inclusive UK end date through today. Only the latest change is available.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For team_fit, new_since, updated_since, seen_from or seen_to repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
         contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership), email_check (uncertain send or possible reply on this site; do not retry) and do_not_contact (blocked). No filter authorises contact.'),
@@ -394,7 +396,7 @@ export function createSiteFinderMcpServer(options = {}) {
       location,
       site_finish_quarter, main_contract_stage, trade_start_quarter, quote_award,
       daily_review, daily_review_digest,
-      new_since, updated_since, exact_match, tracking_assignee, project_type, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
+      new_since, updated_since, updated_from, updated_to, exact_match, tracking_assignee, project_type, seen_from, seen_to, contact, buyer_research, quote_review, related_activity, action_due_by, missing_site_contact, site_check_needed, site_role,
       start_from: startFrom,
       start_to: startTo,
       completion_from: completionFrom,
@@ -404,6 +406,7 @@ export function createSiteFinderMcpServer(options = {}) {
     } = args;
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
+      if (!validChangeWindow(args)) throw Error('Use updated_since custom with both dates in order through today.');
       const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit;
       if (args.discovery_digest && !scopedDiscovery) throw Error('Repeat the original discovery window or fit.');
       if (scopedDiscovery && offset && (!args.discovery_digest || !expected_workspace_id))
@@ -428,7 +431,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if ((main_contract_stage || trade_start_quarter || quote_award || ['recorded','recheck','needs_check'].includes(buyer_research)) &&
           feed.projects.some(p => p.Package === undefined))
         throw Error('Package evidence is unavailable for this register.');
-      const discovery = {tracking_assignee,new_since,updated_since,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
+      const discovery = {tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contact,contractor,location,project_type,main_contractor_id,client_id,exact_match,action_due_by,related_activity};
       const today = londonDay(Date.now());
       const issue = coverage && discoveryIssue({...discovery,daily_review},feed.lastImport,coverage,today);
       if (issue) throw Error(issue);

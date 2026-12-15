@@ -1,8 +1,14 @@
 import { z } from 'zod/v4';
 import { sourceProjectType } from './src/teamFocus.js';
-import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter, validPriorityScoring } from './src/projectInbox.js';
+import { actionDueBy, assignmentLabels, assignmentStatus, companySourceId, discoveryTime, discoveredAfter, inboxRange, londonDay, matchesContact, newDiscovery, siteDate, updatedAfter, updatedDuring, validPriorityScoring } from './src/projectInbox.js';
 
 export const discoveryPeriods = ['review','yesterday','last_week','7','30','90'];
+export const changePeriods = [...discoveryPeriods,'custom'];
+export function validChangeWindow({updated_since,updated_from,updated_to}) {
+  return updated_since === 'custom'
+    ? !!(updated_from && updated_to && updated_from <= updated_to && updated_to <= londonDay(Date.now()))
+    : updated_from === undefined && updated_to === undefined;
+}
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
@@ -37,7 +43,8 @@ export function sourceMarkerFacts(marker, projectId, receipt) {
 
 export const legacyDiscoveryQuery = z.object({
   new_since:z.enum(discoveryPeriods).optional(),
-  updated_since:z.literal('review').optional(),
+  updated_since:z.enum(changePeriods).optional(),
+  updated_from:z.iso.date().optional(), updated_to:z.iso.date().optional(),
   seen_from:z.iso.date().optional(), seen_to:z.iso.date().optional(),
   contractor:name, location:name,
   main_contractor_id:companyIdFilter, client_id:companyIdFilter,
@@ -46,7 +53,7 @@ export const legacyDiscoveryQuery = z.object({
   action_due_by:z.iso.date().optional(),
   daily_review:z.iso.date().optional(),
   related_activity:z.literal('true').optional(),
-}).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to);
+}).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to).refine(validChangeWindow);
 export const assignmentFilter = z.enum(Object.keys(assignmentLabels));
 export const discoveryQuery = legacyDiscoveryQuery.safeExtend({
   project_type:projectTypeFilter.optional(), tracking_assignee:assignmentFilter.optional(),
@@ -58,6 +65,11 @@ export function discoveryIssue({tracking_assignee,new_since,updated_since,contac
   if ((tracking_assignee || contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
     return 'Contact history unavailable. Refresh before filtering.';
   if (updated_since && new_since) return 'Choose new or updated projects, not both.';
+  if (updated_since && updated_since !== 'review') {
+    if (coverage.missingChanges || coverage.missingDiscovery)
+      return 'Change or discovery dates are incomplete. Cannot confirm updates in this period.';
+    return;
+  }
   if (new_since !== 'review' && !updated_since) return;
   if (updated_since && coverage.missingChanges)
     return 'Change dates are incomplete. Cannot confirm updates since review.';
@@ -67,8 +79,9 @@ export function discoveryIssue({tracking_assignee,new_since,updated_since,contac
     return 'Discovery dates are incomplete. Cannot confirm what arrived since review.';
 }
 
-export function discoveryFilter({tracking_assignee,new_since,updated_since,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
+export function discoveryFilter({tracking_assignee,new_since,updated_since,updated_from,updated_to,seen_from,seen_to,contractor,location,project_type,main_contractor_id,client_id,exact_match,contact,action_due_by,related_activity}, receipt, today, related) {
   const [from,to] = inboxRange({period:new_since},today);
+  const [start,end] = inboxRange({period:updated_since,since:updated_from,until:updated_to},today);
   const match = (value,filter) => !filter || (exact_match
     ? String(value ?? '').trim()===filter
     : String(value ?? '').toLowerCase().includes(filter.toLowerCase()));
@@ -82,7 +95,8 @@ export function discoveryFilter({tracking_assignee,new_since,updated_since,seen_
     if (action_due_by && !actionDueBy(project,action_due_by)) return false;
     if (related_activity && !related.has(project.Id)) return false;
     if (new_since==='review' && !discoveredAfter(project,receipt?.reviewedThrough)) return false;
-    if (updated_since && !updatedAfter(project,receipt?.reviewedThrough)) return false;
+    if (updated_since && !(updated_since === 'review' ? updatedAfter(project,receipt?.reviewedThrough)
+      : updatedDuring(project,start,end))) return false;
     if (from && !newDiscovery(project)) return false;
     if (!from && !seen_from && !seen_to) return true;
     const day = londonDay(discoveryTime(project));
