@@ -8,7 +8,8 @@ import {createSiteFinderMcpServer} from '../../../mcp/sitefinder-mcp.js';
 import {openWorkspaceSession} from '../../../mcp/workspace-session.js';
 import {workspaceProjects,workspaceDetail} from '../../../workspace-access.js';
 import {attachProjectHistory} from '../../../workspace-history.js';
-import {matchesContact} from '../../../src/projectInbox.js';
+import {changeReview,matchesContact} from '../../../src/projectInbox.js';
+import {changedSample} from './changed-sample.mjs';
 
 const replay = process.argv.includes('--feed');
 const split = process.argv.includes('--split');
@@ -117,6 +118,21 @@ for (const [index,{identity,...view}] of views.entries()) {
     assert.equal(detail.next_action,null);
     assert.equal(detail.ccs_record.Contact,undefined);
     if(replay){
+      const listed=projects.find(p=>p.Id==='site7000');
+      const review=changeReview(listed);
+      assert.deepEqual(review?.kinds,[alpha?'contractor':'name']);
+      assert.equal(review.contact_authorised,false);
+      assert.deepEqual(changeReview(await getProject('7000')),review);
+      const updated=await session.read('get_project',{site_id:'7000'});
+      assert.deepEqual(updated.latest_source_change,review);
+      const brief=await session.read('get_bd_brief');
+      const checks=brief.catch_up.change_checks;
+      assert.equal(checks.identified,1);
+      assert.deepEqual(checks.examples.filter(p=>p.latest_source_change).map(p=>p.site_id),['7000']);
+      assert.deepEqual(checks.examples.find(p=>p.site_id==='7000').latest_source_change,review);
+      const changed=await session.read('search_projects',brief.catch_up.changes.search_projects);
+      assert.deepEqual(changed.projects.find(p=>p.site_id==='7000').latest_source_change,review);
+      assert.ok(!changed.projects.some(p=>p.site_id===fresh));
       const added=await call('get_project',{site_id:fresh});
       assert.equal(added.project_contact_history,'No contact logged');
       assert.equal(added.contact_logged,false);
@@ -124,6 +140,15 @@ for (const [index,{identity,...view}] of views.entries()) {
       assert.equal(added.last_contact,null);
     }
   } finally { await agent.close(); await server.close(); }
+}
+if(replay) console.log('PASS: both imported changes agree across isolated register, detail, agent brief and search');
+if(replay && process.env.SF_REGISTER_SAMPLE==='1') {
+  const sample=changedSample(views.map(view=>{
+    const {tenant_id,project_id,source_data,first_seen_at,last_changed_at,discovered_after_baseline,
+      last_change_evidence}=view.ccs_projects.find(row=>row.project_id==='site7000');
+    return {tenant_id,project_id,source_data,first_seen_at,last_changed_at,discovered_after_baseline,last_change_evidence};
+  }));
+  console.log('CHANGED_SAMPLE:'+JSON.stringify(sample));
 }
 console.log(split ? 'PASS: split opt-out retained; empty contractor has no matching agent cards' :
   replay ? 'PASS: restored register and MCP retained prior calls; only one new job per contractor' :

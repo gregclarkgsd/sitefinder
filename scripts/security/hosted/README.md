@@ -681,7 +681,29 @@ If cleanup is uncertain, stop and reconcile before repeating or rotating.
   It disconnects before the workspace undo and before the receipt commit
   in separate transactions, checks for partial data, then retries cleanly.
   Optionally set SF_PGTAP_SQL to a reviewed pgTAP SQL installation script.
-  Native clusters stop on exit and leave temporary directories for inspection.
+  On exit the offline script stops the native cluster and verifies the
+  temporary directory identity before disposing of this run's files.
+
+### Check imported changes through the signed-in workspace
+
+With the native tools above and the offline browser prerequisites for
+`--workspace`, run these commands from the repository root in Bash.
+
+```bash
+set -o pipefail
+sample=$(SF_REGISTER_SAMPLE=1 bash scripts/security/hosted/offline.sh |
+  sed -n 's/^CHANGED_SAMPLE://p') &&
+  printf '%s\n' "$sample" | node scripts/security/hosted/local-expiry.mjs --imported-changes
+```
+
+The native rehearsal ages a fictional baseline by 45 days. It imports a
+contractor change and a name change for site 7000 under separate logins.
+The restored users' filtered rows go through the register and agent tools.
+Only the two fixed examples with their original import times and change
+categories pass to the second, network-disabled database. The signed-in
+browser checks both administrators and each workspace of the shared viewer
+through the local API. The browser bridge forwards those responses unchanged.
+No hosted setup, source service or production accounts are involved.
 
 ## Repeat on the existing staging project only
 

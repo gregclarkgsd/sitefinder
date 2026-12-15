@@ -78,7 +78,8 @@ try {
       if(edit&&!['/api/workspace/notes/42','/api/workspace/my-views'].includes(path))throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
       const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
-      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|my-views|research|access|connections))$/.test(path);
+      const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|my-views|research|access|connections))$/.test(path)
+        || ['/api/projects/site7000','/api/workspace/notes/site7000'].includes(path);
       if(!app&&!auth&&!rest)throw Error();
       const headers={'Content-Type':'application/json'};
       if(token)headers.Authorization=token;

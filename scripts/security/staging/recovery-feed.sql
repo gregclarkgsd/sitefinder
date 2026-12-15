@@ -1,4 +1,5 @@
 -- Rehearse handoff after transfer and before rollback. No live input.
+set local time zone 'UTC';
 create temp table feed_review (
   project text primary key, site text not null check(site ~ '^9[0-9]{23}$'),
   alder boolean not null, birch boolean not null, check(alder or birch)
@@ -87,4 +88,21 @@ do $$ begin
     or exists(select from public.outreach_leads) or exists(select from sitefinder_authz.handoffs)
     or exists(select from public.attio_sync_links)
     then raise exception 'Unexpected publication after recovery'; end if;
+end $$;
+
+-- Age the fictional baseline so it predates the 30-day catch-up window.
+-- Let the normal import log a different change to the same ID per team.
+update public.ccs_projects set first_seen_at=now()-interval '45 days'
+  where project_id='site7000' and not discovered_after_baseline;
+set session authorization sf_alder_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000001',gen_random_uuid(),
+  now()-interval '2 hours','[{"Id":"7000","Name":"Baseline","LaId":"sample","MainContractor":"Alder Build"}]');
+reset session authorization;
+set session authorization sf_birch_import;
+select sitefinder_authz.import_ccs('20000000-0000-4000-8000-000000000002',gen_random_uuid(),
+  now()-interval '2 hours','[{"Id":"7000","Name":"Birch House","LaId":"sample"}]');
+reset session authorization;
+do $$ begin
+  if (select count(*) from public.workspace_imports where accepted=1 and new_projects=0
+    and changed_projects=1 and not baseline)<>2 then raise exception 'Missing change receipts'; end if;
 end $$;

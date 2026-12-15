@@ -11,7 +11,7 @@ const phone = {channel:'phone',direction:'internal',status:'logged',occurred_at:
 
 // Same project IDs and recipient in separate workspaces. Exercise the actual
 // projection with a one-row response cap, including every page of history.
-async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay, change, oldFields=[]}={}) {
+async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[], outcomes=[], baseline=true, quote, holdResult, outcomeResult, syntheticOverlay, changeEvidence, change, oldFields=[], deniedField}={}) {
   const projects = ['42','43'].map(Id => ({Id,Name:id+Id,SiteClosed:false,SiteDetailsCheckedAt:past}));
   if (quote) projects[0].Package = {quote_status:quote};
   const data = {
@@ -24,9 +24,12 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
     outreach_communications:calls, outreach_suppressions:blocks,
   };
   const db = {from(table) {
-    let held=false;
+    let held=false, selected;
     return {
       select(fields){
+        selected=fields.split(',');
+        if(table==='ccs_projects' && selected.includes(deniedField))
+          throw Object.assign(Error('Denied'),{code:'42501'});
         if (table==='ccs_projects' && oldFields.some(field=>fields.split(',').includes(field)))
           throw Object.assign(Error('Older register'),{code:'42703'});
         if(table==='outreach_reply_outcomes') assert.equal(fields,'tenant_id,id,project_id,outreach_lead_id');
@@ -53,17 +56,35 @@ async function register(id, {userId, leads=[], calls=[], tracking=[], blocks=[],
           });
           return {count:rows.length,data:rows.slice(from,from+1)};
         }
-        const rows=data[table];
+        const rows=table==='ccs_projects'
+          ? data[table].map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>selected.includes(key))))
+          : data[table];
         return {count:rows.length,data:rows.slice(from,from+1).map(row=>({
           tenant_id:id, id:String(from), project_id:'42', ...row,
         }))};
       },
     };
   }};
-  await attachProjectHistory({id,db,userId},projects,{syntheticOverlay});
+  await attachProjectHistory({id,db,userId},projects,{syntheticOverlay,changeEvidence});
   assert.ok(!JSON.stringify(projects).includes(address));
   return projects;
 }
+
+test('local imported change evidence coexists with synthetic activity without expanding the old hosted query',async()=>{
+  const at='2025-01-02T12:00:00.000004Z';
+  const evidence={at,kinds:['contractor']};
+  const fixture={syntheticOverlay:true,change:{last_changed_at:at,last_change_evidence:evidence}};
+  const deniedField='last_change_evidence';
+  const [legacy]=await register('Alder',{...fixture,deniedField});
+  assert.equal(legacy.LastChangedAt,at);
+  assert.equal(legacy.LastChangeEvidence,undefined);
+  const local={...fixture,changeEvidence:true};
+  assert.deepEqual((await register('Alder',local))[0].LastChangeEvidence,evidence);
+  const [older]=await register('Alder',{...local,oldFields:[deniedField]});
+  assert.equal(older.LastChangeEvidence,undefined);
+  assert.equal(older.LastChangedAt,at);
+  await assert.rejects(register('Alder',{...local,deniedField}),{code:'42501'});
+});
 
 test('change categories require the exact update and never project old values or inferred changes',async()=>{
   const at='2025-01-02T12:00:00.000004Z', kinds=['contractor','programme'];

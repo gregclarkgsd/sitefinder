@@ -34,7 +34,8 @@ function assignment(row,userId,now) {
 
 // Only for the full tenant schema. Never load single-company history or
 // return recipient lists, suppression addresses or message bodies to the UI.
-export async function attachProjectHistory({ db, id, userId }, projects, { syntheticOverlay = false } = {}) {
+export async function attachProjectHistory({ db, id, userId }, projects,
+  { syntheticOverlay = false, changeEvidence = !syntheticOverlay } = {}) {
   async function rows(table, fields, key = "id", predicate) {
     const data = await readPages((options) => {
       const query = db.from(table).select("tenant_id," + fields, options).eq("tenant_id", id);
@@ -52,10 +53,10 @@ export async function attachProjectHistory({ db, id, userId }, projects, { synth
   let sites;
   try {
     sites = await rows("ccs_projects", fields + ",last_changed_at" +
-      (syntheticOverlay ? "" : ",last_change_evidence"), "project_id");
+      (changeEvidence ? ",last_change_evidence" : ""), "project_id");
   } catch (error) {
     if (error?.code !== "42703") throw error;
-    if (!syntheticOverlay) {
+    if (changeEvidence) {
       try { sites = await rows("ccs_projects", fields + ",last_changed_at", "project_id"); }
       catch (older) { if (older?.code !== "42703") throw older; }
     }

@@ -11,7 +11,7 @@ const names=['Alder Mill','Birch Hall'];
 const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
 const notes=['Alder review','Birch review'];
 
-export async function walkWorkspace(node,accounts,buyers=false){
+export async function walkWorkspace(node,accounts,buyers=false,imported=false){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
@@ -45,6 +45,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
         const edit=['/api/workspace/notes/42','/api/workspace/my-views'].includes(path)&&req.method()==='PUT'?req.postDataJSON():undefined;
         const result=await pipe.send({path:path+url.search,login,edit,
           token:req.headers().authorization,team:req.headers()['x-sitefinder-workspace']});
+        if(imported)return route.fulfill({...result,headers});
         const yardDetails={MainContractor:'Example Build',MainContractorId:27,LaId:'Camden',
           Client:'Example Client',ClientId:10,SiteStartDate:'2020-01-01',SiteEndDate:'2099-01-01'};
         if(buyers && path==='/api/projects' && result.status===200){
@@ -133,6 +134,7 @@ export async function walkWorkspace(node,accounts,buyers=false){
         return route.fulfill({...result,headers});
       }catch{console.error('Bridge failed',path);await route.abort()}
     });
+    if(imported)return await verifyImports(context,accounts,v=>{phase=v});
     if(!buyers)await verifyPrivateViews(context,accounts,v=>{phase=v});
     await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
     if(!buyers){
@@ -169,6 +171,49 @@ export async function walkWorkspace(node,accounts,buyers=false){
   }
   // Browser routes above intercept all requests; Auth only runs inside Docker.
   function authOrigin(){return switchMode?'https://ezkqrrufvstfvbtrdjao.supabase.co':project}
+}
+
+async function verifyImports(context,accounts,mark){
+  const titles=['Baseline','Birch House'],labels=['Main contractor listing','Project name'];
+  for(const [i,t] of [[0,0],[1,1],[2,0],[2,1]]){
+    const p=await context.newPage();
+    const button=name=>p.getByRole('button',{name,exact:true});
+    const step=name=>mark('import '+i+':'+t+' '+name);
+    step('login');
+    await p.goto(app+'/workspace/');
+    await p.getByLabel('Email').fill(accounts[i].email);
+    await p.getByLabel('Password').fill(accounts[i].password);
+    await button('Sign in').click();
+    await p.getByText('Choose a workspace').waitFor({timeout:26000});
+    await button(teams[t]).click();
+    step('project');
+    await button(titles[t]).waitFor();
+    assert.equal(await button(titles[1-t]).count(),0);
+    step('brief');
+    await button('Morning brief').click();
+    const backlog=p.getByRole('region',{name:'Register catch-up'});
+    await backlog.locator('summary').click();
+    const changes=await backlog.locator('details').innerText();
+    assert.ok(changes.includes(titles[t]) && changes.includes(labels[t]));
+    assert.ok(!changes.includes(titles[1-t]) && !changes.includes(labels[1-t]));
+    step('filter');
+    await button('Updated in 30 days · 1').click();
+    await p.locator('tbody').getByText(labels[t],{exact:true}).waitFor();
+    assert.equal(await p.locator('tbody tr').count(),1);
+    step('drawer');
+    await button(titles[t]).click();
+    const panel=p.getByRole('dialog');
+    await panel.getByText('Latest listing change',{exact:true}).waitFor();
+    const detail=await panel.innerText();
+    assert.ok(detail.includes(labels[t]) && !detail.includes(titles[1-t]));
+    assert.match(detail,t?/Check the latest listing against your project records/:/listing cannot confirm an award/);
+    await p.keyboard.press('Escape');
+    step('logout');
+    await button('Sign out').click();
+    await p.getByText('Signed out.').waitFor();
+    await p.close();
+    console.log('PASS imported change in signed-in brief, register and detail',i,t);
+  }
 }
 
 // The disconnected local API is the only fixture with personal view writes.

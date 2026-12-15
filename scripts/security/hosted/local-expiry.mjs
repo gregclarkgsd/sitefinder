@@ -22,8 +22,9 @@ const buyers=agentOnly||replyEvidence||process.argv[2]==='--shared-buyers';
 const stageBrowser=process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
 const viewsOnly=process.argv[2]==='--private-views';
-const workspaceApp=staging||buyers||viewsOnly||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --private-views, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+const imported=process.argv[2]==='--imported-changes';
+const workspaceApp=staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -187,6 +188,22 @@ try {
   }
   if(staging)sql(fixture('register-catchup.sql'));
   if(personalViews)sql(fixture('local-register-views.sql'));
+  if(imported){
+    phase='isolated imported changes';
+    const {changedSample}=await import('../staging/changed-sample.mjs');
+    const sample=changedSample(JSON.parse(readFileSync(0,'utf8')));
+    const encoded=Buffer.from(JSON.stringify(sample)).toString('base64');
+    // Only the local Auth fixture requires a placeholder for absent site detail.
+    sql("alter table public.ccs_projects add column last_change_evidence jsonb;"+
+      "grant select(last_change_evidence) on public.ccs_projects to authenticated;"+
+      "insert into public.ccs_projects(tenant_id,project_id,project_name,source_data,detail_data,"+
+      "first_seen_at,last_changed_at,discovered_after_baseline,last_change_evidence) "+
+      "select tenant_id,project_id,source_data->>'Name',source_data,'{}',first_seen_at,last_changed_at,"+
+      "discovered_after_baseline,last_change_evidence from jsonb_to_recordset("+
+      "convert_from(decode('"+encoded+"','base64'),'UTF8')::jsonb) as item(tenant_id uuid,project_id text,"+
+      "source_data jsonb,first_seen_at timestamptz,last_changed_at timestamptz,"+
+      "discovered_after_baseline boolean,last_change_evidence jsonb);");
+  }
   if(workspaceApp && !staging){
     // This disposable overlay, never the hosted seed, has a named person
     // for the same project number in each contractor's register.
@@ -345,7 +362,7 @@ try {
     if(!agentOnly){
       phase='signed-in workspace';
       const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
-      await walkWorkspace(node,accounts.slice(0,3),buyers);
+      await walkWorkspace(node,accounts.slice(0,3),buyers,imported);
     }
   }else if(browser){
     phase='browser expiry';

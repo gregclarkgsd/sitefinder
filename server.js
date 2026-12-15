@@ -77,8 +77,13 @@ function registerSettings({id,role}) {
   try { return {settingsVersion:settingsVersion(supabaseUrl,id,workspaceViews(id))}; }
   catch { return {}; }
 }
-const historyOptions = { syntheticOverlay: supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
-  || supabaseUrl === 'http://127.0.0.1:57981' };
+// The isolated local register can replay current imports while using the
+// reduced activity schema. The hosted synthetic overlay still predates them.
+const legacyStaging = supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co';
+const historyOptions = {
+  syntheticOverlay: legacyStaging || supabaseUrl === 'http://127.0.0.1:57981',
+  changeEvidence: !legacyStaging,
+};
 const connections = useWorkspaces && loadConnections(supabaseUrl);
 const stagingRevision = serveRegister && supabaseUrl === 'https://ezkqrrufvstfvbtrdjao.supabase.co'
   && /^[a-f0-9]{40}$/.test(process.env.SITEFINDER_STAGING_REVISION || '')
