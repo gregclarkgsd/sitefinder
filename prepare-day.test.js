@@ -569,7 +569,7 @@ const grant={...binding,...invite,task_id:task.task_id,site_id:task.site_id,role
 delete grant.mailbox;
 const person={...grant,name:'Example Buyer',job_title:'Surveyor',company:'Example Bidder',
   verified_at:at,direct_number:'+442079460103'};
-const quote={...grant,...version,amount:'17849.58',currency:'GBP',
+const quote={...grant,...version,amount:'17849.58',currency:'GBP',revision_state:'current',
   submitted_at:'2026-11-02T08:00:00Z',acknowledged_at:at};
 const priced={...task,invitation:invite,submission:version};
 
@@ -1544,4 +1544,60 @@ test('callback comparison preserves task dates and never attributes an unrelated
     assert.equal(entry.due,due);
   }
   assert.doesNotMatch(JSON.stringify(requests),/next financial year|2026-11-12|check_callback_outcome|callback_check/);
+});
+
+test('only a confirmed current issue can start a new internal quote or missed-call review',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const config={...scope,missed_call_review:missed,quote_review:{workspace_id:alder,calendar_days:7}};
+  const {revision_state,amount,currency,...dates}=quote;
+  const older={...dates,price_access:'withheld',revision_state:'superseded'};
+  const earlier={...dates,price_access:'withheld',checked_at:'2026-11-11T07:59:59.999999Z',
+    acknowledged_at:null,revision_state:'current'};
+  for (const [calls,basis] of [[[],'internal_review'],[[attempt],'retry_review'],[[message,attempt],'team_review']]) {
+    const day=await prepareDay(agent,config,{...checked,tasks:[openTask],call_records:calls});
+    const initial=JSON.stringify(day);
+    async function show(bid){
+      let shown;
+      const receipt=await day.reviewCall(0,k=>k==='person'?person:bid,c=>{shown=c;return true});
+      assert.equal(receipt.contact_authorised,false);
+      assert.doesNotMatch(JSON.stringify([requests,day,receipt]),/revision_state|superseded_quote|check_quote_revision|Historical quote|revision_check|17849/);
+      assert.equal(JSON.stringify(day),initial);
+      return shown;
+    }
+    for (const bid of [older,earlier,{...dates,price_access:'withheld'},{...quote,revision_state:'unknown'}]) {
+      const card=await show(bid);
+      const reason=bid===older?'superseded_quote':'check_quote_revision';
+      assert.equal(card.revision_check.hold,reason);
+      assert.equal(card.submission_dates.submitted_at,quote.submitted_at);
+      assert.deepEqual(card.timing,{basis:'held',day:null,contact_authorised:false});
+      assert.deepEqual(card.task.holds,[reason]);
+      assert.deepEqual(card.task.to_check,[{reason,task_indices:[0],verification:card.revision_check.advice}]);
+      if (bid.price_access) assert.equal(card.price,null);
+    }
+    const valid=await show(quote);
+    assert.equal(valid.revision_check.hold,null);
+    assert.deepEqual(valid.task.holds,[]);
+    assert.equal(valid.timing.basis,basis);
+    const invalid=await show({...quote,revision_state:'assumed'});
+    assert.equal(invalid.revision_check,undefined);
+    assert.equal(invalid.price,null);
+    assert.equal(invalid.timing.basis,'check_submission');
+  }
+});
+
+test('a superseded quote keeps existing tasks, holds and promised callbacks visible',async t=>{
+  const {agent}=await fixture(t);
+  for (const [callback,basis,day] of [[{day:'2027-01-27'},'callback','2027-01-27'],
+    [{window:'late January'},'confirm_window',null],[null,'existing_task',task.due]]){
+    const prepared=await prepareDay(agent,scope,{...checked,tasks:[{...priced,callback,holds:['opt_out']}]});
+    let card;
+    await prepared.reviewCall(0,k=>k==='person'?person:{...quote,revision_state:'superseded'},c=>{card=c;return true});
+    assert.deepEqual(card.timing,{basis,day,contact_authorised:false});
+    assert.equal(card.task.due,task.due);
+    assert.deepEqual(card.task.agreed_callback,callback);
+    assert.equal(card.submission,'receipt_confirmed');
+    assert.ok(card.task.holds.includes('opt_out') && card.task.holds.includes('superseded_quote'));
+    assert.equal(card.contact_authorised,false);
+  }
 });

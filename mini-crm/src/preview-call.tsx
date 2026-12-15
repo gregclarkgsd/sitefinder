@@ -12,6 +12,7 @@ type Card = {
   valid_until: string;
   submission_dates: { submitted_at: string; acknowledged_at: string | null } | null;
   price_access?: "withheld";
+  revision_check?: {state:string;hold:string|null;advice:string};
   price: { amount: string; currency: string; submitted_at: string; acknowledged_at: string | null } | null;
 };
 
@@ -122,7 +123,9 @@ function Timing({alder,card}:{alder:boolean;card:Card}) {
       <p>{timing.basis==="confirm_window"
         ? "Confirm the date with the owner. Keep the existing task and leave the callback window open."
         : "The buyer asked to wait. Keep the promised date and check the contact hold with the owner."}</p>
-      <p className="muted">Team rule · Review submitted quotes after {policy.calendar_days} calendar days. The callback takes priority.</p>
+      <p className="muted">{card.revision_check?.hold
+        ? "The usual quote review interval is on hold. Keep the existing callback."
+        : "Team rule · Review submitted quotes after "+policy.calendar_days+" calendar days. The callback takes priority."}</p>
     </div>
   );
 }
@@ -169,6 +172,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
         ...(fields==="with_number" ? {direct_number:alder?null:"+442079460103"} : {direct_number_access:"withheld"}),
       } : {
         ...grant,...version,
+        revision_state:example==="older" ? "superseded" : example==="limited" ? "unknown" : "current",
         ...(fields==="with_price" ? {amount:"18450.00", currency:"GBP"} : {price_access:"withheld"}),
         submitted_at:"2026-12-08T09:20:00Z", acknowledged_at:"2026-12-10T14:00:00Z",
       }, (details:Card) => { setCard(details); return true },()=>Date.now()<until);
@@ -182,6 +186,7 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
           onChange={e=>{setCard(null);setFailed(false);setExample(e.target.value)}}>
           <option value="full">Buyer and full quote</option>
           <option value="limited">Buyer and submission dates</option>
+          <option value="older">Superseded quote · dates only</option>
           <option value="buyer">Buyer details only</option>
         </select>
       </label>}
@@ -203,6 +208,9 @@ export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
           )}
           {card.submission_dates ? (
             <>
+              {card.revision_check && <p className={card.revision_check.hold ? "amber font-medium" : "muted"}>
+                {card.revision_check.advice}
+              </p>}
               <p>Revision 2 · {card.price ? card.price.currency+" "+card.price.amount : "Price private"} · Submitted {displayDate(card.submission_dates.submitted_at)}</p>
               {card.submission_dates.acknowledged_at && <p>Receipt confirmed {displayDate(card.submission_dates.acknowledged_at)} · Package outcome unknown</p>}
               <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>

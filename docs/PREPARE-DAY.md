@@ -342,6 +342,23 @@ A receipt must identify this buyer
 and this submitted revision. Keep it separate from delivery status,
 the main contract and the outcome of the package.
 
+On the private submission record the authorised estimating reader can
+include `revision_state` as `current`, `superseded` or `unknown`. Confirm
+the latest issue for that exact invitation against the board. Never
+assume a revision is current from a receipt or its number. An omitted value
+leaves the issue unverified. A claim of `current` also needs a check at
+least as recent as the task snapshot.
+
+Show the presenter's private `revision_check.advice` with the submission.
+An unknown issue adds `check_quote_revision`. A replacement adds
+`superseded_quote` to the older issue. These holds apply to this private
+card and suppress new quote and missed-call suggestions. Keep existing
+task dates, agreed callbacks and contact holds visible. Verify the next
+step with the owner. Neither the shared task list nor the receipt
+contains the private revision check. In the offline demo, open Civic
+Exchange as Birch's administrator and choose the superseded quote in
+the fictional call card access menu to see the historical record.
+
 The trusted synchronous presenter receives permitted fields only for
 that review. Render them privately and return true on success. Keep them
 out of MCP requests, model history, shared exports and logs. Clear the
@@ -425,7 +442,7 @@ show `task.agreed_callback`, `task.due` and `task.holds` alongside it.
 - An existing task keeps its deadline. If it falls before the callback,
   use it for internal review only.
 - With no commitment or deadline, the caller may calculate an internal
-  check from the London date of this verified submission. A receipt or
+  check from the London date of a verified current submission. A receipt or
   later award does not start a new interval. Unresolved contact holds,
   a related task, missing buyer evidence or a concluded package suppress
   the calculation.

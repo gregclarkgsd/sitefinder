@@ -21,7 +21,8 @@ export const callFields=z.strictObject({
   person:z.enum(['none','identity','with_number']),
   submission:z.enum(['none','dates','with_price']),
 });
-const selected = scope.extend({submission:submission.nullable(),call_fields:callFields.optional()});
+const selected = scope.extend({submission:submission.nullable(),call_fields:callFields.optional(),
+  task_checked_at:instant.optional()});
 const grant = scope.extend({checked_at:instant,valid_until:instant,authorised:z.literal(true)});
 // Permission-filtered providers can return a narrower record. Never accept
 // a withheld marker alongside the field it is supposed to exclude.
@@ -35,6 +36,7 @@ const contact = z.union([
 const dates = grant.extend({
   ...submission.shape,
   submitted_at:instant, acknowledged_at:instant.nullable(),
+  revision_state:z.enum(['current','superseded','unknown']).optional(),
 });
 const quote = z.union([
   // Retain the decimal from estimating. No floating point arithmetic or FX.
@@ -59,6 +61,19 @@ function field(read,kind,schema,target) {
   } catch {
     return null;
   }
+}
+
+// An exact quote ID and receipt can identify an old issue. Only the
+// estimating source can attest which issue is current for the invitation.
+function revisionCheck(bid,taskTime) {
+  if (bid.revision_state==='superseded') return {
+    state:'superseded',hold:'superseded_quote',
+    advice:'Historical quote. Do not chase this revision. Check the replacement and any agreed callback with estimating.',
+  };
+  if (bid.revision_state!=='current' || (taskTime && compareStamp(bid.checked_at,taskTime)<0))
+    return {state:'unknown',hold:'check_quote_revision',
+      advice:'Confirm the current revision with estimating before planning a follow-up.'};
+  return {state:'current',hold:null,advice:'Estimating confirmed this revision was current at the last check.'};
 }
 
 // Read only the chosen task and revision, never a list of rival bidders.
@@ -98,6 +113,7 @@ export function reviewCallCard(expected,read,present,active=()=>true) {
   try {
     if (allowed() && compareStamp(new Date().toISOString(),valid_until)<0 &&
         present({...status,buyer,price,valid_until,submission_dates:submissionDates,
+          ...(valid && {revision_check:revisionCheck(bid,target.task_checked_at)}),
           ...(valid && bid.price_access && {price_access:bid.price_access})})===true) return status;
   } catch {
     // Never return a source error or partial card.

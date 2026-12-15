@@ -507,30 +507,40 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       // A site's listed contractor and its portfolio need not be the bidder.
       // Omit site-level pricing and company histories from a private bid card.
       const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
-      const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
+      const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,task_checked_at:input.checked_at,
         person_id:row.person_id,submission:row.submission ?? null,call_fields:scope.call_fields},
         (...args)=>expired() ? null : read(...args),
-        details=>present({...details,
-          valid_until:compareStamp(details.valid_until,input.valid_until)<0 ? details.valid_until : input.valid_until,
-          ...restrictions(),
-          buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
-          timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
-            checkCallOrder:entry.reasons.includes('check_call_order'),
-            submissionExpected:!!row.submission,
-            workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.submission_dates?.submitted_at,
-            callback:entry.agreed_callback,due:entry.due,
-            held:!details.buyer || entry.holds.length>0 || indices.length>1 ||
-              [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
-          },{
-            policy:scope.missed_call_review, checks:row.follow_up_checks,
-            calls:input.call_records ? history.get(row.task_id)?.calls ?? [] : null,
-            mail:session.identity.workspace_focus?.mail,
-            channels,
-            zone:session.identity.workspace_focus?.time_zone,
-          }),
-          task:{...structuredClone(entry),
-            related_task_indices:indices.filter(i=>i!==index)},listing,
-          site_checks:card.checks}),()=>!expired());
+        details=>{
+          // Later board evidence belongs to this private selection only.
+          // Keep the original day and any agreed callback intact.
+          const task=structuredClone(entry);
+          const revision=details.revision_check;
+          if (revision?.hold) {
+            task.holds.push(revision.hold);
+            task.reasons.push(revision.hold);
+            task.to_check.push({reason:revision.hold,task_indices:[index],verification:revision.advice});
+          }
+          return present({...details,
+            valid_until:compareStamp(details.valid_until,input.valid_until)<0 ? details.valid_until : input.valid_until,
+            ...restrictions(),
+            buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
+            timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
+              checkCallOrder:entry.reasons.includes('check_call_order'),
+              submissionExpected:!!row.submission,
+              workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.submission_dates?.submitted_at,
+              callback:entry.agreed_callback,due:entry.due,
+              held:!details.buyer || task.holds.length>0 || indices.length>1 ||
+                [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
+            },{
+              policy:scope.missed_call_review, checks:row.follow_up_checks,
+              calls:input.call_records ? history.get(row.task_id)?.calls ?? [] : null,
+              mail:session.identity.workspace_focus?.mail,
+              channels,
+              zone:session.identity.workspace_focus?.time_zone,
+            }),
+            task:{...task,related_task_indices:indices.filter(i=>i!==index)},listing,
+            site_checks:card.checks});
+        },()=>!expired());
       check(!expired());
       return result;
     },
