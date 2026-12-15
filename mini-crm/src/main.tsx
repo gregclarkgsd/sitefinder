@@ -15,6 +15,7 @@ import { HardHat } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Register, type Team, type Subscribe } from "./register";
+import { workspaceChoices } from "../../src/workspaceChoices.js";
 import "sitefinder-theme.css";
 let syntheticFile = false;
 let stagingLabel = "";
@@ -417,8 +418,9 @@ function Workspace({
     async function load(request: AbortController) {
       const { data, error, status } = await db
         .from("tenants")
-        .select("id,name")
+        .select("id,name,slug")
         .order("name")
+        .order("slug")
         .abortSignal(
           AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
         );
@@ -428,31 +430,20 @@ function Workspace({
         void end("Session ended. Sign in again.");
         return;
       }
-      if (
-        error ||
-        !Array.isArray(data) ||
-        data.some(
-          (row) =>
-            !row ||
-            typeof row.id !== "string" ||
-            !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(row.id) ||
-            typeof row.name !== "string" ||
-            !row.name.trim(),
-        ) ||
-        new Set(data.map((row) => row.id)).size !== data.length
-      )
-        throw Error("Workspace list unavailable");
+      if (error) throw Error("Workspace list unavailable");
+      const choices:Team[] = workspaceChoices(data);
       setFailed(false);
       setTeams((previous) =>
         previous &&
-        previous.length === data.length &&
+        previous.length === choices.length &&
         previous.every(
-          (team, i) => team.id === data[i].id && team.name === data[i].name,
+          (team, i) => team.id === choices[i].id && team.name === choices[i].name && team.code === choices[i].code,
         )
           ? previous
-          : data.map(({ id, name }): Team => ({
+          : choices.map(({ id, name, code }): Team => ({
               id,
               name,
+              code,
               syntheticFile,
               stagingRevision: pinnedRevision || undefined,
               markReviewed: (capturedAt, signal) =>

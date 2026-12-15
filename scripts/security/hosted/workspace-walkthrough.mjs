@@ -11,7 +11,7 @@ const names=['Alder Mill','Birch Hall'];
 const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
 const notes=['Alder review','Birch review'];
 
-export async function walkWorkspace(node,accounts,buyers=false,imported=false){
+export async function walkWorkspace(node,accounts,buyers=false,imported=false,sameNames=false){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
     env:{PATH:process.env.PATH,HOME:process.env.HOME}});
@@ -142,6 +142,7 @@ export async function walkWorkspace(node,accounts,buyers=false,imported=false){
         await route.abort();
       }
     });
+    if(sameNames)return await verifyChoices(context,accounts,v=>{phase=v});
     if(imported)return await verifyImports(context,accounts,v=>{phase=v});
     if(!buyers)await verifyPrivateViews(context,accounts,v=>{phase=v});
     await visit(context,accounts,{buyers,interrupt:v=>{outage=v},mark:v=>{phase=v}});
@@ -327,6 +328,49 @@ async function verifyPrivateViews(context,accounts,mark){
     mark('exit mobile session '+t);
     await logout(fresh);
     console.log('PASS private view across sessions, stale tab, role boundary, phone restore and removal',t);
+  }
+}
+
+// Only the isolated local database has this pair of identical company names.
+async function verifyChoices(context,accounts,mark){
+  const codes=['alder-test','birch-test'];
+  for(const [i,width] of [[0,1366],[1,390],[2,390],[2,1366]]){
+    const p=await context.newPage();
+    await p.setViewportSize({width,height:880});
+    const button=name=>p.getByRole('button',{name,exact:true});
+    mark('identical names sign-in '+i+' '+width);
+    await p.goto(app+'/workspace/');
+    await p.getByLabel('Email').fill(accounts[i].email);
+    await p.getByLabel('Password').fill(accounts[i].password);
+    await button('Sign in').click();
+    for(const t of i===2?[1,0]:[i]){
+      mark('identical names picker '+i+' '+t);
+      await p.getByText('Choose a workspace').waitFor({timeout:26000});
+      const viewer=i===2;
+      const text=await p.locator('body').innerText();
+      assert.equal(text.includes('Some workspaces share a name'),viewer);
+      assert.equal(text.includes(codes[1-t]),viewer);
+      assert.doesNotMatch(text,/Alder Mill|Birch Hall|Alder review|Birch review/);
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await button(viewer?'Example Build Workspace code · '+codes[t]:'Example Build').click();
+      mark('identical names project '+i+' '+t);
+      await button(names[t]).waitFor({timeout:26000});
+      assert.equal(await button(names[1-t]).count(),0);
+      assert.equal((await p.locator('main').innerText()).includes(codes[t]),viewer);
+      assert.ok(!(await p.locator('body').innerText()).includes(codes[1-t]));
+      await button(names[t]).click();
+      mark('identical names note '+i+' '+t);
+      await p.getByText(notes[t],{exact:true}).waitFor({timeout:16000});
+      assert.equal(await p.getByText(notes[1-t]).count(),0);
+      assert.equal(await button('Edit note').count(),viewer?0:1);
+      await p.keyboard.press('Escape');
+      if(width<768)await button('Toggle navigation').click();
+      await button('Switch workspace').click();
+      console.log('PASS distinct selection and private note',i,t,width);
+    }
+    await button('Sign out').click({timeout:26000});
+    await p.getByText('Signed out.').waitFor();
+    await p.close();
   }
 }
 

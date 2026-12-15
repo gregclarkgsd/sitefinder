@@ -78,7 +78,8 @@ try {
       const {id,path,token,team,login,edit}=JSON.parse(line);
       if(edit&&!['/api/workspace/notes/42','/api/workspace/my-views'].includes(path))throw Error();
       const auth=path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/logout?scope=local';
-      const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
+      const rest=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc' ||
+        path==='/rest/v1/tenants?select=id%2Cname%2Cslug&order=name.asc%2Cslug.asc';
       const app=/^\/api\/(?:projects(?:\/4[234])?|workspace\/(?:notes\/4[234]|my-views|research|access|connections))$/.test(path)
         || ['/api/projects/site7000','/api/workspace/notes/site7000'].includes(path);
       if(!app&&!auth&&!rest)throw Error();

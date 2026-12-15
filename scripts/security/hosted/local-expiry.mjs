@@ -24,8 +24,9 @@ const stageBrowser=process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
 const viewsOnly=process.argv[2]==='--private-views';
 const imported=process.argv[2]==='--imported-changes';
-const workspaceApp=staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+const sameNames=process.argv[2]==='--workspace-names';
+const workspaceApp=sameNames||staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --workspace-names, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -386,7 +387,11 @@ try {
     if(!agentOnly){
       phase='signed-in workspace';
       const {walkWorkspace}=await import('./workspace-walkthrough.mjs');
-      await walkWorkspace(node,accounts.slice(0,3),buyers,imported);
+      if(sameNames){
+        const renamed=sql("update public.tenants set name='Example Build' where slug in ('alder-test','birch-test') returning 1;");
+        if(renamed!=='1\n1')throw Error('Expected two local teams');
+      }
+      await walkWorkspace(node,accounts.slice(0,3),buyers,imported,sameNames);
     }
   }else if(browser){
     phase='browser expiry';

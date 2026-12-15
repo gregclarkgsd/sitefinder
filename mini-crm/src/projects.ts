@@ -9,6 +9,7 @@ export type Review = (
 export type Team = {
   id: string;
   name: string;
+  code?: string;
   stagingRevision?: string;
   previewPackage?: (project: Project) => PackagePreview | undefined;
   previewCorrespondence?: (project: Project) => React.ReactNode;

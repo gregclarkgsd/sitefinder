@@ -21,6 +21,21 @@ have ID 42 but separate notes. Switch back as Viewer to read the saved
 note without edit or review actions. Reload to discard all changes.
 The roles are simulated, not an authentication or database test.
 
+### Choosing the right company after sign-in
+
+When two memberships show the same name, look for **Workspace code**
+under each choice. Confirm the code with the administrator before
+opening a company if you are unsure. The code stays visible above the
+register and appears with the company name in the project drawer.
+Use **Switch workspace** to reload your current memberships.
+
+The picker reads the existing tenant ID, name and unique slug under the
+signed-in user's permissions. Only the ID selects a workspace. The slug
+is a display aid and grants no access. Names are compared after Unicode,
+spacing and case normalisation. This cannot distinguish every possible
+lookalike. Incomplete or duplicate codes prevent selection. The offline
+demo has two distinct names and does not use the signed-in picker query.
+
 In **Connections → Compare company and person**, compare the same fictional
 email and domain as each admin. Alder shows the employer link; Birch requires
 manual review. A viewer has no comparison action. This offline demo makes

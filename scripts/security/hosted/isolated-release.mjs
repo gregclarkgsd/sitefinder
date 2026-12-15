@@ -122,7 +122,8 @@ async function serveBrowser(lines,humans,revision){
     const {id,path,token,team,login,pin}=JSON.parse(line);
     const signIn=path==='/auth/v1/token?grant_type=password';
     const auth=signIn || path==='/auth/v1/logout?scope=local';
-    const tenants=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc';
+    const tenants=path==='/rest/v1/tenants?select=id%2Cname&order=name.asc' ||
+        path==='/rest/v1/tenants?select=id%2Cname%2Cslug&order=name.asc%2Cslug.asc';
     const app=/^\/api\/(?:projects(?:\/42)?|workspace\/(?:access|notes\/42|research|connections|file))$/.test(path);
     if(!Number.isSafeInteger(id) || !(auth||tenants||app||path==='/workspace/config'))throw Error();
     if(signIn && !humans.some(a=>a.email===login?.email && a.password===login?.password))throw Error();

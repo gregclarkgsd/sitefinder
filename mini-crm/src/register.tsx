@@ -258,7 +258,10 @@ export function Register({
   const [previewId, selectPreview] = useState("");
   const id = selection?.id ?? previewId;
   const select = selection?.change ?? selectPreview;
-  const team = teams.find((t) => t.id === id);
+  const selected = teams.find((t) => t.id === id);
+  const team = useMemo(() => selected?.code
+    ? {...selected,name:selected.name+" · "+selected.code}
+    : selected,[selected]);
   if (!team)
     return (
       <main className="grid min-h-dvh place-items-center p-4">
@@ -276,15 +279,21 @@ export function Register({
               : stagingLabel || "SiteFinder · Project register"}
           </p>
           {preview && previewControls}
+          {teams.some(t=>t.code) && <p className="text-sm amber">
+            Some workspaces share a name. Check the code with your administrator if you’re unsure which to open.
+          </p>}
           {teams.map((t) => (
             <Button
               key={t.id}
               variant="outline"
-              className="justify-start w-full"
+              className="justify-start w-full h-auto py-2 text-left whitespace-normal"
               onClick={() => select(t.id)}
             >
               <Building2 />
-              {t.name}
+              <span className="grid min-w-0 gap-1">
+                <bdi className="[overflow-wrap:anywhere]">{t.name}</bdi>
+                {t.code && <span className="text-xs muted [overflow-wrap:anywhere]">Workspace code · {t.code}</span>}
+              </span>
             </Button>
           ))}
           {!preview && (
@@ -1239,6 +1248,9 @@ function Board({
             {dark ? <Sun /> : <Moon />}
           </Button>
         </header>
+        {team.code && <div className="px-3 py-1 text-xs border-b bg-muted [overflow-wrap:anywhere]">
+          Workspace code · <b>{team.code}</b>
+        </div>}
         <section className="body">
           {roleChanged && (
             <div

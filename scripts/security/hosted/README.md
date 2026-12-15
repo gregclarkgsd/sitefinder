@@ -143,6 +143,18 @@ a reload. The browser intercepts the synthetic hostname locally. This is
 not a hosted rollback. Older tabs opened before this change must be reloaded
 manually. The header is a consistency check, not an access credential.
 
+## Identical workspace names · disposable fixture only
+
+After a standard workspace build, run
+`node scripts/security/hosted/local-expiry.mjs --workspace-names`
+with the local Docker and browser prerequisites. Only the isolated
+database gives both contractors the same name. Each administrator must
+see one company. The shared viewer must see both workspace codes and
+open the correct project and team note in each workspace on mobile
+and desktop. Both companies have project 42. The previous company
+must disappear when returning to the picker. Keep the hosted seed
+and existing test accounts unchanged.
+
 ## Server rollback · disposable fixture only
 
 Run `node scripts/security/hosted/local-expiry.mjs --rollback-agent`
