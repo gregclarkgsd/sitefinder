@@ -4,6 +4,18 @@ Use [prepareDay](../mcp/prepare-day.js) inside an authorised agent. Choose
 the order for this contractor. For example, a contractor without a CRM
 could start with discovery and review tender signals next.
 
+Read `day.source_coverage` before describing gaps. For each of `crm`,
+`mail` and `tasks`, `practice` describes the team's settings. Treat
+`unknown` as a reason to ask the team. The public workspace brief marks
+all three as `record_access: "not_checked"`. An older release may omit
+this section. Neither case establishes that any list is empty.
+
+Only the private preparation step can report a checked task snapshot.
+It must match the workspace, external account and user, and be current.
+Report stale, denied or unavailable tasks as gaps. Even a checked empty
+task list says nothing about mail or CRM history. No access state
+authorises contact.
+
 ```js
 import {prepareDay} from './mcp/prepare-day.js';
 

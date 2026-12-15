@@ -1163,7 +1163,11 @@ function Board({
               }} />
           ) : section === "Connections" ? (
             <Connections
+              key={JSON.stringify([team.id,role])}
               team={team}
+              role={role}
+              focus={focus}
+              morning={morning}
               read={read}
               preview={preview}
               rehearsal={role === "admin" && Boolean(preview || stagingLabel)}

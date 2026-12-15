@@ -1,7 +1,7 @@
 import { checkedViews } from '../workspace-views.js';
 import { canonical, channelReview, focusFor } from '../src/teamFocus.js';
 import { pursuitSignal } from '../src/pursuitReview.js';
-import { morningChecks, morningCompanies, reviewSection } from '../src/morning.js';
+import { morningChecks, morningCompanies, reviewSection, sourceCoverage } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -227,6 +227,7 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
   const firms=morningCompanies(projects,priorities ? ordered?.map(r=>r.project) : candidates.sort(newestFirst));
   return {
     source: feed.source, london_day: today, captured_at: lastImport?.capturedAt ?? null,
+    ...(feed.workspace && {source_coverage:sourceCoverage(focus,morning)}),
     task_context_digest:digest,
     ...(views && {workspace_shortlists:views}),
     ...(morning && {workspace_morning:morning}),

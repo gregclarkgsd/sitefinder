@@ -82,7 +82,9 @@ test('no CRM, denied history and stale data are distinct from a checked empty ta
   const {agent,requests}=await fixture(t,birch);
   const other={workspace_id:birch,role:'viewer',order:['discovery','tasks','tenders']};
   for(const state of ['not_configured','unavailable','stale','denied','unknown']){
-    const {sections,morning}=await prepareDay(agent,other,{state});
+    const {sections,morning,source_coverage}=await prepareDay(agent,other,{state});
+    assert.deepEqual(source_coverage.tasks,{practice:'unknown',record_access:state});
+    assert.equal(morning.review.source_coverage.tasks.record_access,'not_checked');
     assert.equal(sections[1].source,state);
     assert.equal(sections[1].cards,null);
     assert.equal(morning.task_coverage,'not_checked');
@@ -92,11 +94,33 @@ test('no CRM, denied history and stale data are distinct from a checked empty ta
   const mapped={...scope,...other};
   const empty=await prepareDay(agent,mapped,{...checked,workspace_id:birch,tasks:[]});
   assert.deepEqual(empty.sections[1].cards,[]);
+  assert.equal(empty.source_coverage.tasks.record_access,'checked');
+  assert.equal(empty.source_coverage.crm.record_access,'not_checked');
+  assert.equal(empty.morning.review.source_coverage.tasks.record_access,'not_checked');
   const expired=await prepareDay(agent,mapped,{...checked,workspace_id:birch,
     valid_until:now,tasks:[{...task,workspace_id:birch}]});
   assert.equal(expired.sections[1].source,'stale');
+  assert.equal(expired.source_coverage.tasks.record_access,'stale');
   assert.equal(expired.sections[1].cards,null);
   assert.ok(!requests.some(r=>r.name==='get_task_project_context'));
+});
+
+test('a public briefing cannot claim a private source check or change a team system',async t=>{
+  const {agent}=await fixture(t);
+  for (const patch of [{tasks:{practice:'unknown',record_access:'checked'}},
+    {crm:{practice:'external',record_access:'not_checked'}},{contact_authorised:true}, {token:'fictional'}]) {
+    const session=await openWorkspaceSession({async callTool(request){
+      const result=await agent.callTool(request);
+      if (request.name==='get_bd_brief') {
+        const body=JSON.parse(result.content[0].text);
+        Object.assign(body.source_coverage,patch);
+        result.content[0].text=JSON.stringify(body);
+      }
+      return result;
+    }},alder);
+    await assert.rejects(session.read('get_bd_brief'),/Discard the briefing/);
+    await assert.rejects(session.read('sitefinder_status'),/Discard the briefing/);
+  }
 });
 
 test('reject foreign, ambiguous, duplicate or unapproved task evidence before sending site references',async t=>{

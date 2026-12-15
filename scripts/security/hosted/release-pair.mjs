@@ -47,12 +47,16 @@ export async function walk(agent,team,switchBack){
   switchBack(true);
   const before=await open(previous);
   const start=await before.read('get_bd_brief',args);
+  assert.equal(start.source_coverage,undefined);
   const cursor=start.new_business_shortlist.next_cursor;
   assert.ok(cursor);
   switchBack(false);
   await assert.rejects(before.read('get_bd_brief',args),/discard/i);
   const fresh=await open(candidate);
   const brief=await fresh.read('get_bd_brief',args);
+  assert.equal(brief.source_coverage.contact_authorised,false);
+  for (const system of ['tasks','mail','crm'])
+    assert.equal(brief.source_coverage[system].record_access,'not_checked');
   assert.ok(brief.new_business_shortlist.next_cursor);
   const currentWeek=await fresh.read('get_bd_brief',{new_since:'last_week'});
   assert.equal(currentWeek.new_since,'last_week');
@@ -84,6 +88,8 @@ export async function walk(agent,team,switchBack){
   await assert.rejects(open(candidate),/discard/i);
   const restored=await open(previous);
   const again=await restored.read('get_bd_brief',args);
+  assert.equal(again.source_coverage,undefined);
+  console.log('PASS workspace source checks restricted to the candidate',before.identity.workspace_name);
   assert.deepEqual(again.new_business_shortlist,start.new_business_shortlist);
   const staleCursor=await open(previous);
   await assert.rejects(staleCursor.read('get_bd_brief',{

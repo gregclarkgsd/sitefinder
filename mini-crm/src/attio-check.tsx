@@ -24,12 +24,16 @@ export function AttioCheck({
   preview,
   read,
   team,
+  onStart,
+  onDenied,
   checkDeadline,
 }: {
   preview?: boolean;
   read: Read;
   team: string;
-  checkDeadline: (start: number, remaining: number) => void;
+  onStart: () => void;
+  onDenied: () => void;
+  checkDeadline: (start: number, remaining?: number, configured?: number) => void;
 }) {
   const [status, set] = useState<"ready" | "checking" | "failed" | Result>(
     "ready",
@@ -37,6 +41,7 @@ export function AttioCheck({
   const [lifetime] = useState(() => new AbortController());
   useEffect(() => () => lifetime.abort(), [lifetime]);
   async function check() {
+    onStart();
     set("checking");
     try {
       const start = performance.now();
@@ -45,17 +50,20 @@ export function AttioCheck({
         "connections/attio/compare",
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(40000)]),
       );
+      if (lifetime.signal.aborted) return;
+      if (response.status===403) return onDenied();
       if (!response.ok) throw Error();
-      const { verified, provider, comparison: c, remainingMs } = await response.json();
+      const { verified, provider, comparison: c, remainingMs, configuredMs, workspace, role } = await response.json();
+      if (lifetime.signal.aborted) return;
+      if (workspace !== team || role !== "admin" || provider !== "attio") throw Error();
+      if (configuredMs!==undefined || verified===true) checkDeadline(start, remainingMs, configuredMs);
       if (
         verified !== true ||
-        provider !== "attio" ||
         !Object.hasOwn(matches, c.company) ||
         !Object.hasOwn(matches, c.person) ||
         !Object.hasOwn(links, c.employer)
       )
         throw Error();
-      checkDeadline(start, remainingMs);
       set(c);
     } catch {
       set("failed");

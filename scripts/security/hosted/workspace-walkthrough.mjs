@@ -973,6 +973,12 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await button('Connections').click();
           if(i===2) await p.getByText('Only workspace administrators can verify test accounts.').waitFor();
           else await p.getByText('Not configured',{exact:true}).first().waitFor();
+          const systems=p.getByRole('region',{name:'Team systems'});
+          assert.deepEqual(await systems.locator('dd').allTextContents(),
+            Array(3).fill(t?'No system configured':'External system'));
+          assert.match(await systems.innerText(),t?/your team records/:/your CRM/);
+          assert.equal(await button('Refresh test accounts').count(),i===2?0:1);
+          console.log('PASS team systems distinct from administrator test accounts',i,t);
           assert.equal(await p.getByRole('region',{name:'Campaign review'}).count(),0);
           assert.equal(await p.getByRole('combobox',{name:'Campaign example'}).count(),0);
           assert.equal(await p.getByRole('button',{name:/^(Verify |Connect test |Compare company)/}).count(),0);

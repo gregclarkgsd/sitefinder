@@ -74,6 +74,12 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
       assert.ok(checked(await session.read('list_locations')).returned>0);
       const brief=checked(await session.read('get_bd_brief'));
+      const practice=alder?'external':'not_configured';
+      assert.deepEqual(brief.source_coverage,{
+        crm:{practice,record_access:'not_checked'},
+        mail:{practice:'external',record_access:'not_checked'},
+        tasks:{practice,record_access:'not_checked'},contact_authorised:false,
+      });
       assert.deepEqual(brief.workspace_focus.channels,rules);
       const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
       assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
@@ -84,6 +90,7 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(brief.morning_counts.due_quotes,alder?2:1);
       const state=alder?'unavailable':'not_configured';
       const prepared=await prepareDay(client,{workspace_id,role},{state});
+      assert.deepEqual(prepared.source_coverage,{...brief.source_coverage,tasks:{practice,record_access:state}});
       assert.deepEqual(prepared.sections.map(s=>s.name),identity.workspace_morning.order);
       assert.equal(prepared.sections.find(s=>s.name==='tasks').cards,null);
       assert.equal(prepared.contact_authorised,false);

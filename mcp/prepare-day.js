@@ -5,7 +5,7 @@ import { compareStamp, instant, observed } from './evidence-time.js';
 import { londonDay, siteDate, workspaceSitePattern } from '../src/projectInbox.js';
 import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
-import { morningSections, validOrder } from '../src/morning.js';
+import { morningSections, validOrder, sourceCoverage } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
 import { reviewCallCard, submission } from '../src/callCard.js';
 import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
@@ -421,6 +421,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   // Do not treat cards or due reviews as instructions to approach someone.
   return {
     morning, sections:order.map(name=>({name,...content[name]})),
+    source_coverage:sourceCoverage(session.identity.workspace_focus,profile,state),
     ...restrictions(),
     order_source:scope.order ? 'caller' : 'workspace',
     checked_at:checked ? input.checked_at : null, contact_authorised:false,

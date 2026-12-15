@@ -71,7 +71,7 @@ function previewReader(role: "admin" | "viewer"): Read {
     if ((edit && !admin) || !teams.some((t) => t.id === id))
       return new Response(null, { status: 403 });
     if (path === "access") return Response.json({ workspace: id, role });
-    if (path === "connections") return Response.json({ admin, available: [] });
+    if (path === "connections") return Response.json({ workspace:id,role,admin,available:[] });
     if (path === "connections/attio/compare" && admin) {
       const workspace =
         id === "alder"
@@ -107,6 +107,7 @@ function previewReader(role: "admin" | "viewer"): Read {
       ];
       return Response.json({
         provider: "attio",
+        workspace:id,role,
         verified: true,
         comparison: compareFixture(workspace, companies, people),
       });

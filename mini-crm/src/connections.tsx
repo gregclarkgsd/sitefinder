@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import type { Read, Team } from "./projects";
 import { AttioCheck } from "./attio-check";
 import { TestInbox } from "./test-inbox";
+import { sourceCoverage } from "../../src/morning.js";
+import { connectionLabel, validConnectionState, verificationDeadline } from "../../src/sourceAccess.js";
+import type { MorningProfile, TeamFocus } from "./morning-brief";
 
 const providers = {
   attio: {
@@ -32,7 +35,10 @@ type State = {
   attioPairing?: PairState;
   gmailRemainingMs?: number;
   attioRemainingMs?: number;
+  attioConfiguredMs?: number;
+  gmailConfiguredMs?: number;
 };
+const timerDelay = (end:number) => Math.max(0,Math.min(2147483647,end-performance.now()));
 
 // Server durations avoid clock skew. Count from before the request so
 // a slow response cannot extend the visible life of a grant.
@@ -52,12 +58,16 @@ function AccountPairing({
   read,
   state,
   refresh,
+  onDenied,
+  onDisconnect,
 }: {
   team: Team;
   read: Read;
   provider: Provider;
   state: PairState;
   refresh: () => void;
+  onDenied: () => void;
+  onDisconnect: () => void;
 }) {
   const mail = provider === "gmail";
   const brand = mail ? "Google" : "Attio";
@@ -77,6 +87,7 @@ function AccountPairing({
   const [lifetime] = useState(() => new AbortController());
   useEffect(() => () => lifetime.abort(), [lifetime]);
   async function act(action: "start" | "cancel" | "finish" | "disconnect") {
+    if (action==="disconnect") onDisconnect();
     setPending(true);
     setError("");
     try {
@@ -86,6 +97,8 @@ function AccountPairing({
         "connections/" + provider + "/pair/" + action,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(55000)]),
       );
+      if (lifetime.signal.aborted) return;
+      if (res.status===403) return onDenied();
       if (!res.ok) throw Error();
       if (action === "start") {
         const result = await res.json();
@@ -203,6 +216,8 @@ function Connection({
   preview,
   compare,
   enabled,
+  expired,
+  onDenied,
   pairing,
   refresh,
 }: {
@@ -210,6 +225,8 @@ function Connection({
   team: Team;
   read: Read;
   enabled: boolean;
+  expired: boolean;
+  onDenied: () => void;
   preview?: boolean;
   compare?: boolean;
   pairing?: PairState;
@@ -217,16 +234,18 @@ function Connection({
 }) {
   const { label, target, detail, Icon } = providers[provider];
   const [pending, check] = useState(false);
+  const [comparison, resetComparison] = useState(0);
+  const [disconnecting, disconnect] = useState(false);
   const [message, show] = useState("");
   const [until, setUntil] = useState<number>();
   useEffect(() => {
     if (until === undefined) return;
-    const timer = window.setTimeout(refresh, Math.max(0, until - performance.now()));
+    const timer = window.setTimeout(refresh, timerDelay(until));
     return () => window.clearTimeout(timer);
   }, [until, refresh]);
-  function checkDeadline(start: number, remaining: number) {
-    if (pairing !== "paired") return;
-    const end = deadline(start, remaining, 30);
+  function checkDeadline(start: number, remaining?: number, configured?: number) {
+    const end = verificationDeadline(start, pairing==="paired", remaining, configured);
+    if (end===undefined) return;
     setUntil((prior) => Math.min(prior ?? end, end));
     if (end <= performance.now()) throw Error();
   }
@@ -235,6 +254,7 @@ function Connection({
   async function verify() {
     check(true);
     show("");
+    resetComparison(n=>n+1);
     try {
       const start = performance.now();
       const result = await read(
@@ -242,19 +262,25 @@ function Connection({
         "connections/" + provider + "/verify",
         AbortSignal.any([request.signal, AbortSignal.timeout(28000)]),
       );
-      if (!result.ok) throw Error();
+      if (request.signal.aborted) return;
+      if (!result.ok) {
+        if (result.status===403) return onDenied();
+        if (result.status===409) return show("Test connection unavailable. Reload its status.");
+        throw Error();
+      }
       const data = await result.json();
       if (
-        data.verified !== true ||
-        data.provider !== provider ||
-        !Number.isFinite(Date.parse(data.at))
+        data.workspace !== team.id || data.role !== "admin" || data.provider !== provider
       )
         throw Error();
-      checkDeadline(start, data.remainingMs);
+      if (data.configuredMs!==undefined || data.verified===true)
+        checkDeadline(start, data.remainingMs, data.configuredMs);
+      if (data.verified===false) return show("Identity unverified. Check the test account and permissions.");
+      if (data.verified!==true || typeof data.at!=="string" || !Number.isFinite(Date.parse(data.at))) throw Error();
       show(
         "Identity matched at " +
           new Date(data.at).toLocaleTimeString("en-GB") +
-          ". This is a one-off result.",
+          ". This one-off check does not verify live records.",
       );
     } catch {
       show(
@@ -270,15 +296,11 @@ function Connection({
         <Icon size={18} className="blue" />
         <h2 className="font-semibold">{label}</h2>
         <span className="ml-auto text-xs muted">
-          {enabled
-            ? "Configured"
-            : pairing === "busy"
-              ? "In use"
-              : "Not configured"}
+          {disconnecting ? "Status unconfirmed" : connectionLabel(enabled,pairing,expired)}
         </span>
       </div>
       <p>{detail}</p>
-      {enabled ? (
+      {disconnecting ? null : enabled ? (
         <Button
           variant="outline"
           className="self-start mt-auto"
@@ -287,6 +309,8 @@ function Connection({
         >
           {pending ? "Verifying…" : "Verify " + target}
         </Button>
+      ) : expired ? (
+        <p className="muted text-sm">The configured test grant has ended. Check the account with its administrator.</p>
       ) : pairing ? null : (
         <p className="muted text-sm mt-auto">
           An administrator needs to pair a separate {target} for {team.name}.
@@ -299,15 +323,21 @@ function Connection({
           read={read}
           state={pairing}
           refresh={refresh}
+          onDenied={onDenied}
+          onDisconnect={()=>{
+            request.abort();
+            disconnect(true);
+          }}
         />
       )}
-      {message && (
+      {!disconnecting && message && (
         <p role="status" className="text-sm">
           {message}
         </p>
       )}
-      {provider === "attio" && (preview || (enabled && compare)) && (
-        <AttioCheck preview={preview} team={team.id} read={read} checkDeadline={checkDeadline} />
+      {!pending && !disconnecting && provider === "attio" && (preview || (enabled && compare)) && (
+        <AttioCheck key={comparison} preview={preview} team={team.id} read={read}
+          onStart={()=>show("")} onDenied={onDenied} checkDeadline={checkDeadline} />
       )}
     </article>
   );
@@ -362,22 +392,36 @@ function WorkspaceFile({ team, read }: { team: Team; read: Read }) {
 
 export function Connections({
   team,
+  role,
+  focus,
+  morning,
   read,
   preview,
   rehearsal,
 }: {
   team: Team;
+  role: string;
+  focus?: TeamFocus;
+  morning?: MorningProfile;
   read: Read;
   preview?: boolean;
   rehearsal: boolean;
 }) {
   const [state, set] = useState<State | null>();
+  const [denied,deny] = useState(false);
+  const sources=sourceCoverage(focus,morning);
   const [attempt, retry] = useState(0);
+  const onDenied = useCallback(() => {
+    deny(true);
+    set(null);
+  }, []);
   const refresh = useCallback(() => {
     set(undefined);
+    deny(false);
     retry((n) => n + 1);
   }, []);
   useEffect(() => {
+    if (denied) return;
     const controller = new AbortController();
     let timer: number | undefined;
     async function load() {
@@ -388,17 +432,18 @@ export function Connections({
           "connections",
           AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
         );
+        if (res.status===403 && !controller.signal.aborted) {
+          return onDenied();
+        }
         if (!res.ok) throw Error();
         const result = await res.json();
-        if (
-          !Array.isArray(result.available) ||
-          typeof result.admin !== "boolean"
-        )
-          throw Error();
+        if (!validConnectionState(result,team.id,role)) throw Error();
         if (controller.signal.aborted) return;
         const expiries: number[] = [];
         for (const provider of ["attio", "gmail"]) {
           const pairing = result[provider + "Pairing"];
+          const configured = result[provider + "ConfiguredMs"];
+          if (configured>0) expiries.push(start+configured);
           if (["waiting", "returned", "denied", "paired"].includes(pairing))
             expiries.push(
               deadline(
@@ -410,8 +455,8 @@ export function Connections({
         }
         if (expiries.length) {
           const delay = Math.min(...expiries) - performance.now();
-          timer = window.setTimeout(refresh, Math.max(250, delay));
-          if (delay <= 0) return;
+          if (delay <= 0) throw Error();
+          timer = window.setTimeout(refresh, timerDelay(Math.min(...expiries)));
         }
         set(result);
       } catch {
@@ -423,16 +468,31 @@ export function Connections({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [team.id, read, attempt, refresh]);
+  }, [team.id, role, read, attempt, refresh, onDenied, denied]);
   return (
     <>
       <div className="toolbar">
         <h1>
           <ShieldCheck size={16} />
-          {team.name} · Sandbox
+          {team.name} · Connections
         </h1>
       </div>
       <div className="max-w-4xl space-y-4 py-5">
+        <section aria-label="Team systems" className="rounded-xl border p-4 space-y-3 text-sm">
+          <h2 className="font-semibold">Team systems</h2>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {(["crm","mail","tasks"] as const).map(key=>(
+              <div key={key}>
+                <dt className="text-xs muted">{{crm:"CRM",mail:"Personal mail",tasks:"Task list"}[key]}</dt>
+                <dd className="font-medium">{sources[key].practice==="external" ? "External system" :
+                  sources[key].practice==="not_configured" ? "No system configured" : "Check with the team"}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="muted">Live records haven’t been checked here. Confirm the owner and latest contact in
+            {sources.crm.practice==="external" ? " your CRM" : " your team records"} before following up.</p>
+        </section>
+        <h2 className="font-semibold">Test accounts</h2>
         <p className="muted">
           {preview ? "Fictional preview. No accounts connected. " : ""}
           CRM updates and email delivery are off here.
@@ -441,7 +501,7 @@ export function Connections({
           <p role="status">Loading connections…</p>
         ) : !state ? (
           <p role="alert">
-            Connections unavailable.{" "}
+            {denied ? "Access denied. Check your workspace role." : "Connections unavailable."}{" "}
             <Button variant="outline" onClick={refresh}>
               Try again
             </Button>
@@ -449,6 +509,8 @@ export function Connections({
         ) : !state.admin ? (
           <p>Only workspace administrators can verify test accounts.</p>
         ) : (
+          <>
+          <Button variant="outline" size="sm" onClick={refresh}>Refresh test accounts</Button>
           <div className="grid gap-4 lg:grid-cols-2">
             {(["attio", "gmail"] as const).map((provider) => (
               <Connection
@@ -459,6 +521,8 @@ export function Connections({
                 team={team}
                 read={read}
                 enabled={!preview && state.available.includes(provider)}
+                onDenied={onDenied}
+                expired={(provider==="gmail" ? state.gmailConfiguredMs : state.attioConfiguredMs)===0}
                 pairing={
                   preview
                     ? undefined
@@ -470,6 +534,7 @@ export function Connections({
               />
             ))}
           </div>
+          </>
         )}
         {preview && state?.admin && team.campaignExample}
         {state?.admin && rehearsal && <TestInbox key={team.id} team={team} />}

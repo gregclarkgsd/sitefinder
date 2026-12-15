@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {compareStamp, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
-import {reviewSection, validMorning} from '../src/morning.js';
+import {reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
 import {priorityRules} from '../workspace-discovery.js';
 
@@ -37,7 +37,9 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         data.staging_revision !== expectedRevision) stop();
     if (['get_task_project_context','get_project','search_projects'].includes(name) &&
         !isDeepStrictEqual(data.channel_review,channelReview)) stop();
-    if (name==='get_bd_brief' && settingsKey(data)!==initialPlan) stop();
+    if (name==='get_bd_brief' && (settingsKey(data)!==initialPlan ||
+        (data.source_coverage!==undefined && !isDeepStrictEqual(data.source_coverage,
+          sourceCoverage(identity.workspace_focus,identity.workspace_morning))))) stop();
     if (briefing) {
       // Allow a single legacy read, never combine it with another snapshot.
       // Recheck after awaiting: concurrent replies may arrive in either order.

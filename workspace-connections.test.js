@@ -16,6 +16,36 @@ const allowed = async () => true;
 const start = Date.UTC(2026, 0, 1);
 const expiry = start + 10_000;
 
+test("An administrator-configured grant reports only its own known lifetime", async t=>{
+  t.mock.timers.enable({apis:["Date"],now:start});
+  let reads=0;
+  const accounts={
+    [team(1)]:{attio:{workspace:uuid(1),tokenId:uuid(4),token:"synthetic-first-token"}},
+    [team(2)]:{attio:{workspace:uuid(2),tokenId:uuid(5),token:"synthetic-second-token"}},
+  };
+  const connections=sandboxConnections(stage,accounts,async url=>{
+    assert.equal(new URL(url).pathname,"/v2/self");
+    reads++;
+    return Response.json({active:true,token_type:"Bearer",iss:"attio.com",token_level:"workspace",
+      workspace_id:uuid(1),client_id:uuid(4),aud:uuid(4),exp:expiry/1000,scope:"record_permission:read"});
+  });
+  const verify=()=>connections.verify(team(1),"attio","session",allowed);
+  const remaining=()=>connections.configuredRemaining(team(1),"attio");
+  assert.equal(remaining(),undefined);
+  assert.deepEqual(connections.available(team(1),"session"),["attio"]);
+  assert.equal((await verify()).verified,true);
+  assert.equal(remaining(),10000);
+  assert.equal(connections.configuredRemaining(team(2),"attio"),undefined);
+  assert.equal(connections.configuredRemaining(team(1),"gmail"),undefined);
+  assert.equal(connections.configuredRemaining(team(1),"invalid"),undefined);
+  t.mock.timers.setTime(expiry);
+  assert.equal(remaining(),0);
+  assert.deepEqual(connections.available(team(1),"session"),[]);
+  assert.deepEqual(connections.available(team(2),"session"),["attio"]);
+  assert.equal(await verify(),null);
+  assert.equal(reads,1);
+});
+
 const google = {clientId:"fixture.apps.googleusercontent.com",clientSecret:"synthetic-google-client-secret"};
 const mailbox = n => ({subject:"123456"+n,address:"team"+n+"@example.test"});
 test("Provider secrets cannot be shared with public IDs, clients or other grants", async () => {

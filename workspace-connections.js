@@ -104,6 +104,11 @@ function temporaryPairing(accounts, busy, send, provider, reserved) {
       if (!eligible.has(id)) return Date.now() < (configuredExpiry.get(id) ?? Infinity);
       return Boolean(actor && current(id)?.actor === actor);
     },
+    configuredRemaining(id) {
+      const expires = configuredExpiry.get(id);
+      if (!eligible.has(id) && Number.isFinite(expires))
+        return Math.max(0, expires - Date.now());
+    },
     release(id, actor) {
       clear(id, owned(id, actor));
       disconnect(id, actor);
@@ -302,6 +307,10 @@ export function sandboxConnections(url, config, send = fetch) {
       if (!actor) return;
       for (const id of teams)
         for (const service of Object.values(access)) service.release(id, actor);
+    },
+    configuredRemaining(id,provider) {
+      if (teams.includes(id) && Object.hasOwn(access,provider))
+        return access[provider].configuredRemaining(id);
     },
     available(id, actor) {
       if (!teams.includes(id)) return [];

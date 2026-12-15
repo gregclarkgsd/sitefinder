@@ -6,6 +6,20 @@ import {
 // This names the team's intended task source. It says nothing about today's
 // access, the current operator or the contents of any external task list.
 export const morningSections = ['tasks', 'tenders', 'discovery'];
+
+// Only private callers can contribute a checked task inventory. A team's
+// choice of system is never an account check or evidence of an empty list.
+export function sourceCoverage(focus,morning,taskState='not_checked') {
+  const practice=value=>['external','not_configured'].includes(value) ? value : 'unknown';
+  const tasks=['checked','denied','stale','unknown','unavailable','not_configured'].includes(taskState)
+    ? taskState : 'not_checked';
+  return {
+    crm:{practice:practice(focus?.crm),record_access:'not_checked'},
+    mail:{practice:practice(focus?.mail),record_access:'not_checked'},
+    tasks:{practice:practice(morning?.task_source),record_access:tasks},
+    contact_authorised:false,
+  };
+}
 export function validOrder(order) {
   return Array.isArray(order) && order.length === morningSections.length &&
     morningSections.every(section => order.includes(section));

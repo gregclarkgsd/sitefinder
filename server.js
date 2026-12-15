@@ -472,7 +472,11 @@ if (useWorkspaces) {
   }
   app.get('/api/workspace/connections',requireSiteFinderAuth,(req,res)=>{
     const {id,role}=req.workspace;
-    res.json({admin:role==='admin',available:role==='admin' ? connections?.available(id,req.pairingActor)??[] : [],
+    const admin=role==='admin';
+    res.set('Cache-Control','private, no-store').json({workspace:id,role,admin,
+      available:admin ? connections?.available(id,req.pairingActor)??[] : [],
+      attioConfiguredMs:admin ? connections?.configuredRemaining(id,'attio') : undefined,
+      gmailConfiguredMs:admin ? connections?.configuredRemaining(id,'gmail') : undefined,
       compareTestContact:compareTestContact && role==='admin' && req.pairingActor ? true : undefined,
       attioPairing:role==='admin' ? attioPairing?.status(id,req.pairingActor) : undefined,
       gmailPairing:role==='admin' ? pairingForGoogle?.status(id,req.pairingActor) : undefined,
@@ -496,7 +500,8 @@ if (useWorkspaces) {
       // rejected before acquiring it (null) needs a separate check.
       if(result===false || (result===null && !await authorised()))return res.sendStatus(403);
       if(result===null)return res.sendStatus(409);
-      res.json(result);
+      res.set('Cache-Control','private, no-store').json({...result,workspace:req.workspace.id,role:req.workspace.role,
+        configuredMs:connections.configuredRemaining(req.workspace.id,req.params.provider)});
     } catch {
       res.sendStatus(503);
     }

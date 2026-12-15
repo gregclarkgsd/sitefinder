@@ -9,6 +9,22 @@ accounts, purchase seats or connect GSD for staging.
 Both providers remain disconnected. Consent to run synthetic staging tests
 does not authorise creating these accounts or connecting existing GSD ones.
 
+## Reading Connections
+
+Team systems describes the contractor's choices for CRM, mail and tasks.
+An external system can be listed even if nobody has connected a test
+account. Where the team has no CRM, check the owner and recent activity in
+the team's records. Missing settings need confirmation.
+
+Only administrators can check test identities. Configured means an
+operator supplied the grant. Connected for this sign-in means the
+temporary pairing belongs to this session. Identity matched records a
+single successful check. It cannot establish which live records a user
+may access. Refresh test accounts reads the sandbox status without
+calling a provider. Known deadlines clear earlier results. If a
+disconnect fails, refresh to confirm the status. Disconnecting from
+SiteFinder does not revoke the grant at the provider.
+
 ## Offline grant checks · 15 December 2026
 
 Run `node --test workspace-connections.test.js` with Node 22. The synthetic
