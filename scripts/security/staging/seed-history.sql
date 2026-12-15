@@ -227,6 +227,27 @@ begin
   end loop;
 end $$;
 
+-- Record aggregate expectations as the fixture owner before switching
+-- roles. The export role must not be able to choose its own baseline.
+-- Fail if this owner is itself subject to row filtering.
+set local row_security=off;
+select
+  (select count(*) from history_input.decisions) as decisions,
+  (select count(*) from history_input.staff) as staff,
+  (select count(*) from auth.users) as users,
+  (select count(*) from public.ccs_projects) as ccs_projects,
+  (select count(*) from public.outreach_leads) as outreach_leads,
+  (select count(*) from public.outreach_communications) as outreach_communications,
+  (select count(*) from public.outreach_reply_outcomes) as outreach_reply_outcomes,
+  (select count(*) from public.outreach_suppressions) as outreach_suppressions,
+  (select count(*) from public.project_notes) as project_notes,
+  (select count(*) from public.saved_projects) as saved_projects,
+  (select count(*) from public.project_tasks) as project_tasks,
+  (select count(*) from public.lead_tracking) as lead_tracking,
+  (select count(*) from public.attio_sync_links) as attio_sync_links,
+  (select count(*) from public.ccs_project_enrichment) as ccs_project_enrichment
+\gset reviewed_
+set local row_security=on;
 set local role sf_mask_owner;
 set local search_path=pg_catalog;
 \ir history-projection.sql

@@ -9,7 +9,39 @@ end $$;
 create view history_export.masked (item) with (security_barrier=true) as
 -- Even a direct query must yield only one fixed error on bad input.
 with invalid as materialized (
-  select case when exists(
+  -- Compare all fourteen visible inputs, including the three private
+  -- inputs with no exported rows. Bind the owner counts into this fixture
+  -- view as integers; no counts or partial batch in the exported items.
+  select case when
+    (select count(*) from history_input.decisions) <> :reviewed_decisions::bigint
+    or
+    (select count(*) from history_input.staff) <> :reviewed_staff::bigint
+    or
+    (select count(*) from auth.users) <> :reviewed_users::bigint
+    or
+    (select count(*) from public.ccs_projects) <> :reviewed_ccs_projects::bigint
+    or
+    (select count(*) from public.outreach_leads) <> :reviewed_outreach_leads::bigint
+    or
+    (select count(*) from public.outreach_communications) <> :reviewed_outreach_communications::bigint
+    or
+    (select count(*) from public.outreach_reply_outcomes) <> :reviewed_outreach_reply_outcomes::bigint
+    or
+    (select count(*) from public.outreach_suppressions) <> :reviewed_outreach_suppressions::bigint
+    or
+    (select count(*) from public.project_notes) <> :reviewed_project_notes::bigint
+    or
+    (select count(*) from public.saved_projects) <> :reviewed_saved_projects::bigint
+    or
+    (select count(*) from public.project_tasks) <> :reviewed_project_tasks::bigint
+    or
+    (select count(*) from public.lead_tracking) <> :reviewed_lead_tracking::bigint
+    or
+    (select count(*) from public.attio_sync_links) <> :reviewed_attio_sync_links::bigint
+    or
+    (select count(*) from public.ccs_project_enrichment) <> :reviewed_ccs_project_enrichment::bigint
+    then 'Incomplete history source'
+  when exists(
     select from (
       select project_id,outreach_lead_id from public.outreach_reply_outcomes
       union all select project_id,outreach_lead_id from public.outreach_communications

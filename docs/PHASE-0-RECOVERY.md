@@ -289,6 +289,24 @@ mapping, independent review of scope and a tested recovery/rollback plan.
 Run the same offline command above. This is a separate, all-held exercise
 before the existing restore test. Neither script is a real-data importer.
 
+**15 December · source completeness.** A restrictive policy hiding one
+competing team decision left all 11,182 exported rows present. The column
+check alone did not catch this. During fixture setup the owner now records
+counts for all 11 source tables plus staff, decisions and synthetic
+accounts before changing roles. The projection compares all 14 visible
+counts within its read snapshot. One hidden decision, staff entry, account
+or opt-out must each produce only `Incomplete history source`, with no
+tokens or digest. The full offline run then restored the private archive
+and verified both contractor views and rollback in the separate transfer.
+
+These are counts in the definition of an **offline fixture** view. They
+do not detect same-count replacements, prove ownership, or establish
+completeness on a changing source. A real rehearsal requires independently
+reviewed totals bound to the same consistent snapshot and verification of
+the covered records. No live read or change to permissions is authorised.
+Run the offline command separately: the four current GitHub checks do not
+execute this rehearsal.
+
 **14 December · unresolved dispatch.** An earlier send is not a receipt
 for a later attempt. Carry a separate `dispatchReview` boolean for a claim,
 failure, sending or reconciliation state. Never export error text or claim

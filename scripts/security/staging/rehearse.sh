@@ -123,6 +123,28 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
     "${history_db[@]}" -c "$undo"
     echo "PASS: $drift permission drift stopped before history export"
   done
+  # A competing decision can disappear without changing any exported
+  # row count. Check the response itself without printing any records.
+  for drift in decision staff suppression account; do
+    case "$drift" in
+      decision) relation=history_input.decisions; condition="team <> 'unmapped'" ;;
+      staff) relation=history_input.staff; condition="team <> 'beta' or actor <> '10000000-0000-4000-8000-000000000004'" ;;
+      suppression) relation=public.outreach_suppressions; condition="email <> 'blocked@example.test'" ;;
+      account) relation=auth.users; condition="email <> 'alias@example.test'"
+        "${history_db[@]}" -c "alter table auth.users enable row level security;
+          create policy fixture_accounts on auth.users for select to sf_mask_owner using (true)" ;;
+    esac
+    "${history_db[@]}" -c "create policy fixture_subset on $relation as restrictive
+      for select to sf_mask_owner using ($condition)"
+    [[ "$("${export_rows[@]}")" == '{"error": "Incomplete history source"}' ]] || {
+      echo "History projection failed to stop on a hidden $drift" >&2; exit 1;
+    }
+    "${history_db[@]}" -c "drop policy fixture_subset on $relation"
+    if [[ "$drift" == account ]]; then
+      "${history_db[@]}" -c "drop policy fixture_accounts on auth.users; alter table auth.users disable row level security"
+    fi
+    echo "PASS: hidden $drift stopped the whole history batch"
+  done
   createdb sf_archive
   node "$stage/history-contract.js"
   # Separate owner-run aggregate preflight, not a privilege of the export login.
