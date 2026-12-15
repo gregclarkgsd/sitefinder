@@ -6,6 +6,9 @@ do $$ begin
     or current_setting('listen_addresses')<>'' or exists(select from pg_extension where extname in ('pg_net','pg_cron'))
     then raise exception 'Use only inside the offline restore fixture'; end if;
 end $$;
+\set review_namespace pg_temp
+\ir recovery-schema.sql
+\unset review_namespace
 
 -- Review every column, even in empty tables. Only keep listed typed values,
 -- synthetic keys and constrained enums. All other fields have an explicit
@@ -42,7 +45,8 @@ insert into projection values
 
 create function pg_temp.check_projection() returns void language plpgsql set search_path='' as $$
 begin
-  if (select count(*) from pg_temp.projection)<>11 or exists(
+  if pg_temp.reviewed_recovery_schema() is not true
+    or (select count(*) from pg_temp.projection)<>11 or exists(
     select from pg_temp.projection p where
       array(select unnest(p.keep_fields||p.mask_fields) order by 1) is distinct from
       array(select a.attname::text from pg_attribute a

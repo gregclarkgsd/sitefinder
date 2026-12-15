@@ -6,13 +6,18 @@ do $$ begin
     or exists(select from pg_roles where rolname=current_user and (rolsuper or rolbypassrls or rolcanlogin))
     then raise exception 'Isolated projection owner required'; end if;
 end $$;
+\set review_namespace history_export
+\ir recovery-schema.sql
+\unset review_namespace
+grant execute on function history_export.reviewed_recovery_schema() to sf_history_reader;
 create view history_export.masked (item) with (security_barrier=true) as
 -- Even a direct query must yield only one fixed error on bad input.
 with invalid as materialized (
   -- Compare all fourteen visible inputs, including the three private
   -- inputs with no exported rows. Bind the owner counts into this fixture
   -- view as integers; no counts or partial batch in the exported items.
-  select case when
+  select case when history_export.reviewed_recovery_schema() is not true then 'Unreviewed recovery schema'
+  when
     (select count(*) from history_input.decisions) <> :reviewed_decisions::bigint
     or
     (select count(*) from history_input.staff) <> :reviewed_staff::bigint

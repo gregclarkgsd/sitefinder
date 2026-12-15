@@ -10,6 +10,32 @@ The [combined offline rehearsal](#recovery-into-discovery--13-december)
 links the recovery snapshot to a fictional repeat feed and the register.
 It does not provision a real exclusion list.
 
+### Check the source structure before masking · 15 December 2026
+
+The isolated PostgreSQL 17 rehearsals share a [schema check](../scripts/security/staging/recovery-schema.sql).
+The original history reader accepted 11,182 records plus the digest after
+the fixture owner added an unreadable stop flag. Counts and permissions
+had not changed. The private view now returns one error and no records
+when the source structure differs. The separate transfer stops before
+masking or setting up either workspace.
+
+The fixture pins 24 relations in the restored public and Auth schemas,
+plus two review tables in the history exercise. Compare the relation set,
+column names, types, nullability, identity and generation flags, dimensions,
+collations, constraint definitions and validation state, index definitions
+and readiness. Per-relation SHA-256 values use ordered catalog metadata.
+No application rows or source identifiers enter the comparison.
+An unreviewed table, a changed masked field type, a removed direction
+constraint or a changed project lookup index must stop the exercise.
+
+Run `bash scripts/security/hosted/offline.sh` in the local checkout. On
+a mismatch, inspect the migration replay and proposed masking rules
+independently before changing any expected fingerprint. Never learn a
+new baseline from an attempted recovery. This check does not cover
+defaults, trigger behaviour, policies, runtime permissions or ownership.
+It applies only to the disposable fixture. A production source needs
+its own independently reviewed inventory and read-only projection.
+
 ### Unresolved replies · 15 December 2026
 
 Run `bash scripts/security/hosted/offline.sh` against the disposable
@@ -341,12 +367,15 @@ No cross-contractor lookup or automated release is authorised.
    policies. A dedicated column-limited NOLOGIN role without RLS bypass
    reads the inputs for the [private projection](../scripts/security/staging/history-projection.sql).
    The owner-rights security-barrier view uses that role, not an administrator.
-   Its schema is private; the export login gets only USAGE and view SELECT,
-   not role membership, source table permissions or temporary tables.
+   Its private schema grants the export login USAGE, view SELECT and
+   EXECUTE on one invoker-rights check returning a boolean. That check
+   reads only the PostgreSQL catalog with a fixed search path. Close all
+   three grants at the end. The login has no role membership, source
+   table permissions or temporary tables.
    This fixture setup is **not** a production grant or a boundary against a
    malicious database operator.
 2. [Read](../scripts/security/staging/read-history.sql): one repeatable-read,
-   read-only snapshot, no source DDL or installed functions. Compare
+   read-only snapshot. The reader installs nothing. Compare
    synthetic account status and staff decisions at source. Return fresh
    random tokens, relationships, flags, categories and a full evidence digest.
    No Auth row, email, team name or account ID crosses to the reviewer.

@@ -204,6 +204,26 @@ do $$ begin
     raise exception 'Changed date type was accepted';
   exception when sqlstate 'P0004' then null;
   end;
+  begin
+    alter table public.project_tasks alter column details type varchar(2000);
+    perform pg_temp.check_projection();
+    raise exception 'Changed masked field type was accepted';
+  exception when sqlstate 'P0004' then null;
+  end;
+  begin
+    alter table public.outreach_communications drop constraint outreach_communications_direction_check;
+    perform pg_temp.check_projection();
+    raise exception 'Missing direction constraint was accepted';
+  exception when sqlstate 'P0004' then null;
+  end;
+  begin
+    drop index public.outreach_leads_project_id_idx;
+    create index outreach_leads_project_id_idx on public.outreach_leads(status);
+    perform pg_temp.check_projection();
+    raise exception 'Changed project lookup index was accepted';
+  exception when sqlstate 'P0004' then null;
+  end;
+  perform pg_temp.check_projection();
   if exists(select from pg_temp.masked_rows where payload::text ~*
       'canary|@example[.]test|private note|Confirm package buyer|Chase quote|synthetic|fixture|test opt-out')
     or exists(select from pg_temp.masked_rows m cross join lateral jsonb_each_text(m.payload) x(k,v)

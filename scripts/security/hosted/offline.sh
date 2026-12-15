@@ -23,7 +23,7 @@ trap cleanup_fixture EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-export PGHOST PGPORT=5432
+export PGHOST PGPORT=5432 LC_ALL=C
 initdb -D "$PGHOST/data" --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
 pg_ctl -D "$PGHOST/data" -l "$PGHOST/test.log" -o "-k $PGHOST -c listen_addresses= -c wal_level=logical" -w start
 pg=(psql -XqAt -v ON_ERROR_STOP=1)

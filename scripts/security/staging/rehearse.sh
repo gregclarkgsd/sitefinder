@@ -102,6 +102,29 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   done
   echo 'PASS: private export denied to anon, authenticated and service_role'
   export_rows=("${history_db[@]}" -U sf_history_reader -f "$stage/read-history.sql")
+  "${history_db[@]}" -c 'grant execute on function history_export.reviewed_recovery_schema() to authenticated'
+  if failure=$("${export_rows[@]}" 2>&1); then
+    echo 'Unreviewed schema check grant allowed an export' >&2; exit 1
+  fi
+  [[ "$failure" == *'Not an isolated history reader'* && "$failure" != *'"token"'* ]] || exit 1
+  "${history_db[@]}" -c 'revoke execute on function history_export.reviewed_recovery_schema() from authenticated'
+  echo 'PASS: unreviewed schema check grant stopped history before output'
+  # No new grants and identical source counts. Even an unreadable field
+  # could contain a restriction that the reviewed projection would miss.
+  for drift in column relation; do
+    case "$drift" in
+      column) change='alter table public.outreach_leads add column manual_stop boolean not null default true'
+              undo='alter table public.outreach_leads drop column manual_stop' ;;
+      relation) change='create table history_input.extra_decisions (held boolean)'
+                undo='drop table history_input.extra_decisions' ;;
+    esac
+    "${history_db[@]}" -c "$change"
+    if [[ "$("${export_rows[@]}")" != '{"error": "Unreviewed recovery schema"}' ]]; then
+      echo "History did not stop on unreviewed $drift" >&2; exit 1
+    fi
+    "${history_db[@]}" -c "$undo"
+    echo "PASS: unreviewed $drift stopped history before any masked rows"
+  done
   # Fictional source only. Refuse even a single extra readable column,
   # a missing reviewed field, or a table grant covering future columns.
   for drift in extra missing table; do
@@ -178,15 +201,18 @@ if [[ "${SF_REGISTER_CONTRACT:-}" == 1 ]]; then
   "${history_db[@]}" -1 -c 'alter role sf_history_reader nologin;
     revoke connect on database sf_history from sf_history_reader;
     revoke select on history_export.masked from sf_history_reader;
+    revoke execute on function history_export.reviewed_recovery_schema() from sf_history_reader;
     revoke usage on schema history_export from sf_history_reader'
   [[ "$("${history_db[@]}" -c "select not exists(select from pg_stat_activity
     where usename='sf_history_reader') and not has_database_privilege('sf_history_reader','sf_history','connect')
+    and not has_schema_privilege('sf_history_reader','history_export','usage,create')
+    and not has_function_privilege('sf_history_reader','history_export.reviewed_recovery_schema()','execute')
     and not has_table_privilege('sf_history_reader','history_export.masked','select')")" == t ]] || exit 1
   if failure=$("${history_db[@]}" -U sf_history_reader -c 'select 1' 2>&1); then
     echo 'History reader still able to connect' >&2; exit 1
   fi
   [[ "$failure" == *'not permitted to log in'* ]] || exit 1
-  echo 'PASS: source export closed with zero reader sessions'
+  echo 'PASS: source export closed with zero reader sessions and no remaining schema check access'
   for fault in missing_review swap_mapping missing_history_signal missing_date_signal wrong_hold_scope narrow_unknown_scope; do
     if failure=$("${restore[@]}" -At -v feed_replay=1 -v "$fault=1" -f "$stage/transfer-test.sql" 2>&1); then
       echo "Recovery accepted $fault" >&2; exit 1

@@ -16,6 +16,7 @@ do $$ begin
     or pg_has_role('sf_mask_owner','member')
     or exists(select from pg_roles where rolname in ('anon','authenticated','service_role')
       and (has_schema_privilege(oid,'history_export','usage,create')
+        or has_function_privilege(oid,'history_export.reviewed_recovery_schema()','execute')
         or has_table_privilege(oid,'history_export.masked','select')
         or pg_has_role(oid,'sf_mask_owner','member')))
     or has_database_privilege(current_database(),'create,temp')
@@ -25,6 +26,9 @@ do $$ begin
       and c.relkind in ('r','p','v','m','f')
       and (has_table_privilege('sf_mask_owner',c.oid,'delete,truncate,trigger,maintain')
         or has_any_column_privilege('sf_mask_owner',c.oid,'insert,update,references')))
+    or not exists(select from pg_proc where oid='history_export.reviewed_recovery_schema()'::regprocedure
+      and proowner='sf_mask_owner'::regrole and not prosecdef and provolatile='s'
+      and proconfig=array['search_path=pg_catalog'])
     or not exists(select from pg_class where oid='history_export.masked'::regclass
       and relkind='v' and relowner='sf_mask_owner'::regrole
       and 'security_barrier=true'=any(reloptions))
