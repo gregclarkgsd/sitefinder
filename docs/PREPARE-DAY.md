@@ -140,3 +140,35 @@ operator's own account. No alternative mailbox is selected.
 The offline demo simulates this at New Wharf Studios and Civic Exchange.
 The signed-in workspace has no live adapter and retains manual lookup.
 No link or message is added to the server, MCP output or shared storage.
+
+## Private call review
+
+Use `await day.reviewCall(task_index, read, present)` in the authorised
+source client. Keep all three inputs local. Use the original task index,
+never a grouped card number. Include the verified person and invitation
+on the task. To review a submission, also include its board ID on the
+invitation and its independently confirmed `submission` with `quote_id`
+and `revision_id` on the task. Omit unverified links.
+
+After a fresh workspace, task capture and role check, the synchronous
+reader supplies a permission-filtered buyer record and, where applicable,
+a separate submission record. See the [example](../prepare-day.test.js)
+and [field requirements](../src/callCard.js). Use a direct, verified
+number or null. Never substitute the site office number. Include the
+original decimal amount and currency. A receipt must identify this buyer
+and this submitted revision. Keep it separate from delivery status,
+the main contract and the outcome of the package.
+
+The trusted synchronous presenter receives permitted fields only for
+that review. Render them privately and return true on success. Keep them
+out of MCP requests, model history, shared exports and logs. Clear the
+display on access change or at the earliest expiry of any contributing
+record, including the task snapshot. Fail closed on an account switch.
+The returned status carries no direct number, price or source identifiers.
+
+The task retains buyer-wide holds, agreed callback, dated calls, separate
+historical activity and opposing award evidence. Related task indices
+identify other tasks for that verified person. The site listing is
+separate and its bidder match is unverified. Look up the company portfolio
+in the morning review, never as evidence of a personal relationship.
+All actions remain internal review. No task, stage or contact history changes.

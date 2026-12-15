@@ -7,6 +7,7 @@ import { discoveryPeriods, priorityRules } from '../workspace-discovery.js';
 import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
+import { reviewCallCard, submission } from '../src/callCard.js';
 
 const key = z.string().min(1).max(200).refine(s => s.trim() === s && !/[\x00-\x1f]/.test(s));
 const day = z.string().refine(s => siteDate(s) !== null);
@@ -39,6 +40,7 @@ const task = z.strictObject({
     'pending_approach','disputed_owner','unknown_history','stale_evidence'])),
   crm_award:award.optional(), call_award:award.optional(),
   invitation:invitation.optional(),
+  submission:submission.optional(),
 });
 // Only accept structured, task-linked evidence from the authorised caller.
 // Native event IDs identify a call across retries. Imported rows are a
@@ -205,6 +207,24 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
       group.holds = [...new Set([...group.holds,...entry.reasons])];
     }
   }
+  const privateTasks=new Map();
+  for (const group of cards) {
+    const indices=group.tasks.map(entry=>entry.task_index);
+    for (const entry of group.tasks) {
+      privateTasks.set(entry.task_index,{entry:structuredClone({...entry,holds:group.holds}),indices});
+    }
+  }
+  async function selectedTask(index) {
+    check(Number.isInteger(index) && matched.has(index) && !expired());
+    const row = rows[index];
+    const fresh = await verified(()=>session.taskCards([row.site_id]));
+    const [card] = fresh.cards;
+    check(card.matched);
+    const target = {workspace_id:scope.workspace_id, role:scope.role,
+      operator_id:scope.operator_id, provider_workspace_id:scope.provider_workspace_id,
+      site_id:card.site_id, task_id:row.task_id};
+    return {row,card,target};
+  }
   // Section order is a contractor preference. These are references into the
   // original review so one quote or project is never a second assigned task.
   const counts=review.morning_counts;
@@ -229,18 +249,28 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
     // Private caller checks the corresponding source. Neither the source
     // identifiers nor a navigation capability go to SiteFinder or the model.
     async correspondenceFor(index, read) {
-      check(Number.isInteger(index) && matched.has(index) && !expired());
-      const row = rows[index];
-      const fresh = await verified(()=>session.taskCards([row.site_id]));
-      const [card] = fresh.cards;
-      check(card.matched);
-      const states = row.invitation ? correspondence({
-        ...row.invitation, workspace_id:scope.workspace_id, role:scope.role,
-        operator_id:scope.operator_id, provider_workspace_id:scope.provider_workspace_id,
-        site_id:card.site_id, task_id:row.task_id,
-      },read).states : null;
+      const {row,card,target}=await selectedTask(index);
+      const states = row.invitation ? correspondence({...row.invitation,...target},
+        channel=>expired() ? null : read(channel)).states : null;
       check(!expired());
       return {reference:card.manual_reference, states, contact_authorised:false};
+    },
+    async reviewCall(index, read, present) {
+      const {row,card,target}=await selectedTask(index);
+      if (!row.invitation || !row.person_id) return {state:'unavailable',contact_authorised:false};
+      const {bidder_id,package_id,invitation_id,board_id}=row.invitation;
+      const {entry,indices}=privateTasks.get(index);
+      const {site_id,project,location,contractor,stage,awarded_to}=card.project;
+      // A site's listed contractor and its portfolio need not be the bidder.
+      // Omit site-level pricing and company histories from a private bid card.
+      const listing={site_id,project,location,contractor,stage,awarded_to,bidder_match:'unverified'};
+      const result=reviewCallCard({...target,bidder_id,package_id,invitation_id,board_id,
+        person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
+        details=>present({...details,task:{...structuredClone(entry),
+          related_task_indices:indices.filter(i=>i!==index)},listing,
+          site_checks:card.checks}),()=>!expired());
+      check(!expired());
+      return result;
     },
     nextDailyPage:limit=>verified(()=>session.nextDailyPage(refs,limit)),
     nextUndatedPage:limit=>verified(()=>session.nextUndatedPage(refs,limit)),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { correspondence } from "../../src/correspondence.js";
+import { PreviewCall } from "./preview-call";
 import type { Team } from "./projects";
 
 const labels = { deal: "CRM deal", email: "Original email", folder: "Tender folder" };
@@ -76,6 +77,9 @@ function Example({team, role, site}: {team: string; role: string; site: string})
           <strong>{labels[opened]} · {opened==="email" ? provider+" · Estimating inbox" : bidder}</strong>
           <p>{body[opened]}</p>
         </div>
+      )}
+      {role==="admin" && site==="46" && states.folder==="verified" && (
+        <PreviewCall alder={alder} expires={expires} />
       )}
       <p className="text-sm muted">Read only. Check the hold with your team before any contact. Search your own mailbox by reference and confirm the bidder and package.</p>
     </>

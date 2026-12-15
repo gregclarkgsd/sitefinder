@@ -407,3 +407,87 @@ test('private tender lookup rechecks a held task and never exports handles, even
   projects.splice(1,1);
   await assert.rejects(day.correspondenceFor(0,read));
 });
+
+const invite={bidder_id:'bidder-a',package_id:'package-a',invitation_id:'invitation-a',
+  mailbox:null,board_id:'private-board'};
+const version={quote_id:'quote-a',revision_id:'revision-a'};
+const grant={...binding,...invite,task_id:task.task_id,site_id:task.site_id,role:'viewer',
+  person_id:task.person_id,checked_at:at,valid_until:checked.valid_until,authorised:true};
+delete grant.mailbox;
+const person={...grant,name:'Example Buyer',job_title:'Surveyor',company:'Example Bidder',
+  verified_at:at,direct_number:'+442079460103'};
+const quote={...grant,...version,amount:'17849.58',currency:'GBP',
+  submitted_at:'2026-11-02T08:00:00Z',acknowledged_at:at};
+const priced={...task,invitation:invite,submission:version};
+
+test('reviewing the authorised call card preserves disputed award, callback, shared holds and separate receipt',async t=>{
+  const {agent,requests}=await fixture(t);
+  const day=await prepareDay(agent,scope,{...checked,tasks:[
+    {...priced,callback:{window:'late January'},crm_award:{subject:'main_contract',outcome:'won',at},
+      call_award:{subject:'main_contract',outcome:'disputed',at}},
+    {...task,task_id:'another',site_id:'44',holds:['bounce']},
+    {...task,task_id:'third',person_id:'other-buyers',site_id:'44'},
+  ],call_records:[phone,phone,archive]});
+  day.sections[1].cards[0].holds.length=0;
+  let shown;
+  const result=await day.reviewCall(0,k=>k==='person'?person:quote,card=>{shown=card;return true});
+  assert.deepEqual(result,{state:'review',person:'verified',submission:'receipt_confirmed',contact_authorised:false});
+  assert.equal(shown.buyer.direct_number,person.direct_number);
+  assert.equal(shown.price.amount,quote.amount);
+  assert.equal(shown.price.submitted_at,quote.submitted_at);
+  assert.equal(shown.price.acknowledged_at,at);
+  assert.equal(shown.listing.site_id,'42');
+  assert.equal(shown.listing.bidder_match,'unverified');
+  assert.equal('priced_for' in shown.listing,false);
+  assert.equal('contractor_portfolio' in shown,false);
+  assert.ok(shown.site_checks.team_questions.length);
+  assert.deepEqual(shown.task.related_task_indices,[1]);
+  assert.deepEqual(shown.task.holds,['resolve_award_evidence','confirm_callback_window','bounce']);
+  assert.equal(shown.task.call_history.calls.length,1);
+  assert.equal(shown.task.agreed_callback.window,'late January');
+  assert.equal(shown.task.crm_award.outcome,'won');
+  assert.equal(shown.task.call_award.outcome,'disputed');
+  assert.equal(shown.contact_authorised,false);
+  assert.doesNotMatch(JSON.stringify([requests,day,result]),/17849|Example Buyer|2079460103|quote-a|bidder-a|private-/);
+});
+
+test('no fallback to a rival or a different revision, hidden contact and price permissions stay independent',async t=>{
+  const {agent}=await fixture(t);
+  const day=await prepareDay(agent,scope,{...checked,tasks:[priced]});
+  for (const k of [...Object.keys(grant),...Object.keys(version)]) {
+    let shown;
+    const result=await day.reviewCall(0,kind=>kind==='person'?person:{...quote,[k]:'different'},
+      card=>{shown=card;return true});
+    assert.equal(shown.price,null,k);
+    assert.equal(result.submission,'unavailable',k);
+  }
+  let shown;
+  const result=await day.reviewCall(0,k=>k==='person'?{...person,authorised:false}:{...quote,acknowledged_at:null},
+    card=>{shown=card;return true});
+  assert.equal(result.submission,'submission_only');
+  assert.equal(shown.buyer,null);
+  assert.equal(shown.price.acknowledged_at,null);
+});
+
+test('stale, out-of-order, future, malformed and unbound evidence does not reach a private presenter',async t=>{
+  const {agent}=await fixture(t);
+  const day=await prepareDay(agent,scope,{...checked,tasks:[priced,{...priced,task_id:'missing',person_id:null}]});
+  let presentations=0;
+  const present=()=>{presentations++;return true};
+  for (const change of [{valid_until:now},{authorised:false},{amount:'1e7'},{currency:'£'},
+    {acknowledged_at:'2026-11-02T07:59:59.999999Z'},{acknowledged_at:'2026-11-11T08:00:00.000001Z'},
+    {submitted_at:now},{message:'private text'}]){
+    const result=await day.reviewCall(0,k=>k==='person'?null:{...quote,...change},present);
+    assert.equal(result.state,'unavailable');
+  }
+  assert.equal((await day.reviewCall(0,()=>{throw Error('private')},present)).state,'unavailable');
+  assert.equal((await day.reviewCall(1,()=>person,present)).state,'unavailable');
+  const reads=[];
+  await assert.rejects(day.reviewCall(0,k=>{
+    reads.push(k);
+    t.mock.timers.tick(3600000);
+    return person;
+  },present));
+  assert.deepEqual(reads,['person']);
+  assert.equal(presentations,0);
+});

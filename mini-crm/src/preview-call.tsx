@@ -1,0 +1,65 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { reviewCallCard } from "../../src/callCard.js";
+import { displayDate } from "./projects";
+
+type Card = {
+  buyer: { name: string; job_title: string; direct_number: string | null; company: string; verified_at: string } | null;
+  price: { amount: string; currency: string; submitted_at: string; acknowledged_at: string | null } | null;
+};
+
+// Two independent examples from the fictional tender files. Access to the
+// project or its site telephone number alone grants no access to this panel.
+export function PreviewCall({alder, expires}: {alder:boolean; expires:number}) {
+  const [card,setCard] = useState<Card | null>(null);
+  const [failed,setFailed] = useState(false);
+  function show() {
+    const team = alder ? "alder" : "birch";
+    const scope = {
+      workspace_id:team, provider_workspace_id:alder?"alder-crm":null, board_id:team+"-tenders",
+      role:"admin", operator_id:team+"-admin", person_id:team+"-buyer", task_id:null,
+      site_id:"46", bidder_id:alder?"Phoenix":"Dales", package_id:alder?"Decorating":"Roofing",
+      invitation_id:team+"-invitation-46",
+    };
+    const version = {quote_id:"birch-return",revision_id:"two"};
+    const grant = {...scope,authorised:true,checked_at:new Date().toISOString(),valid_until:new Date(expires).toISOString()};
+    const result = reviewCallCard({...scope,submission:alder?null:version}, (kind:string) =>
+      kind==="person" ? {
+        ...grant, name:alder?"Robin Lee":"Alex Bell", job_title:alder?"Estimator":"Project QS",
+        company:alder?"Phoenix Projects":"Dales Build", verified_at:"2026-12-09T12:00:00Z",
+        direct_number:alder?null:"+442079460103",
+      } : {
+        ...grant,...version, amount:"18450.00", currency:"GBP",
+        submitted_at:"2026-12-08T09:20:00Z", acknowledged_at:"2026-12-10T14:00:00Z",
+      }, (details:Card) => { setCard(details); return true });
+    setFailed(result.state!=="review");
+  }
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" size="sm" aria-expanded={!!card}
+        onClick={() => card ? setCard(null) : show()}>
+        {card?"Hide call card":"Review call card"}
+      </Button>
+      {failed && <p role="alert">Reopen the project to check access.</p>}
+      {card && (
+        <section aria-label="Private call card" className="space-y-2 rounded-md bg-muted p-3">
+          <strong>Internal review · Contact on hold</strong>
+          {card.buyer && (
+            <div>
+              <p>{card.buyer.name} · {card.buyer.job_title} · {card.buyer.company}</p>
+              <p>Direct number · {card.buyer.direct_number ?? "Unverified"}</p>
+              <small>Buyer record checked {displayDate(card.buyer.verified_at)}</small>
+            </div>
+          )}
+          {card.price ? (
+            <>
+              <p>Revision 2 · {card.price.currency} {card.price.amount} · Submitted {displayDate(card.price.submitted_at)}</p>
+              {card.price.acknowledged_at && <p>Receipt confirmed {displayDate(card.price.acknowledged_at)} · Package outcome unknown</p>}
+              <p>Check which email was received and reconcile the uncertain send before any follow-up.</p>
+            </>
+          ) : <p>No verified submission. Check the reply and the estimator’s return deadline.</p>}
+        </section>
+      )}
+    </div>
+  );
+}
