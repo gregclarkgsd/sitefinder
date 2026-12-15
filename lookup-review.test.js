@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reviewLookup } from './mcp/lookup-review.js';
+
+const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
+const now=Date.now();
+const time=minutes=>new Date(now+minutes*60000).toISOString();
+function fixture(changes={}) {
+  const target={
+    workspace_id:teams[0], operator_id:'private-operator', company_id:'private-company',
+    person_id:'private-buyer', field:'email', crm_workspace_id:'private-crm',
+    provider:'lusha',account_id:'private-direct', ...changes,
+  };
+  const routes=[
+    {provider:target.provider,account_id:target.account_id},
+    {provider:'lemlist',account_id:'private-sequence'},
+    {provider:'apollo',account_id:'private-research'},
+  ];
+  const expected={...target,routes,maxCredits:2};
+  const grant={...target,state:'checked',authorised:true,checked_at:time(-2),valid_until:time(15)};
+  const evidence={
+    ...grant,checked_at:time(-1),identity:'confirmed',suppression:'clear',ownership:'confirmed',
+    crm:target.crm_workspace_id===null ? {...target,state:'not_configured'} : {...grant,value:'missing'},
+    budget:{...grant,credits:2,remaining:2},
+    histories:routes.map(route=>({...grant,route,complete:true,events:[]})),
+  };
+  const event=(i,outcome='attempted',sourced_via=routes[i].provider)=>({
+    ...target,route:routes[i],event_id:'private-event',occurred_at:time(-10),outcome,sourced_via,
+  });
+  const review=(patch={})=>reviewLookup(expected,{...evidence,...patch});
+  return {target,expected,evidence,review,event};
+}
+
+function receipt(result,state,reason) {
+  assert.equal(result.state,state);
+  if (reason) assert.ok(result.reasons.includes(reason));
+  assert.equal(result.lookup_authorised,false);
+  assert.equal(result.contact_authorised,false);
+  assert.equal(result.field_change_authorised,false);
+  assert.doesNotMatch(JSON.stringify(result),/private-|20000000|@/);
+}
+const reject=error=>/Discard/.test(error.message) && !/private-|20000000|@/.test(error.message);
+
+test('only a checked missing field or explicit no-CRM selection can reach approval review',()=>{
+  const {review,evidence,target}=fixture();
+  receipt(review(),'approval_required');
+  for (const value of ['verified','known'])
+    receipt(review({crm:{...evidence.crm,value}}),'reuse',value==='verified'?'protected':'known');
+  receipt(review({crm:{...evidence.crm,value:'conflict'}}),'hold','crm_conflict');
+  assert.throws(()=>review({crm:{...target,state:'not_configured'}}),reject);
+  const other=fixture({workspace_id:teams[1],crm_workspace_id:null,field:'phone',provider:'apollo'});
+  receipt(other.review(),'approval_required');
+  assert.throws(()=>other.review({crm:{...other.target,state:'missing'}}),reject);
+  assert.throws(()=>other.review({crm:undefined}),reject);
+});
+
+test('an absent source is never a negative field check, a clear account history or a free lookup',()=>{
+  const {review,target,evidence}=fixture();
+  const [first,...others]=evidence.histories;
+  for (const state of ['denied','stale','missing','unavailable','unknown']) {
+    const absent={...target,state};
+    receipt(review({crm:absent}),'check',state==='denied'?'crm_denied':state==='stale'?'crm_stale':'check_crm');
+    receipt(review({budget:absent}),'check','check_cost');
+    receipt(review({histories:[{...absent,route:first.route},...others]}),'check','check_history');
+  }
+  receipt(review({histories:[{...first,complete:false},...others]}),'check','check_history');
+  receipt(review({valid_until:time(-0.5)}),'check');
+  const expired={valid_until:time(-1)};
+  receipt(review({crm:{...evidence.crm,...expired,value:'known'}}),'check','crm_stale');
+  receipt(review({budget:{...evidence.budget,...expired}}),'check','check_balance');
+  receipt(review({histories:[{...first,...expired},...others]}),'check','check_history');
+});
+
+test('pending and uncertain events take priority across accounts, even with protected CRM or successful history',()=>{
+  const {review,evidence,event}=fixture();
+  const [direct,sequence,other]=evidence.histories;
+  other.events=[event(2,'available')];
+  receipt(review(),'reuse','previous_result');
+  direct.events=[event(0)];
+  receipt(review(),'reuse','previous_result');
+  for (const outcome of ['pending','uncertain']) {
+    sequence.events=[event(1,outcome,'lusha')];
+    receipt(review(),'hold','pending');
+    receipt(review({crm:{...evidence.crm,value:'verified'}}),'hold','pending');
+  }
+  sequence.valid_until=time(-1);
+  receipt(review(),'hold','pending');
+});
+
+test('Lemlist sourcing Lusha is prior spend risk, including duplicate delivery and the reverse route',()=>{
+  const {review,evidence,event}=fixture();
+  const previous=event(1,'attempted','lusha');
+  evidence.histories[1].events=[previous,{...previous}];
+  receipt(review(),'check','overlap');
+  receipt(review(),'check','previous_attempt');
+  for (const patch of [{outcome:'available'},{sourced_via:'apollo'},{occurred_at:time(-9)}]) {
+    evidence.histories[1].events=[previous,{...previous,...patch}];
+    assert.throws(()=>review(),reject);
+  }
+  evidence.histories[1].events=[event(1,'attempted','unknown')];
+  receipt(review(),'check','overlap');
+  const reverse=fixture({provider:'lemlist'});
+  reverse.evidence.histories[2].events=[reverse.event(2,'attempted','lusha')];
+  receipt(reverse.review(),'check','overlap');
+});
+
+test('suppression, identity and ownership hold even when a prior result exists',()=>{
+  const {review,evidence,event}=fixture();
+  evidence.histories[2].events=[event(2,'available')];
+  for (const patch of [{suppression:'held'},{ownership:'disputed'},{identity:'uncertain'}])
+    receipt(review(patch),'hold');
+  for (const patch of [{suppression:'unknown'},{ownership:'unknown'}])
+    receipt(review(patch),'check','check_restrictions');
+});
+
+test('check one proposed cap and one provider balance without borrowing from other accounts',()=>{
+  const {expected,evidence,review}=fixture();
+  const cost=patch=>review({budget:{...evidence.budget,...patch}});
+  receipt(cost({remaining:1}),'check','over_balance');
+  receipt(cost({remaining:null}),'check','check_balance');
+  receipt(cost({credits:null}),'check','check_cost');
+  receipt(cost({credits:3,remaining:10}),'check','over_limit');
+  expected.maxCredits=null;
+  receipt(review(),'check','check_limit');
+  expected.maxCredits=0;
+  receipt(cost({credits:0,remaining:0}),'approval_required');
+  for (const credits of [-1,0.5,Number.MAX_SAFE_INTEGER+1]) assert.throws(()=>cost({credits}),reject);
+});
+
+test('require each independently selected grant, with exact target, provider route and workspace',()=>{
+  const {review,evidence,expected,event}=fixture();
+  const [first,...others]=evidence.histories;
+  for (const patch of [{workspace_id:teams[1]},{operator_id:'other'},{company_id:'other'},
+      {person_id:'other'},{field:'phone'},{provider:'apollo'},{account_id:'other'},
+      {crm_workspace_id:'other'},{company_id:undefined},{person_id:undefined},{field:undefined}]) {
+    assert.throws(()=>review(patch),reject);
+    assert.throws(()=>review({crm:{...evidence.crm,...patch}}),reject);
+    assert.throws(()=>review({budget:{...evidence.budget,...patch}}),reject);
+    assert.throws(()=>review({histories:[{...first,...patch},...others]}),reject);
+    assert.throws(()=>review({histories:[{...first,events:[{...event(0),...patch}]},...others]}),reject);
+  }
+  for (const patch of [{authorised:false},{authorised:undefined},{checked_at:time(2)},
+      {valid_until:time(-3)},{name:'private-person'},{email:'private@example.test'},{token:'private-token'}]) {
+    assert.throws(()=>review(patch),reject);
+    assert.throws(()=>review({crm:{...evidence.crm,...patch}}),reject);
+    assert.throws(()=>review({budget:{...evidence.budget,...patch}}),reject);
+    assert.throws(()=>review({histories:[{...first,...patch},...others]}),reject);
+  }
+  for (const histories of [others,[first,first,...others],[{...first,events:[event(1)]},...others],
+      [{...first,route:{...first.route,account_id:'foreign'}},...others]])
+    assert.throws(()=>review({histories}),reject);
+  for (const routes of [expected.routes.slice(1),[...expected.routes,first.route]])
+    assert.throws(()=>reviewLookup({...expected,routes},evidence),reject);
+});
+
+test('a history cannot include evidence later than its capture, even within one millisecond',()=>{
+  const {review,evidence,event}=fixture();
+  const source=evidence.histories[0];
+  const prefix=time(-3).slice(0,19);
+  source.checked_at=prefix+'.123100Z';
+  source.events=[{...event(0),occurred_at:source.checked_at}];
+  receipt(review(),'check','previous_attempt');
+  for (const digits of ['123101','1231001']) {
+    source.events[0].occurred_at=prefix+'.'+digits+'Z';
+    assert.throws(()=>review(),reject);
+  }
+  source.events=[];
+  source.checked_at=time(-0.5);
+  assert.throws(()=>review(),reject);
+});

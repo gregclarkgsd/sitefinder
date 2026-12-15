@@ -84,6 +84,8 @@ unresolved. Check any other domains, exclusions and previous decisions.
 Confirm current CRM and provider history independently, including whether
 Lemlist already used Lusha. The proposed limit is a planning input. No
 pricing is retrieved, credits reserved, lookup run or change approved.
+For one finding, use the [individual lookup check](docs/LOOKUP-REVIEW.md)
+to review the current field, ownership, earlier attempts and account balance.
 
 ### BD manager via an agent (workspace candidate)
 

@@ -23,6 +23,7 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
+import { LookupDecision } from "./lookup-decision";
 import { heading } from "./project-grid";
 import { companyResearch, findingDay, researchReview, researchSignals } from "../../src/companyResearch.js";
 import { buyerRole } from "../../src/projectInbox.js";
@@ -308,6 +309,8 @@ function LookupReview({ scope, role }: {
             {provider === "apollo" && !!prior?.apollo && <p>Review the previous Apollo findings before repeating this search.</p>}
             <p>{plan.proposed_max_credits == null ? "No valid credit limit proposed." : "Proposed limit · " + plan.proposed_max_credits + " credits."} Actual cost and previous charges are unknown.</p>
           </div>
+          {provider && <LookupDecision key={provider} provider={provider} rows={scope.rows}
+            maxCredits={plan.proposed_max_credits}/>}
           <p className="muted">Check current CRM records, exclusions and provider history first. Protect verified fields. This draft cannot run a lookup, approve spend or change any record.</p>
         </div>
       </details>

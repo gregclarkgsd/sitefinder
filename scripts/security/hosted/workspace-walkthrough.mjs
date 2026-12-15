@@ -652,6 +652,50 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           await p.keyboard.press('Escape');
         }else await p.getByText('No research results recorded in this workspace.').waitFor();
         if(origin===app && !renderRevision && !files && !buyers){
+          mark('unmatched lookup '+i+':'+t);
+          await button('Check a company').click();
+          const companyCheck=p.getByRole('region',{name:'Company check'});
+          await companyCheck.getByLabel('Exact company name').fill('Fictional Firm '+t);
+          await companyCheck.getByText('Before a paid lookup').click();
+          await companyCheck.getByLabel('Proposed provider').selectOption('lusha');
+          await companyCheck.getByText(/Verify a person at this company/).waitFor();
+          assert.equal(await companyCheck.getByLabel('Recorded finding').count(),0);
+          assert.equal(await companyCheck.getByRole('link').count(),0);
+          console.log('PASS no invented person or paid lookup',i,t);
+          // The baseline above has no findings. Supply one local response
+          // for this selected workspace only, without seeding the database.
+          mark('manual field check '+i+':'+t);
+          const companyName='Fictional Firm '+t;
+          await p.route(app+'/api/workspace/research',async route=>{
+            const request=route.request();
+            if(request.method()!=='GET' || request.headers()['x-sitefinder-workspace']!==
+              '20000000-0000-4000-8000-00000000000'+(t+1))return route.abort();
+            return route.fulfill({json:{canReview:false,results:[{
+              id:'fixture',company:companyName,name:'Fixture Buyer '+t,title:'Buyer',domain:'name.test',
+              source:'https://name.test',kind:'website',decision:'pending',comparison:'missing_from_both',
+              emailStatus:'public_email_found',confidence:0.7,foundAt:'2026-01-02',
+            }]}});
+          },{times:1});
+          await button('Refresh').click();
+          await button('Fixture Buyer '+t).waitFor();
+          await button('Check a company').click();
+          await companyCheck.getByLabel('Exact company name').fill(companyName);
+          await companyCheck.getByText('Before a paid lookup').click();
+          const select=(name,value)=>companyCheck.getByRole('combobox',{name,exact:true}).selectOption(value);
+          await select('Proposed provider','lusha');
+          await select('Recorded finding','fixture');
+          await select('Requested field','email');
+          await select('Person and employer','confirmed');
+          await select('Owner and exclusions','checked');
+          await select('Lookup history for this field','clear');
+          await companyCheck.getByText(/finding alone cannot establish/).waitFor();
+          await select('Lookup history for this field','pending');
+          await companyCheck.getByText(/unfinished lookup/).waitFor();
+          assert.equal(await companyCheck.getByRole('link').count(),0);
+          await button('Refresh').click();
+          await p.getByText('No research results recorded in this workspace.').waitFor();
+          assert.equal(await companyCheck.count(),0);
+          console.log('PASS simulated recorded field and pending attempt cleared on refresh',i,t);
           mark('signed-in connections '+i+':'+t);
           await button('Connections').click();
           if(i===2) await p.getByText('Only workspace administrators can verify test accounts.').waitFor();
