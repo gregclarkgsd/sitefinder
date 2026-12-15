@@ -75,7 +75,16 @@ No hosting change, database migration or user settings write is included.
 
 ## Morning brief
 
-**Morning brief** shows one line per project. A team action and a quote
+Before anyone chooses a morning order, **Due and overdue** shows dated
+actions and quotes together, earliest deadline first. A project appears
+once with all due reasons and contact restrictions. Quotes without a
+review date appear separately unless the project already has another
+action due. New work remains available. Select **By date** to see this
+view with any team. **Use team order** restores an existing team order.
+**Clear order** returns to dates when there is no team order. These choices do
+not set company policy or connect a task system.
+
+With a selected order, **Morning brief** shows one line per project. A team action and a quote
 due on the same site share one line under Tenders with both dates. A
 team action due on a quote with no date stays under Tasks with a reminder
 to check the quote date. The full quote register still includes both.
@@ -106,7 +115,8 @@ Use each section exactly once. Choose `external` when the team uses a
 separate task system, `not_configured` for no configured CRM task source
 or `unknown` when undecided. This describes team practice. It cannot
 establish today's access or authorise reading the source. Without a team
-order the user chooses their own. See [agent use](PREPARE-DAY.md).
+order the user can keep the date view or choose a personal order.
+See [agent use](PREPARE-DAY.md).
 
 Under New work, expand **Contractors to check**. The list uses exact
 CCS main contractor IDs in priority order. Each firm opens the whole

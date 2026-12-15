@@ -143,6 +143,14 @@ a reload. The browser intercepts the synthetic hostname locally. This is
 not a hosted rollback. Older tabs opened before this change must be reloaded
 manually. The header is a consistency check, not an access credential.
 
+## First morning · disposable fixture only
+
+Run `node scripts/security/hosted/local-expiry.mjs --first-morning` after
+the standard workspace build. This uses the isolated staging launcher
+without the optional synthetic profiles. Verify the unconfigured date
+view, task access warning, personal order, reset and workspace switch
+for the two administrators and shared viewer. No hosted change is needed.
+
 ## Identical workspace names · disposable fixture only
 
 After a standard workspace build, run

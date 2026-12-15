@@ -836,7 +836,7 @@ function Board({
   const [savedShortlist, saveShortlist] = useState<ShortlistView | null>(null);
   const [viewsOpen, showViews] = useState(false);
   const [viewRevision, resetGrid] = useState(0);
-  const [personalOrder, setPersonalOrder] = useState<MorningProfile["order"] | null>(null);
+  const [personalOrder, setPersonalOrder] = useState<MorningProfile["order"] | "date" | null>(null);
   const [chosen, choose] = useState<Project | null>(null);
   const open = useCallback(
     (project: Project | null) => {

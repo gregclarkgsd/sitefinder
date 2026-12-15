@@ -54,10 +54,10 @@ try {
     }finally{
       for(const db of logins)if((await db.auth.signOut({scope:'local'})).error)throw Error();
     }
-  }else if(['--stage-default','--stage-profiles','--stage-browser'].includes(process.argv[2])){
+  }else if(['--stage-default','--stage-profiles','--stage-browser','--first-morning'].includes(process.argv[2])){
     const {isolatedRelease}=await import('./isolated-release.mjs');
-    await isolatedRelease(accounts,'a'.repeat(40),process.argv[2]!=='--stage-default',
-      process.argv[2]==='--stage-browser'?lines:null);
+    await isolatedRelease(accounts,'a'.repeat(40),!['--stage-default','--first-morning'].includes(process.argv[2]),
+      ['--stage-browser','--first-morning'].includes(process.argv[2])?lines:null);
   }else if(['--shared-buyers','--reply-evidence','--call-evidence'].includes(process.argv[2])){
     const version=process.argv[3];
     const routes=version==='previous'||version==='restored' ? await import('../../../previous/scripts/security/hosted/local-api.mjs')

@@ -303,11 +303,31 @@ A [workspace morning profile](WORKSPACE-SHORTLISTS.md#morning-brief)
 appears as `workspace_morning` in the verified workspace context and
 `get_bd_brief`. Check it before reading external tasks. Omit the SDK
 configuration's `order` to use that profile, or set the user's explicit
-order. Without either order the SDK stops. Provide the actual task
+order. Without either order the SDK stops by default. Provide the actual task
 coverage separately. A checked CRM list conflicts with a team configured
 without one. The SDK rejects it before asking for any task sites.
 Use the saved shortlist's period and priorities as the fourth argument
 to match a personal New work view. Browser preferences remain local.
+
+To support first use, include `when_unconfigured: 'overview'` in the
+private configuration. This is a local presentation choice. It only
+applies when both orders are absent. Invalid settings still stop the
+review. Existing team and personal orders keep their normal behaviour.
+
+When `day.order_source` is `unconfigured`, the sole section is named
+`overview`. A user can also select this view with `order: 'date'` in
+the private configuration, in which case `day.order_source` is `caller`.
+The team profile still contains its original order. In the overview,
+keep `daily.examples` in chronological order and continue
+with `nextDailyPage()`. Each project keeps all due reasons together.
+Follow with `undated.examples` and `nextUndatedPage()` for additional
+quotes needing dates. Read `tasks` separately for private deadlines
+and coverage. Preserve `award_checks` and `discovery` as in the ordered
+brief. Do not infer priority from an absent setting or assume a task
+system is connected. Raw readers can use the same `daily_review` and
+`morning_undated` lists from `get_bd_brief`.
+
+For an ordered brief, use the section names as follows.
 
 - Read the original grouped task cards separately from SiteFinder checks.
   Use `tasks.sitefinder` and `tenders.due` for the two parts of the same

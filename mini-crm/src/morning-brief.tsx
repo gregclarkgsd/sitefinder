@@ -9,7 +9,7 @@ import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
 import { changedWork, morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, matchesContact, quoteTiming, needsImportCheck, tenderBidderCheck,
+  assignmentLabels, assignmentStatus, dailyReviewRows, matchesContact, quoteTiming, needsImportCheck, tenderBidderCheck,
   quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
 } from "../../src/projectInbox.js";
 import { day, displayDate, title, type Project, type Team } from "./projects";
@@ -30,8 +30,8 @@ type Props = {
   profile?: MorningProfile;
   focus?: TeamFocus;
   settings?: AdminSetup;
-  personal: Section[] | null;
-  choose: (value: Section[] | null) => void;
+  personal: Section[] | "date" | null;
+  choose: (value: Section[] | "date" | null) => void;
   saved: ShortlistView | null;
   cutoff?: string | null;
   capture?: string;
@@ -43,6 +43,7 @@ type Props = {
   visit: (target: Destination, period?: string) => void;
 };
 const names = { tasks: "Tasks", tenders: "Tenders", discovery: "New work" };
+const dateNames = { tasks: "Due and overdue", tenders: "Quotes without a review date", discovery: "New work" };
 const icons = { tasks: ListChecks, tenders: Files, discovery: Telescope };
 const orders: Section[][] = [
   ["tasks", "tenders", "discovery"], ["tasks", "discovery", "tenders"],
@@ -153,12 +154,16 @@ function periodName(period:string) {
 
 function Brief({ workspace, projects, today, profile, focus, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit, setup, sample }: Props & {setup?:()=>void; sample?:boolean}) {
   const [selection, selectFit] = useState("all");
-  const [temporaryOrder, tryOrder] = useState<Section[]|null>(null);
+  const [temporaryOrder, tryOrder] = useState<Section[]|"date"|null>(null);
   const selected = focus ? selection : "all";
   const order = (sample ? temporaryOrder : personal) ?? profile?.order;
+  const byDate = !order || order==="date";
+  const headings = byDate ? dateNames : names;
+  const sections:Section[] = byDate ? ["tasks","tenders","discovery"] : order;
   const period = saved?.period ?? (cutoff ? "review" : "7");
   const summary = useMemo(() => {
-    const checks = morningChecks(projects, today);
+    const daily = dailyReviewRows(projects,today);
+    const checks = morningChecks(projects,today,daily);
     const coverage = registerCoverage(projects);
     const [start,end] = inboxRange({period,since:"",until:""},today);
     const ranked = rankOpportunities(projects, saved?.rules ?? [], period, cutoff, today);
@@ -167,8 +172,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
       evidence: review.reasons.map(r => r.label + " · " + displayDate(r.day)).join(" / "),
     });
     const rows: Record<Section, Row[] | null> = {
-      tasks: checks ? checks.tasks.map(due) : null,
-      tenders: checks ? [...checks.tenders.map(due), ...checks.undated.map((project: Project) => ({
+      tasks: checks ? (byDate ? daily : checks.tasks).map(due) : null,
+      tenders: checks ? [...(byDate ? [] : checks.tenders.map(due)), ...checks.undated.map((project: Project) => ({
         project, evidence: "Confirm the next review with estimating",
       }))] : null,
       discovery: ranked ? ranked.map(match => {
@@ -199,7 +204,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         ? projects.filter(p => period === "review" ? updatedAfter(p,cutoff) : updatedDuring(p,start,end)).length : null,
       packages: projects.every(p => p.Package !== undefined),
     };
-  }, [projects, today, saved, period, cutoff, focus]);
+  }, [projects, today, saved, period, cutoff, focus, byDate]);
   // Narrow the already ranked list without changing its rules or order.
   const discovery = summary.rows.discovery;
   const { matches, firms } = useMemo(() => {
@@ -210,8 +215,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
   const periodLabel = periodName(period);
   const links = { tasks: "Daily review", tenders: "Quotes to review", discovery: "Shortlist" } as const;
   const intros = {
-    tasks: sources[profile?.task_source ?? "unknown"],
-    tenders: "Check the tender board for submissions and agreed dates. " +
+    tasks: (byDate ? "Project actions and quotes, earliest deadline first. " : "") + sources[profile?.task_source ?? "unknown"],
+    tenders: (byDate ? "Quotes with another action due are already shown above. " : "") + "Check the tender board for submissions and agreed dates. " +
       (summary.packages ? "Pricing and submitted quotes are separate." : "Only tracked reviews are available."),
     discovery: periodLabel + (saved ? " · Your saved shortlist." : " · Newest first.") + " Check team activity before any approach.",
   };
@@ -220,10 +225,11 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
       <div className="toolbar">
         <h1><CalendarDays size={16} />{displayDate(today)}</h1>
         <div className="actions">
-          <select className="field min-w-0 max-w-full" aria-label="Morning order" value={order?.join(",") ?? ""}
+          <select className="field min-w-0 max-w-full" aria-label="Morning order" value={byDate ? "date" : order.join(",")}
             disabled={sample && !!profile}
-            onChange={e => (sample ? tryOrder : choose)(orders.find(o => o.join(",") === e.target.value) ?? null)}>
-            <option value="" disabled>Choose your order</option>
+            onChange={e => (sample ? tryOrder : choose)(e.target.value==="date"
+              ? (profile ? "date" : null) : orders.find(o => o.join(",") === e.target.value) ?? null)}>
+            <option value="date">By date</option>
             {orders.map(o => <option key={o.join(",")} value={o.join(",")}>{o.map(k=>names[k]).join(" → ")}</option>)}
           </select>
           {setup && <Button variant="outline" onClick={setup}><Settings2/> Team settings</Button>}
@@ -231,9 +237,9 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         </div>
       </div>
       <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 py-3 text-xs muted">
-        {sample ? (profile ? "Proposed order · Preview only" : "No proposed team order. Choose an order to see a preview.") :
+        {sample ? (profile ? "Proposed order · Preview only" : "Preview by date. Choose an order to try it.") :
           personal ? <>Personal order until refresh <Button size="xs" variant="outline" onClick={()=>choose(null)}>{profile ? "Use team order" : "Clear order"}</Button></>
-          : profile ? "Team order" : "Choose a morning order for this workspace."}
+          : profile ? "Team order" : "No team order yet. Choose a personal order or keep this date view."}
         <span className={day(capture)!==today ? "amber" : ""}>{day(capture) ? "Source captured " + displayDate(capture) : "No confirmed import"}</span>
       </div>
       {!pending && <>
@@ -273,17 +279,19 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
           {summary.catchUp && period!==summary.catchUp.period && period!=="review" && summary.changes!==null &&
             <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Updated projects",period)}>
               Updated · {periodLabel} · {summary.changes}</Button>}
-          <span className="muted text-xs">Internal review only. When a quote is due, all checks for that project appear together under Tenders.</span>
+          <span className="muted text-xs">{byDate
+            ? "Internal review only. Check the owner and contact history before following up."
+            : "Internal review only. When a quote is due, all checks for that project appear together under Tenders."}</span>
         </div>
-        {order?.map((key,index) => {
+        {sections.map((key,index) => {
           const rows = key === "discovery" ? matches : summary.rows[key];
           const Icon = icons[key];
           return (
-            <section key={key} aria-label={names[key]} className="border rounded-lg mb-3 text-sm overflow-hidden">
+            <section key={key} aria-label={headings[key]} className="border rounded-lg mb-3 text-sm overflow-hidden">
               <div className="px-3 py-2 bg-muted/40">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Icon size={16} className="blue" />
-                  <h2 className="font-semibold">{index+1}. {names[key]}</h2>
+                  <h2 className="font-semibold">{!byDate && (index+1)+". "}{headings[key]}</h2>
                   <span className="text-xs muted">{rows ? rows.length + (rows.length===1 ? " site" : " sites") : "Unavailable"}</span>
                   {!sample && <Button variant="link" size="xs" className="ml-auto" onClick={() => visit(links[key])}>{links[key]} <ChevronRight /></Button>}
                 </div>
@@ -305,7 +313,8 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
               </div>
               {!rows ? <p className="border-t p-3 text-xs amber">{summary.coverage.missingHistory ? "Team history unavailable. Refresh to recheck." : "Check discovery dates and package coverage before ranking."}</p>
                 : !rows.length ? <p className="border-t p-3 text-xs muted">
-                  {key==="tasks" ? "No separate SiteFinder actions due." : key==="tenders" ? "No due or undated reviews in the available records."
+                  {key==="tasks" ? (byDate ? "No dated project reviews due." : "No separate SiteFinder actions due.") :
+                   key==="tenders" ? (byDate ? "No further undated quotes in the available records." : "No due or undated reviews in the available records.")
                     : selected !== "all" ? "No projects in this group. Select all eligible sites to see the full list."
                     : "No eligible projects in this window."}
                 </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}

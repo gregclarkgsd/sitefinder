@@ -21,6 +21,14 @@ have ID 42 but separate notes. Switch back as Viewer to read the saved
 note without edit or review actions. Reload to discard all changes.
 The roles are simulated, not an authentication or database test.
 
+### Reviewing deadlines
+
+Go to **Morning brief** and select **By date** from **Morning order**.
+Project actions, open project tasks with dates and quote reviews due
+today or earlier appear together. Compare the dates and check the owner
+and any contact restrictions before following up. Use **Use team order**
+to switch back. A new team without a saved order starts in the date view.
+
 ### Choosing the right company after sign-in
 
 When two memberships show the same name, look for **Workspace code**

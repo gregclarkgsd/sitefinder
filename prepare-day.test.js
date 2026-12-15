@@ -473,6 +473,55 @@ test('no CRM preserves internal checks and rejects supplied task evidence before
   assert.deepEqual(requests,[{name:'get_workspace_context',arguments:{}}]);
 });
 
+test('first morning overview shows deadlines and holds before a contractor chooses an order',async t=>{
+  const {agent,requests,projects,plan}=await fixture(t);
+  const settings={...workspaceOrder,when_unconfigured:'overview'};
+  projects[0].Contact={group:'contacted',label:'Call logged',next:{label:'Team action',at:'2026-11-09'},
+    quoteReview:{at:'2026-11-10'}};
+  projects[2].Contact={group:'contacted',label:'Call logged',quoteReview:{at:null}};
+  const day=await prepareDay(agent,settings,checked,{limit:1});
+  assert.equal(day.order_source,'unconfigured');
+  assert.equal(day.sections.length,1);
+  const [view]=day.sections;
+  assert.equal(view.name,'overview');
+  assert.equal(view.daily.total,2);
+  assert.deepEqual(view.daily.examples.map(r=>[r.site_id,r.task_indices,r.reasons.map(v=>v.label)]),
+    [['42',[0],['Team action','Quote review']]]);
+  assert.deepEqual(view.undated.examples.map(r=>r.site_id),['44']);
+  assert.equal(view.tasks.date_review[0].deadline,'today');
+  assert.equal(view.tasks.sitefinder,undefined);
+  assert.equal(view.discovery.new_work.register_total,0);
+  const page=await day.nextDailyPage();
+  assert.deepEqual(page.examples.map(r=>[r.site_id,r.contact,r.needs_review]),[['43','Do not contact',true]]);
+  assert.equal(await day.nextDailyPage(),null);
+  assert.equal(day.contact_authorised,false);
+  assert.doesNotMatch(JSON.stringify(requests),/when_unconfigured|private-/);
+  plan.identity=plan.profile=external;
+  const preferred=await prepareDay(agent,settings,{state:'unknown'});
+  assert.deepEqual(preferred.sections.map(row=>row.name),external.order);
+  assert.equal(preferred.order_source,'workspace');
+  const dates=await prepareDay(agent,{...workspaceOrder,order:'date'},{state:'unavailable'});
+  assert.equal(dates.order_source,'caller');
+  assert.equal(dates.sections[0].name,'overview');
+  assert.equal(dates.sections[0].tasks.source,'unavailable');
+  assert.deepEqual(dates.morning.review.workspace_morning,external);
+});
+
+test('unconfigured overview respects an explicit personal order and does not invent task access',async t=>{
+  const {agent,plan}=await fixture(t,birch);
+  const config={workspace_id:birch,role:'viewer',when_unconfigured:'overview'};
+  const day=await prepareDay(agent,config,{state:'denied'});
+  assert.equal(day.sections[0].tasks.cards,null);
+  assert.equal(day.sections[0].tasks.source,'denied');
+  assert.equal(day.sections[0].daily.examples[0].task_indices,null);
+  assert.doesNotMatch(JSON.stringify(day),/Alder/);
+  const personal=await prepareDay(agent,{...config,order:local.order},{state:'unknown'});
+  assert.deepEqual(personal.sections.map(row=>row.name),local.order);
+  assert.equal(personal.order_source,'caller');
+  plan.identity={...local,order:['tasks','tasks','tenders']};
+  await assert.rejects(prepareDay(agent,config,{state:'unknown'}),/Cannot verify/);
+});
+
 test('missing order, invalid settings, source mismatch and a plan change during paging stop the briefing',async t=>{
   const {agent,requests,plan}=await fixture(t);
   await assert.rejects(prepareDay(agent,workspaceOrder,checked),/Discard/);

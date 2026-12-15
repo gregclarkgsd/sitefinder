@@ -33,7 +33,8 @@ const config = z.strictObject({
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
   crm_workspace_id:key.optional(),
   campaign_accounts:campaigns.accounts.optional(),
-  order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
+  order:z.union([z.literal('date'),z.array(z.enum(morningSections)).refine(validOrder)]).optional(),
+  when_unconfigured:z.literal('overview').optional(),
   quote_review:quoteReviewPolicy.optional(),
   missed_call_review:missedCallPolicy.optional(),
   call_fields:callFields.optional(),
@@ -389,7 +390,9 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   }
   const restrictions=()=>channels ? {channel_review:{...channels,contact_authorised:false}} : {};
   const order=scope.order ?? profile?.order;
-  check(validOrder(order));
+  const unconfigured=scope.when_unconfigured==='overview' && order===undefined && profile===undefined;
+  const overview=unconfigured || order==='date';
+  check(overview || validOrder(order));
   // Reject contradictory provider evidence before passing any task site IDs.
   check(!(checked && profile?.task_source==='not_configured'));
   async function verified(read) {
@@ -538,9 +541,10 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     const disputed=reasons.includes('check_callback') || reasons.includes('reconcile_callbacks');
     return {task_index,...taskDateReview(calendar.day,due,callback,disputed)};
   }) : null;
+  const personalTasks={source:state,cards:refs ? cards : null,date_review,
+    ...(calendar && {callback_calendar:{...calendar},valid_until:validUntil})};
   const content = {
-    tasks:{source:state, cards:refs ? cards : null,date_review,sitefinder:dailySection('tasks',counts.team_actions),
-      ...(calendar && {callback_calendar:{...calendar},valid_until:validUntil})},
+    tasks:{...personalTasks,sitefinder:dailySection('tasks',counts.team_actions)},
     tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
       companies:review.morning_companies,catch_up:review.catch_up ?? null,
@@ -551,10 +555,13 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   };
   // Do not treat cards or due reviews as instructions to approach someone.
   const day={
-    morning, sections:order.map(name=>({name,...content[name]})),
+    morning, sections:overview ? [{
+      name:'overview',daily:review.daily_review,undated:review.morning_undated,
+      tasks:personalTasks,award_checks:review.quote_award_checks,discovery:content.discovery,
+    }] : order.map(name=>({name,...content[name]})),
     source_coverage:sourceCoverage(session.identity.workspace_focus,profile,state),
     ...restrictions(),
-    order_source:scope.order ? 'caller' : 'workspace',
+    order_source:unconfigured ? 'unconfigured' : scope.order ? 'caller' : 'workspace',
     checked_at:checked ? input.checked_at : null, contact_authorised:false,
     // Private caller checks the corresponding source. Neither the source
     // identifiers nor a navigation capability go to SiteFinder or the model.

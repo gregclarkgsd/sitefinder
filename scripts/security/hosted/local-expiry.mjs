@@ -20,13 +20,14 @@ const agentOnly=rollback||process.argv[2]==='--shared-buyers-agent';
 const replyEvidence=process.argv[2]==='--reply-evidence';
 const callEvidence=process.argv[2]==='--call-evidence';
 const buyers=agentOnly||replyEvidence||callEvidence||process.argv[2]==='--shared-buyers';
-const stageBrowser=process.argv[2]==='--staging-browser';
+const firstMorning=process.argv[2]==='--first-morning';
+const stageBrowser=firstMorning||process.argv[2]==='--staging-browser';
 const staging=stageBrowser||process.argv[2]==='--staging-profiles';
 const viewsOnly=process.argv[2]==='--private-views';
 const imported=process.argv[2]==='--imported-changes';
 const sameNames=process.argv[2]==='--workspace-names';
 const workspaceApp=sameNames||staging||buyers||viewsOnly||imported||process.argv[2]==='--workspace';
-if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --workspace, --workspace-names, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
+if(process.argv.length>(realtime||browser||workspaceApp?3:2))throw Error('Expected no arguments, --staging-profiles, --staging-browser, --first-morning, --workspace, --workspace-names, --imported-changes, --private-views, --shared-buyers, --reply-evidence, --call-evidence, --shared-buyers-agent, --rollback-agent, --browser, --realtime or --concurrent');
 const registry='public.ecr.aws/supabase/';
 let phase='local Docker verification',cancelled=false;
 for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{cancelled=true});
@@ -318,7 +319,7 @@ try {
     if(stageBrowser){
       phase='isolated staging browser';
       const {isolatedBrowser}=await import('./isolated-browser.mjs');
-      await isolatedBrowser(node,accounts.slice(0,3));
+      await isolatedBrowser(node,accounts.slice(0,3),firstMorning);
       if(baseline()!=='0\n0\n2')throw Error();
     }else for(const mode of ['--stage-default','--stage-profiles']){
       phase='isolated launcher '+mode;

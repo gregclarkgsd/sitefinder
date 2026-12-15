@@ -1,6 +1,7 @@
 // Serve only built files and a disposable local process. No browser route
 // continues to a network service. No browser credentials go into reports.
 import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {stageURL} from './prepare.mjs';
 import {visit} from './workspace-walkthrough.mjs';
@@ -10,11 +11,65 @@ const origin='http://127.0.0.1:10000';
 const auth=stageURL('ezkqrrufvstfvbtrdjao');
 const dist=fileURLToPath(new URL('../../../mini-crm/dist/',import.meta.url));
 
-export async function isolatedBrowser(node,accounts){
+async function verifyFirstMorning(context,accounts,mark){
+  const teams=['Alder Finishes (synthetic)','Birch Roofing (synthetic)'];
+  const names=['Alder Mill','Birch Hall'];
+  for(const [i,account] of accounts.entries()){
+    const p=await context.newPage();
+    const width=i===2?390:1366;
+    await p.setViewportSize({width,height:900});
+    const button=name=>p.getByRole('button',{name,exact:true});
+    const nav=async name=>{
+      if(width<768)await button('Toggle navigation').click();
+      await button(name).click();
+      if(width<768)await p.getByRole('dialog').waitFor({state:'hidden'});
+    };
+    mark('first login '+i);
+    await p.goto(origin+'/workspace/');
+    await p.getByLabel('Email').fill(account.email);
+    await p.getByLabel('Password').fill(account.password);
+    await button('Sign in').click();
+    for(const t of i===2?[1,0]:[i]){
+      mark('first morning '+i+' '+t);
+      await button(teams[t]).click();
+      await button(names[t]).waitFor();
+      await nav('Morning brief');
+      const order=p.getByLabel('Morning order',{exact:true});
+      const area=name=>p.getByRole('region',{name,exact:true});
+      const due=area('Due and overdue');
+      await due.waitFor();
+      assert.equal(await order.inputValue(),'date');
+      assert.match(await due.innerText(),/Task source unknown/);
+      assert.ok(!(await p.locator('body').innerText()).includes(names[1-t]));
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(t){
+        assert.match(await due.innerText(),/Birch Hall/);
+        assert.match(await due.innerText(),/Overdue/);
+        assert.ok(!(await area('Quotes without a review date').innerText()).includes(names[t]));
+      }else assert.match(await area('New work').innerText(),/Alder Mill/);
+      mark('personal order '+i+' '+t);
+      await order.selectOption('discovery,tenders,tasks');
+      assert.equal(await due.count(),0);
+      await area('Tasks').waitFor();
+      assert.match(await area('New work').innerText(),/1\. New work/);
+      await button('Clear order').click();
+      await due.waitFor();
+      assert.equal(await order.inputValue(),'date');
+      await order.selectOption('tasks,tenders,discovery');
+      await nav('Switch workspace');
+      console.log('PASS date overview, personal order and reset',i,t,width);
+    }
+    await button('Sign out').click();
+    await p.getByText('Signed out.').waitFor();
+    await p.close();
+  }
+}
+
+export async function isolatedBrowser(node,accounts,firstMorning=false){
   const {chromium}=createRequire(import.meta.url)('playwright');
   const browser=await chromium.launch({executablePath:process.env.SF_TEST_CHROMIUM,
     env:{PATH:process.env.PATH,HOME:process.env.HOME},args:['--disable-background-networking']});
-  const pipe=bridge(node,accounts,'--stage-browser');
+  const pipe=bridge(node,accounts,firstMorning?'--first-morning':'--stage-browser');
   let phase='startup',offline=false,failed=false;
   try{
     const context=await browser.newContext({serviceWorkers:'block'});
@@ -42,7 +97,8 @@ export async function isolatedBrowser(node,accounts){
         await route.abort();
       }
     });
-    await visit(context,accounts,{origin,history:true,catchup:true,files:true,profiles:true,
+    if(firstMorning)await verifyFirstMorning(context,accounts,name=>{phase=name});
+    else await visit(context,accounts,{origin,history:true,catchup:true,files:true,profiles:true,
       renderRevision:'a'.repeat(40),interrupt:value=>{offline=value},mark:name=>{phase=name}});
     if(failed)throw Error();
   }catch(error){
