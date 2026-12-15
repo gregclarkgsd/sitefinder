@@ -280,12 +280,13 @@ reference and the states of the deal, email and folder. Missing invitation
 evidence gives null states. Keep existing holds. A verified match grants
 no authority to send, create a draft, complete a task or record contact.
 
-If the team explicitly records CRM or mail as unknown or unconfigured,
-the private day review skips that lookup. Folder checks remain separate.
-When you configure `crm_workspace_id`, include it on the deal response
-and every deal match as well as the original task account. Older callers
-without that setting must already have verified the task account as the
-CRM. Do not assume that two external systems share an account.
+The private day review skips CRM and mail lookups unless the team has
+declared each corresponding system external. Missing settings give an
+unknown status and a manual reference. Folder checks remain separate.
+For deals, verify and supply `crm_workspace_id` on the caller configuration,
+the deal response and each match, even when the task account is also the
+CRM. Older callers without that setting keep the manual reference. An
+explicitly unconfigured system retains its own status.
 
 The private [matcher](../src/correspondence.js) takes a synchronous
 `read(channel)` from a trusted local client. That client checks the active
@@ -310,6 +311,34 @@ or remove the example thread. The previous message disappears. A viewer
 keeps the project reference without the owner's private link.
 The signed-in workspace has no live adapter and retains manual lookup.
 No link or message is added to the server, MCP output or shared storage.
+
+### New personal enquiry
+
+The [personal enquiry check](../src/personalEnquiry.js) belongs in a trusted
+human client. Replies stay in the original mail thread. Never pass an
+address, message body, approval or callback to the model, the MCP server or
+shared storage. No mailbox, contact or task is updated by a copy.
+
+The caller supplies the selected operator, workspace, site, contractor,
+package, buyer, mail account, expected From and To addresses and the exact
+text. The current account and project must still match. The private reader
+must independently verify the required owner or manager review, sender
+rights, recipient, history including other jobs, outstanding promises,
+campaign stops and all contact holds. Return an explicit hold or unknown
+result whenever any check is unresolved. Never derive approval from a
+blank register history or a site manager's name.
+
+Each copy rechecks current access and review evidence. An older observation,
+a revised message, an intervening hold or a switch of account stops the
+handoff. A longer permission window cannot extend the original one. Discard
+the view on sign-out, navigation, loss of access or a source change. Ask
+the human to check From in their own mail client before copying. The
+clipboard is outside SiteFinder and a later revocation cannot recall a copy.
+
+Only the offline Alder Mill example supplies fictional reviewed records.
+Its example selector has no authority outside the demo. No mailbox link,
+compose action or live recipient source is installed in the signed-in
+workspace. A verified provider trial still needs separate authorisation.
 
 ### Private human handoff from the briefing
 

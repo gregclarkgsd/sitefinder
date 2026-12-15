@@ -460,10 +460,16 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
         links,checked_at,valid_until:input.valid_until},channel=>expired()?null:read(channel),present);
     }
     if (!row.invitation) return {states:null};
-    const blocked={deal:focus?.crm,email:focus?.mail};
+    // The task account is not evidence of the selected CRM. Keep the
+    // original declaration private, independent of the returned summary.
+    const {crm:crmSource,mail}=sourceCoverage(focus,profile,state);
+    const blocked={
+      deal:crmSource.practice==='external' && !scope.crm_workspace_id ? 'unknown' : crmSource.practice,
+      email:mail.practice,
+    };
     const task_window={checked_at:input.checked_at,valid_until:input.valid_until};
     const result=correspondence({...row.invitation,...target,crm_workspace_id:scope.crm_workspace_id,task_window},
-      channel=>expired() || (blocked[channel] && blocked[channel]!=='external') ? null : read(channel),present);
+      channel=>expired() || (channel!=='folder' && blocked[channel]!=='external') ? null : read(channel),present);
     return {
       open:result.open,
       get states(){

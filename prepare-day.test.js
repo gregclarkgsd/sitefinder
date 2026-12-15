@@ -537,16 +537,19 @@ test('undated pages preserve holds and existing task links, and a new team actio
 });
 
 test('private tender lookup rechecks a held task and never exports handles, even across identical site IDs',async t=>{
-  const {agent,requests,projects}=await fixture(t);
+  const {agent,requests,projects,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const crm_workspace_id=binding.provider_workspace_id;
   const invitation={bidder_id:'secret-bidder',package_id:'secret-trade',invitation_id:'secret-pack',
     mailbox:{provider:'outlook',account_id:'private-mail'},board_id:'private-board'};
-  const day=await prepareDay(agent,scope,{...checked,tasks:[
+  const day=await prepareDay(agent,{...scope,crm_workspace_id},{...checked,tasks:[
     {...task,site_id:'site43',invitation,holds:['opt_out']},
     {...task,site_id:'43',task_id:'other-task',invitation},
     {...task,task_id:'no-link'},
   ]});
   const read=channel=>{
-    const target={...binding,...invitation,role:'viewer',task_id:task.task_id,site_id:'43',channel};
+    const target={...binding,...invitation,role:'viewer',task_id:task.task_id,site_id:'43',channel,
+      ...(channel==='deal' && {crm_workspace_id})};
     return {...target,state:'checked',checked_at:at,valid_until:checked.valid_until,
       matches:[{...target,record_id:'private-record',revision_id:'private-version',authorised:true,unique_scope:true}]};
   };
@@ -1769,6 +1772,41 @@ test('private record opened during a selection change cannot reach the account a
   assert.deepEqual(calls,['email','folder']);
 });
 
+test('missing team settings never ask the task provider for a CRM deal or a personal message',async t=>{
+  const {agent}=await fixture(t);
+  const {config,input,calls,shown,adapter}=recordFixture();
+  const {day,selectRecord}=await preparePrivateDay(agent,config,input);
+  assert.equal(day.source_coverage.mail.practice,'unknown');
+  // Public summary edits cannot grant a lookup in the private picker.
+  day.source_coverage.mail.practice='external';
+  day.source_coverage.crm.practice='external';
+  const status=await day.correspondenceFor(0,adapter.read);
+  assert.deepEqual(calls,['folder']);
+  assert.deepEqual(status.states,{deal:'unknown',email:'unknown',folder:'verified'});
+  assert.equal(status.reference,'CCS 42');
+  for(const kind of ['deal','email','person','project','company']){
+    const selection=await selectRecord(0,kind,adapter);
+    assert.equal(selection.state,'unknown');
+    assert.equal(selection.open,undefined);
+  }
+  assert.deepEqual(calls,['folder']);
+  assert.deepEqual(shown,[]);
+});
+
+test('external CRM without an explicit workspace cannot borrow the task account',async t=>{
+  const {agent,plan}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const {input,calls,adapter}=recordFixture('outlook');
+  delete input.tasks[0].crm_links;
+  const {day,selectRecord}=await preparePrivateDay(agent,scope,input);
+  const status=await day.correspondenceFor(0,adapter.read);
+  assert.deepEqual(calls,['email','folder']);
+  assert.deepEqual(status.states,{deal:'unknown',email:'verified',folder:'verified'});
+  assert.equal((await selectRecord(0,'deal',adapter)).state,'unknown');
+  assert.deepEqual(calls,['email','folder']);
+  assert.equal(await (await selectRecord(0,'email',adapter)).open(),true);
+});
+
 test('unconfigured sources and pre-task lookup snapshots cannot issue a private selection',async t=>{
   const {agent,plan}=await fixture(t,alder,undefined,external);
   const {calls,shown,config,input,adapter}=recordFixture();
@@ -1820,13 +1858,14 @@ test('opening a selected record stops before private display on revocation, fail
 });
 
 test('role and register changes invalidate the picker before a second provider read',async t=>{
-  const {agent,projects}=await fixture(t);
-  for(const drift of ['role','site']){
+  const {agent,projects,plan}=await fixture(t,alder,undefined,external);
+  for(const drift of ['role','mail','site']){
+    plan.focus={...fit,crm:'external',mail:'external'};
     let changed=false;
     const guarded={async callTool(request){
       const reply=await agent.callTool(request);
       if(changed && drift==='role' && request.name==='get_workspace_context')
-        reply.content[0].text=JSON.stringify({workspace_id:alder,role:'admin'});
+        reply.content[0].text=JSON.stringify({...JSON.parse(reply.content[0].text),role:'admin'});
       return reply;
     }};
     const {config,input,adapter,calls,shown}=recordFixture();
@@ -1834,6 +1873,7 @@ test('role and register changes invalidate the picker before a second provider r
     const link=await selectRecord(0,'email',adapter);
     assert.equal(link.state,'verified');
     changed=true;
+    if(drift==='mail')plan.focus={...fit,crm:'external',mail:'not_configured'};
     if(drift==='site')projects[0].Contact.group='review';
     await assert.rejects(link.open(),/Discard/);
     assert.deepEqual(calls,['email']);

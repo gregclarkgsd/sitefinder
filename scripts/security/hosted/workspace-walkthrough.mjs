@@ -252,7 +252,20 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             if(t) {
               await drawer.getByText('Personal email is disabled for this team.',{exact:true}).waitFor();
               assert.equal(await button('Preview package enquiry').count(),0);
-            } else await button('Preview package enquiry').waitFor();
+            } else {
+              await button('Preview package enquiry').click();
+              const enquiry=drawer.getByRole('region',{name:'Package enquiry'});
+              await enquiry.getByText(/No recipient selected/).waitFor();
+              await enquiry.getByLabel('Trade or package').fill('Decorating');
+              await enquiry.getByText(/Could you point me/).waitFor();
+              assert.equal(await enquiry.getByRole('button').count(),1);
+              await button('Hide preview').click();
+            }
+            for(const action of ['Check new email','Copy address','Copy draft'])
+              assert.equal(await button(action).count(),0);
+            assert.equal(await drawer.locator('a[href^="mailto:"]').count(),0);
+            assert.doesNotMatch(await drawer.innerText(),/greenbank\.example\.test|alder\.example\.test/);
+            console.log('PASS no private mail handoff in signed-in fixture',i,t);
             assert.doesNotMatch(await prep.innerText(),/other job with its owner/);
             const summary=drawer.getByText('Other contractor projects · 1',{exact:true});
             await summary.click();
@@ -261,6 +274,16 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             assert.match(jobs,/Needs review/);
             assert.match(jobs,/Check other job/);
             console.log('PASS scoped contractor projects and contact holds',i,t);
+            if(!t){
+              mark('opt-out between initial detail and enquiry preview '+i+':'+t);
+              interrupt('opt-out');
+              await button('Preview package enquiry').click();
+              await drawer.getByText('Do not contact',{exact:true}).waitFor();
+              assert.equal(await drawer.getByRole('region',{name:'Package enquiry'}).count(),0);
+              assert.doesNotMatch(await drawer.innerText(),/Could you point me|Check new email|Copy draft|Copy address/);
+              interrupt(false);
+              console.log('PASS intervening opt-out withdraws draft before display',i,t);
+            }
             await p.keyboard.press('Escape');
             await drawer.waitFor({state:'hidden'});
             for(const change of ['opt-out','award','quote','contractor','client','programme']){

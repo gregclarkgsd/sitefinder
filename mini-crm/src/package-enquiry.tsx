@@ -26,6 +26,8 @@ type Context = {
 
 function hold({ project: p, detail, today, pendingUpdate, focus }: Context) {
   if (pendingUpdate) return "Refresh before drafting.";
+  if (p.Contact?.referenceConflict || (p.Contact?.group === "none" && p.Contact.label !== "No contact logged"))
+    return "Resolve the project reference and contact history first.";
   if (p.Contact?.group === "review") return "First contact on hold.";
   if (p.Contact?.group === "queued" || p.Contact?.queued)
     return "In the queue, not confirmed sent. Review the existing entry.";
@@ -103,6 +105,7 @@ export function PackageEnquiry(props: Context) {
   const [timing, setTiming] = useState(false);
   const [captured, setCaptured] = useState(() => sample?.captured(project.Id));
   const [expanded, toggle] = useState(false);
+  const [mail, reviewMail] = useState(false);
   if (props.checking)
     return <small role="status">Checking the project and team history…</small>;
   const reason = hold(props);
@@ -112,6 +115,7 @@ export function PackageEnquiry(props: Context) {
   const includeCall=!channels || channelNeedsReview(channels,"phone");
   const draft =
     captured ?? packageDraft(workspace.name, project, scope, timing, includeCall);
+  const personal = !captured && project.Id === sample?.projectId && props.detail && sample.personalMail;
   if (!expanded)
     return (
       <Button
@@ -133,7 +137,7 @@ export function PackageEnquiry(props: Context) {
     >
       <strong>Package enquiry · Preview only</strong>
       {channels && <p>Personal email · {channelLabels[channels.personal_email]} required before any contact.</p>}
-      {!captured && (
+      {!mail && !captured && (
         <label className="grid gap-1">
           What do you need to know?
           <select
@@ -157,13 +161,19 @@ export function PackageEnquiry(props: Context) {
           />
         </label>
       )}
-      {scope && (
+      {mail ? (personal && props.detail && personal(props.detail, draft)) : scope && (
         <>
           <b aria-live="polite">{draft.subject}</b>
           <p className="whitespace-pre-line">{draft.body}</p>
         </>
       )}
-      {sample && project.Id === sample.projectId ? (
+      {personal && !mail && (
+        <Button size="sm" variant="outline" onClick={() => {
+          props.recheck();
+          reviewMail(true);
+        }}>Check new email</Button>
+      )}
+      {mail ? null : sample && project.Id === sample.projectId ? (
         captured ? (
           <p role="status">
             Saved in the test inbox until reload. Nothing sent.
@@ -184,7 +194,7 @@ export function PackageEnquiry(props: Context) {
           No recipient selected. Nothing is saved or sent.
         </small>
       )}
-      <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
+      <Button size="sm" variant="ghost" onClick={() => { reviewMail(false); toggle(false); }}>
         Hide preview
       </Button>
     </section>

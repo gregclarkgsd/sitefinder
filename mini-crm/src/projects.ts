@@ -19,6 +19,7 @@ export type Team = {
   sample?: {
     trade: string;
     projectId: string;
+    personalMail?: (project: Detail, draft: Enquiry) => React.ReactNode;
     capture: (project: string, draft: Enquiry) => void;
     captured: (project: string) => Enquiry | undefined;
   };

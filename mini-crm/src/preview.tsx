@@ -4,6 +4,7 @@ import { Register } from "./register";
 import { demoDetail, demoRegister, demoResearch } from "../../src/demoRegister.js";
 import { previewPackage } from "./preview-package";
 import { previewCorrespondence } from "./preview-correspondence";
+import { PreviewMail } from "./preview-mail";
 import { CampaignExample } from "./preview-campaign";
 import type { Channels } from "./team-focus";
 import {
@@ -40,6 +41,8 @@ const teams: Team[] = [
     sample: {
       trade,
       projectId,
+      ...(team.id==="alder" && {personalMail:(project, draft) =>
+        <PreviewMail project={project} draft={draft} />}),
       captured: (project) => (project === projectId ? inbox : undefined),
       capture(project, draft) {
         if (project === projectId) inbox ??= draft;

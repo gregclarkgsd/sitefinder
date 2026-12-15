@@ -44,6 +44,14 @@ When no verified link exists, the drawer and workspace `get_project` give
 the same CCS reference for manual correspondence lookup. Confirm mailbox,
 project and bidder before relying on a match. No inbox access or send.
 
+For a fictional new enquiry in the offline demo, choose **Admin** → **Alder
+Finishes** → **Alder Mill** → **Outreach** → **Preview package enquiry** →
+**Check new email**. Compare the expected sender and recipient. Change the
+example review to see how an opt-out, wrong mailbox, withdrawn access or
+expired review removes both addresses and the draft. The [private handoff
+guide](docs/PREPARE-DAY.md#new-personal-enquiry) explains the checks and
+the boundary between the demo and a live mail client.
+
 ### Check project assignments
 
 Use **SiteFinder assignment** in the register or `tracking_assignee` on a
