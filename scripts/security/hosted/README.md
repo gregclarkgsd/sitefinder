@@ -700,6 +700,9 @@ The native rehearsal ages a fictional baseline by 45 days. It imports a
 contractor change and a name change for site 7000 under separate logins.
 The same two jobs carry distinct project types and source publication
 dates. The restored users' filtered rows go through the register and agent tools.
+The local browser database adds a fictional returned quote for Alder alone.
+The listed contractor differs from the original bidder. Check that the
+warning appears before any award and Birch sees none of that quote.
 Only the two fixed examples with their original import times and change
 categories pass to the second, network-disabled database. The signed-in
 browser checks both administrators and each workspace of the shared viewer

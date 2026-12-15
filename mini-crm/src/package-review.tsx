@@ -1,5 +1,5 @@
 import { displayDate, type Project, type PackagePreview } from "./projects";
-import { quoteAward } from "../../src/projectInbox.js";
+import { quoteAward, tenderBidderCheck } from "../../src/projectInbox.js";
 
 type Fact = readonly [value: string, source: string];
 export type Brief = ({
@@ -48,7 +48,8 @@ export function recordedPackage(project: Project, suggestion?: string) {
 export function packageReview(project: Project, trade: string, brief: Brief, conflict?: boolean): PackagePreview {
   const award = brief.stage === "Live" ? brief.award[0] : undefined;
   // Name differences flag a manual check only. Do not relink a company.
-  const checkContractor = conflict ?? Boolean(award && award !== project.MainContractor);
+  const bidder = tenderBidderCheck(project);
+  const checkContractor = !!bidder || (conflict ?? Boolean(award && award !== project.MainContractor));
   const facts: [string, Fact | undefined][] = [
     ["CCS listing", [project.MainContractor || "Unknown",
       project.SiteDetailsCheckedAt ? "Site checked · " + displayDate(project.SiteDetailsCheckedAt) : "Not verified"]],
@@ -65,7 +66,9 @@ export function packageReview(project: Project, trade: string, brief: Brief, con
         </span>
         {trade}
       </h3>
-      {checkContractor && (
+      {bidder ? (
+        <p className="amber"><strong>{bidder.label}</strong> · {bidder.check}</p>
+      ) : checkContractor && (
         <p className="amber">Check contractor · {brief.comparison === "different"
           ? "The main award names a different company from the returned quote. Verify both names before following up."
           : brief.comparison === "same"
@@ -86,5 +89,6 @@ export function packageReview(project: Project, trade: string, brief: Brief, con
       <p className="rounded-md bg-muted p-3">{brief.next}</p>
     </section>
   );
-  return { stage: brief.stage, award, comparison: brief.comparison, checkContractor, start: brief.start?.[0], panel };
+  return { stage: brief.stage, award, comparison: brief.comparison, checkContractor,
+    bidderCheck: bidder?.label, start: brief.start?.[0], panel };
 }

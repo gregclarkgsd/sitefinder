@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
-import {changeReview, compareStamp, dailyReview, inboxRange, priorityMatch, recordedAt, siteDate,
+import {changeReview, compareStamp, dailyReview, inboxRange, packageHold, priorityMatch, recordedAt, siteDate, tenderBidderCheck,
   updatedAfter, updatedDuring, workspaceSitePattern} from '../src/projectInbox.js';
 import {manualSearch, reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
@@ -275,8 +275,26 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
         ? null : [...(list.slots.get(id) ?? [])]};
     });
   }
+  // The first morning page uses brief summaries, subsequent pages use search
+  // rows. Verify the same warning before discarding the private package fields.
+  function verifyBidder(p,search=false) {
+    if (!p) stop();
+    const evidence=p.latest_source_change;
+    const project={
+      MainContractor:search?p.main_contractor:p.contractor,
+      Package:search?p.package_evidence:p,
+      FirstSeenAt:p.first_seen_at,LastChangedAt:p.last_changed_at,
+      LastChangeEvidence:evidence && {at:evidence.at,kinds:evidence.kinds},
+    };
+    const bidder=tenderBidderCheck(project);
+    if (!isDeepStrictEqual(p.tender_bidder_check ?? null,bidder) ||
+        (bidder && p.package_hold!==packageHold(project))) stop();
+    return bidder;
+  }
   function reviewRow(p) {
+    const bidder=verifyBidder(p,true);
     return {
+      ...(bidder && {tender_bidder_check:bidder}),
       site_id:p?.site_id,project:p?.project_name,contact:p?.project_contact_history,
       sitefinder_review:p?.next_action ?? null,
       ...(p?.additional_action && {additional_action:p.additional_action}),
@@ -408,6 +426,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           daily.examples.length !== Math.min(daily.total, limit ?? 5)) stop();
       const checks = {filters:{daily_review,daily_review_digest},seen:new Set(),lastDay:'',
         total:daily.total,slots,coverage};
+      for(const row of daily.examples) verifyBidder(row);
       daily.examples = dailyRows(daily.examples,checks);
       if (!shortlist_cursor) worklist.daily = checks;
       const current = worklist.daily;
@@ -420,6 +439,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
             undated.examples.length!==Math.min(undated.total,limit ?? 5)) stop();
         const list={filters:{quote_review:'undated_without_action'},slots,coverage,
           total:undated.total,seen:new Set(),other:current.seen};
+        for(const row of undated.examples) verifyBidder(row);
         undated.examples=undatedRows(undated.examples,list);
         if (!shortlist_cursor) {
           worklist.undated=list;

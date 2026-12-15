@@ -172,7 +172,19 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.deepEqual(brief.workspace_focus.research_companies,names);
       const quotes=brief.daily_review.examples.filter(row=>row.quote_review_day);
       assert.deepEqual(quotes.map(r=>r.quote_award),alder?['different','pricing']:['same']);
+      const flagged=checked(await session.read('search_projects',{main_contract_stage:'check'}));
+      assert.deepEqual(flagged.projects.map(p=>p.site_id).sort(),alder?['46','52']:[]);
+      const shared=checked(await session.read('get_project',{site_id:'46'}));
       if (alder) {
+        const bidder=quotes[1].tender_bidder_check;
+        assert.equal(bidder.reason,'different_names');
+        assert.equal(bidder.contact_authorised,false);
+        assert.equal(quotes[1].needs_review,true);
+        assert.equal(quotes[1].award_research,undefined);
+        assert.deepEqual(shared.tender_bidder_check,bidder);
+        assert.deepEqual(flagged.projects.find(p=>p.site_id==='46').tender_bidder_check,bidder);
+        assert.equal(shared.package_evidence.awarded_to,null);
+        assert.doesNotMatch(JSON.stringify(bidder),/Fernwick|Phoenix/);
         const winner=quotes[0].award_research;
         assert.equal(quotes[0].awarded_to,'Westmere Build');
         assert.equal(winner.pricing_company,'different_name');
@@ -187,6 +199,8 @@ for (const [team,workspace_id] of Object.entries(teams)) {
         assert.deepEqual(project.award_research,winner);
         assert.equal(project.package_evidence.priced_for,'Phoenix Projects');
       } else {
+        assert.equal(shared.tender_bidder_check,undefined);
+        assert.doesNotMatch(JSON.stringify([shared,brief]),/Fernwick/);
         assert.equal(quotes[0].trade_start_quarter,'2027-Q1');
         assert.equal(quotes[0].award_research,undefined);
       }
@@ -277,7 +291,7 @@ test('fictional CLI brief names overdue work, owner uncertainty, exclusions and 
       assert.match(report,/New Wharf Studios.*Change details unavailable.*Hold/);
       assert.match(report,/Willow Lane School.*Site details unavailable/);
       assert.match(report,/Old Library.*Different award name/);
-      assert.match(report,/New Wharf Studios.*Still pricing/);
+      assert.match(report,/New Wharf Studios.*Still pricing.*Bidder differs from listing/);
       assert.match(report,/Station Quarter.*Check date/);
       assert.doesNotMatch(report,/Birch/);
     } else {

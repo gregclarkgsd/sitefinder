@@ -271,7 +271,7 @@ export function ProjectGrid({
               <div>
                 <span className={"status " + (item.stage === "Tender" ? "tone1" : "tone2")}>{item.stage}</span>
                 <small className={item.checkContractor ? "amber" : "muted"}>
-                  {item.award || "No award recorded"}{item.checkContractor && " · Check contractor"}
+                  {item.award || "No award recorded"}{item.checkContractor && " · " + (item.bidderCheck || "Check contractor")}
                 </small>
               </div>
             );
@@ -331,6 +331,7 @@ export function ProjectGrid({
                 {quote?.quote_status && (
                   <small>{quote.quote_status === "Returned" ? "Returned to " : "Pricing for "}{quote.priced_for}</small>
                 )}
+                {packages?.get(row.original.Id)?.bidderCheck && <small className="amber">{packages.get(row.original.Id)?.bidderCheck}</small>}
                 {packages && (
                   <small className={packages.get(row.original.Id)?.comparison === "different" ? "amber" : "muted"}>
                     {quoteAwardLabels[packages.get(row.original.Id)?.comparison ?? "unknown"]}

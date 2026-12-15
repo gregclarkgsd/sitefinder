@@ -197,6 +197,11 @@ async function verifyImports(context,accounts,mark){
     assert.equal(await p.locator('tbody tr').count(),1);
     await button(titles[t]).waitFor();
     await button('Reset').click();
+    step('contractor check');
+    await p.getByLabel('Main contract',{exact:true}).selectOption('check');
+    assert.equal(await button(titles[t]).count(),t?0:1);
+    assert.equal((await p.locator('tbody').innerText()).includes('Bidder differs from listing'),!t);
+    await button('Reset').click();
     step('brief');
     await button('Morning brief').click();
     const backlog=p.getByRole('region',{name:'Register catch-up'});
@@ -204,6 +209,7 @@ async function verifyImports(context,accounts,mark){
     const changes=await backlog.locator('details').innerText();
     const reason=labels[t]+' · Project type · Publication date';
     assert.ok(changes.includes(titles[t]) && changes.includes(reason));
+    assert.equal(changes.includes('Bidder differs from listing'),!t);
     assert.ok(!changes.includes(titles[1-t]) && !changes.includes(labels[1-t]));
     step('filter');
     await button('Updated in 30 days · 1').click();
@@ -219,13 +225,19 @@ async function verifyImports(context,accounts,mark){
     assert.equal(await field('Project type'),types[t]);
     assert.notEqual(await field('First seen'),published[t]);
     assert.ok(detail.includes(labels[t]) && !detail.includes(titles[1-t]));
+    if(!t){
+      const pkg=await panel.getByRole('region',{name:'Package review'}).innerText();
+      assert.match(pkg,/Bidder differs from listing.*No main award is recorded/s);
+      assert.match(pkg,/Alder Build.*No award recorded.*Sent to Fernwick Construction/s);
+      assert.doesNotMatch(pkg,/winning contractor|award differs/i);
+    } else assert.doesNotMatch(detail,/Bidder differs from listing|Casey Example|Fernwick Construction/);
     assert.match(detail,t?/target sectors and shortlist criteria/:/listing cannot confirm an award/);
     await p.keyboard.press('Escape');
     step('logout');
     await button('Sign out').click();
     await p.getByText('Signed out.').waitFor();
     await p.close();
-    console.log('PASS imported type filter, publication and first-seen dates, signed-in brief, register and detail',i,t);
+    console.log('PASS imported type, dates and bidder review in signed-in brief, register and detail',i,t);
   }
 }
 

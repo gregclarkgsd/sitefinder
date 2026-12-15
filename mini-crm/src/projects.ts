@@ -30,6 +30,7 @@ export type PackagePreview = {
   comparison: keyof typeof quoteAwardLabels;
   award?: string;
   checkContractor: boolean;
+  bidderCheck?: string;
   start?: string;
   panel: React.ReactNode;
 };
@@ -42,7 +43,7 @@ export const buyerActions = {
   },
   recheck: {
     label: "Recheck buyer",
-    action: "The award differs from the listing or quote recipient. Confirm who buys this package for the winning contractor.",
+    action: "Verify the buyer against the original tender invitation or the recorded main award before following up.",
     tone: "tone1",
   },
   possible: {

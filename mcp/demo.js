@@ -28,6 +28,7 @@ function formatBrief(name,role,day) {
       const checks=[
         p.needs_review && 'Hold',p.contact,p.queued && 'Check queue',
         ['pricing','different','same','pending'].includes(p.quote_award) && quoteAwardLabels[p.quote_award],
+        p.tender_bidder_check?.label,
         assignmentLabels[p.tracking_assignee] ?? assignmentLabels.unknown,
         p.site_check_needed && 'Check site',p.package_hold && 'Check package',
       ].filter(Boolean);

@@ -8,7 +8,7 @@ import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
 import { changedWork, morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, matchesContact, quoteTiming, needsImportCheck,
+  assignmentLabels, assignmentStatus, matchesContact, quoteTiming, needsImportCheck, tenderBidderCheck,
   quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
 } from "../../src/projectInbox.js";
 import { day, displayDate, title, type Project, type Team } from "./projects";
@@ -62,6 +62,7 @@ function BriefRows({ rows, open, today, previewPackage, sample }: Pick<Props,"op
     <>
       {rows.slice(0, more ? rows.length : 5).map(({project:p, evidence, overdue, focusResult}) => {
         const held = matchesContact(p, "review");
+        const bidder = tenderBidderCheck(p);
         const assigned = assignmentStatus(p);
         const comparison = p.Contact?.quoteReview && (p.Package ? quoteAward(p.Package) : previewPackage?.(p)?.comparison);
         return (
@@ -77,6 +78,7 @@ function BriefRows({ rows, open, today, previewPackage, sample }: Pick<Props,"op
               {comparison && <span className={"block " + (comparison==="different" ? "amber font-semibold" : "muted")}>
                 {comparison==="pricing" ? "Still pricing" : (p.Package?.quote_status==="Returned" || ["different","same","pending"].includes(comparison) ? "Price returned · " : "") + quoteAwardLabels[comparison]}
               </span>}
+              {bidder && <b className="block amber">{bidder.label}</b>}
               {quoteTiming(p, today) === "No date" && <b className="block">Quote review date missing</b>}
             </span>
             <span className="col-start-1 md:col-start-auto text-xs">

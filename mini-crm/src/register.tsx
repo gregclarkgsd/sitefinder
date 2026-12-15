@@ -59,6 +59,7 @@ import {
   matchesBuyer,
   missingSiteContact,
   quoteAward,
+  tenderBidderCheck,
   quoteAwardLabels,
   quoteTiming,
   siteCheckNeeded,
@@ -961,9 +962,11 @@ function Board({
     const result = new Map<string, PackagePreview>();
     for (const p of groups[view]) {
       const facts = p.Package;
+      const bidderCheck = tenderBidderCheck(p)?.label;
       const quarter = facts?.trade_start_quarter;
       const item: PackagePreview | null | undefined = recorded ? facts && {
-        stage: facts.stage, award: facts.awarded_to ?? undefined, checkContractor: facts.check_contractor,
+        stage: facts.stage, award: facts.awarded_to ?? undefined, checkContractor: facts.check_contractor || !!bidderCheck,
+        bidderCheck,
         comparison: quoteAward(facts),
         start: quarter ? quarter.slice(5) + " " + quarter.slice(0, 4) : undefined, panel: null,
       } : team.previewPackage?.(p);

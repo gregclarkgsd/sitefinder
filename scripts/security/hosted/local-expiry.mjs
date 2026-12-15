@@ -203,6 +203,11 @@ try {
       "convert_from(decode('"+encoded+"','base64'),'UTF8')::jsonb) as item(tenant_id uuid,project_id text,"+
       "source_data jsonb,first_seen_at timestamptz,last_changed_at timestamptz,"+
       "discovered_after_baseline boolean,last_change_evidence jsonb);");
+    // A returned quote belongs to Alder alone. No main award was recorded.
+    sql("insert into public.project_package_evidence(tenant_id,project_id,trade,stage,stage_source,"+
+      "quote_status,priced_for,quote_source,buyer,buyer_source) values "+
+      "('20000000-0000-4000-8000-000000000001','site7000','Decorating','Tender','Invitation',"+
+      "'Returned','Fernwick Construction','Estimating log','Casey Example','Pricing request');");
   }
   if(workspaceApp && !staging){
     // This disposable overlay, never the hosted seed, has a named person

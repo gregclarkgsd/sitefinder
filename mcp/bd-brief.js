@@ -7,12 +7,14 @@ import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-disco
 import {
   assignmentHold, assignmentStatus, awardResearch, callPreparation, changeReview, changeTime, checkedConversationReference, dailyReviewRows, rankOpportunities, latestChangeFirst, needsImportCheck,
   buyerResearch, compareQuotes, contractorId, contractorProjectIndex, discoveryTime, earliestAction, londonDay, matchesBuyer, matchesContact,
-  matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded,
+  matchesQuote, matchesQuoteAward, packageHold, portfolioActivity, quoteAward, quoteTiming, registerCoverage, siteCheckNeeded, tenderBidderCheck,
 } from '../src/projectInbox.js';
 
 export function sourceSummary(project) {
   const research=awardResearch(project);
+  const bidder=tenderBidderCheck(project);
   return {...(research && {award_research:research}),tracking_assignee:assignmentStatus(project),
+    ...(bidder && {tender_bidder_check:bidder}),
     latest_source_change:changeReview(project),
     ...(project.Contact?.bounceReview && {bounce_review:true}),
     assignment_hold:assignmentHold(project) ?? null,

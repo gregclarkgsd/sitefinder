@@ -691,6 +691,44 @@ test('misrouted held quotes and inconsistent morning totals invalidate the cards
   }
 });
 
+test('a bidder warning survives daily and undated paging without carrying private package names',async t=>{
+  const {agent,projects}=await fixture(t,alder,undefined,external);
+  for(const p of projects) {
+    p.Contact.quoteReview={at:['42','43'].includes(p.Id)?at:null};
+    p.MainContractor='Listing firm';
+    p.Package={stage:'Tender',quote_status:'Returned',priced_for:'Private bidder',awarded_to:null};
+  }
+  const read=client=>prepareDay(client,workspaceOrder,{state:'denied'},{limit:1});
+  const day=await read(agent);
+  const initial=day.morning.review.daily_review.examples[0].tender_bidder_check;
+  assert.equal(initial.reason,'different_names');
+  assert.equal(initial.contact_authorised,false);
+  assert.deepEqual(day.morning.review.morning_undated.examples[0].tender_bidder_check,initial);
+  for(const page of [await day.nextDailyPage(),await day.nextUndatedPage()]){
+    assert.deepEqual(page.examples[0].tender_bidder_check,initial);
+    assert.match(page.examples[0].package_hold,/Keep each bidder/);
+    assert.doesNotMatch(JSON.stringify(page),/Private bidder|Listing firm/);
+  }
+  for(const alter of [
+    p=>delete p.tender_bidder_check,
+    p=>p.tender_bidder_check.contact_authorised=true,
+    p=>p.package_hold=null,
+    p=>p.package_evidence.priced_for=p.main_contractor,
+  ]){
+    const changed=await read({async callTool(request){
+      const reply=await agent.callTool(request);
+      if(request.name==='search_projects' && request.arguments.daily_review){
+        const data=JSON.parse(reply.content[0].text);
+        alter(data.projects[0]);
+        reply.content[0].text=JSON.stringify(data);
+      }
+      return reply;
+    }});
+    await assert.rejects(changed.nextDailyPage(),/Discard/);
+    await assert.rejects(changed.nextUndatedPage(),/Discard/);
+  }
+});
+
 test('undated pages preserve holds and existing task links, and a new team action invalidates the cursor',async t=>{
   const {agent,projects,requests}=await fixture(t,alder,undefined,external);
   for(const p of projects) p.Contact.quoteReview={at:null};

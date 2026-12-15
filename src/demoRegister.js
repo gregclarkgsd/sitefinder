@@ -150,7 +150,7 @@ export function demoRegister(id, role, now = Date.now()) {
     if (i!==4) return null;
     return id==="alder" ? {
       ...standard,stage_source:"Tender invitation · 4 Dec 2026",quote_status:"Pricing",
-      priced_for:"Phoenix Projects",quote_source:"Estimating log · 9 Dec 2026",
+      priced_for:"Fernwick Construction",quote_source:"Estimating log · 9 Dec 2026",
     } : {
       ...standard,stage:"Live",awarded_to:"Dales Build",stage_source:"Client award notice · 1 Dec 2026",
       priced_for:"Dales Build",quote_status:"Returned",quote_source:"Returned quote · 8 Dec 2026",

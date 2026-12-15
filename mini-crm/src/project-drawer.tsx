@@ -13,7 +13,7 @@ import { sameSettings } from "../../src/teamProposal.js";
 import { correspondencePractice } from "../../src/teamFocus.js";
 import { manualSearch } from "../../src/morning.js";
 import {
-  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference,
+  assignmentLabels, assignmentStatus, awardResearch, buyerResearch, callPreparation, changeReview, checkedConversationReference, tenderBidderCheck,
   companyContactCount, contractorId, contractorProjects, discoveryTime, changeTime, compareStamp, importChecks, importLabels, matchesContact, projectActions, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
@@ -44,6 +44,7 @@ function contactCheck(project: Project, changed: boolean, ready: boolean) {
   if (activity.group === "review") return "Contact on hold";
   if (matchesContact(project, "queued")) return "Check queue";
   if (assignmentStatus(project) === "verify") return "Check assignment";
+  if (tenderBidderCheck(project)) return "Check bidder";
   if (project.Package?.check_contractor) return "Check award";
   if (activity.quoteReview || project.Package?.quote_status) return "Check quote";
   return "Check owner";

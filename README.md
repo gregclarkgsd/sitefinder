@@ -392,6 +392,16 @@ that value as `shortlist_cursor`. Only the shortlist advances. Stop on null;
 do not append the other lists again. A changed shortlist requires a fresh
 brief. Do not save the cursor as a review marker.
 
+Before the main award, use **Check contractor** in the register or
+`search_projects` with `main_contract_stage` set to `check`. A
+`tender_bidder_check` flags a difference between the listed contractor
+and the firm being priced, or a contractor change in the latest verified
+listing update. The original invitation may still be valid. Ask estimating
+to confirm the bidder, package and buyer. Keep each price with its own
+invitation and preserve every contact hold. The tender remains open.
+Only the latest listing change is available. Matching names alone cannot
+verify identity. The same filter also finds recorded award conflicts.
+
 `quote_award_checks` covers open returned quotes where the main award
 names someone other than the recipient, even on older or held jobs.
 It is null when package evidence is unavailable. Check `quote_status`

@@ -81,6 +81,23 @@ export function awardResearch(project) {
   };
 }
 
+// A tender can have several genuine bidders. Only compare the evidence
+// for this job. A matching name cannot clear a recorded contractor change.
+export function tenderBidderCheck(project) {
+  const item=project.Package;
+  if (item?.stage!=='Tender' || item.awarded_to!=null ||
+      !['Pricing','Returned'].includes(item.quote_status) || !contractorNameKey(item.priced_for)) return null;
+  const listed=contractorNameKey(project.MainContractor);
+  const different=listed && listed!==contractorNameKey(item.priced_for);
+  if (!different && !sourceChange(project)?.kinds.includes('contractor')) return null;
+  return {
+    reason:different?'different_names':'listing_changed',
+    label:different?'Bidder differs from listing':'Contractor listing changed',
+    check:'Confirm the bidder, package and buyer with estimating. Keep each bidder’s price private. No main award is recorded.',
+    contact_authorised:false,
+  };
+}
+
 export function quoteAward(item) {
   if (item?.quote_status === 'Pricing') return 'pricing';
   const recipient = contractorNameKey(item?.priced_for);
@@ -283,7 +300,7 @@ export function matchesPackage(p, stage, start) {
   if (!stage && !start) return true;
   if (p.Package === undefined) return false;
   const item = p.Package;
-  return (!stage || (stage === 'check' ? item?.check_contractor === true :
+  return (!stage || (stage === 'check' ? item?.check_contractor === true || !!tenderBidderCheck(p) :
       (item?.stage.toLowerCase() ?? 'unknown') === stage)) &&
     (!start || (item?.trade_start_quarter ?? 'unknown') === start);
 }
@@ -350,6 +367,8 @@ export function assignmentHold(project) {
 // New discovery and no communication are not sufficient to approach
 // the listed contractor. Pricing is internal, not evidence of contact.
 export function packageHold(project) {
+  const bidder=tenderBidderCheck(project);
+  if (bidder) return bidder.label+'. '+bidder.check;
   if (project.Package?.check_contractor) return 'Check the winning contractor and buyer before drafting.';
   if (project.Package?.quote_status || project.Contact?.quoteReview)
     return 'Check the existing quote with estimating before drafting.';
@@ -389,7 +408,9 @@ function teamQuestions(project) {
     return ['What is the latest evidence that work on this site is still open?'];
 
   const questions = [];
-  if (item?.check_contractor || quoteAward(item) === 'different')
+  if (tenderBidderCheck(project))
+    questions.push('Which bidder invited us to price this package, and who handles that invitation?');
+  else if (item?.check_contractor || quoteAward(item) === 'different')
     questions.push('Who was appointed, and does our quote belong to a different bidder?');
   else if (item?.stage === 'Tender')
     questions.push('Is the main appointment confirmed or is there another tender round?');
@@ -432,7 +453,9 @@ export function callPreparation(project) {
     checks.push('Check the existing queue entry. Do not start a second approach.');
   if (project.SiteClosed !== false || siteCheckNeeded(project))
     checks.push('Verify the site is still active and the details are current.');
-  if (item?.check_contractor || quoteAward(item) === 'different')
+  const bidder=tenderBidderCheck(project);
+  if (bidder) checks.push(bidder.label+'. '+bidder.check);
+  else if (item?.check_contractor || quoteAward(item) === 'different')
     checks.push('Verify the appointed contractor and buyer. Keep each bidder’s price private.');
   if (item?.quote_status === 'Returned')
     checks.push('Check the submission date, recipient and any acknowledgement with estimating.');
@@ -484,7 +507,7 @@ export function buyerResearch(project) {
   if (!researchEligible(project)) return null;
   // Even without a named package buyer, a title on the old listing must
   // not suggest a contact at the new winning contractor.
-  if (project.Package?.check_contractor) return 'recheck';
+  if (project.Package?.check_contractor || tenderBidderCheck(project)) return 'recheck';
   if (project.Package?.buyer?.trim() && project.Package.buyer_source?.trim())
     return 'recorded';
   if (!project.SiteContact?.name?.trim()) return 'missing';

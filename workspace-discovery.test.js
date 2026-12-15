@@ -117,6 +117,44 @@ test('changed sites use UK calendar boundaries across the spring clock change wi
   assert.equal(week.reviewed_through,null);
 });
 
+test('an open tender keeps each bidder separate before a main award',()=>{
+  const at='2025-01-03T13:00:00Z';
+  const site={Id:'42',SiteClosed:false,SiteDetailsCheckedAt:at,FirstSeenAt:'2025-01-01T12:00:00Z',
+    MainContractor:'Listed Ltd',Contact:{group:'none',label:'No contact logged',quoteReview:{source:'package'}},
+    Package:{stage:'Tender',awarded_to:null,quote_status:'Pricing',priced_for:'Private bidder',
+      buyer:'Private buyer',buyer_source:'Estimate'}};
+  const original=structuredClone(site);
+  for(const status of ['Pricing','Returned']){
+    const p={...site,Package:{...site.Package,quote_status:status}};
+    const check=inbox.tenderBidderCheck(p);
+    assert.equal(check.reason,'different_names');
+    assert.equal(check.contact_authorised,false);
+    assert.equal(inbox.buyerResearch(p),'recheck');
+    assert.equal(inbox.quoteAward(p.Package),status==='Returned'?'pending':'pricing');
+    assert.equal(inbox.awardResearch(p),null);
+    assert.ok(inbox.matchesPackage(p,'check'));
+    assert.ok(inbox.matchesPackage(p,'tender'));
+    assert.ok(!inbox.matchesPackage(p,'live'));
+    assert.match(inbox.packageHold(p),/Keep each bidder/);
+    const call=callPreparation(p);
+    assert.match(call.team_questions[0],/Which bidder/);
+    assert.doesNotMatch(JSON.stringify([call,check]),/Private bidder|Private buyer|Listed Ltd/);
+    const held={...p,Contact:{group:'review',label:'Do not contact'}};
+    assert.equal(inbox.buyerResearch(held),null);
+    assert.match(callPreparation(held).checks[0],/contact block/);
+  }
+  const same={...site,MainContractor:' PRIVATE   Bidder '};
+  assert.equal(inbox.tenderBidderCheck(same),null);
+  assert.equal(inbox.buyerResearch(same),'recorded');
+  const changed={...same,LastChangedAt:at,LastChangeEvidence:{at,kinds:['contractor']}};
+  assert.equal(inbox.tenderBidderCheck(changed).reason,'listing_changed');
+  assert.equal(inbox.buyerResearch(changed),'recheck');
+  assert.equal(inbox.tenderBidderCheck({...changed,LastChangedAt:'2025-01-04T13:00:00Z'}),null);
+  assert.equal(inbox.tenderBidderCheck({...site,Package:null}),null);
+  assert.equal(inbox.tenderBidderCheck({...site,Package:{...site.Package,stage:'Live',awarded_to:'Winner'}}),null);
+  assert.deepEqual(site,original);
+});
+
 test('internal questions separate appointment, buying and delivery without carrying private values',()=>{
   const project={SiteClosed:false, SiteDetailsCheckedAt:'2025-01-01T12:00:00Z',
     Contact:{group:'none'},Package:{stage:'Tender',quote_status:'Pricing',priced_for:'Private bidder'}};

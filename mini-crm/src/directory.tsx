@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { heading } from "./project-grid";
-import { companyBuyerChecks, companyContactCount, companyGroups, discoveryTime, missingSiteContact, portfolioActivity, projectSearchText } from "../../src/projectInbox.js";
+import { companyBuyerChecks, companyContactCount, companyGroups, discoveryTime, missingSiteContact, portfolioActivity, projectSearchText, tenderBidderCheck } from "../../src/projectInbox.js";
 import { CompanyResearch } from "./research";
 import type { Read, Team } from "./projects";
 import { type Project, day, displayDate, distinct, title } from "./projects";
@@ -463,6 +463,7 @@ export function Directory({
                   <small>{p.SiteContact?.role}</small>
                   {p.Package?.quote_status && <small className="block">
                     {p.Package.quote_status === "Returned" ? "Price returned to" : "Pricing for"} {p.Package.priced_for}
+                    <span className="block amber">{tenderBidderCheck(p)?.label}</span>
                   </small>}
                   {p.Package?.awarded_to && <small className="block">
                     Main award: {p.Package.awarded_to}{p.Package.check_contractor && " · Check contractor"}
