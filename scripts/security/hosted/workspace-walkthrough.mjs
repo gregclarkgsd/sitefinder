@@ -697,12 +697,25 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           assert.equal((await prep.innerText()).includes('bidder'),t===1);
           if (origin===app) {
             mark('private opportunity fit '+i+':'+t);
+            const nav=drawer.getByRole('navigation',{name:'Project sections'});
+            const jump=async part=>{
+              await nav.getByLabel('Jump to section').selectOption(part);
+              await nav.getByRole('button',{name:'Go',exact:true}).click();
+              assert.equal(await drawer.locator('[data-part="'+part+'"]').evaluate(el=>el===document.activeElement),true);
+            };
+            await jump('fit');
             await button('Check opportunity fit').click();
             const review=drawer.getByRole('region',{name:'Opportunity fit'});
             assert.equal(await review.getByLabel('Package estimate').count(),1-t);
             assert.equal(await review.getByLabel('Current CRM match').count(),1-t);
             assert.equal(await review.getByLabel('Team register and board').count(),t);
             await review.getByLabel('What did you receive?').selectOption('listing');
+            await jump('outreach');
+            const where=await drawer.getByRole('region',{name:'Find correspondence'}).innerText();
+            assert.match(where,t?/your team records/:/your CRM and your authorised mailbox/);
+            if(t) assert.doesNotMatch(where,/your CRM|authorised mailbox/);
+            await jump('fit');
+            assert.equal(await review.getByLabel('What did you receive?').inputValue(),'listing');
             if(t) assert.match(await review.getByRole('status').innerText(),/earlier quote/);
             await button('Close fit check').click();
             await button('Check opportunity fit').click();

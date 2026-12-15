@@ -380,7 +380,7 @@ function LookupReview({ scope, role, context }: {
           {provider && !context.pendingUpdate && <LookupDecision key={provider} provider={provider} rows={scope.rows}
             projects={context.projects} crmConfigured={context.crmConfigured}
             maxCredits={plan.proposed_max_credits}/>}
-          <p className="muted">Check current CRM records, exclusions and provider history first. Protect verified fields. This draft cannot run a lookup, approve spend or change any record.</p>
+          <p className="muted">Check {context.crmConfigured ? "current CRM records" : "your team records"}, exclusions and provider history first. Protect verified fields. This draft cannot run a lookup, approve spend or change any record.</p>
         </div>
       </details>
     </div>

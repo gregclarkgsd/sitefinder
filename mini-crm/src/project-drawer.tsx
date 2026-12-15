@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RecordDrawer } from "sitefinder-ui";
 import { Button } from "@/components/ui/button";
 import { CompanyResearch } from "./research";
@@ -9,7 +9,7 @@ import { PursuitReview } from "./pursuit-review";
 import type { TeamFocus } from "./team-focus";
 import {
   assignmentLabels, assignmentStatus, buyerResearch, callPreparation, checkedConversationReference,
-  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteDate,
+  companyContactCount, contractorId, contractorProjects, discoveryTime, matchesContact, projectChanges, siteCheckNeeded, siteDate,
 } from "../../src/projectInbox.js";
 import {
   buyerActions,
@@ -24,7 +24,28 @@ import {
   type Read,
 } from "./projects";
 
-function ConversationLookup({ reference, children }: { reference: string; children?: React.ReactNode }) {
+function contactCheck(project: Project, changed: boolean, ready: boolean) {
+  const activity = project.Contact;
+  if (activity?.label === "Do not contact") return "Do not contact";
+  if (changed) return "Refresh required";
+  if (!ready) return "Check site details";
+  if (!activity || activity.referenceConflict || activity.label === "History unavailable") return "Check history";
+  if (project.SiteClosed) return "Site closed";
+  if (siteCheckNeeded(project)) return "Check site details";
+  if (assignmentStatus(project) === "other") return "Assigned elsewhere";
+  if (activity.label === "Check other job") return "Check other job";
+  if (activity.label === "Reply received" || activity.last?.label === "Reply received") return "Review reply";
+  if (activity.group === "review") return "Contact on hold";
+  if (matchesContact(project, "queued")) return "Check queue";
+  if (assignmentStatus(project) === "verify") return "Check assignment";
+  if (project.Package?.check_contractor) return "Check award";
+  if (activity.quoteReview || project.Package?.quote_status) return "Check quote";
+  return "Check owner";
+}
+
+function ConversationLookup({ reference, focus, children }: {
+  reference: string; focus?: TeamFocus; children?: React.ReactNode;
+}) {
   const [message, setMessage] = useState("");
   async function copy() {
     try {
@@ -37,7 +58,9 @@ function ConversationLookup({ reference, children }: { reference: string; childr
   return (
     <section className="my-3 rounded-lg border p-3 space-y-2 text-sm" aria-label="Find correspondence">
       <strong>Find correspondence</strong>
-      {children ?? <p>No verified email link. Search your CRM, Gmail or Outlook by project name or reference. Check the mailbox and bidder before relying on a match.</p>}
+      {children ?? <p>No verified email link. Search {focus?.crm === "external" ? "your CRM" : "your team records"}
+        {focus?.mail === "external" && " and your authorised mailbox"} by project name or reference.
+        Check the bidder and package before relying on a match.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <code className="select-all">{reference}</code>
         <Button size="sm" variant="outline" onClick={copy}>Copy project reference</Button>
@@ -334,6 +357,20 @@ export function ProjectDrawer({
   const buyer = category && buyerActions[category];
   const packageReview = pendingUpdate || !detail || identityChanged ? undefined
     : workspace.previewPackage?.(p) ?? recordedPackage(p);
+  const contents = useRef<HTMLDivElement>(null);
+  const [section, selectSection] = useState("");
+  const alert = contactCheck(p, !!refresh, !!detail && !failed);
+  const canReview = !!reference && !failed && !!focus?.qualification;
+  const canResearch = !!p.MainContractor && !!detail && !refresh && !failed;
+  // Keep the sections mounted so a jump never drops an unsaved note or a
+  // private comparison. Focus stays inside this drawer, even on mobile.
+  function jump() {
+    const target = contents.current?.querySelector<HTMLElement>(`[data-part="${section}"]`);
+    selectSection("");
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }
   return (
     <RecordDrawer
       title={title(p)}
@@ -349,7 +386,27 @@ export function ProjectDrawer({
         if (!value) close();
       }}
     >
-      <div className="break-words">
+      <div ref={contents} className="break-words [&_:focus]:scroll-mt-20">
+        <div role="navigation" className="sticky top-0 z-10 flex items-center gap-2 border-y bg-background py-2 mb-3"
+          aria-label="Project sections">
+          <select className="field min-w-0 h-10 flex-1" aria-label="Jump to section" value={section}
+            onChange={e => selectSection(e.target.value)}>
+            <option disabled value="">Jump to section…</option>
+            <option value="summary">Overview</option>
+            {packageReview && <option value="package">Package and tenders</option>}
+            <option value="project">Project and site</option>
+            <option value="notes">Team note</option>
+            {canResearch && <option value="buyers">Buyer research</option>}
+            {canReview && <option value="fit">Opportunity fit</option>}
+            {prep && <option value="call">Call preparation</option>}
+            <option value="outreach">Contact history</option>
+            {otherProjects && otherProjects.length > 0 && <option value="related">Other projects</option>}
+          </select>
+          <Button size="sm" type="button" variant="outline" disabled={!section} onClick={jump}>Go</Button>
+          <span aria-live="polite" className={"max-w-[36%] text-xs font-semibold " +
+            (alert === "Do not contact" ? "bad" : alert === "Check owner" ? "muted" : "amber")}>{alert}</span>
+        </div>
+        <div data-part="summary" tabIndex={-1} className="scroll-mt-20">
         {pendingUpdate && (
           <p role="status" className="text-sm rounded-md bg-muted p-3">
             Workspace updates available. Save any draft before closing this
@@ -367,13 +424,18 @@ export function ProjectDrawer({
         ) : changes.history && (
           <p role="status">Contact history changed. Refresh the register before drafting.</p>
         )}
-        {p.Contact?.label === "Do not contact" && (
-          <p className="bad font-semibold">Do not contact</p>
-        )}
-        {packageReview?.panel}
+        {detail && !refresh && !failed && <div className="mb-3 grid gap-1 text-xs">
+          <p className="font-semibold">{assignmentLabels[assignmentStatus(p)]} · SiteFinder</p>
+          <p>{!p.Contact || p.Contact.referenceConflict ? "Check project history" :
+            p.Contact.label === "Do not contact" ? "Keep the contact block in place." : p.Contact.label}</p>
+          {p.Contact?.next && p.Contact.group !== "review" && !p.Contact.referenceConflict &&
+            <p>Team action · {displayDate(p.Contact.next.at)}</p>}
+        </div>}
+        </div>
+        {packageReview && <div data-part="package" tabIndex={-1} className="scroll-mt-20">{packageReview.panel}</div>}
         {detail && !refresh && <TenderComparison key={JSON.stringify([team,p.Id])}
           listedAward={packageReview?.award} trade={p.Package?.trade} today={today}/>}
-        <h3>Project</h3>
+        <h3 data-part="project" tabIndex={-1} className="scroll-mt-20">Project</h3>
         <dl>
           <div>
             <dt>{packageReview ? "CCS contractor" : "Main contractor"}</dt>
@@ -471,13 +533,19 @@ export function ProjectDrawer({
             )}
           </>
         )}
-        <TeamNote team={team} project={p.Id} read={read} />
-        {p.MainContractor && detail && !refresh && !failed && (
-          <CompanyResearch team={team} read={read} company={p.MainContractor}
-            project={p} crmConfigured={focus?.crm !== "not_configured"} />
+        <div data-part="notes" tabIndex={-1} className="scroll-mt-20">
+          <TeamNote team={team} project={p.Id} read={read} />
+        </div>
+        {canResearch && p.MainContractor && (
+          <div data-part="buyers" tabIndex={-1} className="scroll-mt-20">
+            <CompanyResearch team={team} read={read} company={p.MainContractor}
+              project={p} crmConfigured={focus?.crm !== "not_configured"} />
+          </div>
         )}
-        {reference && !failed && focus?.qualification && (
-          <PursuitReview key={JSON.stringify([team,p.Id,focus])} project={p} focus={focus} />
+        {canReview && focus && (
+          <div data-part="fit" tabIndex={-1} className="scroll-mt-20">
+            <PursuitReview key={JSON.stringify([team,p.Id,focus])} project={p} focus={focus} />
+          </div>
         )}
         {p.Contact?.quoteReview && (
           <div className="my-3 rounded-lg border p-3 text-sm">
@@ -496,7 +564,7 @@ export function ProjectDrawer({
           </div>
         )}
         {prep && (
-          <section aria-label="Call preparation" className="my-3 rounded-lg border p-3 text-sm space-y-2">
+          <section data-part="call" tabIndex={-1} aria-label="Call preparation" className="scroll-mt-20 my-3 rounded-lg border p-3 text-sm space-y-2">
             <strong>Before a call · Team history not checked</strong>
             <p>
               SiteFinder · {assignmentLabels[assignmentStatus(p)]}
@@ -516,7 +584,7 @@ export function ProjectDrawer({
             </details>
           </section>
         )}
-        <h3>Outreach</h3>
+        <h3 data-part="outreach" tabIndex={-1} className="scroll-mt-20">Outreach</h3>
         {p.Contact?.referenceConflict && (
           <p role="alert">
             Two project references may point to this site. Check the original
@@ -524,7 +592,7 @@ export function ProjectDrawer({
           </p>
         )}
         {reference && (
-          <ConversationLookup key={team + reference} reference={reference}>
+          <ConversationLookup key={team + reference} reference={reference} focus={focus}>
             {workspace.previewCorrespondence?.(p)}
           </ConversationLookup>
         )}
@@ -586,9 +654,11 @@ export function ProjectDrawer({
             </small>
           </div>
         )}
-        {otherProjects && otherProjects.length > 0 && <OtherProjects rows={otherProjects} />}
+        {otherProjects && otherProjects.length > 0 && (
+          <div data-part="related" tabIndex={-1} className="scroll-mt-20"><OtherProjects rows={otherProjects} /></div>
+        )}
         {p.Contact?.group === "none" && detail && !refresh && (
-          <p className="muted">Check the CRM before making contact.</p>
+          <p className="muted">Check {focus?.crm === "external" ? "the CRM" : "your team records"} for the owner, previous contact and agreed callbacks.</p>
         )}
         <PackageEnquiry
           recheck={recheckForPreview}
