@@ -6,11 +6,11 @@ import { checkedViews } from '../workspace-views.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
 import { bdBrief, checkTaskSnapshot, conversationLookup, dailyReviewDigest, discoverySnapshot, sourceSummary, taskProjectContext } from './bd-brief.js';
-import { assignmentFilter, priorityRules, companyIdFilter, projectTypeFilter, contactGroups, discoveryFilter, discoveryIssue, discoveryPeriods, changePeriods, validChangeWindow, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
+import { assignmentFilter, priorityRules, companyIdFilter, projectTypeFilter, workspaceContacts, discoveryFilter, discoveryIssue, discoveryPeriods, changePeriods, validChangeWindow, newestFirst, latestChangeFirst } from '../workspace-discovery.js';
 import {
   callPreparation, companyBuyerChecks, portfolioActivity, companyGroups, companySourceId, conversationReference, dailyReviewRows, earliestAction, matchesQuoteAward, quoteAward, quoteAwards,
   buyerFilters, compareQuotes, matchesBuyer, matchesPackage, matchesQuote, matchesSiteFinish, quoteFilters, siteFinishQuarter, siteQuarterPattern, workspaceSitePattern,
-  buyerResearch, contractorHistory, discoveryTime, changeTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
+  buyerResearch, contactLogged, contractorHistory, discoveryTime, changeTime, londonDay, matchesContact, missingSiteContact, packageHold, projectSearchText, quoteTiming, registerCoverage, siteCheckNeeded,
 } from '../src/projectInbox.js';
 
 const LEGACY_BASE_URL = 'https://gsd-sitefinder.onrender.com';
@@ -43,7 +43,7 @@ function contactSummary(project) {
   return {
     project_contact_history: project.Contact?.label || 'History unavailable',
     needs_review: review,
-    contact_logged: matchesContact(project,'contacted') ? true : review ? null : false,
+    contact_logged: contactLogged(project),
     outreach_pending: !project.Contact || project.Contact.label === 'History unavailable'
       ? null : matchesContact(project,'queued'),
     last_contact: project.Contact?.last ?? null,
@@ -356,7 +356,7 @@ export function createSiteFinderMcpServer(options = {}) {
         updated_to: z.iso.date().optional().describe('Inclusive UK end date through today. Only the latest change is available.'),
         seen_to: z.string().date().optional().describe('First imported on or before this UK calendar date'),
         discovery_digest: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('For team_fit, new_since, updated_since, seen_from or seen_to repeat the digest from the briefing or first page, keeping filters unchanged. Required after offset zero together with expected_workspace_id. Discard prior pages on change.'),
-        contact: z.enum(contactGroups).optional().describe('New uncontacted excludes holds, contractor conflicts, quotes, queues and scheduled actions. Queued includes pending drafts. Review includes other_job (check ownership), email_check (uncertain send or possible reply on this site; do not retry) and do_not_contact (blocked). No filter authorises contact.'),
+        contact: z.enum(workspaceContacts).optional().describe('unknown finds uncertain or unavailable history (contact_logged null). no_contact_logged finds explicit empty logs at any age, excluding queued work. new_uncontacted also requires new discovery and excludes holds, quotes and scheduled actions. Review includes other_job, email_check (uncertain send or reply, do not retry) and do_not_contact. Contacted can overlap review and queued. No filter authorises contact.'),
         main_contract_stage: z.enum(['tender','live','unknown','check']).optional()
           .describe('Main contract only. Check flags a different name on the award vs listing or quote. Never proves a package win or loss.'),
         trade_start_quarter: z.union([z.string().regex(siteQuarterPattern),z.literal('unknown')]).optional()

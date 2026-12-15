@@ -54,6 +54,15 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       assert.equal(checked(await session.read('sitefinder_status')).active_projects,feed.projects.length);
       const search=checked(await session.read('search_projects',{limit:25}));
       assert.deepEqual(search.projects.map(r=>r.project_name).sort(),feed.projects.map(p=>p.Name).sort());
+      const unknown=checked(await session.read('search_projects',{contact:'unknown'})).projects;
+      assert.deepEqual(unknown.map(p=>p.project_name).sort(),alder?
+        ['Market Yard','Station Quarter','Willow Lane School']:['Eastgate College']);
+      assert.ok(unknown.every(p=>p.contact_logged===null && p.needs_review && !p.next_action));
+      const clean=checked(await session.read('search_projects',{contact:'no_contact_logged'})).projects;
+      assert.deepEqual(clean.map(p=>p.project_name).sort(),alder?['Alder Mill','Rosewood House']:['Birch Hall']);
+      assert.ok(clean.every(p=>p.contact_logged===false && p.outreach_pending===false && !p.needs_review));
+      const known=checked(await session.read('search_projects',{contact:'contacted'})).projects;
+      assert.ok(known.some(p=>p.site_id==='46' && p.needs_review && p.contact_logged===true));
       const detail=checked(await session.read('get_project',{site_id:'site42'}));
       assert.equal(detail.project_name,feed.projects[0].Name);
       assert.equal(detail.site_manager,feed.projects[0].SiteContact.name);

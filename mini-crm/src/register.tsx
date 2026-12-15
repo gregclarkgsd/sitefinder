@@ -325,17 +325,29 @@ type Section = (typeof sections)[number][0];
 const contactFilters = [
   ["all", "All new"],
   ["new_uncontacted", "No contact logged"],
+  ["unknown", "Contact unknown"],
   ["queued", "In queue"],
   ["contacted", "Contacted"],
   ["review", "Needs review"],
 ] as const;
 const holdFilters = [
   ["all", "All reviews"],
+  ["unknown", "Contact unknown"],
   ["other_job", "Check other job"],
   ["email_check", "Email checks"],
   ["do_not_contact", "Do not contact"],
 ] as const;
-type ContactFilter = (typeof contactFilters | typeof holdFilters)[number][0];
+const registerContacts = [
+  ["all", "All contact history"],
+  ["contacted", "Contacted"],
+  ["no_contact_logged", "No contact logged"],
+  ["unknown", "Contact unknown"],
+  ["queued", "In queue"],
+  ["review", "Needs review"],
+] as const;
+const updatedContacts = [["all", "All updated"], ...registerContacts.slice(1)] as const;
+type ContactFilter = (typeof contactFilters | typeof holdFilters | typeof registerContacts)[number][0];
+const needsHistory = (key:ContactFilter) => !["all","unknown","review"].includes(key);
 type BuyerFilter = "all" | keyof typeof buyerActions;
 const quoteFilters = [
   ["Overdue", CalendarClock],
@@ -701,6 +713,22 @@ const historyViews = new Set<View>([
   "New, no contact", "Contacted", "In queue", "Due or overdue",
   "Buyer research", "Quotes to review", "Daily review",
 ]);
+function SelectionStats({rows, arrivals, finishing}: {
+  rows: Project[]; arrivals: Project[]; finishing: Project[];
+}) {
+  const stats = useMemo(() => {
+    // Intersect the same register rows used by the navigation totals.
+    const shown = new Set(rows);
+    const count = (group: Project[]) => String(group.filter(p => shown.has(p)).length);
+    return [
+      {label:"Projects shown", value:String(rows.length), icon:HardHat},
+      {label:"New yesterday", value:registerCoverage(rows).missingDiscovery ? "—" : count(arrivals), icon:CalendarPlus},
+      {label:"Main contractors", value:String(new Set(rows.map(p => p.MainContractor).filter(Boolean)).size), icon:Building2},
+      {label:"Finishing in 90 days", value:count(finishing), icon:CalendarCheck},
+    ];
+  }, [rows, arrivals, finishing]);
+  return <Stats hasHydrated stats={stats} />;
+}
 function Board({
   role,
   roleChanged,
@@ -971,13 +999,17 @@ function Board({
   const changeDatesReady = !coverage.missingDiscovery && !coverage.missingChanges;
   const reviewUnavailable = datedUpdates ? invalidWindow || !changeDatesReady : updates ? !canCheckChanges :
     !canCompare && (view === "Since my review" || (buyers && sinceReview));
+  const allProjects = view === "All projects";
   const historyUnavailable = !hasContacts && (!!assignee || historyViews.has(view) ||
-    ((catchUp || view === "Needs review") && contactFilter !== "all" && contactFilter !== "review"));
+    ((allProjects || catchUp || view === "Needs review") && needsHistory(contactFilter)));
   const reviewHolds = view === "Needs review";
+  const historyOptions = allProjects ? registerContacts : reviewHolds ? holdFilters : updates ? updatedContacts : contactFilters;
   const worklists = useMemo(() => {
     const lists = new Map<ContactFilter, Project[]>([["all", selection]]);
+    if (allProjects && contactFilter !== "all")
+      lists.set(contactFilter, selection.filter(p => matchesContact(p, contactFilter)));
     if (catchUp || reviewHolds)
-      for (const [key] of reviewHolds ? holdFilters : contactFilters) {
+      for (const [key] of historyOptions) {
         if (key !== "all")
           lists.set(
             key,
@@ -985,7 +1017,7 @@ function Board({
           );
       }
     return lists;
-  }, [selection, catchUp, reviewHolds]);
+  }, [selection, allProjects, contactFilter, catchUp, reviewHolds, historyOptions]);
   const buyerLists = useMemo(() => {
     const lists: Record<BuyerFilter, Project[]> = {
       all: [], recheck: [], recorded: [], possible: [], other: [], missing: [],
@@ -1014,7 +1046,7 @@ function Board({
     }
     return lists;
   }, [selection, today, view]);
-  const unfiltered = !subset && !since && !untilSeen && !firm && !location &&
+  const unfiltered = contactFilter === "all" && !subset && !since && !untilSeen && !firm && !location &&
     !projectType && !assignee && !finish && !awardFilter && !tradeStart && !query;
   const dashboard = [
     ...(cutoff ? [
@@ -1340,6 +1372,12 @@ function Board({
                     {projectTypes.map((name) => <option key={name}>{name}</option>)}
                     <option value="unknown">Type unknown</option>
                   </select>
+                  {allProjects && <select className="field max-w-48" aria-label="Project contact history"
+                    value={contactFilter} onChange={e => setContactFilter(e.target.value as ContactFilter)}>
+                    {registerContacts.map(([key,label]) => (
+                      <option key={key} value={key} disabled={!hasContacts && needsHistory(key)}>{label}</option>
+                    ))}
+                  </select>}
                   <select
                     className="field max-w-48"
                     aria-label="SiteFinder assignment"
@@ -1491,10 +1529,8 @@ function Board({
               {(catchUp || reviewHolds) && (
                 <div className="tools filters pb-3 text-xs" role="group"
                   aria-label={reviewHolds ? "Contact holds" : updates ? "Updated project contact filters" : "New project contact filters"}>
-                  {(reviewHolds ? holdFilters : contactFilters).map(([key, label]) => {
-                    if (updates && key === "new_uncontacted") return null;
-                    const unavailable =
-                      !hasContacts && key !== "all" && key !== "review";
+                  {historyOptions.map(([key, label]) => {
+                    const unavailable = !hasContacts && needsHistory(key);
                     return (
                       <Button
                         key={key}
@@ -1506,7 +1542,7 @@ function Board({
                         disabled={unavailable && contactFilter !== key}
                         onClick={() => setContactFilter(key)}
                       >
-                        {updates && key === "all" ? "All updated" : label} ·{" "}
+                        {label} ·{" "}
                         {unavailable || reviewUnavailable ? "—" : worklists.get(key)?.length}
                       </Button>
                     );
@@ -1519,6 +1555,13 @@ function Board({
                         : "First seen after the initial import. Contacted, In queue and Needs review can overlap."}
                   </span>
                 </div>
+              )}
+              {!historyUnavailable && (contactFilter === "unknown" || contactFilter === "no_contact_logged") && (
+                <p role="status" className="text-sm my-2 rounded-md bg-muted p-3">
+                  {contactFilter === "unknown"
+                    ? "Previous contact is uncertain or the history is unavailable. Check the team’s records before any approach."
+                    : "No contact or queue entry is logged on these projects. Check other jobs, team records and any restrictions before approaching a buyer."}
+                </p>
               )}
               {range && (
                 <div className="tools filters pb-3 text-xs">
@@ -1789,33 +1832,7 @@ function Board({
                   })}
                 </div>
               ) : (
-                <Stats
-                  hasHydrated
-                  stats={[
-                    {
-                      label: "Total projects",
-                      value: String(projects.length),
-                      icon: HardHat,
-                    },
-                    {
-                      label: "New yesterday",
-                      value: hasDates
-                        ? String(groups["New yesterday"].length)
-                        : "—",
-                      icon: CalendarPlus,
-                    },
-                    {
-                      label: "Main contractors",
-                      value: String(companies.length),
-                      icon: Building2,
-                    },
-                    {
-                      label: "Finishing in 90 days",
-                      value: String(groups["Finishing in 90 days"].length),
-                      icon: CalendarCheck,
-                    },
-                  ]}
-                />
+                <SelectionStats rows={filtered} arrivals={groups["New yesterday"]} finishing={groups["Finishing in 90 days"]} />
               )}
               {(finish || view === "Finishing in 90 days") && (
                 <p className="mb-3 muted">

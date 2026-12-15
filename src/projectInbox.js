@@ -229,14 +229,26 @@ export function registerCoverage(projects) {
   }
   return {projects: projects.length, missingDiscovery, missingHistory, missingChanges};
 }
+// A held project can still have confirmed contact. A queue entry alone
+// is pending work, never evidence of a completed call or send.
+export function contactLogged(project) {
+  const record=project.Contact;
+  if (missingContactHistory(project)) return null;
+  if (record.group==='contacted' || record.contacted===true) return true;
+  if (record.referenceConflict || record.last) return null;
+  if (record.group==='queued' || (record.group==='none' && record.label==='No contact logged')) return false;
+  return null;
+}
 export function matchesContact(p, filter) {
   const record = p.Contact;
   if (filter === 'email_check') return record?.group === 'review' && mailChecks.has(record.label);
   if (filter === 'other_job') return record?.group === 'review' && record.label === 'Check other job';
   if (filter === 'do_not_contact') return record?.group === 'review' && record.label === 'Do not contact';
-  if (filter === 'contacted') return record?.group === 'contacted' || record?.contacted === true;
+  if (filter === 'contacted') return contactLogged(p) === true;
+  if (filter === 'unknown') return contactLogged(p) === null;
+  if (filter === 'no_contact_logged') return record?.group==='none' && !record.queued && contactLogged(p)===false;
   if (filter === 'queued') return record?.group === 'queued' || record?.queued === true;
-  if (filter === 'review') return !record || record.group === 'review';
+  if (filter === 'review') return record?.group === 'review' || contactLogged(p) === null;
   if (filter === 'new_uncontacted') return newDiscovery(p) && !assignmentHold(p) && !packageHold(p) && record?.group === 'none' &&
     record.label==='No contact logged' && !record.referenceConflict && !record.queued && !record.contacted &&
     !record.last && !record.next && !record.additionalAction && researchEligible(p);

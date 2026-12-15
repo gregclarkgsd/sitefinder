@@ -8,9 +8,31 @@ import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
 import { settingsVersion } from './workspace-views.js';
 import { morningChecks, registerCatchUp } from './src/morning.js';
-import { sourceMarkerFacts } from './workspace-discovery.js';
+import { discoveryFilter, sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, contractorProjects, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+
+test('project contact filters separate uncertain history, positive evidence and a clean older log',()=>{
+  const none={group:'none',label:'No contact logged'};
+  const held={group:'review',label:'Check other job'};
+  for(const [Contact,expected] of [
+    [undefined,['unknown']],
+    [{group:'none'},['unknown']],
+    [{group:'review',label:'History unavailable'},['unknown']],
+    [held,['unknown']],
+    [{...held,contacted:true},['contacted']],
+    [{group:'queued',label:'In queue'},['queued']],
+    [{...held,label:'Do not contact',queued:true},['unknown','queued']],
+    [none,['no_contact_logged']],
+    [{...none,referenceConflict:true},['unknown']],
+    [{...none,queued:true},['queued']],
+    [{...none,contacted:true},['contacted']],
+  ]) {
+    const project={Contact,DiscoveredAfterBaseline:false,FirstSeenAt:'2025-12-09T00:00:00Z'};
+    const choices=['unknown','no_contact_logged','contacted','queued','new_uncontacted'];
+    assert.deepEqual(choices.filter(contact=>discoveryFilter({contact},null,'2026-12-15')(project)),expected);
+  }
+});
 
 test('a short discovery period keeps the full personal backlog after a month away',t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
@@ -446,11 +468,12 @@ test('drawer and agent omit disputed references, skip name matches and stop on a
 test('company portfolio separates pricing, returns, activity and reviews on listed jobs',()=>{
   const rows=[
     {Package:{quote_status:'Returned',priced_for:'Another contractor'},Contact:{group:'review',contacted:true}},
-    {Package:{quote_status:'Pricing'},Contact:{group:'none'}},
+    {Package:{quote_status:'Pricing'},Contact:{group:'none',label:'No contact logged'}},
     {Package:null,Contact:{group:'contacted'}},
   ];
   assert.deepEqual(portfolioActivity(rows),{jobs_with_contact:2,jobs_with_returned_price:1,
     jobs_still_pricing:1,jobs_needing_review:1});
+  assert.equal(portfolioActivity([...rows,{Contact:{group:'none'}}]).jobs_needing_review,2);
   assert.ok(Object.values(portfolioActivity([...rows,{}])).every(v=>v===null));
 });
 
@@ -954,6 +977,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       [{updated_since:'custom',updated_from:'2026-07-02',updated_to:'2026-07-03'},[1,3]],
       [{updated_since:'custom',updated_from:'2026-07-03',updated_to:'2026-07-03'},[2,1,3]],
       [{contact:'contacted'},i?[2]:[1]],
+      [{contact:'unknown'},[]],
+      [{contact:'no_contact_logged'},i?[1,0,3]:[2,0,3]],
+      [{contact:'no_contact_logged',updated_since:'30'},[3]],
       [{new_since:'yesterday',location:'cam',contractor:team},[2]],
       [{contractor:team,exact_match:true},[]],
       [{main_contractor_id:'2'},[0]],
@@ -1240,6 +1266,12 @@ test('API and agent: two contractors catch up without misclassifying old or cont
       assert.ok(held.every(row=>row.needs_review && !row.next_action));
       assert.doesNotMatch(review.content[0].text,/buyer@example.test|inactive/i);
       const heldHere=heldTeam===id;
+      const uncertain=heldHere?held.filter(row=>row.contact_logged===null):[];
+      assert.equal(uncertain.length,heldHere?3:0);
+      const unknown={contact:'unknown'};
+      assert.deepEqual((await api(unknown)).projects.map(p=>p.Name),uncertain.map(p=>p.project_name));
+      assert.deepEqual(JSON.parse((await search(unknown)).content[0].text).projects,uncertain);
+      if (heldHere) assert.equal((await api({contact:'no_contact_logged'})).total,0);
       const linked=await taskContext();
       assert.equal(linked[0].needs_review,heldHere);
       if (heldHere) assert.equal(linked[0].contact,'Check other job');
@@ -1329,6 +1361,17 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     await open(disputed,'History unavailable',true,null);
     disputedTeam=undefined;
     await api({contact:'new_uncontacted'},503);
+    const gaps={contact:'unknown'};
+    const unknownJobs=JSON.parse((await search(gaps)).content[0].text).projects;
+    assert.deepEqual(unknownJobs.map(row=>row.project_name),[2,1,0,3].map(n=>team+n));
+    assert.ok(unknownJobs.every(row=>row.needs_review && row.contact_logged===null && row.outreach_pending===null));
+    assert.equal((await api(gaps)).total,4);
+    assert.equal((await api({...gaps,updated_since:'30'})).total,1);
+    for(const args of [{contact:'no_contact_logged'},{...gaps,tracking_assignee:'unknown'},
+      {...gaps,action_due_by:'2026-07-03'},{...gaps,related_activity:true},{...gaps,buyer_research:'all'}]){
+      await api(args,503);
+      assert.ok((await search(args)).isError);
+    }
     await api({daily_review:daily.daily_review},503);
     assert.ok((await search(daily)).isError);
     for(const contact of ['other_job','do_not_contact','email_check']) {

@@ -10,6 +10,7 @@ export function validChangeWindow({updated_since,updated_from,updated_to}) {
     : updated_from === undefined && updated_to === undefined;
 }
 export const contactGroups = ['new_uncontacted','contacted','queued','review','other_job','do_not_contact','email_check'];
+export const workspaceContacts = [...contactGroups,'unknown','no_contact_logged'];
 const name = z.string().trim().min(1).max(200).optional();
 export const companyIdFilter = z.string().max(64).regex(/^[1-9]\d*$/).optional();
 // Source labels only. Reserve "unknown" for the missing-value filter.
@@ -56,13 +57,15 @@ export const legacyDiscoveryQuery = z.object({
 }).refine(q=>!q.seen_from || !q.seen_to || q.seen_from<=q.seen_to).refine(validChangeWindow);
 export const assignmentFilter = z.enum(Object.keys(assignmentLabels));
 export const discoveryQuery = legacyDiscoveryQuery.safeExtend({
+  contact:z.enum(workspaceContacts).optional(),
   project_type:projectTypeFilter.optional(), tracking_assignee:assignmentFilter.optional(),
 });
 
 export function discoveryIssue({tracking_assignee,new_since,updated_since,contact,action_due_by,related_activity,daily_review},receipt,coverage,today) {
   if (daily_review && daily_review !== today)
     return 'Daily review date changed. Refresh the briefing before continuing.';
-  if ((tracking_assignee || contact || action_due_by || related_activity || daily_review) && coverage.missingHistory)
+  // Allow the diagnostic list itself, never use gaps to infer clean history.
+  if ((tracking_assignee || (contact && contact!=='unknown') || action_due_by || related_activity || daily_review) && coverage.missingHistory)
     return 'Contact history unavailable. Refresh before filtering.';
   if (updated_since && new_since) return 'Choose new or updated projects, not both.';
   if (updated_since && updated_since !== 'review') {

@@ -151,10 +151,27 @@ If any project is missing contact history, **New, no contact**, **Contacted**,
 **In queue**, **Due or overdue**, **Buyer research** and **Quotes to review**
 pause. A dash replaces incomplete totals and cross-project contact counts
 are withheld. Choose **Refresh** to retry. All projects and Needs review
-stay available for inspection. History-filtered API requests return 503
-and MCP returns an error;
-don't interpret this as an empty worklist. A known opt-out is a review
-hold, not a history outage.
+stay available for inspection. The workspace API and agent can still
+find projects with uncertain history using `contact=unknown`. Other contact
+filters return HTTP 503 or an agent error while history is unavailable.
+Never interpret a paused list as an empty worklist.
+
+In **All projects**, select **Project contact history** to narrow the
+register, including older jobs and company portfolios. Save the filters
+in **My views** for this workspace selection. The same evidence is available
+in the workspace API and the agent's `search_projects` tool.
+
+| Register | Contact filter | Meaning |
+|---|---|---|
+| Contact unknown | `unknown` | Missing history or an unresolved record without confirmed contact. The agent reports `contact_logged: null`. Check with the team. |
+| No contact logged | `no_contact_logged` | Explicitly empty project contact log and no queue entry. Includes older sites. Check existing work and other jobs separately. |
+| Contacted | `contacted` | Positive project evidence, even if a hold or another pending action exists. |
+| In queue | `queued` | A pending entry. This can overlap a hold or earlier contact. |
+
+On new arrivals, **No contact logged** keeps the narrower
+`new_uncontacted` research checks. Updated projects use the full history
+filters. An opt-out remains in effect regardless of the history filter.
+No list establishes permission to contact anyone.
 
 Returning after a break? Tick **Since my review** alongside **New jobs
 with no contact logged**. This keeps just Alder Mill in the Alder demo.
@@ -202,7 +219,7 @@ is a local follow-up. No browser storage or shared team cutoff.
 Open **Last import** for the time of the source snapshot, the time the
 batch was recorded and the total processed before filters. These figures
 are examples in the preview. In **New yesterday**, **New last week** (Monday through Sunday) or **New in last 30 days**,
-compare All new, No contact logged, In queue, Contacted and Needs review.
+compare All new, No contact logged, Contact unknown, In queue, Contacted and Needs review.
 An earlier call and a later hold can put a project in both of the last two.
 Do not sum the counts. For another interval, use **New, no contact** and
 choose Yesterday, 7, 30, 90 days or custom dates. These views use
