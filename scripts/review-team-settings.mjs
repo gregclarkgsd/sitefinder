@@ -5,9 +5,29 @@ import { readFileSync, lstatSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { reviewTeamProposal } from '../workspace-views.js';
 
-function localText(file) {
+export function localText(file) {
   if (!lstatSync(file).isFile()) throw Error();
-  return readFileSync(file,'utf8');
+  return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(readFileSync(file));
+}
+
+// JSON.parse accepts duplicate keys and silently keeps only the last.
+// Check every object separately, including escaped spellings of keys.
+export function settingsJSON(raw) {
+  try {
+    if (typeof raw!=='string') throw Error();
+    const parsed=JSON.parse(raw);
+    const objects=[];
+    for (const [token] of raw.matchAll(/[{}]|"(?:[^"\\]|\\.)*"(?:\s*:)?/g)) {
+      if (token==='{') objects.push(new Set());
+      else if (token==='}') objects.pop();
+      else if (token.endsWith(':')) {
+        const key=JSON.parse(token.slice(0,-1));
+        if (objects.at(-1).has(key)) throw Error();
+        objects.at(-1).add(key);
+      }
+    }
+    return parsed;
+  } catch {throw Error('Check the JSON and use each settings field once.');}
 }
 
 export function previewTeamSettings(args, read = localText) {
@@ -17,7 +37,8 @@ export function previewTeamSettings(args, read = localText) {
   let raw, changes;
   try {
     raw = current === '--empty' ? undefined : read(current);
-    changes = JSON.parse(read(proposal));
+    if (current!=='--empty') settingsJSON(raw);
+    changes = settingsJSON(read(proposal));
   } catch {
     throw Error('Check the local settings and proposal files.');
   }

@@ -300,6 +300,52 @@ The fingerprint detects changes and provides no proof of identity or
 authority. Verify the requesting administrator independently and obtain
 separate release approval before any application.
 
+### Prepare the complete configuration privately
+
+After reviewing the single entry, the operator can prepare the full
+`SITEFINDER_SHORTLIST_VIEWS` value and its original for rollback.
+Keep all files outside the repository and sync folders. They contain
+settings for every team and must stay with the authorised operator.
+Never give another team the package. Neither command connects to
+the service or publishes the change.
+
+Use the same origin, workspace and original proposal as above. The
+following example assumes a private local working directory. Keep
+the printed fingerprint separately with the review decision.
+
+```sh
+origin=https://first.test
+team=20000000-0000-4000-8000-000000000001
+tool=/absolute/path/to/sitefinder/scripts/prepare-team-settings.mjs
+pin=$(node "$tool" prepare "$origin" "$team" current.json proposal.json review-1)
+printf '%s\n' "$pin"
+```
+
+The command creates a new private directory. It refuses to overwrite
+an earlier package. `before.json` retains the exact original input.
+`after.json` is the complete candidate. Recheck the selected team and
+its named views. When a side has no configuration the corresponding
+file is an empty `.unset` marker. That means the setting is absent.
+Never use the marker as a JSON value.
+
+Before a separately approved release, compare an independently
+obtained fresh copy of the entire current setting against the original.
+If a later rollback is approved, compare a fresh copy with the candidate
+instead. Use `--empty` in the current-file position only for a confirmed
+absent setting. Do not substitute the package files for fresh evidence.
+
+```sh
+node "$tool" verify-forward "$origin" "$team" fresh-before.json proposal.json review-1 "$pin"
+node "$tool" verify-rollback "$origin" "$team" fresh-after.json proposal.json review-1 "$pin"
+```
+
+These checks require the original proposal and fingerprint. A change
+anywhere in the configuration, even a different team's edit or a
+formatting difference, stops comparison. Reconcile differences before
+preparing another package. A fingerprint does not authenticate the
+operator, prove the state of a hosted service or grant release rights.
+The synthetic staging launcher still uses its own reviewed profiles.
+
 ## Check an opportunity before handoff
 
 In **Morning brief → Team settings → Team focus**, an administrator can
