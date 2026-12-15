@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Settings2, Telescope } from "lucide-react";
 import { MissedCalls } from "./missed-calls";
+import { TaskDates } from "./task-dates";
 import { TenderIntake } from "./tender-intake";
 import { TeamSettings, type AdminSetup } from "./team-settings";
 import { Button } from "@/components/ui/button";
@@ -308,6 +309,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
                     : selected !== "all" ? "No projects in this group. Select all eligible sites to see the full list."
                     : "No eligible projects in this window."}
                 </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}
+              {!sample && key==="tasks" && <TaskDates key={JSON.stringify([workspace,focus?.time_zone,profile?.task_source])} zone={focus?.time_zone}/>}
               {!sample && key==="tasks" && focus && <MissedCalls key={JSON.stringify([workspace,focus])} workspace={workspace} focus={focus}/>}
               {!sample && key==="tenders" && (
                 <TenderIntake key={JSON.stringify([workspace,focus,profile])} crm={focus?.crm} zone={focus?.time_zone} />

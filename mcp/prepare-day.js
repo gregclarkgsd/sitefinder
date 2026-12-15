@@ -14,6 +14,7 @@ import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview, projectActionChecks } from '../src/commitmentReview.js';
 import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
+import { taskDateReview } from '../src/taskDates.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
@@ -382,8 +383,8 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   const calendar=refs && callbackCalendar(session.identity.workspace_focus?.time_zone);
   if (refs) {
     check(calendar);
-    // A refreshed card must not retain yesterday's callback status.
-    if (rows.some(row=>row.callback) && compareStamp(calendar.refresh_at,validUntil)<0)
+    // The task deadline and the buyer's promise both use the team's day.
+    if (rows.length && compareStamp(calendar.refresh_at,validUntil)<0)
       validUntil=calendar.refresh_at;
   }
   const restrictions=()=>channels ? {channel_review:{...channels,contact_authorised:false}} : {};
@@ -530,8 +531,15 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     total, examples:review.daily_review.examples.filter(row=>row.morning_section===section),
     continuation:'Route each nextDailyPage by morning_section. The first page may contain only one section.',
   });
+  // Grouping by buyer can interleave the original task positions. Keep
+  // one separate date index in source order, including unmatched tasks.
+  const date_review=refs ? rows.map(({due,callback},task_index)=>{
+    const reasons=privateTasks.get(task_index).entry.reasons;
+    const disputed=reasons.includes('check_callback') || reasons.includes('reconcile_callbacks');
+    return {task_index,...taskDateReview(calendar.day,due,callback,disputed)};
+  }) : null;
   const content = {
-    tasks:{source:state, cards:refs ? cards : null,sitefinder:dailySection('tasks',counts.team_actions),
+    tasks:{source:state, cards:refs ? cards : null,date_review,sitefinder:dailySection('tasks',counts.team_actions),
       ...(calendar && {callback_calendar:{...calendar},valid_until:validUntil})},
     tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,

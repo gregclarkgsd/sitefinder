@@ -99,6 +99,7 @@ test('no CRM, denied history and stale data are distinct from a checked empty ta
     assert.equal(morning.review.source_coverage.tasks.record_access,'not_checked');
     assert.equal(sections[1].source,state);
     assert.equal(sections[1].cards,null);
+    assert.equal(sections[1].date_review,null);
     assert.equal(morning.task_coverage,'not_checked');
     assert.match(sections[0].new_work.research[0].project,/Birch/);
     assert.doesNotMatch(JSON.stringify(sections),/Alder/);
@@ -106,6 +107,7 @@ test('no CRM, denied history and stale data are distinct from a checked empty ta
   const mapped={...scope,...other};
   const empty=await prepareDay(agent,mapped,{...checked,workspace_id:birch,tasks:[]});
   assert.deepEqual(empty.sections[1].cards,[]);
+  assert.deepEqual(empty.sections[1].date_review,[]);
   assert.equal(empty.source_coverage.tasks.record_access,'checked');
   assert.equal(empty.source_coverage.crm.record_access,'not_checked');
   assert.equal(empty.morning.review.source_coverage.tasks.record_access,'not_checked');
@@ -1007,6 +1009,46 @@ test('stale, out-of-order, future, malformed and unbound evidence does not reach
 
 const fit={locations:['Fixture'],project_types:[],contractor_ids:[],time_zone:'Europe/Dublin',
   crm:'not_configured',mail:'not_configured',packages:[{trade:'Flooring',roles:['Senior buyer']}]};
+test('task date review preserves original positions across buyer groups without a CRM',async t=>{
+  const {agent,plan,requests}=await fixture(t,birch,undefined,external);
+  plan.focus=fit;
+  const rows=[
+    {due:'2026-11-09',callback:{day:'2026-11-14'}},
+    {due:null,person_id:null,site_id:null,callback:{window:'private-window'}},
+    {due:task.due,site_id:'43'},
+    {due:'2026-11-14',person_id:'second',site_id:'999',callback:{day:task.due}},
+    {due:'2026-11-14',person_id:'third',site_id:null},
+  ].map((change,i)=>({...task,workspace_id:birch,task_id:'private-'+i,...change}));
+  const day=await prepareDay(agent,{...scope,workspace_id:birch},{...checked,workspace_id:birch,tasks:rows});
+  const section=day.sections[1];
+  assert.deepEqual(section.cards[0].tasks.map(t=>t.task_index),[0,2]);
+  assert.ok(section.cards[0].holds.includes('check_sitefinder_hold'));
+  assert.deepEqual(section.date_review,[
+    {task_index:0,deadline:'overdue',callback:'future'},
+    {task_index:1,deadline:'undated',callback:'window'},
+    {task_index:2,deadline:'today',callback:null},
+    {task_index:3,deadline:'later',callback:'today'},
+    {task_index:4,deadline:'later',callback:null},
+  ]);
+  assert.equal(day.source_coverage.crm.practice,'not_configured');
+  assert.equal(day.contact_authorised,false);
+  assert.doesNotMatch(JSON.stringify([section.date_review,requests]),/private-|2026-11-|second|third/);
+});
+
+test('task date review expires at team midnight even with no callback',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,time_zone:'Pacific/Marquesas'};
+  const day=await prepareDay(agent,scope,checked);
+  assert.equal(day.sections[1].valid_until,'2026-11-11T09:30:00.000Z');
+  assert.equal(day.sections[1].date_review[0].deadline,'later');
+  t.mock.timers.tick(1800000);
+  const n=requests.length;
+  await assert.rejects(day.nextDailyPage(),/Discard/);
+  assert.equal(requests.length,n);
+  const fresh=await prepareDay(agent,scope,checked);
+  assert.equal(fresh.sections[1].date_review[0].deadline,'today');
+});
+
 test('a team without CRM or mail can page matching projects while keeping all due reviews and holds',async t=>{
   const {agent,projects,plan,requests}=await fixture(t,birch,undefined,local);
   plan.focus=fit;
@@ -1847,6 +1889,7 @@ test('reconcile exact follow-ups without selecting a competing promise or combin
   const day=await prepareDay(agent,scope,{...checked,tasks});
   const [group,independent]=day.sections[1].cards;
   const checks=g=>g.to_check.filter(item=>/follow_up|reconcile_callbacks/.test(item.reason));
+  assert.deepEqual([0,2].map(i=>day.sections[1].date_review[i].callback),['check','check']);
   assert.deepEqual(checks(group).map(item=>[item.reason,item.task_indices]),[
     ['reconcile_callbacks',[0,2]],['compare_follow_ups',[1,6]],['verify_follow_up_scope',[9]],
   ]);

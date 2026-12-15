@@ -16,6 +16,40 @@ Report stale, denied or unavailable tasks as gaps. Even a checked empty
 task list says nothing about mail or CRM history. No access state
 authorises contact.
 
+## Which tasks need attention today?
+
+Open **Morning brief → Tasks → Check task dates**. For a manual check,
+copy one or two columns from your own authorised list of open tasks.
+Leave out headings, names, contact details and notes. The first column
+is the team deadline and the second is the optional buyer callback.
+Use day/month/year or YYYY-MM-DD. Paste cells from a spreadsheet or
+type one task per line with a comma between columns. Use a dash for
+a missing deadline and `window` for a promise without an exact day.
+
+| Deadline | Callback | What to check |
+| --- | --- | --- |
+| 14/12/2026 | 17/12/2026 | Review the internal deadline separately. Keep the later promise. |
+| 15/12/2026 | window | Ask the owner to confirm the window. |
+| - | 15/12/2026 | Keep the callback visible even without a task date. |
+
+Pasting replaces the selection. A malformed row rejects the whole
+selection. Filters keep the positions within the copied range, starting
+at one. The same row can appear under both deadlines and callbacks.
+The browser checks dates only and clears them on close. It cannot
+verify ownership, eligibility to call, completion or the full task list.
+It never updates the connected task source or the workspace.
+
+In an authorised private briefing, read the Tasks section's
+`date_review` in original source order. Match the zero-based `task_index`
+to the original task and its buyer card. Keep unknown coverage (null)
+distinct from a verified empty list ([]). Even unlinked tasks have a
+position. An overdue or undated task can have a future callback.
+The callback state `check` means that the evidence needs resolving.
+Respect all card restrictions, including those about the same buyer
+on another job. Discard the review at `valid_until`. For a nonempty
+list this is no later than midnight in the team's time zone, with
+London as the fallback when the workspace has no setting.
+
 On the full workspace schema, `project_task_check` warns that a SiteFinder
 project task is open (`open`) or that its completion needs checking (`verify`).
 Confirm the task with the team before suggesting another reminder. Keep any

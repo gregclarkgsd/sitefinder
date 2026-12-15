@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { commitmentReview, callbackReviewDay, projectActionChecks } from "../../src/commitmentReview.js";
-import { callbackCalendar, followUpAdvice } from "../../src/attemptReview.js";
+import { useTeamCalendar } from "./use-team-calendar";
+import { followUpAdvice } from "../../src/attemptReview.js";
 import { assignmentLabels, siteDate } from "../../src/projectInbox.js";
 import { day, displayDate } from "./projects";
 
@@ -50,17 +51,7 @@ function OwnerCheck({assignment}:Pick<Props,"assignment">) {
 }
 
 function DateCheck({recorded,zone,actions,assignment,taskWarning,taskDay}:Props) {
-  const [calendar,setCalendar]=useState(()=>callbackCalendar(zone));
-  useEffect(()=>{
-    if (!calendar) return;
-    const update=()=>setCalendar(callbackCalendar(zone));
-    const timer=window.setTimeout(update,Math.max(0,Date.parse(calendar.refresh_at)-Date.now()));
-    document.addEventListener("visibilitychange",update);
-    return ()=>{
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange",update);
-    };
-  },[calendar,zone]);
+  const calendar=useTeamCalendar(zone);
   const [scope,confirm]=useState(false);
   const [kind,choose]=useState("");
   const [promised,setPromised]=useState("");
