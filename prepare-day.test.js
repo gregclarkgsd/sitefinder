@@ -1103,3 +1103,66 @@ test('a checked deal without current call coverage or verified package scope sti
   assert.equal(group.tasks[0].deal_review.call_comparison,'unavailable');
   assert.match(group.to_check[1].verification,/bidder and package/);
 });
+
+const missed={workspace_id:alder,retry_days:2,review_after:2,review_days:21,consider_email:true};
+const followUp={...binding,state:'checked',authorised:true,task_id:priced.task_id,
+  site_id:priced.site_id,person_id:priced.person_id,invitation:ownerEvidence(priced).invitation,
+  checked_at:at,valid_until:checked.valid_until,complete:true,replies:'clear',team:'clear'};
+const openTask={...priced,due:null,conversation_owner:ownerEvidence(priced),follow_up_checks:followUp};
+const attempt={...phone,at:'2026-11-10T07:01:00Z',outcome:'no_answer',direction:'outgoing'};
+const message={...attempt,at,outcome:'voicemail',event_id:'second',record_id:'second'};
+
+test('private missed-call review uses a single verified attempt run for this revision and person',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',mail:'external'};
+  const config={...scope,missed_call_review:missed,quote_review:{workspace_id:alder,calendar_days:7}};
+  async function inspect(records,row=openTask,policy=missed,others=[]) {
+    const day=await prepareDay(agent,{...config,missed_call_review:policy},
+      {...checked,tasks:[row,...others],call_records:records});
+    let privateCard;
+    const receipt=await day.reviewCall(0,key=>key==='person'?person:quote,c=>{privateCard=c;return true});
+    assert.equal(receipt.contact_authorised,false);
+    assert.equal(privateCard.timing.contact_authorised,false);
+    assert.doesNotMatch(JSON.stringify([requests,day,receipt]),
+      /review_days|retry_days|consider_email|retry_review|team_review|private-|outgoing|follow_up_checks/);
+    return privateCard.timing;
+  }
+  const one={basis:'retry_review',day:'2026-11-12',attempts:1,consider_email_for_approval:false,contact_authorised:false};
+  assert.deepEqual(await inspect([archive,attempt,attempt]),one);
+  const later={...one,basis:'team_review',day:'2026-12-02',attempts:2,consider_email_for_approval:true};
+  assert.deepEqual(await inspect([message,attempt]),later);
+  assert.deepEqual(await inspect([message,attempt],openTask,{...missed,review_days:10,consider_email:false}),
+    {...later,day:'2026-11-21',consider_email_for_approval:false});
+  assert.deepEqual(await inspect([{...message,at:'2026-11-02T07:59:59Z'},attempt]),one);
+  assert.deepEqual(await inspect([{...message,at:'2026-11-09T09:00:00Z',outcome:'spoke'},attempt]),one);
+  for (const records of [[],[archive],[{...message,outcome:'spoke'},attempt]])
+    assert.equal((await inspect(records)).basis,'internal_review');
+  for (const records of [undefined,[{...attempt,direction:undefined}],[{...message,direction:'incoming'}],
+    [attempt,{...message,at:attempt.at}],[{...attempt,outcome:'unknown'}],[{...attempt,at:quote.submitted_at}]])
+    assert.equal((await inspect(records)).basis,'check_activity');
+  for (const [changes,basis] of [
+    [{callback:{day:'2027-01-21'}},'callback'],[{callback:{window:'after Christmas'}},'confirm_window'],
+    [{due:'2026-11-30'},'existing_task'],[{owner_id:null},'held'],[{holds:['bounce']},'held'],
+    [{follow_up_checks:undefined},'check_activity'],[{follow_up_checks:{state:'denied'}},'held'],
+    ...[{replies:'received'},{team:'active'},{complete:false},{replies:'unknown'}]
+      .map(patch=>[{follow_up_checks:{...followUp,...patch}},'held']),
+  ]) assert.equal((await inspect([attempt,message],{...openTask,...changes})).basis,basis);
+  assert.equal((await inspect([attempt],openTask,missed,[{...task,task_id:'related',site_id:'44'}])).basis,'held');
+  for(const mail of ['unknown','not_configured']){
+    plan.focus={...plan.focus,mail};
+    assert.deepEqual(await inspect([message,attempt]),{...later,consider_email_for_approval:false});
+  }
+});
+
+test('missed-call rules and coverage must match the task before any workspace read',async t=>{
+  const {agent,requests}=await fixture(t);
+  for (const patch of [{workspace_id:birch},{retry_days:0},{review_after:1.5},{review_days:-1},{draft:true}])
+    await assert.rejects(prepareDay(agent,{...scope,missed_call_review:{...missed,...patch}},checked),/Discard/);
+  for (const patch of [{workspace_id:birch},{operator_id:'other'},{provider_workspace_id:'other'},
+    {task_id:'other'},{site_id:'43'},{person_id:'other'},{invitation:null},{authorised:false},
+    {checked_at:now},{valid_until:now},{invitation:{...followUp.invitation,bidder_id:'other'}}])
+    await assert.rejects(prepareDay(agent,scope,{...checked,tasks:[
+      {...openTask,follow_up_checks:{...followUp,...patch}}]}),/Discard/);
+  await assert.rejects(prepareDay(agent,scope,{...checked,call_records:[attempt,{...attempt,direction:'incoming'}]}),/Discard/);
+  assert.deepEqual(requests,[]);
+});

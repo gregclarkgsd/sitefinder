@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {quoteReview} from './quoteReview.js';
+import {quoteReview,callTiming} from './quoteReview.js';
 
 const policy={workspace_id:'alder',calendar_days:1};
 const input={workspace:'alder',policy,held:false,due:null,callback:null,submittedAt:'2026-10-24T23:30:00Z'};
@@ -18,4 +18,18 @@ test('missing or invalid evidence never produces a routine review date',()=>{
     assert.equal(result.day,null);
     assert.equal(result.contact_authorised,false);
   }
+});
+
+test('the contractor calendar sets missed-call review days independently of the UK quote date',()=>{
+  const selection={...input,submissionExpected:false};
+  const data={policy:{workspace_id:'alder',retry_days:1,review_days:10,review_after:2,consider_email:true},
+    checks:{state:'checked',replies:'clear',team:'clear',complete:true},mail:'external',
+    calls:[{at:'2026-10-24T23:30:00Z',outcome:'no_answer',direction:'outgoing'}]};
+  const check=zone=>callTiming(selection,{...data,zone});
+  assert.equal(check('Europe/London').day,'2026-10-26');
+  assert.equal(check('America/New_York').day,'2026-10-25');
+  for (const zone of [undefined,'Invalid/Zone']) assert.equal(check(zone).basis,'check_time_zone');
+  assert.equal(callTiming({...selection,submissionExpected:true,submittedAt:undefined},
+    {...data,zone:'UTC'}).basis,'check_submission');
+  assert.equal(callTiming(selection,{...data,zone:'UTC',policy:{...data.policy,retry_days:Number.MAX_SAFE_INTEGER}}).day,null);
 });

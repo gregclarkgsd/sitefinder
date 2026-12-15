@@ -16,6 +16,7 @@ const checks={
   verify_person:'Verify the buyer against the original task.',
   check_current_calls:'Check current phone calls in the authorised account.',
   check_owner:'Find the current task owner in the task system.',
+  check_team_activity:'Check who last handled this buyer and agree the next step with them.',
   colleague_handling:'Confirm the next step with the colleague assigned to the task.',
   check_site_link:'Confirm the site reference on the original task.',
   check_project_assignment:'Reconcile the project assignment with the team.',

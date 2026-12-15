@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronRight, Files, ListChecks, RefreshCw, Settings2, Telescope } from "lucide-react";
+import { MissedCalls } from "./missed-calls";
 import { TeamSettings, type AdminSetup } from "./team-settings";
 import { Button } from "@/components/ui/button";
 import { focusFor } from "../../src/teamFocus.js";
@@ -21,6 +22,7 @@ export type MorningProfile = {
 };
 type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review";
 type Props = {
+  workspace: string;
   projects: Project[];
   today: string;
   profile?: MorningProfile;
@@ -142,7 +144,7 @@ function periodName(period:string) {
     : period==="yesterday" ? "Yesterday" : "Last " + period + " days";
 }
 
-function Brief({ projects, today, profile, focus, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit, setup, sample }: Props & {setup?:()=>void; sample?:boolean}) {
+function Brief({ workspace, projects, today, profile, focus, personal, choose, saved, cutoff, capture, pending, reload, open, company, previewPackage, visit, setup, sample }: Props & {setup?:()=>void; sample?:boolean}) {
   const [selection, selectFit] = useState("all");
   const [temporaryOrder, tryOrder] = useState<Section[]|null>(null);
   const selected = focus ? selection : "all";
@@ -259,6 +261,7 @@ function Brief({ projects, today, profile, focus, personal, choose, saved, cutof
                     : selected !== "all" ? "No projects in this group. Select all eligible sites to see the full list."
                     : "No eligible projects in this window."}
                 </p> : <BriefRows key={key === "discovery" ? selected : key} rows={rows} open={open} today={today} previewPackage={previewPackage} sample={sample} />}
+              {!sample && key==="tasks" && focus && <MissedCalls key={JSON.stringify([workspace,focus])} workspace={workspace} focus={focus}/>}
               {!sample && key==="discovery" && firms && <Firms key={"firms-" + selected} group={firms} company={company} />}
             </section>
           );

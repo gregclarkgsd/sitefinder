@@ -1,0 +1,32 @@
+import { siteDate } from './projectInbox.js';
+
+export function addDays(first,days) {
+  // Add calendar days to the supplied date, including over DST changes.
+  const date=new Date(first);
+  date.setUTCDate(date.getUTCDate()+days);
+  return Number.isFinite(date.valueOf()) ? siteDate(date.toISOString().slice(0,10)) : null;
+}
+
+export function teamCallDay(at,zone) {
+  if (!zone || !Number.isFinite(Date.parse(at))) return null;
+  try {
+    const parts=new Intl.DateTimeFormat('en-CA',{
+      timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+    }).formatToParts(new Date(at));
+    const get=key=>parts.find(part=>part.type===key)?.value;
+    return siteDate([get('year'),get('month'),get('day')].join('-'));
+  } catch { return null; }
+}
+
+// Both callers supply a validated policy, a positive count and team day.
+export function attemptReview(config,count,last,mail) {
+  if (!siteDate(last) || ![count,config.retry_days,config.review_after,config.review_days]
+    .every(n=>Number.isSafeInteger(n) && n>0) || typeof config.consider_email!=='boolean')
+    return {basis:'check_policy',day:null,contact_authorised:false};
+  const later=count>=config.review_after;
+  const day=addDays(last,later ? config.review_days : config.retry_days);
+  if (!day) return {basis:'check_policy',day:null,contact_authorised:false};
+  return {basis:later?'team_review':'retry_review',day,attempts:count,
+    consider_email_for_approval:later && config.consider_email && mail==='external',
+    contact_authorised:false};
+}

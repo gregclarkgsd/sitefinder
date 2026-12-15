@@ -296,6 +296,49 @@ The result cannot authorise contact, create a reminder or alter an existing
 task. The workspace API and model do not receive the private interval or
 the calculated day. Review the original source again before any action.
 
+### Unanswered calls
+
+Open **Morning brief → Tasks → Review unanswered calls** in a workspace
+with team focus. Check one buyer and job at a time. Enter the last attempt
+in the displayed team time zone and the number of unanswered outgoing
+calls, counting voicemails once. Use your team's own calendar-day intervals
+and threshold. No values are preselected. Confirm ownership, restrictions,
+team activity, replies and commitments in the source records first.
+
+For example, a team might review a retry two days after one unanswered
+call, then wait 21 days for a team review after two. For a last attempt
+on 14 December, those dates would be 16 December and 4 January respectively.
+A callback, task or hold takes priority. Close the form to clear it. Teams
+without a CRM can use their own records. This working check has no access
+to call sources and saves nothing.
+
+For a private caller, set the optional `missed_call_review` in the second
+argument to `prepareDay` using the selected workspace ID, positive integer
+`retry_days`, `review_after` and `review_days`, and a boolean
+`consider_email`. Omit this preference to retain ordinary quote timing.
+
+- Provide current native calls with verified `direction` and the complete
+  event history. Incoming and unknown attempts cannot set a review date.
+  Only outgoing unanswered calls and voicemail since the last conversation
+  and selected revision count. A replay counts once. Imported activities
+  stay separate. An unresolved order or outcome requires a check.
+- Supply `follow_up_checks` on the task with the same checked grant as
+  conversation ownership, including task, invitation, person, source
+  account and capture time. Supply `complete`, `replies` (clear, received
+  or unknown) and `team` (clear, active or unknown). Use an inaccessible
+  state if needed. Replies or team activity add holds across related tasks.
+- Read `timing` only in the private presenter. Preserve the task, callback
+  and restrictions. Without a commitment, a verified attempt may yield
+  `retry_review` or `team_review` based on the team day of the latest
+  call. Missing team time zone or coverage requires verification. With
+  no qualifying attempts use ordinary quote timing in the UK calendar.
+- Only the team review can suggest considering a request for email approval.
+  This needs an explicit preference and a declared external mail system.
+  No result approves contact, drafts a message or schedules a follow-up.
+
+See [synthetic briefing cases](../prepare-day.test.js) for grant and
+event examples.
+
 ### Compare a private tender board
 
 Use an authenticated caller with a verified operator ID. A CRM is optional.

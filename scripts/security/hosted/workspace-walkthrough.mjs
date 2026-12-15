@@ -366,6 +366,27 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           console.log('PASS team focus and declared tools',i,t);
           const tasks=p.getByRole('region',{name:'Tasks',exact:true});
           assert.match(await tasks.innerText(),t?/No CRM task source configured/:/external task list/);
+          mark('private missed calls '+i+':'+t);
+          await button('Review unanswered calls').click();
+          const lastAttempt=tasks.getByLabel('Last attempt · Europe/'+(t?'Dublin':'London'),{exact:true});
+          assert.equal(await lastAttempt.inputValue(),'');
+          await lastAttempt.fill('2026-01-31');
+          await tasks.getByLabel('Unanswered calls',{exact:true}).fill('2');
+          await tasks.getByLabel('Retry review in days').fill('2');
+          await tasks.getByLabel('Switch after this many calls').fill('2');
+          await tasks.getByLabel('Team review in days').fill(t?'7':'21');
+          const permission=tasks.getByRole('checkbox',{name:/email approval/});
+          assert.equal(await permission.count(),t?0:1);
+          if (!t) await permission.check();
+          const commitments=tasks.getByRole('combobox',{name:'Owner, replies and commitments'});
+          await commitments.selectOption('clear');
+          const timing=tasks.getByRole('status');
+          assert.match(await timing.innerText(),t?/Team review · 7 Feb 2026/:/Team review · 21 Feb 2026/);
+          assert.equal((await timing.innerText()).includes('email'),!t);
+          await commitments.selectOption('hold');
+          assert.doesNotMatch(await timing.innerText(),/Feb|email/);
+          await button('Close missed call check').click();
+          console.log('PASS missed calls, team time zone, mail and restrictions',i,t);
           if(t){
             assert.match(await tasks.innerText(),/Birch Hall.*Quote review date missing/s);
             assert.match(await tasks.innerText(),/Different award name/);

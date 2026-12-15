@@ -1151,7 +1151,7 @@ function Board({
             </div>
           )}
           {section === "Morning brief" ? (
-            <MorningBrief focus={focus} profile={morning} personal={personalOrder} choose={setPersonalOrder}
+            <MorningBrief workspace={team.id} focus={focus} profile={morning} personal={personalOrder} choose={setPersonalOrder}
               settings={role==="admin" ? {team,read,version:settingsVersion,offline:!!preview} : undefined}
               company={company} previewPackage={preview ? team.previewPackage : undefined}
               projects={projects} saved={savedShortlist} today={today} cutoff={cutoff} capture={receipt?.capturedAt}

@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { attemptReview, teamCallDay } from "../../src/attemptReview.js";
+import { siteDate } from "../../src/projectInbox.js";
+import { displayDate } from "./projects";
+import type { TeamFocus } from "./team-focus";
+
+type Context = {workspace:string; focus:TeamFocus};
+
+function Interval({label,value,set}:{label:string;value:string;set:(value:string)=>void}) {
+  return <label className="grid gap-1 min-w-0">{label}
+    <input className="field w-full min-w-0" inputMode="numeric" autoComplete="off"
+      value={value} onChange={e=>set(e.target.value)}/>
+  </label>;
+}
+
+const positive=(s:string)=>/^[1-9]\d*$/.test(s) && Number.isSafeInteger(+s) ? +s : null;
+
+function Calculator({focus}:Context) {
+  const [count,setCount]=useState("");
+  const [last,setLast]=useState("");
+  const [retry,setRetry]=useState("");
+  const [after,setAfter]=useState("");
+  const [review,setReview]=useState("");
+  const [email,setEmail]=useState(false);
+  const [status,setStatus]=useState("");
+  const today=teamCallDay(new Date().toISOString(),focus.time_zone);
+  const attempts=positive(count);
+  const rule={retry_days:positive(retry),
+    review_after:positive(after),review_days:positive(review),consider_email:email};
+  const ready=rule.retry_days && rule.review_after && rule.review_days && attempts && siteDate(last) && today && last<=today;
+  const result=ready && status==="clear" ? attemptReview(rule,attempts,last,focus.mail) : null;
+  return (
+    <div className="grid gap-3 pt-2">
+      <p>Check one buyer and one job against your team records. Count outgoing calls with no answer or voicemail
+        since the latest conversation or revised quote. Leave out imported history and duplicates.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="grid gap-1 min-w-0">Last attempt · {focus.time_zone}
+          <input type="date" max={today ?? undefined} className="field min-w-0 w-full"
+            value={last} onChange={e=>{setLast(e.target.value);setStatus("")}}/>
+        </label>
+        <Interval label="Unanswered calls" value={count} set={value=>{setCount(value);setStatus("")}}/>
+      </div>
+      <fieldset className="space-y-2 min-w-0">
+        <legend className="font-medium">Your team’s review intervals</legend>
+        <div className="grid gap-2 md:grid-cols-3">
+          <Interval label="Retry review in days" value={retry} set={setRetry}/>
+          <Interval label="Switch after this many calls" value={after} set={setAfter}/>
+          <Interval label="Team review in days" value={review} set={setReview}/>
+        </div>
+        {focus.mail==="external" && <label className="flex items-start gap-2">
+          <input type="checkbox" checked={email} onChange={e=>setEmail(e.target.checked)}/>
+          Consider asking for email approval at the team review
+        </label>}
+      </fieldset>
+      <label className="grid gap-1 min-w-0">Owner, replies and commitments
+        <select className="field min-w-0 w-full" value={status} onChange={e=>setStatus(e.target.value)}>
+          <option value="">Checks outstanding</option>
+          <option value="promise">Agreed callback or window</option>
+          <option value="task">Existing task or deadline</option>
+          <option value="hold">Reply, team activity, hold or uncertainty</option>
+          <option value="clear">All checked and clear</option>
+        </select>
+      </label>
+      <div role="status" className="rounded-md bg-muted p-2">
+        {status==="promise" ? "Keep the callback. Confirm any vague date with the owner and preserve the existing task."
+          : status==="task" ? "Keep the existing task and check its due date. Avoid a second reminder."
+          : status==="hold" ? "Pause and check restrictions and recent activity with the owner."
+          : !ready ? "Use a past or current date and positive whole numbers for the calls and calendar days."
+          : !status ? "Confirm ownership, current history, restrictions, other tasks and promises first."
+          : result?.day ? <>
+            <b>{result.basis==="team_review"?"Team review":"Retry review"} · {displayDate(result.day)}</b>
+            {result.day<today && " · Overdue"}
+            {result.consider_email_for_approval && <p>Check whether to request approval for an email.</p>}
+          </> : "Check the intervals and the team time zone."}
+      </div>
+      <p className="muted">Manual check only. Closing clears these entries. Nothing is saved, scheduled, sent or authorised.</p>
+    </div>
+  );
+}
+
+export function MissedCalls(props:Context) {
+  const [open,toggle]=useState(false);
+  return <div className="border-t px-3 py-2 text-xs">
+    <Button variant="outline" size="sm" aria-expanded={open} onClick={()=>toggle(!open)}>
+      {open?"Close missed call check":"Review unanswered calls"}
+    </Button>
+    {open && <Calculator {...props}/>}
+  </div>;
+}

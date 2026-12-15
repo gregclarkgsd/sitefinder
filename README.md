@@ -111,6 +111,9 @@ install itself in external chat clients or grant access to any workspace.
 For an ordered briefing with contractor-specific task, tender and discovery
 sections, see [Prepare a day](docs/PREPARE-DAY.md). The caller verifies its
 own permissions and prepares the cards locally using the same eight tools.
+Teams with a configured focus can [review unanswered calls](docs/PREPARE-DAY.md#unanswered-calls)
+under **Morning brief → Tasks**. The private caller can apply the team's
+intervals to checked, dated outgoing attempts.
 
 For a combined morning review, after checking the mapping, call
 `session.morningReview(references, options)`. Pass the active tasks' linked

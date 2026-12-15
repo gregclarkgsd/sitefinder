@@ -8,7 +8,7 @@ import { openWorkspaceSession } from './workspace-session.js';
 import { morningSections, validOrder } from '../src/morning.js';
 import { correspondence, invitation } from '../src/correspondence.js';
 import { reviewCallCard, submission } from '../src/callCard.js';
-import { quoteReview, quoteReviewPolicy } from '../src/quoteReview.js';
+import { callTiming, missedCallPolicy, quoteReviewPolicy } from '../src/quoteReview.js';
 import { compareTenders } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
@@ -27,6 +27,7 @@ const config = z.strictObject({
   role:z.enum(['viewer','member','admin']), provider_workspace_id:key.optional(), operator_id:key.optional(),
   order:z.array(z.enum(morningSections)).refine(validOrder).optional(),
   quote_review:quoteReviewPolicy.optional(),
+  missed_call_review:missedCallPolicy.optional(),
 });
 const preferences = z.strictObject({
   expected_workspace_id:z.guid().optional(),
@@ -70,6 +71,10 @@ const task = z.strictObject({
   // Only supply a person ID after verifying their identity in this account.
   person_id:key.nullable(), owner_id:key.nullable(), due:day.nullable(),
   conversation_owner:conversationOwner.optional(),
+  follow_up_checks:z.union([inaccessible,z.strictObject({
+    ...taskGrant, complete:z.boolean(), replies:z.enum(['clear','received','unknown']),
+    team:z.enum(['clear','active','unknown']),
+  })]).optional(),
   callback:z.union([z.strictObject({day}),z.strictObject({window:key})]).nullable(),
   current_calls:z.enum(['checked',...states]),
   holds:z.array(z.enum(['objection','opt_out','reply','bounce','leaver','uncertain_send',
@@ -87,7 +92,8 @@ const activity = z.strictObject({
     'price_acknowledged','opt_out','leaver','objection','unknown']),
 });
 const callRecord = z.discriminatedUnion('kind', [
-  activity.extend({kind:z.literal('phone_call'), event_id:key}),
+  activity.extend({kind:z.literal('phone_call'), event_id:key,
+    direction:z.enum(['outgoing','incoming','unknown']).optional()}),
   activity.extend({kind:z.literal('imported_activity')}),
 ]);
 const source = z.discriminatedUnion('state', [
@@ -154,7 +160,7 @@ function taskHistory(input) {
     const previous = records.get(key);
     if (previous) {
       check(previous.task_id===row.task_id && previous.event_id===record.event_id &&
-        previous.outcome===record.outcome && compareStamp(previous.at,record.at)===0);
+        previous.direction===record.direction && previous.outcome===record.outcome && compareStamp(previous.at,record.at)===0);
       continue;
     }
     records.set(key,record);
@@ -167,7 +173,7 @@ function taskHistory(input) {
     // The private join needs the exact native record. callSummary strips
     // identifiers before any history leaves this function's caller.
     (current ? group.calls : group.imported).push({at:record.at,outcome:record.outcome,
-      ...(current && {record_id:record.record_id})});
+      ...(current && {record_id:record.record_id,direction:record.direction})});
   }
   return history;
 }
@@ -233,6 +239,12 @@ function verifyOwnership(input) {
 
 function reviewTask(row, index, card, operator, today, history, disputed, review) {
   const reasons = new Set(row.holds);
+  const follow=row.follow_up_checks;
+  if (follow) {
+    if (follow.replies==='received') reasons.add('reply');
+    if (follow.team==='active') reasons.add('check_team_activity');
+    if (!follow.complete || follow.replies==='unknown' || follow.team==='unknown') reasons.add('unknown_history');
+  }
   for (const {outcome,at} of [...(history?.calls ?? []),...(history?.imported ?? [])]) {
     if (['objection','opt_out','leaver'].includes(outcome)) reasons.add(outcome);
     if (outcome==='callback_agreed' && (!row.callback || row.callback.day < londonDay(at)))
@@ -290,11 +302,15 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
   check(parsed.success && supplied.success && settings.success);
   const scope = parsed.data, input = supplied.data;
   check(!scope.quote_review || scope.quote_review.workspace_id===scope.workspace_id);
+  check(!scope.missed_call_review || scope.missed_call_review.workspace_id===scope.workspace_id);
   const checked = input.state === 'checked';
   const rows = checked ? input.tasks : [];
   if (checked) {
     check(bound(scope,input) && rows.every(row=>bound(scope,row)));
     check(new Set(rows.map(row=>row.task_id)).size === rows.length);
+    for (const row of rows) {
+      if (row.follow_up_checks?.state==='checked') verifyTaskGrant(input,row,row.follow_up_checks);
+    }
     const captured = input.checked_at;
     check(compareStamp(captured,input.valid_until)<0 && observed(captured) && rows.every(row=>
       [row.crm_award,row.call_award].every(a=>!a || compareStamp(a.at,captured)<=0)));
@@ -441,13 +457,20 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
         person_id:row.person_id,submission:row.submission ?? null},kind=>expired() ? null : read(kind),
         details=>present({...details,
           buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
-          timing:quoteReview({
-          workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
-          callback:entry.agreed_callback,due:entry.due,
-          held:!details.buyer || entry.holds.length>0 || indices.length>1 ||
-            [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
-        }),task:{...structuredClone(entry),
-          related_task_indices:indices.filter(i=>i!==index)},listing,
+          timing:callTiming({
+            submissionExpected:!!row.submission,
+            workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.price?.submitted_at,
+            callback:entry.agreed_callback,due:entry.due,
+            held:!details.buyer || entry.holds.length>0 || indices.length>1 ||
+              [entry.crm_award,entry.call_award].some(a=>a?.subject==='our_package' && ['won','lost'].includes(a.outcome)),
+          },{
+            policy:scope.missed_call_review, checks:row.follow_up_checks,
+            calls:input.call_records ? history.get(row.task_id)?.calls ?? [] : null,
+            mail:session.identity.workspace_focus?.mail,
+            zone:session.identity.workspace_focus?.time_zone,
+          }),
+          task:{...structuredClone(entry),
+            related_task_indices:indices.filter(i=>i!==index)},listing,
           site_checks:card.checks}),()=>!expired());
       check(!expired());
       return result;
