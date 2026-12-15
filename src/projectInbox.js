@@ -644,18 +644,39 @@ export function companyGroupKey(project, role) {
 // client and contractor roles or assume two equal names share an ID.
 export function companyGroups(projects, roles = ['Main contractor','Client']) {
   const groups = new Map();
+  const byName = new Map(), unnamed = new Map();
   for (const project of projects) for (const role of roles) {
+    const client = role === 'Client';
+    const sourceId = companySourceId(client ? project.ClientId : project.MainContractorId);
     const key = companyGroupKey(project, role);
-    if (!key) continue;
-    if (!groups.has(key)) {
-      const client = role === 'Client';
-      const name = (client ? project.Client : project.MainContractor).trim();
-      const sourceId = companySourceId(client ? project.ClientId : project.MainContractorId);
-      groups.set(key, {key, name, role, sourceId, projects:[]});
+    if (!key) {
+      if (sourceId) {
+        const id=JSON.stringify([role,sourceId]);
+        unnamed.set(id,(unnamed.get(id) ?? 0)+1);
+      }
+      continue;
     }
-    groups.get(key).projects.push(project);
+    const name = (client ? project.Client : project.MainContractor).trim();
+    if (!groups.has(key)) {
+      groups.set(key, {key, name, role, sourceId, projects:[], labels:new Map()});
+    }
+    const group=groups.get(key);
+    group.projects.push(project);
+    // Research uses exact trimmed names ignoring case. Do not merge
+    // different source IDs or treat a role change as a name conflict.
+    const label=JSON.stringify([role,name.toLowerCase()]);
+    if (!group.labels.has(label)) {
+      group.labels.set(label,name);
+      byName.set(label,(byName.get(label) ?? 0)+1);
+    }
   }
-  return [...groups.values()];
+  return Array.from(groups.values(),({labels,...group})=>{
+    const listedNames=Array.from(labels.values());
+    const sharedNames=Array.from(labels).filter(([label])=>byName.get(label)>1).map(([,name])=>name);
+    const unnamedProjects=unnamed.get(JSON.stringify([group.role,group.sourceId])) ?? 0;
+    const checkIdentity=listedNames.length>1 || sharedNames.length>0 || unnamedProjects>0;
+    return {...group,listedNames,sharedNames,unnamedProjects,checkIdentity};
+  });
 }
 
 export function companyBuyerChecks(projects) {

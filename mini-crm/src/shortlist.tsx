@@ -52,7 +52,7 @@ function optionsFor(projects: Project[]) {
       .filter((g) => g.role === role && g.sourceId && g.sourceId.length <= 64)
       .map((g) => ({
         value: String(g.sourceId),
-        label: g.name + " · " + g.sourceId,
+        label: g.name + " · " + g.sourceId + (g.checkIdentity ? " · Check identity" : ""),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
   const options = (items: (string | undefined)[], max: number) =>

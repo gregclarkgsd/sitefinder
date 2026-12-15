@@ -32,9 +32,20 @@ type Entry = {
   role: string;
   projects: Project[];
   sourceId?: string;
+  listedNames?: string[];
+  sharedNames?: string[];
+  unnamedProjects?: number;
+  checkIdentity?: boolean;
 };
 const companyRef = (entry: Entry) =>
   entry.sourceId ? "CCS ID " + entry.sourceId : "Name match only";
+function directoryLabel(entry:Entry) {
+  if (!entry.checkIdentity) return companyRef(entry);
+  const reason=(entry.listedNames?.length ?? 0)>1 ? entry.listedNames?.length+" names"
+    : entry.sharedNames?.length ? "Shared name" : "Missing name";
+  return reason+" · "+(entry.sourceId ? "CCS "+entry.sourceId : "No ID");
+}
+const projectListLabel=(entry:Entry)=>entry.name+" · "+companyRef(entry)+(entry.checkIdentity ? " · Check identity" : "");
 type Section = "Companies" | "People";
 function directory(projects: Project[], section: Section): Entry[] {
   if (section === "Companies") return companyGroups(projects);
@@ -62,12 +73,47 @@ function buyerChecks(entry: Entry) {
   return companyBuyerChecks(entry.projects);
 }
 
+function DirectoryResearch({entry,team,read,crmConfigured}:{
+  entry:Entry; team:string; read:Read; crmConfigured:boolean;
+}) {
+  const [choice,choose]=useState("");
+  const names=entry.listedNames ?? [entry.name];
+  const selected=names.length===1 ? names[0] : names.includes(choice) ? choice : "";
+  return <>
+    {entry.checkIdentity && (
+      <section aria-label="Check company identity" className="mt-4 space-y-2 rounded-md border p-3 text-sm break-words">
+        <strong className="amber">Check company identity</strong>
+        {names.length>1 && <>
+          <p>CCS ID {entry.sourceId} has {names.length} names. Check the name on each project before matching buyers.</p>
+          <label className="block">
+            Name to research
+            <select className="field mt-1 w-full min-w-0" value={selected} onChange={e=>choose(e.target.value)}>
+              <option value="">Choose a listed name…</option>
+              {names.map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+        </>}
+        {!!entry.sharedNames?.length && <p>
+          {entry.sharedNames.join(", ")} also appears in another {entry.role.toLowerCase()} group.
+          Confirm the source ID and employer before using a name match.
+        </p>}
+        {!!entry.unnamedProjects && <p>
+          {entry.unnamedProjects} {entry.unnamedProjects===1?"project has":"projects have"} this ID but no listed name.
+          The totals here cover named projects only.
+        </p>}
+        {selected && <p className="muted">Research covers {selected} by name only. The project list stays unchanged.</p>}
+      </section>
+    )}
+    {selected && <CompanyResearch key={selected} crmConfigured={crmConfigured} team={team} read={read} company={selected} />}
+  </>;
+}
+
 function Portfolio({ projects }: { projects: Project[] }) {
   const activity = portfolioActivity(projects);
   return (
     <section aria-label="Project activity" className="rounded-md border p-3 text-sm">
       <strong>On these projects</strong>
-      <dl className="my-2 grid grid-cols-2 gap-2">
+      <dl className="my-2 grid grid-cols-2 gap-2 [&>div]:grid-cols-1 [&>div]:gap-1 [&>div]:py-0 [&_dd]:font-semibold">
         <div><dt>Contact logged</dt><dd>{activity.jobs_with_contact ?? "Unknown"}</dd></div>
         <div><dt>Needs review</dt><dd>{activity.jobs_needing_review ?? "Unknown"}</dd></div>
         <div><dt>Still pricing</dt><dd>{activity.jobs_still_pricing ?? "Unknown"}</dd></div>
@@ -167,7 +213,9 @@ export function Directory({
         >
           <span>
             {row.original.name}
-            {!people && <small className="block muted">{companyRef(row.original)}</small>}
+            {!people && <small className={row.original.checkIdentity ? "block truncate amber" : "block muted"}>
+              {directoryLabel(row.original)}
+            </small>}
           </span>
         </button>
       ),
@@ -383,19 +431,14 @@ export function Directory({
                 disabled={!buyerChecks(selection)}
                 onClick={() => {
                   closeCompany();
-                  checkBuyers(selection.name + " · " + companyRef(selection), selection.role, selection.key);
+                  checkBuyers(projectListLabel(selection), selection.role, selection.key);
                 }}
               >
                 Check project buyers · {buyerChecks(selection)}
               </Button>
             )}
-            <CompanyResearch
-              key={selection.key}
-              crmConfigured={crmConfigured}
-              team={team.id}
-              read={read}
-              company={selection.name}
-            />
+            <DirectoryResearch key={JSON.stringify([team.id,selection.key,selection.listedNames,selection.sharedNames])}
+              entry={selection} team={team.id} read={read} crmConfigured={crmConfigured} />
             <h3>Projects and contacts</h3>
             {selection.projects.map((p) => (
               <button
@@ -408,6 +451,9 @@ export function Directory({
               >
                 <div>
                   <b>{title(p)}</b>
+                  {selection.checkIdentity && <small className="block break-words">
+                    {selection.role} · {selection.role==="Client" ? p.Client : p.MainContractor}
+                  </small>}
                   <small>
                     {p.LaId} · {p.Contact?.label || "History unavailable"}
                   </small>
@@ -429,7 +475,7 @@ export function Directory({
               className="w-full mt-5"
               onClick={() => {
                 closeCompany();
-                showCompany(selection.name + " · " + companyRef(selection), selection.role, selection.key);
+                showCompany(projectListLabel(selection), selection.role, selection.key);
               }}
             >
               Show in project table

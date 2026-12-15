@@ -188,7 +188,9 @@ export function demoRegister(id, role, now = Date.now()) {
               role: roles[i % roles.length],
             },
       LaId,
-      Client: ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
+      // One ID with differing labels, and one label on two distinct IDs.
+      ClientId: i%3===0 ? 701 : i%3===1 ? (i===1 ? 705 : 706) : undefined,
+      Client: i===3 ? "Water Lane Developments" : ["Water Lane Estates", "Redbridge Homes", "Moorland Trust"][
         i % 3
       ],
       Contact: contact(i),

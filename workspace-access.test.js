@@ -225,6 +225,8 @@ test('buyer research uses only checked jobs in the selected workspace and keeps 
     for (const p of projects) p.MainContractor=name;
     projects[0].MainContractor='Former name';
     const report=await directory(team);
+    assert.ok(report.contractors.every(c=>c.check_identity && c.shared_names.includes(name)));
+    assert.deepEqual(report.contractors[0].listed_names,['Former name',name]);
     assert.deepEqual(report.contractors.map(c=>[c.main_contractor_id,c.active_projects,c.buyer_checks]),
       [['1',15,8],['2',3,1]]);
     assert.equal((await directory('former')).contractors[0].active_projects,15);

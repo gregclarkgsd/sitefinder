@@ -22,6 +22,11 @@ function links(workspace,revision,snapshot,role,key,checks) {
   return {search_projects,check_buyers:checks===null ? null : {...search_projects,buyer_research:'needs_check'}};
 }
 
+export function identityFacts(group) {
+  return {listed_names:group.listedNames,shared_names:group.sharedNames,
+    unnamed_projects:group.unnamedProjects,check_identity:group.checkIdentity};
+}
+
 export function portfolioPage(feed,snapshot,{portfolio_role:role,portfolio_cursor:cursor,query,limit}) {
   const {workspace,stagingRevision,projects}=feed;
   const search=term(query);
@@ -29,16 +34,15 @@ export function portfolioPage(feed,snapshot,{portfolio_role:role,portfolio_curso
   if (cursor && !isDeepStrictEqual(cursor,cursorFor(snapshot,role,search,offset)))
     throw Error('Company list changed. Restart from the first page.');
   const available=!registerCoverage(projects).missingHistory && projects.every(p=>p.Package!==undefined);
-  const field=fields[role];
   const groups=companyGroups(projects,[roles[role]])
-    .filter(g=>!search || g.projects.some(p=>term(p[field]).includes(search)))
+    .filter(g=>!search || g.listedNames.some(name=>term(name).includes(search)))
     .sort((a,b)=>b.projects.length-a.projects.length || a.name.localeCompare(b.name,'en-GB') ||
       (a.key<b.key ? -1 : a.key>b.key ? 1 : 0));
   if (offset && offset>=groups.length) throw Error('Company page unavailable. Refresh the list.');
-  const companies=groups.slice(offset,offset+limit).map(({name,sourceId,key,projects:jobs})=>{
+  const companies=groups.slice(offset,offset+limit).map(group=>{
+    const {name,sourceId,key,projects:jobs}=group;
     const checks=available ? companyBuyerChecks(jobs) : null;
-    const listed_names=[...new Set(jobs.map(p=>p[field].trim()))];
-    return {company:name,listed_names,source_id:sourceId ?? null,name_match_only:!sourceId,
+    return {company:name,...identityFacts(group),source_id:sourceId ?? null,name_match_only:!sourceId,
       active_projects:jobs.length,...portfolioActivity(jobs),buyer_checks:checks,
       ...links(workspace,stagingRevision,snapshot,role,key,checks)};
   });
@@ -48,7 +52,7 @@ export function portfolioPage(feed,snapshot,{portfolio_role:role,portfolio_curso
     offset,returned:companies.length,companies,
     next_cursor:next<groups.length ? cursorFor(snapshot,role,search,next) : null,
     contact_authorised:false,lookup_authorised:false,
-    guidance:'Activity belongs to listed jobs. Verify recipients, employment and buying authority separately. Keep name-only groups unconfirmed. Null counts mean unavailable. Repeat the role, query, workspace, revision and task digest with portfolio_cursor for the next page.'};
+    guidance:'Activity belongs to named jobs. If check_identity is true, verify each listed name and ID separately before matching buyers. Shared names occur in other groups in this role. Unnamed projects with this ID are excluded. Keep name-only groups unconfirmed. Null counts mean unavailable. Repeat the role, query, workspace, revision and task digest with portfolio_cursor for the next page.'};
 }
 
 // The key selects within the current authorised feed. It is never a credential.
@@ -79,6 +83,12 @@ export function verifiedPortfolio(page,args,workspace,revision,snapshot) {
         row.listed_names.some(label=>typeof label!=='string' || !label.trim() ||
           (row.name_match_only && term(label)!==term(row.company))) ||
         !row.listed_names.some(label=>term(label).includes(search)) ||
+        new Set(row.listed_names.map(term)).size!==row.listed_names.length ||
+        !Array.isArray(row.shared_names) || row.shared_names.some(label=>!row.listed_names.includes(label)) ||
+        new Set(row.shared_names).size!==row.shared_names.length ||
+        !count(row.unnamed_projects) || row.unnamed_projects>page.projects_without_name ||
+        (row.name_match_only && row.unnamed_projects!==0) ||
+        row.check_identity!==(row.listed_names.length>1 || row.shared_names.length>0 || row.unnamed_projects>0) ||
         (row.source_id!==null && (typeof row.source_id!=='string' || !companySourceId(row.source_id))) ||
         row.name_match_only!==(row.source_id===null) || !count(row.active_projects) || !row.active_projects ||
         [row.buyer_checks,row.jobs_with_contact,row.jobs_needing_review,row.jobs_still_pricing,row.jobs_with_returned_price]

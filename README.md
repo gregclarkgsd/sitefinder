@@ -81,6 +81,15 @@ listed name under that role and source ID. Keep a name-only group
 unconfirmed and separate from companies with an ID. Check
 `projects_without_name` before claiming complete coverage.
 
+When **Check company identity** appears, compare the name shown on
+each job. Choose one listed name to review potential buyers. Changing
+the name clears that research and leaves the project list unchanged.
+The agent flags the same cases with `check_identity`. Compare
+`listed_names`, names also used by another group in that role
+(`shared_names`) and the number of unnamed projects excluded from this
+ID’s portfolio (`unnamed_projects`). A shared label cannot establish
+that two employers are the same.
+
 * Read `companies` and repeat the role, query, workspace, revision and
   `task_context_digest` with `portfolio_cursor` set to `next_cursor`
   until it is null. The default contractor summary is limited to one page.

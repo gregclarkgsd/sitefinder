@@ -89,6 +89,14 @@ for (const [team,workspace_id] of Object.entries(teams)) {
         for (const group of groups) {
           const row=directory.companies.find(c=>c.company===group.name && c.source_id===(group.sourceId ?? null));
           assert.equal(row.active_projects,group.projects.length);
+          assert.equal(row.check_identity,group.checkIdentity);
+          assert.deepEqual(row.listed_names,group.listedNames);
+          assert.deepEqual(row.shared_names,group.sharedNames);
+          if (row.source_id==='701') {
+            assert.equal(row.check_identity,true);
+            assert.ok(row.listed_names.includes('Water Lane Developments'));
+          }
+          if (row.company==='Redbridge Homes') assert.deepEqual(row.shared_names,['Redbridge Homes']);
           for(const [field,value] of Object.entries(portfolioActivity(group.projects))) assert.equal(row[field],value);
           assert.equal(row.buyer_checks,available ? companyBuyerChecks(group.projects) : null);
           const sites=checked(await session.read('search_projects',row.search_projects));

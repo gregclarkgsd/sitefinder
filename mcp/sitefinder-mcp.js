@@ -1,7 +1,7 @@
 import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
 import { importChecks, validImportTimes } from '../src/projectInbox.js';
-import { portfolioMembers, portfolioPage } from './company-portfolios.js';
+import { identityFacts, portfolioMembers, portfolioPage } from './company-portfolios.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
 import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
@@ -666,14 +666,15 @@ export function createSiteFinderMcpServer(options = {}) {
           .filter(group => !query || group.projects.some(p => lower(p.MainContractor).includes(lower(query))))
           .sort((a,b) => b.projects.length - a.projects.length || a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
           .slice(0, limit)
-          .map(({name,sourceId,projects: jobs}) => ({
-            contractor: name,
-            main_contractor_id: sourceId ?? null,
-            name_match_only: !sourceId,
-            active_projects: jobs.length,
-            ...portfolioActivity(jobs),
-            buyer_checks: checksAvailable ? companyBuyerChecks(jobs) : null,
-            locations: [...new Set(jobs.map(p => p.LaId).filter(Boolean))].sort(),
+          .map(group => ({
+            contractor: group.name,
+            main_contractor_id: group.sourceId ?? null,
+            name_match_only: !group.sourceId,
+            ...(group.checkIdentity && identityFacts(group)),
+            active_projects: group.projects.length,
+            ...portfolioActivity(group.projects),
+            buyer_checks: checksAvailable ? companyBuyerChecks(group.projects) : null,
+            locations: [...new Set(group.projects.map(p => p.LaId).filter(Boolean))].sort(),
           }));
         return result({workspace_id:feed.workspace,returned: contractors.length, contractors,
           projects_without_contractor_name: projects.filter(p => !clean(p.MainContractor)).length});

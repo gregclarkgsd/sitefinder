@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {openWorkspaceSession} from './mcp/workspace-session.js';
+import {companyGroups} from './src/projectInbox.js';
 import {createSiteFinderMcpServer} from './mcp/sitefinder-mcp.js';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
@@ -32,6 +33,33 @@ async function fixture(t,index=0) {
   return {projects,client,scope,open:()=>openWorkspaceSession(client,workspace,revision),
     call:args=>client.callTool({name:'list_contractors',arguments:{...scope,...args}})};
 }
+
+test('directory conflicts stay within one company role and survive searches on just one name',async t=>{
+  const {projects,open}=await fixture(t);
+  const find=(role,id)=>companyGroups(projects).find(g=>g.role===role && g.sourceId===id);
+  const group=find('Client','7');
+  assert.deepEqual(group.listedNames,['Bridge','Former title']);
+  assert.deepEqual(group.sharedNames,['Bridge']);
+  assert.equal(group.unnamedProjects,1);
+  assert.equal(group.checkIdentity,true);
+  assert.equal(find('Client','8').checkIdentity,true);
+  assert.deepEqual(find('Client',undefined).listedNames,['Bridge']);
+  assert.equal(find('Main contractor','7').checkIdentity,false);
+  const session=await open();
+  const [filtered]=(await session.read('list_contractors',{portfolio_role:'client',query:'Former title'})).companies;
+  assert.equal(filtered.check_identity,true);
+  assert.deepEqual(filtered.shared_names,['Bridge']);
+  assert.equal(filtered.unnamed_projects,1);
+  assert.equal(filtered.active_projects,3);
+  projects[1].Client=' BRIDGE ';
+  projects[3].Client='Another firm';
+  projects[4].Client=projects[5].Client='No ID firm';
+  assert.equal(find('Client','7').checkIdentity,true);
+  projects[6].Client='Bridge';
+  assert.equal(find('Client','7').checkIdentity,false);
+  assert.equal(find('Client',undefined).checkIdentity,false);
+  assert.deepEqual(find('Client','7').listedNames,['Bridge']);
+});
 
 test('each contractor can reach every client, including older, held and name-only sites',async t=>{
   for (const index of [0,1]) {
@@ -107,6 +135,9 @@ test('a caller rejects a substituted portfolio link, cursor, role or project',as
     ['list_contractors',p=>{p.companies[0].search_projects.expected_workspace_id=teams[1]}],
     ['list_contractors',p=>{p.companies[0].check_buyers.contact='contacted'}],
     ['list_contractors',p=>{p.companies[0].source_id='8'}],
+    ['list_contractors',p=>{p.companies[0].check_identity=false}],
+    ['list_contractors',p=>{p.companies[0].shared_names=['Unknown alias']}],
+    ['list_contractors',p=>{p.companies[0].unnamed_projects=-1}],
     ['list_contractors',p=>{p.next_cursor.offset++}],
     ['list_contractors',p=>{p.portfolio_role='main_contractor'}],
     ['list_contractors',p=>{p.contact_authorised=true}],
