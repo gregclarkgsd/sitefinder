@@ -1,7 +1,7 @@
 import { checkedViews } from '../workspace-views.js';
 import { canonical, channelReview, focusFor } from '../src/teamFocus.js';
 import { pursuitSignal } from '../src/pursuitReview.js';
-import { morningChecks, morningCompanies, reviewSection, sourceCoverage } from '../src/morning.js';
+import { morningChecks, morningCompanies, registerCatchUp, reviewSection, sourceCoverage } from '../src/morning.js';
 import { createHash } from 'node:crypto';
 import { discoveryFilter, discoveryIssue, newestFirst } from '../workspace-discovery.js';
 import {
@@ -205,6 +205,9 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       ...summary(p,today), ...(focus && {team_focus:focusFor(p,focus)}),
     })),
   });
+  const catchUp=registerCatchUp(projects,today,lastImport?.reviewedThrough,coverage);
+  const registerLink=(total,filters)=>total===null ? null : {total,
+    search_projects:{...searchScope(feed,digest),...filters,discovery_digest:version(filters)}};
   const arrivals = projects.filter(discoveryFilter({new_since:period}, lastImport, today));
   const eligible = arrivals.filter(p => matchesContact(p,'new_uncontacted'));
   const candidates = eligible.filter(selected);
@@ -252,6 +255,12 @@ export function bdBrief(feed, {new_since, limit, priorities, shortlist_cursor, t
       guidance:'First firms in the chosen project order. Totals include projects with existing tasks. These are portfolio checks only. Contact or pricing on a listed job does not establish who was contacted or priced. Resolve any identity conflict before relying on a company match.',
     } : null,
     reviewed_through: lastImport?.reviewedThrough ?? null, new_since: period,
+    catch_up:catchUp && {
+      reviewed_through:lastImport?.reviewedThrough ?? null,
+      arrivals:registerLink(catchUp.arrivals,{new_since:catchUp.period}),
+      changes:registerLink(catchUp.changes,{updated_since:catchUp.period}),
+      guidance:'Whole active register, including held and assigned projects. Without a personal review use the last 30 UK calendar days. Overlaps the shortlist and selected date lists. Do not add their totals.',
+    },
     warnings: [
       ...(unavailable ? [unavailable] : []),
       ...(ranked === null ? ['Shortlist unavailable: requested stage or trade evidence is unavailable.'] : []),

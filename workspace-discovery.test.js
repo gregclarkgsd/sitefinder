@@ -7,10 +7,47 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSiteFinderMcpServer } from './mcp/sitefinder-mcp.js';
 import { inboxRange, callPreparation, checkedConversationReference, conversationReference, dailyReview, rankOpportunities, shortlistArguments } from './src/projectInbox.js';
 import { settingsVersion } from './workspace-views.js';
-import { morningChecks } from './src/morning.js';
+import { morningChecks, registerCatchUp } from './src/morning.js';
 import { sourceMarkerFacts } from './workspace-discovery.js';
 import { bdBrief, taskProjectContext } from './mcp/bd-brief.js';
 import { actionDueBy, companyContactCount, companyGroupKey, companySourceId, contractorHistory, contractorProjects, earliestAction, portfolioActivity, projectChanges } from './src/projectInbox.js';
+
+test('a short discovery period keeps the full personal backlog after a month away',t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-15T10:00:00Z')});
+  const cutoff='2026-11-12T10:00:00.000012Z';
+  const projects=[
+    ['2026-11-12T10:00:00.000013Z','2026-12-14T00:00:00Z'],
+    ['2026-11-13T10:00:00Z','2026-11-13T10:00:00Z'],
+    [cutoff,'2026-11-12T10:00:00.000013Z'],
+    ['2026-11-01T10:00:00Z',cutoff],
+    ['2026-12-14T10:00:00Z','2026-12-14T10:00:00Z'],
+  ].map(([FirstSeenAt,LastChangedAt],i)=>({Id:String(42+i),FirstSeenAt,LastChangedAt,
+    DiscoveredAfterBaseline:true,Contact:i===0?{group:'review',label:'Do not contact'}:{group:'none',label:'No contact logged'}}));
+  const read=reviewedThrough=>bdBrief({projects,lastImport:{reviewedThrough}},{new_since:'7',limit:1});
+  const brief=read(cutoff);
+  assert.equal(brief.new_projects.total,1);
+  assert.equal(brief.updated_in_period.total,1);
+  const {catch_up:backlog}=brief;
+  assert.equal(backlog.reviewed_through,cutoff);
+  assert.equal(backlog.arrivals.total,3);
+  assert.equal(backlog.arrivals.search_projects.new_since,'review');
+  assert.equal(backlog.changes.total,1);
+  assert.equal(backlog.changes.search_projects.updated_since,'review');
+  const recent=read(null).catch_up;
+  assert.equal(recent.reviewed_through,null);
+  assert.equal(recent.arrivals.total,1);
+  assert.equal(recent.arrivals.search_projects.new_since,'30');
+  assert.equal(recent.changes.total,1);
+  assert.equal(recent.changes.search_projects.updated_since,'30');
+  for (const wrong of ['2026-11-31','2026-12-15T12:30:00Z','2026-12-16','invalid','']){
+    assert.equal(registerCatchUp(projects,'2026-12-15',wrong),null);
+  }
+  assert.equal(registerCatchUp([...projects,{Id:'bad'}],'2026-12-15',cutoff),null);
+  assert.deepEqual(registerCatchUp([],'2026-12-15',cutoff),{period:'review',arrivals:0,changes:0});
+  delete projects[2].LastChangedAt;
+  assert.equal(read(cutoff).catch_up.changes,null);
+  assert.equal(read(cutoff).catch_up.arrivals.total,3);
+});
 
 test('changed sites use UK calendar boundaries across the spring clock change without a review',t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-03-29T23:05:00Z')});
@@ -1013,6 +1050,21 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal(morning.updated_since_review.total,i?1:2);
     assert.equal(morning.updated_since_review.examples[0].site_id,'45');
     assert.equal(morning.updated_since_review.search_projects.updated_since,'review');
+    const short=await brief({new_since:'yesterday',limit:1});
+    for(const [list,query,total] of [
+      [short.catch_up.arrivals,{new_since:'review'},2],
+      [short.catch_up.changes,{updated_since:'review'},i?1:2],
+    ]){
+      assert.equal(list.total,total);
+      const result=await search(list.search_projects);
+      assert.ok(!result.isError,result.content[0].text);
+      assert.equal(JSON.parse(result.content[0].text).total_matches,total);
+      assert.equal((await api(query)).total,total);
+      assert.ok((await search({...list.search_projects,expected_workspace_id:teams[1-i]})).isError);
+      reviewed=now;
+      assert.ok((await search(list.search_projects)).isError);
+      reviewed=cutoff;
+    }
     for(const list of [morning.new_projects,morning.new_without_contact,morning.updated_since_review]){
       const next={...list.search_projects,offset:1,limit:1};
       const second=await search(next);
@@ -1247,6 +1299,9 @@ test('API and agent: two contractors catch up without misclassifying old or cont
     assert.equal((await brief()).new_since,'7');
     const month=await brief({new_since:'30'});
     assert.equal(month.updated_since_review,undefined);
+    assert.equal(month.catch_up.reviewed_through,null);
+    assert.equal(month.catch_up.arrivals.total,month.new_projects.total);
+    assert.equal(month.catch_up.changes.total,month.updated_in_period.total);
     assert.equal(month.updated_in_period.total,1);
     assert.equal(month.updated_in_period.examples[0].site_id,'45');
     assert.equal(month.new_projects.total,3);

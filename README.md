@@ -308,6 +308,19 @@ snapshot. This does not check whether CRM tasks have changed. On older
 builds open the two source lists and group by site within the workspace.
 Keep holds visible and CRM tasks separate.
 
+The morning brief also has a **Register catch-up** section. It covers the
+whole active register since your personal review, including projects on
+hold, jobs with a named owner and projects outside your shortlist.
+Without a personal review it uses the last 30 UK calendar days. Opening
+either list leaves your review point and saved shortlist unchanged.
+
+In `get_bd_brief`, use `catch_up.arrivals` and `catch_up.changes`.
+Each provides a total and `search_projects` arguments for the same
+workspace and snapshot. A missing section or null count means unavailable.
+Never add these counts to the selected discovery period or shortlist.
+A project that first appeared in the window stays in arrivals even if its
+details changed later.
+
 For a separate research shortlist, pass optional `priorities` to
 `get_bd_brief`, e.g. `[{"main_contractor_id":"42","location":"North"},{"client_id":"17"}]`
 (fictional; also include the verified workspace ID). Supply only preferences

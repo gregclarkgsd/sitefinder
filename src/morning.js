@@ -1,11 +1,31 @@
 import {
   checkedConversationReference, contractorId, dailyReviewRows, matchesQuote,
-  compareQuotes, portfolioActivity, registerCoverage,
+  compareQuotes, portfolioActivity, registerCoverage, discoveredAfter, inboxRange,
+  londonDay, newDiscovery, recordedAt, siteDate, updatedAfter, updatedDuring,
 } from './projectInbox.js';
 
 // This names the team's intended task source. It says nothing about today's
 // access, the current operator or the contents of any external task list.
 export const morningSections = ['tasks', 'tenders', 'discovery'];
+
+// Return to the whole register even when personal research rules use a
+// shorter window. Keep unavailable dates distinct from an empty result.
+export function registerCatchUp(projects,today,cutoff,coverage=registerCoverage(projects)) {
+  if (coverage.missingDiscovery || !siteDate(today)) return null;
+  if (cutoff!=null && (!siteDate(cutoff) && !recordedAt(cutoff,Date.now()) ||
+      londonDay(cutoff)>today)) return null;
+  const period=cutoff ? 'review' : '30';
+  const [from]=inboxRange({period},today);
+  let arrivals=0, changes=0;
+  for (const project of projects) {
+    const seen=londonDay(project.FirstSeenAt);
+    if (cutoff ? discoveredAfter(project,cutoff) : newDiscovery(project) && seen>=from && seen<=today)
+      arrivals++;
+    else if (!coverage.missingChanges && (cutoff ? updatedAfter(project,cutoff) : updatedDuring(project,from,today)))
+      changes++;
+  }
+  return {period,arrivals,changes:coverage.missingChanges ? null : changes};
+}
 
 // Only private callers can contribute a checked task inventory. A team's
 // choice of system is never an account check or evidence of an empty list.

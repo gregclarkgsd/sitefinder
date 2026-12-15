@@ -6,7 +6,7 @@ import { TeamSettings, type AdminSetup } from "./team-settings";
 import { Button } from "@/components/ui/button";
 import { focusFor } from "../../src/teamFocus.js";
 import { FitEvidence, TeamFocusPanel, fitLabels, type Fit, type TeamFocus } from "./team-focus";
-import { morningChecks, morningCompanies } from "../../src/morning.js";
+import { morningChecks, morningCompanies, registerCatchUp } from "../../src/morning.js";
 import {
   assignmentLabels, assignmentStatus, matchesContact, quoteTiming,
   quoteAward, quoteAwardLabels, rankOpportunities, registerCoverage, updatedAfter, updatedDuring, inboxRange,
@@ -21,7 +21,7 @@ export type MorningProfile = {
   order: Section[];
   task_source: "not_configured" | "external" | "unknown";
 };
-type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects";
+type Destination = "Daily review" | "Quotes to review" | "Shortlist" | "Needs review" | "Updated since my review" | "Updated projects" | "Since my review" | "New in last 30 days";
 type Props = {
   workspace: string;
   projects: Project[];
@@ -179,6 +179,7 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
       }) : null,
     };
     return { rows, coverage,
+      catchUp: registerCatchUp(projects,today,cutoff,coverage),
       holds: projects.filter(p => matchesContact(p,"review")).length,
       changes: (period !== "review" || cutoff) && !coverage.missingDiscovery && !coverage.missingChanges
         ? projects.filter(p => period === "review" ? updatedAfter(p,cutoff) : updatedDuring(p,start,end)).length : null,
@@ -222,13 +223,29 @@ function Brief({ workspace, projects, today, profile, focus, personal, choose, s
         <span className={day(capture)!==today ? "amber" : ""}>{day(capture) ? "Source captured " + displayDate(capture) : "No confirmed import"}</span>
       </div>
       {!pending && <>
+        <section aria-label="Register catch-up" className="mb-3 flex flex-wrap items-center gap-2 border-y py-3 text-sm">
+          <div className="mr-auto">
+            <h2 className="font-semibold">Register catch-up</h2>
+            <p className="text-xs muted">{!summary.catchUp ? "Check discovery history before comparing projects." :
+              cutoff ? "All projects since your review on " + displayDate(cutoff) :
+              "No saved review. Showing the last 30 days."}</p>
+          </div>
+          {summary.catchUp && <>
+            <Button disabled={sample} size="sm" variant="outline"
+              onClick={()=>visit(cutoff ? "Since my review" : "New in last 30 days")}>
+              {cutoff ? "New since review" : "New in 30 days"} · {summary.catchUp.arrivals}</Button>
+            {summary.catchUp.changes===null ? <span className="text-xs amber">Change history incomplete</span> :
+              <Button disabled={sample} size="sm" variant="outline"
+                onClick={()=>visit(cutoff ? "Updated since my review" : "Updated projects",summary.catchUp?.period)}>
+                {cutoff ? "Changed since review" : "Updated in 30 days"} · {summary.catchUp.changes}</Button>}
+          </>}
+        </section>
         {focus && <TeamFocusPanel focus={focus} />}
         <div className="flex flex-wrap gap-2 items-center pb-3">
           <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Needs review")}>Contact checks · {summary.holds}</Button>
-          {summary.changes!==null && <Button disabled={sample} size="sm" variant="outline"
-            onClick={()=>visit(period==="review" ? "Updated since my review" : "Updated projects",period)}>
-            {period==="review" ? "Changed since review" : "Updated · "+periodLabel} · {summary.changes}</Button>}
-          {summary.changes===null && <span className="text-xs amber">Change history incomplete</span>}
+          {summary.catchUp && period!==summary.catchUp.period && period!=="review" && summary.changes!==null &&
+            <Button disabled={sample} size="sm" variant="outline" onClick={()=>visit("Updated projects",period)}>
+              Updated · {periodLabel} · {summary.changes}</Button>}
           <span className="muted text-xs">Internal review only. When a quote is due, all checks for that project appear together under Tenders.</span>
         </div>
         {order?.map((key,index) => {

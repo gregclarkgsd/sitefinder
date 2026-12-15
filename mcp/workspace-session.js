@@ -64,7 +64,29 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (snapshot !== undefined && (!snapshot || snapshot !== digest))) stop();
       snapshot=digest ?? null;
     }
+    if (name==='get_bd_brief' && data.catch_up!=null) verifyCatchUp(data);
     return data;
+  }
+  function verifyCatchUp(brief) {
+    const {reviewed_through:cutoff,arrivals,changes}=brief.catch_up;
+    if (cutoff!==brief.reviewed_through || !snapshot ||
+        (cutoff!==null && !siteDate(cutoff) && !recordedAt(cutoff,Date.now()))) stop();
+    const window=cutoff ? 'review' : '30';
+    const updated=cutoff ? brief.updated_since_review : brief.updated_in_period;
+    for (const [key,list,matching] of [['new_since',arrivals,brief.new_projects],['updated_since',changes,updated]]) {
+      if (key==='updated_since' && list===null) {
+        if (brief.new_since===window && matching!==null) stop();
+        continue;
+      }
+      const digest=list?.search_projects?.discovery_digest;
+      if (!Number.isSafeInteger(list?.total) || list.total<0 || typeof digest!=='string' ||
+          !/^[a-f0-9]{64}$/.test(digest) || !isDeepStrictEqual(list.search_projects,{
+            expected_workspace_id:workspaceId,task_context_digest:snapshot,[key]:window,
+            discovery_digest:digest,...(expectedRevision && {expected_revision:expectedRevision}),
+          })) stop();
+      if (brief.new_since===window && (list.total!==matching?.total ||
+          !isDeepStrictEqual(list.search_projects,matching.search_projects))) stop();
+    }
   }
   const identity = await receive('get_workspace_context', {});
   function planKey(plan) {

@@ -544,6 +544,36 @@ test('a second SDK page keeps both due reasons and rejects omissions or altered 
   }
 });
 
+test('register catch-up links stay in the current operator, period and briefing',async t=>{
+  const {agent}=await fixture(t,birch,undefined,local);
+  const read=client=>prepareDay(client,{workspace_id:birch,role:'viewer'},{state:'not_configured'},{new_since:'30'});
+  const day=await read(agent);
+  const section=day.sections.find(s=>s.name==='discovery');
+  assert.deepEqual(section.catch_up,day.morning.review.catch_up);
+  assert.equal(section.catch_up.arrivals.total,4);
+  assert.equal(section.catch_up.changes,null);
+  for (const change of [
+    block=>{block.arrivals.search_projects.expected_workspace_id=alder},
+    block=>{block.arrivals.search_projects.new_since='7'},
+    block=>{block.arrivals.search_projects.contact='new_uncontacted'},
+    block=>{block.arrivals.search_projects.task_context_digest='a'.repeat(64)},
+    block=>{block.arrivals.search_projects.discovery_digest='b'.repeat(64)},
+    block=>{block.reviewed_through=at},
+    block=>{block.arrivals.total++},
+  ]) {
+    const altered={async callTool(request){
+      const reply=await agent.callTool(request);
+      if(request.name==='get_bd_brief'){
+        const data=JSON.parse(reply.content[0].text);
+        change(data.catch_up);
+        reply.content[0].text=JSON.stringify(data);
+      }
+      return reply;
+    }};
+    await assert.rejects(read(altered),/Discard/);
+  }
+});
+
 test('misrouted held quotes and inconsistent morning totals invalidate the cards',async t=>{
   const {agent}=await fixture(t,alder,undefined,external);
   for(const tamper of [

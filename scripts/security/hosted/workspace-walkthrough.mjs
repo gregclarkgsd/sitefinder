@@ -510,7 +510,8 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
           }
           assert.doesNotMatch(await p.locator('main').innerText(),t?/Alder/:/Birch/);
           await order.selectOption('tenders,tasks,discovery');
-          assert.equal(await p.locator('h2').first().innerText(),'1. Tenders');
+          const numbered=p.getByRole('heading',{level:2,name:/^[1-3]\. /});
+          assert.deepEqual(await numbered.allInnerTexts(),['1. Tenders','2. Tasks','3. New work']);
           mark('team settings '+i+':'+t);
           if (i===2) assert.equal(await button('Team settings').count(),0);
           else {
@@ -542,7 +543,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await proposedCompany.fill('New Company '+t);
             await p.getByLabel('Team morning order',{exact:true}).selectOption('tasks,discovery,tenders');
             await button('Preview team brief').click();
-            assert.equal(await p.locator('h2').first().innerText(),'1. Tasks');
+            assert.deepEqual(await numbered.allInnerTexts(),['1. Tasks','2. New work','3. Tenders']);
             assert.equal(await button('Check tender intake').count(),0);
             await button('Prepare proposal').click();
             const proposal=JSON.parse(await p.getByLabel('Settings proposal').inputValue());
@@ -705,10 +706,18 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
             await p.getByText(/Update history is incomplete/).waitFor();
             assert.equal(await p.locator('table').count(),0);
             await button('Reset').click();
+            await button('Morning brief').click();
+            const backlog=p.getByRole('region',{name:'Register catch-up'});
+            await backlog.getByText('Change history incomplete',{exact:true}).waitFor();
+            assert.equal(await backlog.getByRole('button',{name:/^New /}).count(),1);
+            assert.equal(await backlog.getByRole('button',{name:/^(Changed|Updated) /}).count(),0);
             interrupt(false);
             await button('Refresh').click();
+            await backlog.getByRole('button',{name:/^(Changed|Updated) /}).waitFor();
+            assert.equal(await backlog.getByText('Change history incomplete').count(),0);
+            await button('Projects').click();
             await button(names[t]).waitFor();
-            console.log('PASS changed projects, missing history and recovery',i,t);
+            console.log('PASS changed projects, separate arrival count during missing update history and recovery',i,t);
           }
         }
         if(catchup){
