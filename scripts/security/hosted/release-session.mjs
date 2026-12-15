@@ -59,7 +59,8 @@ globalThis.fetch=async(input,init)=>{
     case '/rest/v1/tenant_members':return rows([{role:'viewer'}]);
     case '/rest/v1/ccs_projects':return rows(['42','43'].map(id=>({project_id:'site'+id,first_seen_at:missingDiscovery && id==='43' ? null : now,
       discovered_after_baseline:true,site_closed:false,detail_last_checked_at:now,
-      source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7},package:null})));
+      source_data:{Name:name+' Works'+(id==='42'?'':' Annex'),MainContractorId:7,
+        Client:name+' Client '+id,ClientId:Number(id)},package:null})));
     case '/rest/v1/lead_tracking':return rows(dueQuotes ? ['42','43'].map((id,i)=>({
       project_id:'site'+id,stage:'quoting',next_action_at:'2025-01-0'+(i+1)+'T12:00:00Z',
     })) : []);
@@ -104,6 +105,13 @@ try {
       console.log('PASS workspace agent selection, role, release and mode');
       const session=await openWorkspaceSession(client,team,revision);
       const morning=await session.read('get_bd_brief');
+      const directory=await session.read('list_contractors',{portfolio_role:'client',limit:1});
+      assert.equal(directory.total_matches,2);
+      const companyPage=await session.read('list_contractors',{portfolio_role:'client',portfolio_cursor:directory.next_cursor});
+      assert.equal(companyPage.companies[0].company,session.identity.workspace_name+' Client 43');
+      const listed=await session.read('search_projects',companyPage.companies[0].search_projects);
+      assert.deepEqual(listed.projects.map(p=>p.site_id),['43']);
+      console.log('PASS selected client portfolio and register continuation:',session.identity.workspace_name);
       const discovery=morning.new_projects.search_projects;
       const page=await session.read('search_projects',{...discovery,offset:1,limit:1});
       assert.equal(page.discovery_digest,discovery.discovery_digest);

@@ -366,6 +366,18 @@ async function conversation(base,token,team,t,role,version,revision,buyers,profi
       assert.deepEqual(company_check.title_checks.map(row=>row.title),pack.roles);
       assert.ok(company_check.title_checks.every(row=>row.state==="no_finding"));
       console.log("PASS configured title checks",version,role,names[t]);
+      const directory=await call("list_contractors",{...args,portfolio_role:"main_contractor",task_context_digest:brief.task_context_digest});
+      assert.equal(directory.lookup_authorised,false);
+      const group=directory.companies.find(row=>row.company===(t?"Birch Roofing":"Alder Finishes"));
+      assert.ok(group.name_match_only);
+      const jobs=await standaloneSearch(group.search_projects);
+      assert.equal(jobs.total_matches,group.active_projects);
+      assert.ok(jobs.projects.some(p=>p.site_id==="42"));
+      assert.ok(jobs.projects.every(p=>p.main_contractor===group.company));
+      const gaps=await standaloneSearch(group.check_buyers);
+      assert.equal(gaps.total_matches,group.buyer_checks);
+      assert.ok(!gaps.projects.some(p=>p.site_id===site_id));
+      console.log("PASS company group and held buyer",version,role,names[t]);
     }
     const firms=await call("list_contractors",args);
     assert.equal(firms.contractors[0].contractor,t?"Birch Roofing":"Alder Finishes");

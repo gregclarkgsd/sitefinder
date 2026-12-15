@@ -1,6 +1,7 @@
 import { companyResearch, companyTitleChecks, researchReview } from '../src/companyResearch.js';
 import { importFilter } from '../workspace-discovery.js';
 import { importChecks, validImportTimes } from '../src/projectInbox.js';
+import { portfolioMembers, portfolioPage } from './company-portfolios.js';
 import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
 import { canonical, channelReview, configuredTitle, focusFor, validFocus } from '../src/teamFocus.js';
@@ -240,6 +241,7 @@ export function createSiteFinderMcpServer(options = {}) {
   });
 
   const expectedWorkspace = z.string().uuid().describe('Verified SiteFinder workspace_id from get_workspace_context. Never substitute a CRM ID or change it to retry a failed match.');
+  const portfolioRole=z.enum(['main_contractor','client']);
   function checkWorkspace(expected) {
     if (!client.workspaceId || client.workspaceId !== expected)
       throw Error('Workspace changed. Stop and confirm both connections before matching tasks.');
@@ -348,6 +350,8 @@ export function createSiteFinderMcpServer(options = {}) {
       ...(client.workspace ? {
         ...optionalWorkspace,
         task_context_digest: taskSnapshot,
+        company_portfolio:z.strictObject({role:portfolioRole,group_digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional()
+          .describe('Use the exact search_projects or check_buyers arguments from a list_contractors portfolio. Repeat discovery_digest when paging.'),
         team_fit: z.enum(['match','check','outside']).optional().describe('Match the selected workspace research criteria. Use check for missing evidence, outside for conflicting criteria. Repeat the workspace and task context digest for continuation. Research only.'),
         import_check: importFilter.optional().describe('Find projects with unreliable first seen or baseline (discovery), update chronology (changes), or either (any). Check these before reporting a complete catch-up. Repeat discovery_digest on later pages.'),
         new_since: z.enum(discoveryPeriods).optional().describe('Only post-baseline discoveries: after my saved review in this workspace, yesterday, last_week (previous Monday through Sunday) or the last N UK calendar days including today. Combine with contact to narrow the worklist.'),
@@ -414,7 +418,9 @@ export function createSiteFinderMcpServer(options = {}) {
     try {
       if (seen_from && seen_to && seen_from > seen_to) throw Error('First seen range is reversed');
       if (!validChangeWindow(args)) throw Error('Use updated_since custom with both dates in order through today.');
-      const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit || args.import_check;
+      if (args.company_portfolio && (!expected_workspace_id || !args.task_context_digest))
+        throw Error('Company projects require the verified workspace and original task digest.');
+      const scopedDiscovery=new_since || updated_since || seen_from || seen_to || args.team_fit || args.import_check || args.company_portfolio;
       if (args.discovery_digest && !scopedDiscovery) throw Error('Repeat the original discovery window or fit.');
       if (scopedDiscovery && offset && (!args.discovery_digest || !expected_workspace_id))
         throw Error('Restart discovery at offset zero. Repeat the workspace and discovery_digest on later pages.');
@@ -444,6 +450,7 @@ export function createSiteFinderMcpServer(options = {}) {
       if (issue) throw Error(issue);
       const snapshot=client.workspace && discoverySnapshot(feed,today);
       const taskDigest=snapshot && checkTaskSnapshot(snapshot,args.task_context_digest);
+      const members=args.company_portfolio && portfolioMembers(feed.projects,taskDigest,args.company_portfolio);
       let version;
       if (scopedDiscovery) {
         const filters={...args};
@@ -456,6 +463,7 @@ export function createSiteFinderMcpServer(options = {}) {
       const discover = client.workspace && discoveryFilter(discovery,feed.lastImport,today,related);
       const matches = (feed.projects || []).filter(project => {
         if (client.workspace) {
+          if (members && !members.has(project)) return false;
           if (!matchesSiteFinish(project,site_finish_quarter)) return false;
           if (!matchesPackage(project,main_contract_stage,trade_start_quarter)) return false;
           if (!discover(project)) return false;
@@ -506,6 +514,7 @@ export function createSiteFinderMcpServer(options = {}) {
         ...(!client.workspace && {target_schedule_comparison:checkedSchedule(feed)}),
         ...(daily ? {daily_review_digest:digest} : {}),
         ...(scopedDiscovery ? {discovery_digest:version} : {}),
+        ...(members && {company_portfolio:args.company_portfolio}),
         total_matches: total,
         offset,
         returned: Math.min(limit, Math.max(0, total - offset)),
@@ -582,13 +591,16 @@ export function createSiteFinderMcpServer(options = {}) {
   });
 
   server.registerTool('list_contractors', {
-    title: client.workspace ? 'List contractors or check recorded company research' : 'List active contractors',
+    title: client.workspace ? 'Browse contractors, clients or recorded company research' : 'List active contractors',
     description: client.workspace
       ? 'Use company_check for exact company research counts even without a project. Supply expected_workspace_id and revision when present. Otherwise group main contractors by CCS ID or unconfirmed name. Use main_contractor_id with search_projects. Activity is on listed jobs, not proof of contact, quote recipient or customer relationship. Check priced_for on each project. Null means unavailable.'
       : 'Rank main contractors by their number of active SiteFinder projects.',
     inputSchema: z.strictObject({
-      query: z.string().trim().max(200).optional().describe('Optional contractor-name search'),
+      query: z.string().trim().max(200).optional().describe('Optional company-name search'),
       ...(client.workspace ? {
+        portfolio_role:portfolioRole.optional().describe('Browse every company in one role, including older jobs. Use expected_workspace_id and revision when present. Follow search_projects for the group or check_buyers for jobs needing buyer review. Separate from company_check.'),
+        portfolio_cursor:z.strictObject({offset:z.number().int().positive(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional()
+          .describe('Repeat next_cursor with the original role, query, workspace, revision and task_context_digest. Stop at null.'),
         company_check:companyCheck.optional().describe('Exact name with optional domain and title group. Separate from query. Returns no people or project list.'),
         award_site_id:z.string().regex(/^[1-9]\d{0,63}$/).optional().describe('For award_research, repeat the site number with company_check and task_context_digest from the same workspace brief or search.'),
         task_context_digest:taskSnapshot,
@@ -602,8 +614,16 @@ export function createSiteFinderMcpServer(options = {}) {
       idempotentHint: true,
       openWorldHint: true,
     },
-  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,award_site_id,task_context_digest }) => {
+  }, async ({ query, limit, expected_workspace_id, expected_revision, company_check,award_site_id,task_context_digest,portfolio_role,portfolio_cursor }) => {
     try {
+      if (portfolio_role || portfolio_cursor) {
+        if (!portfolio_role || !expected_workspace_id || company_check || award_site_id ||
+            (portfolio_cursor && !task_context_digest)) throw Error('Use a verified company portfolio separately. Repeat the original task digest when paging.');
+        const feed=await readRegister(expected_workspace_id,expected_revision,true);
+        if (feed.workspace!==expected_workspace_id) throw Error('Company workspace changed.');
+        const digest=checkTaskSnapshot(discoverySnapshot(feed,londonDay(Date.now())),task_context_digest);
+        return result(portfolioPage(feed,digest,{portfolio_role,portfolio_cursor,query,limit}));
+      }
       if ((award_site_id || task_context_digest) && !(award_site_id && task_context_digest && company_check))
         throw Error('Use the site, company check and register snapshot together for award research.');
       if (company_check) {

@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {demoRegister, demoResearch} from './src/demoRegister.js';
+import {companyBuyerChecks,companyGroups,portfolioActivity,registerCoverage} from './src/projectInbox.js';
 import {checkWorkspaceAgent} from './mcp/agent-readiness.js';
 import {openWorkspaceSession} from './mcp/workspace-session.js';
 import {prepareDay} from './mcp/prepare-day.js';
@@ -79,6 +80,23 @@ for (const [team,workspace_id] of Object.entries(teams)) {
       const firms=checked(await session.read('list_contractors'));
       const company=feed.projects[0].MainContractor;
       assert.ok(firms.contractors.some(c=>c.contractor===company));
+      for(const [portfolio_role,label] of [['client','Client'],['main_contractor','Main contractor']]){
+        const directory=checked(await session.read('list_contractors',{portfolio_role}));
+        const groups=companyGroups(feed.projects,[label]);
+        assert.ok(groups.length);
+        assert.equal(directory.total_matches,groups.length);
+        const available=!registerCoverage(feed.projects).missingHistory && feed.projects.every(p=>p.Package!==undefined);
+        for (const group of groups) {
+          const row=directory.companies.find(c=>c.company===group.name && c.source_id===(group.sourceId ?? null));
+          assert.equal(row.active_projects,group.projects.length);
+          for(const [field,value] of Object.entries(portfolioActivity(group.projects))) assert.equal(row[field],value);
+          assert.equal(row.buyer_checks,available ? companyBuyerChecks(group.projects) : null);
+          const sites=checked(await session.read('search_projects',row.search_projects));
+          assert.deepEqual(sites.projects.map(p=>p.project_name).sort(),group.projects.map(p=>p.Name).sort());
+          if (available) assert.equal(checked(await session.read('search_projects',row.check_buyers)).total_matches,row.buyer_checks);
+          else assert.equal(row.check_buyers,null);
+        }
+      }
       const coverage=checked(await session.read('list_contractors',{company_check:{company}})).company_check;
       assert.equal(coverage.before_lookup.company.findings,demoResearch(team).filter(c=>c.company===company).length);
       const names=identity.workspace_focus.research_companies;

@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {verifiedMembers,verifiedPortfolio} from './company-portfolios.js';
 import {compareStamp, dailyReview, priorityMatch, recordedAt, siteDate, workspaceSitePattern} from '../src/projectInbox.js';
 import {reviewSection, validMorning, sourceCoverage} from '../src/morning.js';
 import {canonical, sourceProjectType, validFocus} from '../src/teamFocus.js';
@@ -21,7 +22,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
   async function receive(name, args) {
     if (stopped) stop();
     const award=name==='list_contractors' && args.award_site_id!==undefined;
-    const briefing=award || name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
+    const portfolio=name==='list_contractors' && args.portfolio_role!==undefined;
+    const briefing=award || portfolio || name==='get_task_project_context' || name==='get_bd_brief' || name==='search_projects';
     if (briefing && snapshot !== undefined) {
       if (!snapshot || (args.task_context_digest !== undefined && args.task_context_digest !== snapshot)) stop();
       args={...args,task_context_digest:snapshot};
@@ -64,6 +66,8 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
           (snapshot !== undefined && (!snapshot || snapshot !== digest))) stop();
       snapshot=digest ?? null;
     }
+    if (portfolio && !verifiedPortfolio(data,args,workspaceId,expectedRevision,snapshot)) stop();
+    if (name==='search_projects' && args.company_portfolio && !verifiedMembers(data,args,snapshot)) stop();
     const paused=name==='get_bd_brief' && data.discovery_unavailable!==undefined;
     if (paused) {
       const period=args.new_since ?? (data.reviewed_through ? 'review' : '7');
@@ -506,7 +510,7 @@ export async function openWorkspaceSession(agent, workspaceId, expectedRevision)
            (request.daily_review_digest !== undefined && request.daily_review_digest !== data.daily_review_digest) ||
            (request.offset && !request.daily_review_digest))) stop();
       if (name === 'search_projects' &&
-          (request.import_check || request.team_fit || request.new_since || request.updated_since || request.seen_from || request.seen_to ||
+          (request.company_portfolio || request.import_check || request.team_fit || request.new_since || request.updated_since || request.seen_from || request.seen_to ||
             request.discovery_digest !== undefined)) {
         if (typeof data.discovery_digest !== 'string' || !/^[a-f0-9]{64}$/.test(data.discovery_digest) ||
             (request.discovery_digest !== undefined && request.discovery_digest !== data.discovery_digest) ||

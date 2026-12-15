@@ -46,6 +46,7 @@ export async function walk(agent,team,switchBack){
   const args={limit:1,priorities:[{main_contractor_id:'7'}]};
   switchBack(true);
   const before=await open(previous);
+  await assert.rejects((await open(previous)).read('list_contractors',{portfolio_role:'client'}),/discard/i);
   assert.equal(before.identity.supports_partial_discovery,undefined);
   const older=await (await open(previous)).morningReview(undefined,{limit:1});
   assert.equal(older.review.new_without_contact.register_total,2);
@@ -56,6 +57,8 @@ export async function walk(agent,team,switchBack){
   switchBack(false);
   await assert.rejects(before.read('get_bd_brief',args),/discard/i);
   const fresh=await open(candidate);
+  const directory=await (await open(candidate)).read('list_contractors',{portfolio_role:'client',limit:1});
+  assert.equal(directory.total_matches,2);
   assert.equal(fresh.identity.supports_partial_discovery,true);
   const brief=await fresh.read('get_bd_brief',args);
   assert.equal(brief.source_coverage.contact_authorised,false);
@@ -91,6 +94,10 @@ export async function walk(agent,team,switchBack){
   await assert.rejects(fresh.read('get_task_project_context',{site_ids:['42']}),/discard/i);
   await assert.rejects(open(candidate),/discard/i);
   const restored=await open(previous);
+  await assert.rejects((await open(previous)).read('search_projects',directory.companies[0].search_projects),/discard/i);
+  await assert.rejects((await open(previous)).read('list_contractors',{
+    portfolio_role:'client',portfolio_cursor:directory.next_cursor,task_context_digest:directory.task_context_digest,
+  }),/discard/i);
   const again=await restored.read('get_bd_brief',args);
   assert.equal(again.source_coverage,undefined);
   console.log('PASS workspace source checks restricted to the candidate',before.identity.workspace_name);

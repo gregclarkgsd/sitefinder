@@ -67,6 +67,33 @@ job** within the workspace. Unknown history never gives clearance.
 Opening a draft preview rechecks the project. Refresh before relying on
 an existing preview because the assignment can change while it is open.
 
+### Find a company's projects and outstanding buyer checks
+
+In **Companies**, choose the company and its project role. Open the
+project list or **Check project buyers**. Include older jobs when
+checking whether someone on the team already knows the buyer.
+
+For the same directory in a verified agent workspace, call
+`list_contractors` with `portfolio_role` set to `client` or
+`main_contractor`. Include `expected_workspace_id` and the verified
+`expected_revision` when present. An optional `query` matches any
+listed name under that role and source ID. Keep a name-only group
+unconfirmed and separate from companies with an ID. Check
+`projects_without_name` before claiming complete coverage.
+
+* Read `companies` and repeat the role, query, workspace, revision and
+  `task_context_digest` with `portfolio_cursor` set to `next_cursor`
+  until it is null. The default contractor summary is limited to one page.
+* Pass a group's `search_projects` arguments unchanged to that tool
+  to see the listed projects, including held jobs. Use `check_buyers`
+  for eligible projects still needing buyer checks. Null means the
+  available history cannot support this check. To page either list,
+  repeat the arguments with the returned `discovery_digest` and next
+  `offset`. Restart on changes.
+* Check each project for contact restrictions, the quote recipient and
+  the actual buyer. The company counts describe the jobs. They grant
+  no permission to contact people or buy data.
+
 ### Check a company without a project
 
 Open **Research → Check a company**. Use the exact company name and, when
