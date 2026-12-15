@@ -1872,6 +1872,68 @@ test('deal access requires its own CRM binding and honours disabled or unknown s
   }
 });
 
+test('callback day and agreement evidence follow the selected team even when the register has moved on',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  for(const [zone,day,state,reason] of [
+    ['Pacific/Marquesas','2026-11-10','today',null],
+    ['Asia/Tokyo','2026-11-11','conflict','check_callback'],
+    ['Europe/London','2026-11-11','past','check_callback_outcome'],
+  ]) {
+    plan.focus={...fit,crm:'external',time_zone:zone};
+    const callback={day:'2026-11-10'};
+    const result=await prepareDay(agent,scope,{...checked,tasks:[{...priced,callback}],
+      call_records:[{...phone,at:'2026-11-10T23:35:00Z'}]});
+    const tasks=result.sections[1], entry=tasks.cards[0].tasks[0];
+    assert.equal(result.morning.review.london_day,'2026-11-11');
+    assert.equal(entry.callback_check.state,state);
+    assert.equal(tasks.callback_calendar.day,day);
+    assert.equal(tasks.callback_calendar.time_zone,zone);
+    assert.equal(tasks.valid_until,zone==='Pacific/Marquesas'?'2026-11-11T09:30:00.000Z':checked.valid_until);
+    assert.deepEqual(entry.reasons.filter(r=>r.includes('callback')),reason?[reason]:[]);
+    assert.deepEqual(entry.agreed_callback,callback);
+    assert.equal(entry.due,task.due);
+    let shown;
+    await result.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+    assert.deepEqual(shown.task.callback_calendar,tasks.callback_calendar);
+    assert.equal(shown.timing.basis,state==='conflict'?'check_callback':'callback');
+  }
+  assert.doesNotMatch(JSON.stringify(requests),/Marquesas|Tokyo|2026-11-10|callback_agreed/);
+});
+
+test('team midnight expires the old callback card before the provider grant or the London day changes',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',time_zone:'Pacific/Marquesas'};
+  const source={...checked,tasks:[{...priced,callback:{day:task.due}}]};
+  const first=await prepareDay(agent,scope,source);
+  const tasks=first.sections[1];
+  assert.equal(tasks.cards[0].tasks[0].callback_check.state,'future');
+  tasks.callback_calendar.day=task.due;
+  tasks.callback_calendar.refresh_at='2099-01-01T00:00:00Z';
+  let shown;
+  await first.reviewCall(0,k=>k==='person'?person:quote,c=>{shown=c;return true});
+  assert.equal(shown.valid_until,'2026-11-11T09:30:00.000Z');
+  assert.equal(shown.task.callback_calendar.day,'2026-11-10');
+  t.mock.timers.tick(1800000);
+  const count=requests.length;
+  await assert.rejects(first.reviewCall(0,()=>assert.fail(),()=>assert.fail()),/Discard/);
+  assert.equal(requests.length,count);
+  const next=await prepareDay(agent,scope,source);
+  assert.equal(next.sections[1].cards[0].tasks[0].callback_check.state,'today');
+  assert.equal(next.morning.review.london_day,first.morning.review.london_day);
+});
+
+test('team midnight during an agent read discards the unfinished callback review',async t=>{
+  const {agent,plan,requests}=await fixture(t,alder,undefined,external);
+  plan.focus={...fit,crm:'external',time_zone:'Pacific/Marquesas'};
+  const delayed={async callTool(request){
+    const reply=await agent.callTool(request);
+    if (request.name==='get_task_project_context') t.mock.timers.tick(1800000);
+    return reply;
+  }};
+  await assert.rejects(prepareDay(delayed,scope,{...checked,tasks:[{...priced,callback:{day:task.due}}]}),/Discard/);
+  assert.deepEqual(requests.map(r=>r.name),['get_workspace_context','get_task_project_context']);
+});
+
 test('callback comparison preserves task dates and never attributes an unrelated site quote to a bidder',async t=>{
   const {agent,requests}=await fixture(t);
   for (const [callback,due,state,position] of [
@@ -1882,6 +1944,8 @@ test('callback comparison preserves task dates and never attributes an unrelated
     [{window:'next financial year'},'2026-11-12','window',null],
   ]) {
     const day=await prepareDay(agent,scope,{...checked,tasks:[{...task,callback,due,site_id:'43'}]});
+    assert.equal(day.sections[1].callback_calendar.source,'register');
+    assert.equal(day.sections[1].callback_calendar.time_zone,'Europe/London');
     const group=day.sections[1].cards[0];
     const [entry]=group.tasks;
     assert.ok(group.holds.includes('check_sitefinder_hold'));

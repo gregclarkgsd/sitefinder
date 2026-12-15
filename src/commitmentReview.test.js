@@ -1,6 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {commitmentReview} from './commitmentReview.js';
+import {commitmentReview,callbackReviewDay} from './commitmentReview.js';
+import {callbackCalendar} from './attemptReview.js';
+
+test('callback calendars expire at the next local date across clock changes and fractional offsets',()=>{
+  for (const [zone,start,until] of [
+    ['Europe/London','2026-03-29T00:00:00Z','2026-03-29T23:00:00.000Z'],
+    ['Europe/London','2026-10-24T23:00:00Z','2026-10-26T00:00:00.000Z'],
+    ['Asia/Kathmandu','2026-12-31T18:14:00Z','2026-12-31T18:15:00.000Z'],
+    ['Pacific/Marquesas','2026-11-11T09:00:00Z','2026-11-11T09:30:00.000Z'],
+  ]) {
+    const calendar=callbackCalendar(zone,Date.parse(start));
+    assert.equal(calendar.refresh_at,until);
+    assert.equal(callbackCalendar(zone,Date.parse(until)-1).day,calendar.day);
+    assert.notEqual(callbackCalendar(zone,Date.parse(until)).day,calendar.day);
+  }
+  assert.equal(callbackCalendar(undefined).source,'register');
+  assert.equal(callbackCalendar('Not/APlace'),null);
+  assert.equal(callbackCalendar(null),null);
+  assert.equal(callbackCalendar('UTC',NaN),null);
+});
+
+test('callback comparison preserves plain dates and translates only verified instants',()=>{
+  const zone='America/Los_Angeles';
+  assert.equal(callbackReviewDay('2026-12-15',zone),'2026-12-15');
+  assert.equal(callbackReviewDay('2026-12-15T02:00:00Z',zone),'2026-12-14');
+  assert.equal(callbackReviewDay('2026-12-14T18:00:00-08:00',zone),'2026-12-14');
+  assert.equal(callbackReviewDay(null,zone),null);
+  for(const bad of ['2026-02-29','2026-02-29T12:00:00Z','2026-12-15T02:00:00','2026'])
+    assert.equal(callbackReviewDay(bad,zone),'');
+});
 
 const input={today:'2026-12-15',callback:{day:'2027-01-27'},taskDay:'2027-01-28',reviewDay:'2026-12-16'};
 test('quote and task deadlines retain independent positions around a callback',()=>{

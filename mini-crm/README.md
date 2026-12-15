@@ -122,6 +122,13 @@ email. Alder's Market Yard remains **Do not contact** even in the queue.
 Don't add the worklist totals together. MCP `outreach_pending` is null
 when history is unavailable. Queue membership never authorises a send.
 
+Open **Quote follow-up → Compare callback dates** to see the team time
+zone and date. The comparison follows the contractor’s calendar, including
+when the browser is in another time zone. Without a team profile it uses
+the register’s London calendar. A dated review stays on its recorded day.
+When a precise timestamp falls on a different team day, both dates appear.
+The comparison updates at local midnight without moving the deadline.
+
 In **Morning brief → Review unanswered calls**, check **Owner, replies
 and commitments**. If another job has a callback for this buyer, choose
 **Callback on another task for this buyer**. If the call records an

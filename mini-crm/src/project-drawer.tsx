@@ -600,8 +600,8 @@ export function ProjectDrawer({
               Check the tender board for the return date, buyer and award.
               A team action or trade start is not a quote deadline.
             </p>
-            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact.quoteReview,today])}
-              recorded={p.Contact.quoteReview.at} today={today}/>}
+            {canCompareDates && <QuoteCommitments key={JSON.stringify([team,p.Id,p.Contact.quoteReview,focus?.time_zone])}
+              recorded={p.Contact.quoteReview.at} zone={focus?.time_zone}/>}
           </div>
         )}
         {prep && (

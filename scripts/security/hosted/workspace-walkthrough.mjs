@@ -1005,6 +1005,7 @@ export async function visit(context,accounts,{interrupt,mark,origin=app,files=fa
                 await jump('dates');
                 await button('Compare callback dates').click();
                 const compare=drawer.getByRole('region',{name:'Compare callback dates'});
+                await compare.getByText(/Team time · Europe\/Dublin/).waitFor();
                 const source=compare.getByRole('checkbox');
                 const type=compare.getByLabel('Buyer commitment');
                 assert.equal(await type.count(),0);

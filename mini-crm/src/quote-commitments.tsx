@@ -1,22 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { commitmentReview } from "../../src/commitmentReview.js";
+import { commitmentReview, callbackReviewDay } from "../../src/commitmentReview.js";
+import { callbackCalendar } from "../../src/attemptReview.js";
 import { siteDate } from "../../src/projectInbox.js";
 import { day, displayDate } from "./projects";
 
-type Props = {today:string; recorded:string|null};
+type Props = {zone?:string; recorded:string|null};
 const relation:Record<string,string> = {
   earlier:"before the callback", later:"after the callback", same_day:"same day as the callback",
 };
 
-function DateCheck({recorded,today}:Props) {
+function DateCheck({recorded,zone}:Props) {
+  const [calendar,setCalendar]=useState(()=>callbackCalendar(zone));
+  useEffect(()=>{
+    if (!calendar) return;
+    const update=()=>setCalendar(callbackCalendar(zone));
+    const timer=window.setTimeout(update,Math.max(0,Date.parse(calendar.refresh_at)-Date.now()));
+    document.addEventListener("visibilitychange",update);
+    return ()=>{
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",update);
+    };
+  },[calendar,zone]);
   const [scope,confirm]=useState(false);
   const [kind,choose]=useState("");
   const [promised,setPromised]=useState("");
   const [task,setTask]=useState("");
-  const reviewDay=recorded===null ? null : day(recorded);
+  if (!calendar) return <p role="alert">Check your team’s time zone before comparing dates.</p>;
+  const reviewDay=callbackReviewDay(recorded,calendar.time_zone);
+  const registerDay=recorded ? day(recorded) : undefined;
   const result=scope && (kind==="window" || kind==="date") ? commitmentReview({
-    today,reviewDay:recorded===null ? null : reviewDay || "",
+    today:calendar.day,reviewDay,
     taskDay:task || null,callback:kind==="window" ? {window:true} : {day:promised},
   }) : null;
   const dates = [
@@ -25,6 +39,9 @@ function DateCheck({recorded,today}:Props) {
   ] as const;
   return (
     <section aria-label="Compare callback dates" className="mt-3 space-y-3 text-xs">
+      <p className="muted break-words">
+        {calendar.source==="workspace" ? "Team" : "Register"} time · {calendar.time_zone} · {displayDate(calendar.day)}
+      </p>
       <label className="flex items-start gap-2">
         <input type="checkbox" checked={scope} onChange={e=>{
           confirm(e.target.checked); choose(""); setPromised(""); setTask("");
@@ -57,6 +74,8 @@ function DateCheck({recorded,today}:Props) {
             {dates.map(([label,date,position])=><p key={label}>
               {label} · {date && position ? displayDate(date)+" · "+relation[position] : "Date unknown"}
             </p>)}
+            {registerDay && reviewDay && registerDay!==reviewDay &&
+              <p>The register shows {displayDate(registerDay)} in London. The same review falls on {displayDate(reviewDay)} for your team.</p>}
           </>}
           <p>{kind==="conflict" ? "Keep both promises. Reconcile the dates with the owner before planning a follow-up."
             : kind==="none" ? "Confirm any task and review date with estimating. Check for an existing reminder before adding one."

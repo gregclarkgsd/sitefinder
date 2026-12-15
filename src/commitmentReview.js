@@ -1,4 +1,12 @@
-import { siteDate } from './projectInbox.js';
+import { recordedAt, siteDate } from './projectInbox.js';
+import { teamCallDay } from './attemptReview.js';
+
+// An explicit date has no time of day to convert. Preserve the calendar
+// label and only translate a timestamp carrying an offset.
+export function callbackReviewDay(value,zone) {
+  if (value===null || siteDate(value)) return value;
+  return recordedAt(value,Infinity) ? teamCallDay(value,zone) ?? '' : '';
+}
 
 // Compare calendar days only after the caller has established the scope.
 // The task caller has no verified link to a particular SiteFinder quote,

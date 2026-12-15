@@ -13,6 +13,7 @@ import { compareTenders, tenderDates } from '../src/tenderReview.js';
 import { conversationOwnership } from '../src/conversationOwner.js';
 import { buyerProjects, callSummary } from '../src/callHistory.js';
 import { commitmentReview } from '../src/commitmentReview.js';
+import { callbackCalendar, teamCallDay } from '../src/attemptReview.js';
 import { dealEvidence } from '../src/dealEvidence.js';
 import { privateRecordPicker } from './private-records.js';
 import { taskChecks, followUpReviews, invitationChecks } from './task-checks.js';
@@ -251,7 +252,7 @@ function verifyOwnership(input) {
   return disputed;
 }
 
-function reviewTask(row, index, card, operator, today, history, disputed, review) {
+function reviewTask(row, index, card, operator, calendar, history, disputed, review) {
   const reasons = new Set(row.holds);
   const follow=row.follow_up_checks;
   if (follow) {
@@ -261,8 +262,10 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
   }
   for (const {outcome,at} of [...(history?.calls ?? []),...(history?.imported ?? [])]) {
     if (['objection','opt_out','leaver'].includes(outcome)) reasons.add(outcome);
-    if (outcome==='callback_agreed' && (!row.callback || row.callback.day < londonDay(at)))
-      reasons.add('check_callback');
+    if (outcome==='callback_agreed') {
+      const agreed=teamCallDay(at,calendar.time_zone);
+      if (!agreed || !row.callback || row.callback.day < agreed) reasons.add('check_callback');
+    }
     if (outcome==='price_acknowledged') reasons.add('check_quote_outcome');
   }
   if (!row.person_id) reasons.add('verify_person');
@@ -291,7 +294,7 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
       (crm && call && crm.subject===call.subject && crm.outcome!==call.outcome))
     reasons.add('resolve_award_evidence');
   // Never coerce "late January" to a specific day, or move a CRM deadline.
-  const promise=row.callback && commitmentReview({today,callback:row.callback,taskDay:row.due});
+  const promise=row.callback && commitmentReview({today:calendar.day,callback:row.callback,taskDay:row.due});
   if (promise?.state==='window') reasons.add('confirm_callback_window');
   if (promise?.state==='future') reasons.add('wait_for_callback');
   if (promise?.state==='past' && !reasons.has('check_callback')) reasons.add('check_callback_outcome');
@@ -348,7 +351,8 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   const history = checked ? taskHistory(input) : null;
   const deals = checked ? verifyDeals(input,history) : null;
   const disputed = checked ? verifyOwnership(input) : null;
-  const expired = () => checked && observed(input.valid_until);
+  let validUntil=checked ? input.valid_until : null;
+  const expired = () => checked && observed(validUntil);
   const state = expired() ? 'stale' : input.state;
   const refs = state==='checked' ? rows.map(row=>row.site_id) : undefined;
   const prefs = settings.data;
@@ -366,6 +370,13 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
   check(session.identity.role === scope.role);
   const profile=session.identity.workspace_morning;
   const channels=session.identity.workspace_focus?.channels;
+  const calendar=refs && callbackCalendar(session.identity.workspace_focus?.time_zone);
+  if (refs) {
+    check(calendar);
+    // A refreshed card must not retain yesterday's callback status.
+    if (rows.some(row=>row.callback) && compareStamp(calendar.refresh_at,validUntil)<0)
+      validUntil=calendar.refresh_at;
+  }
   const restrictions=()=>channels ? {channel_review:{...channels,contact_authorised:false}} : {};
   const order=scope.order ?? profile?.order;
   check(validOrder(order));
@@ -395,7 +406,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
         cards.push(group);
       }
       const activity=history.get(row.task_id) ?? (input.call_records ? {calls:[],imported:[]} : null);
-      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,review.london_day,
+      const entry = reviewTask(row,i,tasks.cards[i],scope.operator_id,calendar,
         activity,disputed,deals.get(row.task_id));
       for (const reason of campaignTaskHolds(reviews.get(row.person_id),activity,entry.latest_conversation))
         if (!entry.reasons.includes(reason)) entry.reasons.push(reason);
@@ -509,7 +520,8 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
     continuation:'Route each nextDailyPage by morning_section. The first page may contain only one section.',
   });
   const content = {
-    tasks:{source:state, cards:refs ? cards : null,sitefinder:dailySection('tasks',counts.team_actions)},
+    tasks:{source:state, cards:refs ? cards : null,sitefinder:dailySection('tasks',counts.team_actions),
+      ...(calendar && {callback_calendar:{...calendar},valid_until:validUntil})},
     tenders:{due:dailySection('tenders',counts.due_quotes),undated:review.morning_undated,award_checks:review.quote_award_checks},
     discovery:{new_work:review.new_without_contact,ranked:review.new_business_shortlist,
       companies:review.morning_companies,catch_up:review.catch_up ?? null,
@@ -565,7 +577,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
             task.to_check.push({reason:revision.hold,task_indices:[index],verification:revision.advice});
           }
           return present({...details,
-            valid_until:compareStamp(details.valid_until,input.valid_until)<0 ? details.valid_until : input.valid_until,
+            valid_until:compareStamp(details.valid_until,validUntil)<0 ? details.valid_until : validUntil,
             ...restrictions(),
             buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
             timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
@@ -582,7 +594,7 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
               channels,
               zone:session.identity.workspace_focus?.time_zone,
             }),
-            task:{...task,related_task_indices:indices.filter(i=>i!==index)},listing,
+            task:{...task,callback_calendar:{...calendar},related_task_indices:indices.filter(i=>i!==index)},listing,
             site_checks:card.checks});
         },()=>!expired());
       check(!expired());
@@ -597,5 +609,6 @@ export async function preparePrivateDay(agent, configuration, taskSource, option
       return next.review.new_business_shortlist;
     }),
   };
+  check(!refs || !expired());
   return {day,selectRecord:privateRecordPicker(selectedTask,resolveLinks,expired)};
 }

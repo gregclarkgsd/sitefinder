@@ -24,15 +24,40 @@ export function addDays(first,days) {
   return Number.isFinite(date.valueOf()) ? siteDate(date.toISOString().slice(0,10)) : null;
 }
 
-export function teamCallDay(at,zone) {
-  if (!zone || !Number.isFinite(Date.parse(at))) return null;
+function dayReader(zone) {
+  if (!zone) return null;
   try {
-    const parts=new Intl.DateTimeFormat('en-CA',{
+    const formatter=new Intl.DateTimeFormat('en-CA',{
       timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
-    }).formatToParts(new Date(at));
-    const get=key=>parts.find(part=>part.type===key)?.value;
-    return siteDate([get('year'),get('month'),get('day')].join('-'));
+    });
+    return time=>{
+      const parts=formatter.formatToParts(time);
+      const get=key=>parts.find(part=>part.type===key)?.value;
+      return siteDate([get('year'),get('month'),get('day')].join('-'));
+    };
   } catch { return null; }
+}
+
+export function teamCallDay(at,zone) {
+  const time=Date.parse(at);
+  return Number.isFinite(time) ? dayReader(zone)?.(time) ?? null : null;
+}
+
+// A calendar day may end earlier or later than 24 hours after it began.
+// Locate its actual boundary, including fractional offsets and DST.
+export function callbackCalendar(zone,now=Date.now()) {
+  const time_zone=zone===undefined?'Europe/London':zone;
+  const read=dayReader(time_zone);
+  if (!read || !Number.isSafeInteger(now) || !Number.isFinite(new Date(now).getTime())) return null;
+  const day=read(now);
+  let lo=now,hi=now+36*3600000;
+  if (!day || read(hi)===day) return null;
+  while (hi-lo>1) {
+    const mid=lo+Math.floor((hi-lo)/2);
+    if (read(mid)===day) lo=mid;
+    else hi=mid;
+  }
+  return {time_zone,day,refresh_at:new Date(hi).toISOString(),source:zone===undefined?'register':'workspace'};
 }
 
 // Both callers supply a validated policy, a positive count and team day.

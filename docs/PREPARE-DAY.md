@@ -589,6 +589,26 @@ not move the promise. If the callback date has passed, check what
 happened and who handled it. Contact holds still apply on the day.
 Closing the check or switching records clears these private entries.
 
+Enter promised dates and CRM task dates in the contractor’s agreed team
+calendar. The drawer displays the zone and updates the comparison at
+local midnight. A review timestamp is converted to the team’s day for
+comparison. If this differs from the register’s London date, both are
+shown. A date without a time keeps its original date. Project discovery,
+quote deadlines and the register’s daily worklist retain the UK calendar.
+
+The private Tasks section and selected call card include
+`callback_calendar` with the time zone, day, source and next date change
+in `refresh_at`. With no team profile the existing London calendar is
+labelled `register`. A known team zone uses `workspace`. The caller
+compares a dated call agreement in that same zone. Do not turn a window
+into a date or infer a buyer’s time zone from their employer.
+
+Use the task section’s `valid_until` to clear and rebuild the checked
+list. An earlier provider expiry still applies. If the list includes a
+promise, its validity ends no later than the next team midnight. A call
+card may expire earlier. Discard an interrupted read and refresh before
+presenting a new comparison. No private dates are sent to SiteFinder.
+
 In the private `prepareDay` result, `callback_check` compares the original
 task with its own promise. `task_vs_callback` can be `earlier`, `later`,
 `same_day` or null. A site number cannot establish the bidder, package
