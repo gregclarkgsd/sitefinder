@@ -12,7 +12,7 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     SITEFINDER_ACCESS_MODE:'legacy', SUPABASE_URL:'https://fixture.invalid',
     SUPABASE_ANON_KEY:'public', SUPABASE_SERVICE_ROLE_KEY:'server',
     GMAIL_CLIENT_ID:'client', GMAIL_CLIENT_SECRET:'secret', GMAIL_PUBSUB_TOPIC:'topic',
-    MAILBOX_ENCRYPTION_KEY:'fixture-only'.repeat(4), SITEFINDER_URL:site,
+    MAILBOX_ENCRYPTION_KEY:'fixture-£,'.repeat(4), SITEFINDER_URL:site,
   };
   type Handler = (req:Request) => Promise<Response>;
   const handlers: Handler[] = [];
@@ -130,6 +130,26 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
       assert.equal((await post('begin')).status,503);
     }
     env.SITEFINDER_URL = site+'/';
+    const validEnv={...env};
+    for (const [key, value] of [
+      ['GMAIL_CLIENT_ID',env.GMAIL_CLIENT_SECRET],
+      ['GMAIL_CLIENT_SECRET',env.SUPABASE_SERVICE_ROLE_KEY],
+      ['GMAIL_CLIENT_SECRET',env.MAILBOX_ENCRYPTION_KEY],
+      ['GMAIL_PUBSUB_TOPIC',env.MAILBOX_ENCRYPTION_KEY],
+      ['ATTIO_LEAD_TOKEN',env.GMAIL_CLIENT_SECRET],
+      ['ATTIO_PROJECT_TOKEN',env.MAILBOX_ENCRYPTION_KEY],
+      ['GMAIL_CLIENT_SECRET','   '],
+      ['MAILBOX_ENCRYPTION_KEY','too-short'],
+      ['MAILBOX_ENCRYPTION_KEY',' '.repeat(40)],
+    ]) {
+      const validLink=await begin();
+      env[key]=value;
+      assert.equal((await post('begin')).status,503,key);
+      assert.equal((await callback(validLink)).status,503,key);
+      assert.deepEqual(calls,[]);
+      assert.equal(writes.length,0);
+      if (key in validEnv) env[key]=validEnv[key]; else delete env[key];
+    }
     const revoked = await begin();
     delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
     assert.equal((await post('watch',user.email,handlers[1])).status,403);
@@ -230,6 +250,11 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
         assert.deepEqual(calls.splice(0),['operator']);
       }
       current=user;
+      env.ATTIO_LEAD_TOKEN=env.GMAIL_CLIENT_SECRET;
+      assert.equal((await renew()).status,502);
+      assert.deepEqual(calls.splice(0),['operator']);
+      assert.equal(writes.length,2);
+      delete env.ATTIO_LEAD_TOKEN;
       suspendDuringRefresh=true;
       assert.equal((await renew()).status,502);
       assert.deepEqual(calls.splice(0),['operator','token','profile','operator']);
@@ -250,7 +275,9 @@ Deno.test('Gmail setup binds a single callback to the configured site, current o
     }
     delete env.SITEFINDER_LEGACY_MAILBOX_OPERATORS;
     delete env.SITEFINDER_LEGACY_MAILBOX_SETUP;
+    env.ATTIO_PROJECT_TOKEN=env.MAILBOX_ENCRYPTION_KEY;
     assert.equal((await post('disconnect')).status,200);
+    delete env.ATTIO_PROJECT_TOKEN;
     assert.equal(writes[2].refresh_token_ciphertext,null);
     env.SITEFINDER_LEGACY_MAILBOX_OPERATORS=user.id;
     env.SITEFINDER_LEGACY_MAILBOX_SETUP='enabled';

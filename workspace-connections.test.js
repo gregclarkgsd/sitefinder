@@ -16,6 +16,65 @@ const allowed = async () => true;
 const start = Date.UTC(2026, 0, 1);
 const expiry = start + 10_000;
 
+const google = {clientId:"fixture.apps.googleusercontent.com",clientSecret:"synthetic-google-client-secret"};
+const mailbox = n => ({subject:"123456"+n,address:"team"+n+"@example.test"});
+test("Provider secrets cannot be shared with public IDs, clients or other grants", async () => {
+  const settings = {
+    google,
+    [team(1)]: {attio:{workspace:uuid(1),tokenId:uuid(4),token:"synthetic-attio-token"}},
+    [team(2)]: {gmail:{...mailbox(2),refreshToken:"synthetic-google-refresh"}},
+  };
+  const start = input => sandboxConnections(stage,input,async()=>assert.fail("unexpected HTTP"));
+  assert.ok(start(settings));
+  for (const token of [uuid(1),uuid(4),team(2),google.clientId,google.clientSecret,
+    settings[team(2)].gmail.refreshToken,mailbox(2).address]) {
+    const input=structuredClone(settings);
+    input[team(1)].attio.token=token;
+    assert.throws(()=>start(input),/Sandbox verification unavailable/);
+  }
+  assert.throws(()=>start({...config,google:{...google,clientSecret:config.attioApp.clientSecret}}),
+    /Sandbox verification unavailable/);
+  const calls = [];
+  const connections = sandboxConnections(stage, settings, async url => {
+    calls.push(new URL(url).pathname);
+    return Response.json({token_type:"Bearer", expires_in:300,
+      access_token:settings[team(1)].attio.token,
+      scope:"openid email https://www.googleapis.com/auth/gmail.metadata"});
+  });
+  assert.deepEqual(await connections.verify(team(2),"gmail","owner",allowed),
+    {provider:"gmail",verified:false});
+  assert.deepEqual(calls,["/token"]);
+});
+
+for (const n of [1,2]) {
+  test("Grant "+n+": reject a provider credential from the other workspace before identity reads",async()=>{
+    const other=3-n;
+    const shared="synthetic-configured-refresh-"+other;
+    const settings={...config,google,
+      [team(other)]:{gmail:{...mailbox(other),refreshToken:shared}},
+      [team(n)]:{...config[team(n)],gmail:mailbox(n)}};
+    for (const [provider,access,refresh] of [
+      ["attio",shared],["attio",google.clientSecret],["gmail",shared,"synthetic-refresh"],
+      ["gmail","synthetic-access",shared],["gmail","synthetic-access","synthetic-access"],
+    ]) {
+      const calls=[];
+      const connectors=sandboxConnections(stage,settings,async url=>{
+        calls.push(new URL(url).pathname);
+        return Response.json({token_type:"Bearer",expires_in:300,access_token:access,
+          refresh_token:refresh,scope:"openid email https://www.googleapis.com/auth/gmail.metadata"});
+      });
+      const pairing=provider==="gmail"?connectors.pairing:connectors.attioPairing;
+      const {url,cookie}=pairing.start(team(n),"owner","https://localhost");
+      const state=new URL(url).searchParams.get("state");
+      assert.ok(pairing.receive({state,code:"synthetic"},cookie));
+      assert.equal(await pairing.finish(team(n),"owner",allowed),false);
+      assert.deepEqual(calls,[provider==="gmail"?"/token":"/oauth/token"]);
+      assert.deepEqual(connectors.available(team(n),"owner"),[]);
+      assert.deepEqual(connectors.available(team(other),"other"),["gmail"]);
+    }
+  });
+}
+
 function fixture(n, onRead = () => {}, exp = expiry / 1000) {
   const calls = [];
   const connections = sandboxConnections(stage, config, async (url) => {
@@ -50,6 +109,42 @@ function fixture(n, onRead = () => {}, exp = expiry / 1000) {
     compare: (check = allowed) => connections.verify(id, "attio", actor, check, true),
   };
 }
+
+test("Concurrent pairings cannot borrow a pending grant; cancellation releases it",async()=>{
+  const entered=Promise.withResolvers(),resume=Promise.withResolvers();
+  const calls=[];
+  const connections=sandboxConnections(stage,config,async url=>{
+    const path=new URL(url).pathname;
+    calls.push(path);
+    if(path==="/oauth/token") return Response.json({access_token:"synthetic-shared-token"});
+    if(path!=="/v2/self") throw Error("Unexpected operation");
+    entered.resolve();
+    await resume.promise;
+    return Response.json({workspace_id:uuid(2),client_id:clientId,aud:clientId,exp:null,
+      token_type:"Bearer",iss:"attio.com",token_level:"workspace",active:true,scope:"record_permission:read"});
+  });
+  const p=connections.attioPairing;
+  const begin=n=>{
+    const {url,cookie}=p.start(team(n),"owner"+n,"https://localhost");
+    assert.ok(p.receive({state:new URL(url).searchParams.get("state"),code:"fiction"},cookie));
+    return p.finish(team(n),"owner"+n,allowed);
+  };
+  const first=begin(1);
+  await entered.promise;
+  try {
+    assert.equal(await begin(2),false);
+    assert.deepEqual(calls,["/oauth/token","/v2/self","/oauth/token"]);
+    connections.releaseSession("owner1");
+  } finally {
+    resume.resolve();
+  }
+  assert.equal(await first,false);
+  assert.equal(await begin(2),true);
+  assert.equal(await begin(1),false);
+  assert.equal(p.disconnect(team(2),"owner2"),true);
+  assert.equal(await begin(2),true);
+  connections.releaseSession("owner2");
+});
 
 function records(n) {
   const companyId = "abc00000-0000-4000-8000-000000000004";

@@ -1,4 +1,5 @@
 import { singleMailbox } from './initial-contact.js';
+import { legacyGmailKeys } from './legacy-jobs.ts';
 import { replyTrackingCurrent } from './gmail-reliability.js';
 
 // Legacy single-company handlers only. The Gmail address must match exactly;
@@ -27,9 +28,8 @@ function base64ToBytes(value: string) {
   return Uint8Array.from(atob(value), character => character.charCodeAt(0));
 }
 
-async function decryptRefreshToken(mailbox: any) {
-  const secret = Deno.env.get('MAILBOX_ENCRYPTION_KEY');
-  if (!secret || secret.length < 32 || !mailbox?.refresh_token_ciphertext || !mailbox?.refresh_token_iv) {
+async function decryptRefreshToken(mailbox: any, secret: string) {
+  if (!mailbox?.refresh_token_ciphertext || !mailbox?.refresh_token_iv) {
     throw new Error('The selected GSD mailbox is not connected');
   }
   const rawKey = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
@@ -43,10 +43,11 @@ async function decryptRefreshToken(mailbox: any) {
 }
 
 async function refresh(mailbox: any) {
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID');
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
-  const refreshToken = await decryptRefreshToken(mailbox);
-  if (!clientId || !clientSecret || !refreshToken) throw new Error('GSD Gmail OAuth is not configured');
+  const keys = legacyGmailKeys();
+  if (!keys) throw new Error('GSD Gmail OAuth is not configured');
+  const {clientId, clientSecret} = keys;
+  const refreshToken = await decryptRefreshToken(mailbox, keys.encryption);
+  if (!refreshToken) throw new Error('GSD Gmail OAuth is not configured');
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', redirect: 'error',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

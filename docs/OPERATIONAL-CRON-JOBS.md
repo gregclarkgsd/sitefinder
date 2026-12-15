@@ -108,6 +108,16 @@ as signed-in users. This separates incoming requests, **not** the shared
 legacy Edge environment or database privileges. Do not use this as a
 multi-tenant worker or enable previously unscheduled jobs.
 
+### Legacy mailbox settings (candidate only)
+
+Keep Gmail client ID and topic distinct from credentials. Use separate
+client, mailbox encryption, service, CRM and job secrets. Reuse can block
+setup, callback, refresh or renewal before provider access. An authorised
+owner can still disconnect. The original mailbox encryption key is raw
+UTF-8 material, not a bearer token. Do not trim or replace it: existing
+ciphertext depends on those exact bytes. No automatic rotation or
+re-encryption is performed. This check does not enable mailbox access.
+
 ### Legacy CRM bindings (candidate only)
 
 Leave unset. The single-company candidate rejects the old shared

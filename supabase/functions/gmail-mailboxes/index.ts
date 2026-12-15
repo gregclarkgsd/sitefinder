@@ -1,6 +1,7 @@
 import { legacyBoundary, legacyOperator } from '../_shared/legacy-boundary.js';
 import { currentOperator, scopedOperator } from '../_shared/legacy-scopes.ts';
 import { verifyGmailAddress } from '../_shared/legacy-gmail-identity.ts';
+import { legacyGmailKeys } from '../_shared/legacy-jobs.ts';
 import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { initialWatchState, latestHistoryCursor } from '../_shared/gmail-reliability.js';
@@ -44,18 +45,16 @@ async function setupSnapshot(db: SupabaseClient, operator: {id:string,email:stri
   return {prior, state: nonce + '.' + binding};
 }
 
-async function encryptionKey() {
-  const secret = Deno.env.get('MAILBOX_ENCRYPTION_KEY');
-  if (!secret || secret.length < 32) throw new Error('Mailbox encryption is not configured');
+async function encryptionKey(secret: string) {
   const keyBytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
 }
 
-async function encryptRefreshToken(refreshToken: string) {
+async function encryptRefreshToken(refreshToken: string, secret: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
-    await encryptionKey(),
+    await encryptionKey(secret),
     new TextEncoder().encode(refreshToken),
   );
   return {
@@ -97,22 +96,20 @@ Deno.serve(async req => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID');
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
-  const topicName = Deno.env.get('GMAIL_PUBSUB_TOPIC');
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: 'Mailbox service is not configured' }, 503);
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const redirectUri = `${supabaseUrl}/functions/v1/gmail-mailboxes`;
 
   if (req.method === 'GET') {
     const destination = setupReturn();
-    if (!destination) return json({ error: 'Mailbox setup unavailable' }, 503);
+    const keys = legacyGmailKeys();
+    if (!destination || !keys?.topic) return json({ error: 'Mailbox setup unavailable' }, 503);
+    const {clientId, clientSecret, topic:topicName} = keys;
     const url = new URL(req.url);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
     if (!code || !state || !/^[\w-]{43}\.[a-f0-9]{64}$/.test(state) || url.searchParams.has('error') ||
-        url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1 ||
-        !clientId || !clientSecret || !topicName) {
+        url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1) {
       return new Response('Invalid Gmail OAuth callback', { status: 400 });
     }
     const stateHash = await digest(state);
@@ -167,7 +164,7 @@ Deno.serve(async req => {
         throw new Error('Operator mailbox required');
       }
       await verifyGmailAddress(tokens.access_token, mailboxEmail);
-      const encrypted = await encryptRefreshToken(String(tokens.refresh_token));
+      const encrypted = await encryptRefreshToken(tokens.refresh_token, keys.encryption);
       // Neither the original OAuth state nor Google's verified profile
       // proves the requester still has the operator grant.
       if ((await owner())?.email !== mailboxEmail ||
@@ -242,9 +239,9 @@ Deno.serve(async req => {
 
   if (action === 'begin') {
     const destination = setupReturn();
-    if (!destination) return json({ error: 'Mailbox setup unavailable' }, 503);
-    if (!clientId || !clientSecret || !topicName) return json({ error: 'Google OAuth is not configured yet' }, 503);
-    await encryptionKey();
+    const keys = legacyGmailKeys();
+    if (!destination || !keys?.topic) return json({ error: 'Mailbox setup unavailable' }, 503);
+    const {clientId} = keys;
     const nonce = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
     const snapshot = await setupSnapshot(db, user, nonce);

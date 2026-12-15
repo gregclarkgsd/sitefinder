@@ -44,13 +44,11 @@ export function pairingSession(token, userId) {
 // Two fixed synthetic contractors, one short-lived enrolment each. A
 // redirect only records the code; a fresh authorised request must finish it.
 // Keep neither the incoming SiteFinder bearer nor a code in a browser store.
-function temporaryPairing(accounts, busy, send, provider) {
+function temporaryPairing(accounts, busy, send, provider, reserved) {
   const mail = provider === "gmail";
   const field = mail ? "refreshToken" : "token";
   const path = mail ? "google" : "attio";
   const client = mail ? accounts.google : accounts.attioApp;
-  const used = (value) =>
-    teams.some((id) => accounts[id][provider]?.[field] === value);
   const pending = new Map();
   const paired = new Map();
   const configuredExpiry = new Map();
@@ -78,6 +76,7 @@ function temporaryPairing(accounts, busy, send, provider) {
     if (!actor || grant?.actor !== actor) return false;
     clearTimeout(grant.timer);
     paired.delete(id);
+    reserved.delete(accounts[id][provider][field]);
     delete accounts[id][provider][field];
     return true;
   }
@@ -217,6 +216,7 @@ function temporaryPairing(accounts, busy, send, provider) {
       const key = id + ":" + provider;
       if (!item?.code || busy.has(key) || paired.has(id)) return false;
       busy.add(key);
+      let pendingCredential;
       try {
         let providerExpiry = Infinity;
         let proofExpiry = Infinity;
@@ -241,33 +241,32 @@ function temporaryPairing(accounts, busy, send, provider) {
             }),
           },
         );
-        const credential = secret.parse(
-          mail ? grant.refresh_token : grant.access_token,
-        );
-        ensure(!used(credential));
+        pendingCredential = reserve(reserved, mail ? grant.refresh_token : grant.access_token);
         if (mail) {
           const limit = (access, refresh) => {
             proofExpiry = access;
             providerExpiry = Math.min(providerExpiry, refresh);
           };
-          await matchMailbox(exchange, account, grant, started, limit);
+          await matchMailbox(exchange, account, grant, started, limit, reserved);
           ensure(current());
           await identifyGoogle(
             exchange,
-            { ...account, refreshToken: credential },
+            { ...account, refreshToken: pendingCredential },
             client,
             limit,
+            reserved,
           );
         } else {
-          const identity = await identifyAttio(exchange, { ...account, token: credential });
+          const identity = await identifyAttio(exchange, { ...account, token: pendingCredential });
           providerExpiry = identity.expires;
         }
-        if (!(await authorised()) || !current() || used(credential))
+        if (!(await authorised()) || !current())
           return false;
         const now = Date.now();
         const expires = Math.min(now + 30 * 60_000, providerExpiry);
         if (expires <= now) return false;
-        account[field] = credential;
+        account[field] = pendingCredential;
+        pendingCredential = undefined; // disconnect owns the reservation now
         const actor = item.actor;
         paired.set(id, {
           actor,
@@ -278,6 +277,7 @@ function temporaryPairing(accounts, busy, send, provider) {
       } catch {
         return false;
       } finally {
+        if (pendingCredential) reserved.delete(pendingCredential);
         clear(id, item);
         busy.delete(key);
       }
@@ -286,10 +286,10 @@ function temporaryPairing(accounts, busy, send, provider) {
 }
 export function sandboxConnections(url, config, send = fetch) {
   ensure(url === "https://ezkqrrufvstfvbtrdjao.supabase.co");
-  const accounts = validate(config);
+  const { accounts, reserved } = validate(config);
   const busy = new Set();
-  const pairing = temporaryPairing(accounts, busy, send, "gmail");
-  const attioPairing = temporaryPairing(accounts, busy, send, "attio");
+  const pairing = temporaryPairing(accounts, busy, send, "gmail", reserved);
+  const attioPairing = temporaryPairing(accounts, busy, send, "attio", reserved);
   const access = { gmail: pairing, attio: attioPairing };
   return {
     pairing,
@@ -372,7 +372,7 @@ export function sandboxConnections(url, config, send = fetch) {
           await identifyGoogle(verifyRequest, account, accounts.google, (access, refresh) => {
             expires = Math.min(access, refresh);
             pairing.shorten(id, actor, refresh);
-          });
+          }, reserved);
           ensure(account.refreshToken === original);
         }
         ensure(current());
@@ -446,6 +446,16 @@ function ensure(ok) {
   if (!ok) throw new Error("Sandbox verification unavailable");
 }
 
+// One registry per sandbox, shared by both contractors and both providers.
+// Reserve synchronously before the next identity read, including while a
+// competing pairing is still awaiting authorisation.
+function reserve(reserved, raw) {
+  const value = secret.parse(raw);
+  ensure(!reserved.has(value));
+  reserved.add(value);
+  return value;
+}
+
 function validate(config) {
   const parsed = settings.safeParse(config);
   ensure(parsed.success);
@@ -476,7 +486,15 @@ function validate(config) {
           a.gmail.refreshToken !== b.gmail.refreshToken),
     );
   }
-  return data;
+  const reserved = new Set([...teams, data.google?.clientId, data.attioApp?.clientId].filter(Boolean));
+  for (const { attio, gmail } of [a, b]) {
+    for (const id of [attio?.workspace, attio?.tokenId, gmail?.subject, gmail?.address])
+      if (id) reserved.add(id);
+  }
+  for (const value of [data.google?.clientSecret, data.attioApp?.clientSecret,
+    a.attio?.token, b.attio?.token, a.gmail?.refreshToken, b.gmail?.refreshToken])
+    if (value) reserve(reserved, value);
+  return { accounts: data, reserved };
 }
 
 async function request(send, url, options) {
@@ -523,7 +541,7 @@ async function identifyAttio(send, account) {
   return { scopes, expires: self.exp === null ? Infinity : self.exp * 1000 };
 }
 
-async function identifyGoogle(send, account, client, limit) {
+async function identifyGoogle(send, account, client, limit, reserved) {
   const started = Date.now();
   const grant = await request(send, "https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -534,7 +552,7 @@ async function identifyGoogle(send, account, client, limit) {
       grant_type: "refresh_token",
     }),
   });
-  await matchMailbox(send, account, grant, started, limit);
+  await matchMailbox(send, account, grant, started, limit, reserved);
 }
 
 function deadline(started, seconds) {
@@ -543,7 +561,7 @@ function deadline(started, seconds) {
   return Number.isSafeInteger(expires) ? expires : 0;
 }
 
-async function matchMailbox(send, account, grant, started, limit) {
+async function matchMailbox(send, account, grant, started, limit, reserved) {
   // Count from before the exchange, so delays cannot extend either lifetime.
   // Access only proves this identity check. Refresh consent caps the pairing.
   const refresh = grant.refresh_token_expires_in === undefined
@@ -561,7 +579,15 @@ async function matchMailbox(send, account, grant, started, limit) {
         ["openid", "email", email, metadata].includes(scope),
       ),
   );
-  const auth = bearer(secret.parse(grant.access_token));
+  const token = reserve(reserved, grant.access_token);
+  try {
+    await checkGoogleIdentity(send, account, bearer(token));
+  } finally {
+    reserved.delete(token);
+  }
+}
+
+async function checkGoogleIdentity(send, account, auth) {
   const user = await request(
     send,
     "https://openidconnect.googleapis.com/v1/userinfo",

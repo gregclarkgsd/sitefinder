@@ -9,6 +9,16 @@ accounts, purchase seats or connect GSD for staging.
 Both providers remain disconnected. Consent to run synthetic staging tests
 does not authorise creating these accounts or connecting existing GSD ones.
 
+## Offline grant checks · 15 December 2026
+
+Run `node --test workspace-connections.test.js` with Node 22. The synthetic
+connector reserves credentials across both teams and providers before
+identity reads, including concurrent pairings and refreshed Google access.
+Client secrets and long-lived grants must not match each other or public
+identifiers. Failed pairings and disconnects release their reservations.
+This is per sandbox instance, not coordination across servers. These
+tests inject responses; they do not establish live account ownership.
+
 ## Offline grant checks · 14 December 2026
 
 The two injected Gmail mailboxes also exercise [time-limited Google

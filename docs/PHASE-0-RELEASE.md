@@ -11,6 +11,24 @@ Separate engineering evidence from production authorisation. Request
 approval for push/deployment, external accounts, real data, new costs
 and production actions. No real outreach or onboarding.
 
+## 15 December 2026 · Provider separation · local only
+
+On top of 614cc15, [sandbox grant separation](PHASE-0-SANDBOX.md)
+and [legacy mailbox checks](OPERATIONAL-CRON-JOBS.md) passed with
+injected provider responses. Reproduce from the repository root:
+
+- `npm test` on Node 22: 252 passed.
+- `deno test --cached-only --frozen supabase/functions/_shared/*.test.ts`:
+  14 passed. With `--no-run supabase/functions/*/index.ts` instead of
+  the test glob, nine candidate entrypoints checked.
+- `node scripts/security/rehearse-handlers.mjs`: isolated replay through
+  1,446 synthetic sites, one simulated submission, replay held, late
+  opt-out retained and restore without writer access passed.
+
+Historical Edge source readback passed again (10 functions, 22 files).
+The candidate lock does not establish the original runtime or settings.
+No hosted settings check, push, deployment, credential change or real send.
+
 ## 15 December 2026 · Reply and send checks · local only
 
 At e3c1ebf, a partial reply on an earlier job keeps the same buyer out

@@ -1,4 +1,5 @@
 import { verifiedGmailToken } from './legacy-gmail-identity.ts';
+import { legacyGmailKeys } from './legacy-jobs.ts';
 import { watchRenewalUpdate } from './gmail-reliability.js';
 import { readPages } from './read-pages.js';
 import { currentOperator } from './legacy-scopes.ts';
@@ -19,6 +20,8 @@ export async function renewMailbox(db: any, mailbox: any, topicName: string) {
   const owner = () => currentOperator(db,mailbox.connected_by,'mailbox');
   const denied = {ok:false, mailbox_email:mailboxEmail, error:'Review the current mailbox owner and permissions'};
   if ((await owner())?.email !== mailboxEmail) return denied;
+  if (!topicName || legacyGmailKeys()?.topic !== topicName)
+    return {ok:false, mailbox_email:mailboxEmail, error:'Watch configuration unavailable'};
   try {
     const token = await verifiedGmailToken(db, mailbox, mailboxEmail);
     if ((await owner())?.email !== mailboxEmail) return denied;

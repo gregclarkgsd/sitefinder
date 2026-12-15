@@ -61,7 +61,7 @@ Deno.test('machine credentials are purpose-specific, fail closed and never fall 
     env.FOLLOWUP_DISPATCH_SECRET = 'retired';
     assert.equal((await post(3,'retired')).status,401);
     assert.equal(jobKey('watch'),'watch');
-    for (const value of ['lead-only','project-only']) {
+    for (const value of ['lead-only','project-only','topic']) {
       env.FOLLOWUP_DISPATCH_SECRET=value;
       assert.equal(jobKey('delivery'),undefined);
     }

@@ -29,19 +29,40 @@ export function jobKey(job: keyof typeof jobKeys): string | undefined {
   return distinctSecret(jobKeys[job]);
 }
 
+const secrets = [
+  ...Object.values(jobKeys),
+  ...Object.values(attioKeys),
+  'OUTREACH_CRON_SECRET',
+  'ATTIO_ACCESS_TOKEN',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_ANON_KEY',
+  'GMAIL_CLIENT_SECRET',
+  'MAILBOX_ENCRYPTION_KEY',
+];
+const identifiers = [
+  'GMAIL_CLIENT_ID', 'GMAIL_PUBSUB_TOPIC', 'ATTIO_WORKSPACE_ID',
+  'ATTIO_PROJECT_TOKEN_ID', 'ATTIO_LEAD_TOKEN_ID', 'ATTIO_DEFAULT_OWNER_ID',
+];
+
 function distinctSecret(key: string) {
   const value = Deno.env.get(key);
-  if (!value || !/^[!-~]+$/.test(value) || value.includes(',')) return;
-  const reserved = [
-    ...Object.values(jobKeys),
-    ...Object.values(attioKeys),
-    'OUTREACH_CRON_SECRET',
-    'ATTIO_ACCESS_TOKEN',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'SUPABASE_ANON_KEY',
-    'GMAIL_CLIENT_SECRET',
-    'MAILBOX_ENCRYPTION_KEY',
-  ];
-  if (reserved.some((other) => other !== key && Deno.env.get(other) === value)) return;
+  if (!value) return;
+  if (key === 'MAILBOX_ENCRYPTION_KEY') {
+    // The original UTF-8 bytes derive the mailbox key. Never normalise them.
+    if (value.length < 32 || !value.trim()) return;
+  } else if (!/^[!-~]+$/.test(value) || value.includes(',')) return;
+  if ([...secrets, ...identifiers].some((other) => other !== key && Deno.env.get(other) === value)) return;
   return value;
+}
+
+// A public OAuth identifier appears in the browser; the topic goes to
+// Google. Neither may contain a credential from another service.
+export function legacyGmailKeys() {
+  const clientId = distinctSecret('GMAIL_CLIENT_ID');
+  const clientSecret = distinctSecret('GMAIL_CLIENT_SECRET');
+  const encryption = distinctSecret('MAILBOX_ENCRYPTION_KEY');
+  const topic = Deno.env.get('GMAIL_PUBSUB_TOPIC');
+  if (!clientId || !clientSecret || !encryption ||
+      (topic && !distinctSecret('GMAIL_PUBSUB_TOPIC'))) return;
+  return {clientId, clientSecret, encryption, topic};
 }
