@@ -1,4 +1,5 @@
 import { companyResearch, researchReview } from '../src/companyResearch.js';
+import { checkedSchedule } from '../src/legacyFeed.js';
 import { reviewSection, validMorning } from '../src/morning.js';
 import { canonical, channelReview, focusFor, validFocus } from '../src/teamFocus.js';
 import { checkedViews } from '../workspace-views.js';
@@ -484,6 +485,7 @@ export function createSiteFinderMcpServer(options = {}) {
           },
         } : {}),
         feed_stale: feed.stale ?? null,
+        ...(!client.workspace && {target_schedule_comparison:checkedSchedule(feed)}),
         ...(daily ? {daily_review_digest:digest} : {}),
         ...(scopedDiscovery ? {discovery_digest:version} : {}),
         total_matches: total,
@@ -693,7 +695,8 @@ export function createSiteFinderMcpServer(options = {}) {
   server.registerTool('sitefinder_status', {
     title: 'Check SiteFinder status',
     inputSchema: optionalWorkspace,
-    description: 'Check whether SiteFinder is reachable and report the current active-project total and feed refresh time.',
+    description: 'Check whether SiteFinder is reachable and report the current active-project total and feed refresh time.' +
+      (client.workspace ? '' : ' Compare the entire target marker list with the active schedule. Null means unavailable. Differences do not prove closure. Read times are cache times in Unix milliseconds.'),
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -711,6 +714,7 @@ export function createSiteFinderMcpServer(options = {}) {
         active_projects: Number(feed.total || 0),
         feed_updated_at: feed.updatedAt || null,
         feed_stale: feed.stale ?? null,
+        ...(!client.workspace && {target_schedule_comparison:checkedSchedule(feed)}),
         marker_cache_at: health.markerCacheAt || null,
         source: feed.source,
       });

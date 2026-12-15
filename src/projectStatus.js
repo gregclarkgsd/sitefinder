@@ -1,5 +1,5 @@
 import { programmeEstimate } from '../supabase/functions/_shared/programme.js';
-import { ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
+import { ccsIdentityIndex, ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
 
 // The legacy register joins cached markers to a separately loaded nightly
 // snapshot. Only advance the review cutoff for a complete, matching import.
@@ -11,7 +11,28 @@ export function importWarning(run, projects, history, now = Date.now()) {
     return 'Latest CCS import could not be verified.';
   if (start < ccsWindowStart(now))
     return 'No completed CCS update since the latest 02:00 UTC schedule. Showing the previous list. Refresh before reviewing or contacting projects.';
-  if (run.detail_errors > 0) return `Site checks failed for ${run.detail_errors} of ${run.total_projects} projects. See Needs review.`;
+  const failed=run.detail_errors > 0 ? `Site checks failed for ${run.detail_errors} of ${run.total_projects} projects. See Needs review.` : '';
+  // The feed uses the schedule's stored key where available. A different
+  // spelling in history must be reconciled, never joined automatically.
+  let listed, active;
+  try {
+    listed=ccsIdentityIndex(projects.map(p=>p.Id));
+    active=ccsIdentityIndex(Object.keys(history).filter(id=>history[id]?.is_active===true));
+  } catch {
+    return [failed,'Project references are invalid or repeated. Check both sources before marking reviewed.'].filter(Boolean).join(' ');
+  }
+  let matched=0, aliases=0;
+  for (const [number,id] of listed) {
+    if (active.get(number)===id) matched++;
+    else if (active.has(number)) aliases++;
+  }
+  if (matched!==active.size || matched!==listed.size) {
+    const common=matched+aliases;
+    const counts=`${matched} matched, ${listed.size-common} feed only, ${active.size-common} import only`;
+    return [failed,'Active import and feed differ.',counts+(aliases ? `, ${aliases} with different ID formats.` : '.'),
+      'Check the references and capture times. Last review has not moved.'].filter(Boolean).join(' ');
+  }
+  if (failed) return failed;
   if (run.detail_errors !== 0 || run.detail_projects !== run.total_projects ||
       projects.length !== run.total_projects || projects.some(({Id}) => {
         const row = history[Id], seen = Date.parse(row?.last_seen_at);

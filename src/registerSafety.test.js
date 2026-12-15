@@ -15,7 +15,7 @@ test('legacy review and provider handoff expire at the next 02:00 UTC even witho
   const run = {status:'completed',started_at:'2026-06-01T02:00Z',completed_at:'2026-06-01T02:01Z',
     total_projects:1,detail_projects:1,detail_errors:0};
   const due = Date.parse('2026-06-02T03:00:00+01:00');
-  const warning = at => importWarning(run,[{Id:'a'}],{a:row},at);
+  const warning = at => importWarning(run,[{Id:'site42'}],{site42:row},at);
   assert.equal(warning(due-1),'');
   assert.equal(importCoversSite(run,row,due-1),true);
   assert.match(warning(due),/02:00 UTC/);
@@ -23,7 +23,7 @@ test('legacy review and provider handoff expire at the next 02:00 UTC even witho
   const late = {...run,started_at:'2026-06-02T02:08Z',completed_at:'2026-06-02T02:09Z'};
   const fresh = {...row,last_seen_at:'2026-06-02T02:08:06Z'};
   assert.equal(importCoversSite(late,fresh,due+600000),true);
-  assert.equal(importWarning(late,[{Id:'a'}],{a:fresh},due+600000),'');
+  assert.equal(importWarning(late,[{Id:'site42'}],{site42:fresh},due+600000),'');
   assert.equal(importCoversSite({...late,started_at:'2026-06-02T01:59Z'},fresh,due+600000),false);
 });
 

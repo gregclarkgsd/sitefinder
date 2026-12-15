@@ -10,6 +10,7 @@ import { deliverApprovedDraft } from './initialDelivery.js';
 import { canSendInitial, projectAllowsInitial } from './outreachState';
 import { apiFetch } from './api';
 import { projectSession, loadProjectFeed, latestRequest } from './projectSession';
+import { scheduleWarning } from './legacyFeed';
 import { projectHistory, teamRecords, outreachRecords, communicationHistory } from './projectData';
 import { importWarning, currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
 import { supabase } from './supabase';
@@ -86,6 +87,7 @@ function App({session,cloudEnabled}){
   const [history,setHistory]=useState({}), [syncStatus,setSyncStatus]=useState(null), [tracking,setTracking]=useState({});
   const [attioLinks,setAttioLinks]=useState({}), [storedEnrichment,setEnrichment]=useState({});
   const [feedStale,setFeedStale]=useState(false);
+  const [scheduleIssue,setScheduleIssue]=useState('');
   const [teamState,setTeamState]=useState(cloudEnabled?'loading':'ready');
   const [contactState,setContactState]=useState(cloudEnabled?'loading':'ready');
   const outreachReady=contactState==='ready';
@@ -122,7 +124,7 @@ function App({session,cloudEnabled}){
   }, [cloudEnabled,windowStart]);
   const markReviewed=()=>{
     if(!window.confirm('Mark the full project list as reviewed on this device? This only sets the starting point for “Since last review”.'))return;
-    if(cloudEnabled && importWarning(syncStatus,projects,history)) {
+    if(cloudEnabled && (feedStale || scheduleIssue || importWarning(syncStatus,projects,history))) {
       setError('Refresh the project list before marking it reviewed.');
       return;
     }
@@ -168,11 +170,13 @@ function App({session,cloudEnabled}){
         setEnrichment(records.enrichment);
       }
       setFeedStale(feed.stale);
+      setScheduleIssue(cloudEnabled && !feed.stale ? scheduleWarning(feed.scheduleComparison) : '');
       setLoadedAt(records ? Date.parse(records.sync?.completed_at) : started);
       setPage(1);
     } catch {
       if (signal.aborted) return;
       setFeedStale(false);
+      setScheduleIssue('');
       if (cloudEnabled) {
         setSyncStatus(null);
         requests.detail.cancel();
@@ -275,7 +279,8 @@ function App({session,cloudEnabled}){
   useEffect(()=>setPage(p=>Math.min(p,totalPages)),[totalPages]);
   const shown=visibleProjects.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE);
   const contractorStats=useMemo(()=>Object.values(projects.reduce((acc,p)=>{const name=value(p.MainContractor,'Unknown contractor');if(!acc[name])acc[name]={name,count:0,locations:new Set(),saved:0};acc[name].count++;if(p.LaId)acc[name].locations.add(p.LaId);if(saved.has(p.Id))acc[name].saved++;return acc},{})).sort((a,b)=>b.count-a.count),[projects,saved]);
-  const importIssue=cloudEnabled&&!loading&&projects.length>0?importWarning(syncStatus,projects,history):'';
+  const importIssue=cloudEnabled&&!loading&&projects.length>0?
+    [importWarning(syncStatus,projects,history),scheduleIssue].filter(Boolean).join(' '):'';
 
   const open=useCallback(async (p,{updateUrl=true}={})=>{
     const signal=requests.detail.start();

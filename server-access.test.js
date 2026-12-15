@@ -105,8 +105,13 @@ test('API, MCP and research credentials stay separate', async t => {
   const list = async () => (await request(base+'/api/projects',{headers:{Authorization:'Bearer '+token}})).json();
   const original = await list();
   assert.equal(original.stale,false);
+  assert.deepEqual(original.scheduleComparison,{state:'aligned',matched:1,markersOnly:0,
+    scheduleOnly:0,outsideTarget:0,markersReadAt:clock,scheduleReadAt:clock});
+  const subset=await request(base+'/api/projects?q=Synthetic',{headers:{Authorization:'Bearer '+token}});
+  assert.equal(Object.hasOwn(await subset.json(),'scheduleComparison'),false);
   assert.equal(original.projects[0].SiteEndDate,'2027-01-01');
   const health = async () => (await request(base+'/health')).json();
+  assert.equal(Object.hasOwn(await health(),'scheduleComparison'),false);
   assert.deepEqual([markerReads,scheduleReads],[1,1]);
   // No foreground list reads for 28 minutes. A poll does not mean a fetch.
   clock += 12 * 60_000;
@@ -131,9 +136,10 @@ test('API, MCP and research credentials stay separate', async t => {
   assert.equal((await health()).scheduleCacheStatus,'ready');
   assert.deepEqual([markerReads,scheduleReads],[2,4]);
   const refreshed=await list();
+  assert.equal(refreshed.scheduleComparison.markersReadAt,refreshed.scheduleComparison.scheduleReadAt);
   clock += 31 * 60_000;
   for (feed of [[], {}, [null], [{Id:'site99',LaId:'Outside'}]]) {
-    assert.deepEqual(await list(), {...refreshed, stale:true});
+    assert.deepEqual(await list(), {...refreshed, stale:true,scheduleComparison:null});
     const health = await (await request(base+'/health')).json();
     assert.equal(health.markerCacheStatus,'stale');
     assert.equal(health.markerCacheLastError,'Refresh failed');
@@ -142,9 +148,19 @@ test('API, MCP and research credentials stay separate', async t => {
   const recovered = await list();
   assert.equal(recovered.stale,false);
   assert.equal(recovered.projects[0].Id,'site43');
+  assert.deepEqual(recovered.scheduleComparison,{state:'different',matched:0,markersOnly:1,
+    scheduleOnly:1,outsideTarget:0,markersReadAt:clock,scheduleReadAt:clock});
+  clock+=31*60_000;
+  feed.push({Id:'SITE42',LaId:'Outside',Name:'Private detail'});
+  const moved=await list();
+  assert.equal(moved.projects.length,1);
+  assert.deepEqual(moved.scheduleComparison,{state:'different',matched:0,markersOnly:1,
+    scheduleOnly:0,outsideTarget:1,markersReadAt:clock,scheduleReadAt:clock});
   clock += 31 * 60_000;
   scheduleAvailable = false;
-  assert.equal((await list()).stale,true);
+  const unavailable=await list();
+  assert.equal(unavailable.stale,true);
+  assert.equal(unavailable.scheduleComparison,null);
   assert.equal((await (await request(base+'/health')).json()).scheduleCacheLastError,'Refresh failed');
   assert.deepEqual(unexpected,[]);
 });

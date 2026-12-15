@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { legacyOperator } from './supabase/functions/_shared/legacy-boundary.js';
 import { readPages } from './supabase/functions/_shared/read-pages.js';
 import { alignCcsMarkers, assertSafeCcsFeedSnapshot, ccsIdentityIndex, validSiteDetail } from './supabase/functions/_shared/sync-safety.js';
+import { compareSchedule } from './src/legacyFeed.js';
 import path from 'node:path';
 import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -356,7 +357,11 @@ function withinDateRange(value, from, to) {
 
 async function enrichedMarkers() {
   const [all, schedules] = await Promise.all([markers(), projectSchedules()]);
-  return all.map(project => {
+  const stale = markerCache.data!==all || markerStatus()!=='ready' ||
+    (authClient!=null && (scheduleCache.data!==schedules || scheduleStatus()!=='ready'));
+  const scheduleComparison = stale || !authClient ? null :
+    compareSchedule(all,schedules,isTargetProject,markerCache.at,scheduleCache.at);
+  const projects = all.map(project => {
     const schedule = schedules.get(String(project.Id));
     return schedule ? {
       ...project,
@@ -366,6 +371,7 @@ async function enrichedMarkers() {
       SiteClosed: schedule.site_closed,
     } : project;
   });
+  return {projects,stale,scheduleComparison,updatedAt:new Date(markerCache.at).toISOString()};
 }
 
 // Use the existing access heartbeat to notice another device's review.
@@ -696,7 +702,8 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
       return res.status(400).json({error:'Use a workspace site finish quarter (YYYY-Q1 to YYYY-Q4 or unknown).'});
     }
     const receipt = req.workspace && receiptsEnabled ? await registerReceipt(req.workspace) : null;
-    const all = req.workspace ? await loadWorkspaceRegister(req.workspace,receipt) : await enrichedMarkers();
+    const legacy = req.workspace ? null : await enrichedMarkers();
+    const all = legacy ? legacy.projects : await loadWorkspaceRegister(req.workspace,receipt);
     if (req.workspace && receiptsEnabled) {
       const after=await registerReceipt(req.workspace);
       if (!sameReceipt(receipt,after)) {
@@ -737,11 +744,12 @@ app.get('/api/projects', requireSiteFinderAuth, async (req, res) => {
     }
     res.set('Cache-Control', 'private, no-store');
     res.json({
-      source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : new Date(markerCache.at).toISOString(),
+      source: MARKERS, updatedAt: req.workspace ? receipt?.capturedAt ?? null : legacy.updatedAt,
       ...(req.workspace ? {lastImport:receipt,workspace:req.workspace.id,role:req.workspace.role,coverage,
         ...registerSettings(req.workspace),
         shortlistProfile:workspaceViews(req.workspace.id)} : {}),
-      stale: req.workspace ? null : markerStatus() !== 'ready' || (authClient != null && scheduleStatus() !== 'ready'),
+      stale: req.workspace ? null : legacy.stale,
+      ...(legacy && !Object.keys(req.query).length && {scheduleComparison:legacy.scheduleComparison}),
       total: filtered.length, projects: filtered,
     });
   } catch { res.status(502).json({ error: 'Project feed unavailable' }); }

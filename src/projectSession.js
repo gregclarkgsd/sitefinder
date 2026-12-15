@@ -1,3 +1,5 @@
+import { checkedSchedule } from './legacyFeed.js';
+
 // Preview data is never a fallback for cloud records. Do not import old,
 // unscoped browser keys: they can contain private notes from a prior login.
 const previewKeys = {saved:'sitefinder-preview-saved',notes:'sitefinder-preview-notes'};
@@ -31,6 +33,7 @@ export async function loadProjectFeed(response) {
   const data=await response.json();
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
   return {projects:data.projects,stale:data.stale===true,
+    ...(data.workspace===undefined && 'scheduleComparison' in data ? {scheduleComparison:checkedSchedule(data)} : {}),
     ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),
     ...(data.shortlistProfile !== undefined ? {shortlistProfile:data.shortlistProfile} : {}),
     ...(data.profileDigest!==undefined ? {profileDigest:data.profileDigest} : {}),

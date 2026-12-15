@@ -20,7 +20,10 @@ export async function projectHistory(db) {
       !checkedInLatestObservation(row) || !row.is_active;
     delete row.detail_error;
   }
-  return {history:byProject(history), sync:sync.error ? null : sync.data, enrichment:byProject(enrichment), links:byProject(links)};
+  // Keep even an empty active key visible to the import guard. Filtering it
+  // out would let an incomplete catalogue appear reconciled.
+  return {history:Object.fromEntries(history.map(row=>[row.project_id,row])),
+    sync:sync.error ? null : sync.data, enrichment:byProject(enrichment), links:byProject(links)};
 }
 
 export async function teamRecords(db) {

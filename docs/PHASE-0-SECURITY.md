@@ -612,6 +612,37 @@ bindings remained. No hosted update or password rotation.
    marker ordering assumption. See the release record for precise coverage.
    Revalidate the final production candidate separately.
 
+### Checking a legacy feed difference locally
+
+The signed-in legacy Projects screen checks the entire target list against
+the active import in both directions. The review point stays put if the
+receipt, feed, active records or active schedule disagree. A stored ID of
+`42` and a listed ID of `site42` flag a reference check even though the
+number is the same. Never transfer history on that evidence. Repeated or
+invalid references stop the comparison. Inactive rows are outside this check.
+
+The unfiltered legacy `/api/projects` read includes `scheduleComparison`.
+Legacy MCP `sitefinder_status` and `search_projects` expose the same counts
+as `target_schedule_comparison` for the entire target area, even if the
+search returned no matches. These fields stay off public health responses
+and workspace reads. A null comparison means unavailable. A stale read
+cannot establish a match.
+
+- `matched` and `markersOnly` cover the target marker list.
+- `scheduleOnly` counts active schedule entries missing from the entire
+  marker file. `outsideTarget` counts active schedule entries still in that
+  file but outside the legacy area. Neither establishes closure.
+- `markersReadAt` and `scheduleReadAt` are separate cache read times in
+  Unix milliseconds. Compare them with the source publication time and
+  nightly run separately. A cache read does not date the source.
+
+The server compares existing schedule and marker caches. The legacy
+browser can additionally compare its authorised project history. Agents
+receive no additional access to that history. Run
+`node --test legacy-feed.test.js server-access.test.js` for fictional
+examples. Live production counts and a signed-in read after any approved
+release remain separate requirements under gate 1.
+
 ## Immediate containment
 
 - Supabase recorded [harden_legacy_access](../supabase/migrations/20261212190930_harden_legacy_access.sql) at version 20261212190930. Stored SQL matched the local script after normalisation. Never replay to align timestamps, install #23 alongside this fix or run a blanket database push.
