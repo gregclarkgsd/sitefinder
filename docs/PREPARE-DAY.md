@@ -177,6 +177,13 @@ when the authorised history check found no entries. Unknown coverage
 and inaccessible current calls give null for the count. Imported records
 remain separate even when more recent. Counts never trigger a retry.
 
+If distinct native records share a timestamp at or after the most recent
+conversation, `check_call_order` asks the owner to reconcile the entries.
+Both records stay visible. The count is unknown and a tie involving that
+conversation leaves the latest outcome unknown too. The same rule applies
+to tied attempts when no conversation is recorded. Existing deadlines and
+callback promises stay in place. Check the source before planning a retry.
+
 ## Matching the register's Morning brief
 
 A [workspace morning profile](WORKSPACE-SHORTLISTS.md#morning-brief)

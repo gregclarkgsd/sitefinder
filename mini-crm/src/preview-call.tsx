@@ -58,6 +58,8 @@ function History({alder}:{alder:boolean}) {
   // Fictional, already verified task associations in this example only.
   const summary = alder ? callSummary("checked", {
     calls: [
+      {at:"2026-12-14T10:05:00Z",outcome:"no_answer"},
+      {at:"2026-12-14T10:05:00Z",outcome:"voicemail"},
       {at:"2026-12-11T09:12:00Z",outcome:"voicemail"},
       {at:"2026-12-08T14:20:00Z",outcome:"spoke"},
       {at:"2026-12-12T15:00:00Z",outcome:"callback_agreed"},
@@ -80,8 +82,14 @@ function History({alder}:{alder:boolean}) {
       <strong>Previous calls</strong>
       {summary.current ? <>
         <ul>
-          {summary.current.map(({at,outcome}) => <li key={at}>{displayDate(at)} · {labels[outcome]}</li>)}
+          {summary.current.map(({at,outcome},i) => (
+            <li key={i}>{displayDate(at)} · {labels[outcome]} · {new Date(at).toISOString().slice(11,16)} UTC</li>
+          ))}
         </ul>
+        {summary.check_call_order && <p className="amber">
+          Two calls share a timestamp. Check for duplicate records with the owner before counting attempts.
+          Keep the agreed callback.
+        </p>}
         {summary.latest_conversation && <AwardCheck at={summary.latest_conversation.at}/>}
         <details>
           <summary className="cursor-pointer">Imported history · {summary.imported?.length}</summary>

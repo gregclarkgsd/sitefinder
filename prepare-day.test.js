@@ -1136,7 +1136,57 @@ const openTask={...priced,due:null,conversation_owner:ownerEvidence(priced),foll
 const attempt={...phone,at:'2026-11-10T07:01:00Z',outcome:'no_answer',direction:'outgoing'};
 const message={...attempt,at,outcome:'voicemail',event_id:'second',record_id:'second'};
 
+test('simultaneous native calls do not choose an outcome by input order or erase a promise',async t=>{
+  const {agent,requests}=await fixture(t);
+  const promise={day:'2026-11-16'};
+  const spoke={...message,at:'2026-11-11T09:00:00+01:00',outcome:'spoke'};
+  for(const records of [[phone,spoke],[spoke,phone]]) {
+    const day=await prepareDay(agent,scope,{...checked,tasks:[{...openTask,callback:promise}],
+      call_records:[...records,phone,archive]});
+    const [group]=day.sections[1].cards;
+    const [row]=group.tasks;
+    assert.equal(row.latest_conversation,null);
+    assert.equal(row.unanswered_since,null);
+    assert.equal(row.call_history.calls.length,2);
+    assert.equal(row.call_history.imported.length,1);
+    assert.equal(group.to_check.filter(c=>c.reason==='check_call_order').length,1);
+    assert.ok(group.holds.includes('wait_for_callback'));
+    let card;
+    await day.reviewCall(0,key=>key==='person'?person:quote,value=>{card=value;return true});
+    assert.deepEqual(card.timing,{basis:'callback',day:promise.day,contact_authorised:false});
+    assert.ok(card.task.holds.includes('check_call_order'));
+  }
+  assert.doesNotMatch(JSON.stringify(requests),/spoke|callback_agreed|check_call_order|private-/);
+});
+
+test('unresolved call order stops default reminders even without a missed call policy',async t=>{
+  const {agent}=await fixture(t);
+  const early={...attempt,at:'2026-11-10T07:00:00Z',outcome:'spoke',record_id:'early',event_id:'early'};
+  const later={...early,at};
+  const tied={...message,at:attempt.at};
+  for(const [records,latest,count,hold] of [
+    [[attempt,tied],null,null,true],
+    [[early,attempt,tied],early.at,null,true],
+    [[attempt,tied,later],at,0,false],
+    [[attempt,{...tied,outcome:'spoke'}],null,null,true],
+    [[early,attempt,attempt],early.at,1,false],
+  ]){
+    const day=await prepareDay(agent,{...scope,quote_review:{workspace_id:alder,calendar_days:7}},
+      {...checked,tasks:[openTask],call_records:records});
+    const [row]=day.sections[1].cards[0].tasks;
+    assert.equal(row.latest_conversation?.at ?? null,latest);
+    assert.equal(row.unanswered_since,count);
+    assert.equal(row.reasons.includes('check_call_order'),hold);
+    if(hold){
+      let card;
+      await day.reviewCall(0,key=>key==='person'?person:quote,value=>{card=value;return true});
+      assert.deepEqual(card.timing,{basis:'check_activity',day:null,contact_authorised:false});
+    }
+  }
+});
+
 test('private missed-call review uses a single verified attempt run for this revision and person',async t=>{
+  // Keep timing checks independent of whether a call-order hold already exists.
   const {agent,plan,requests}=await fixture(t,alder,undefined,external);
   plan.focus={...fit,crm:'external',mail:'external'};
   const config={...scope,missed_call_review:missed,quote_review:{workspace_id:alder,calendar_days:7}};

@@ -10,12 +10,19 @@ export function callSummary(state, history) {
     .sort((a,b)=>compareStamp(b.at,a.at)) ?? null;
   const current=entries(calls);
   const conversation=current?.find(item=>['spoke','price_acknowledged','callback_agreed'].includes(item.outcome)) ?? null;
+  // Exact retries have already been collapsed by native identity. Distinct
+  // records at the same instant cannot be sequenced by their input order.
+  const tied = current?.find((item,i)=>i>0 && compareStamp(item.at,current[i-1].at)===0 &&
+    (!conversation || compareStamp(item.at,conversation.at)>=0));
+  const disputed = conversation && current?.some(item=>item!==conversation &&
+    compareStamp(item.at,conversation.at)===0);
   const unanswered=current?.filter(item=>['no_answer','voicemail'].includes(item.outcome) &&
     (!conversation || compareStamp(item.at,conversation.at)>0));
   return {
     source:state, current, imported:entries(imported),
-    latest_conversation:conversation ? {...conversation} : null,
-    unanswered_since:unanswered?.length ?? null,
+    latest_conversation:conversation && !disputed ? {...conversation} : null,
+    unanswered_since:tied ? null : unanswered?.length ?? null,
+    check_call_order:Boolean(tied),
   };
 }
 

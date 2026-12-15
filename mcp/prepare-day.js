@@ -284,7 +284,8 @@ function reviewTask(row, index, card, operator, today, history, disputed, review
   const ownership=conversationOwnership(operator,row.owner_id,row.conversation_owner,
     row.holds.includes('disputed_owner') || disputed.has(row.conversation_owner?.conversation_id));
   if (ownership.check) reasons.add(ownership.check);
-  const {current,imported,latest_conversation,unanswered_since}=callSummary(row.current_calls,history);
+  const {current,imported,latest_conversation,unanswered_since,check_call_order}=callSummary(row.current_calls,history);
+  if (check_call_order) reasons.add('check_call_order');
   return {
     task_index:index, due:row.due, agreed_callback:row.callback, ownership,
     ...(history && {call_history:{calls:current,imported}}),
@@ -501,6 +502,7 @@ export async function prepareDay(agent, configuration, taskSource, options={}) {
           ...restrictions(),
           buyer_projects:details.buyer ? buyerProjects({...row,site_id},linked) : null,
           timing:checkCallback ? {basis:'check_callback',day:null,contact_authorised:false} : callTiming({
+            checkCallOrder:entry.reasons.includes('check_call_order'),
             submissionExpected:!!row.submission,
             workspace:scope.workspace_id,policy:scope.quote_review,submittedAt:details.submission_dates?.submitted_at,
             callback:entry.agreed_callback,due:entry.due,

@@ -37,8 +37,10 @@ export const missedCallPolicy=z.strictObject({
 // event identities, coverage and task scope before supplying native calls.
 export function callTiming(input,{policy,checks,calls,mail,zone,channels}) {
   const base=quoteReview(input);
-  if (policy===undefined || input.callback!==null || input.due!==null || input.held!==false) return base;
   const stop=basis=>({basis,day:null,contact_authorised:false});
+  if (input.callback!==null || input.due!==null) return base;
+  if (input.checkCallOrder) return stop('check_activity');
+  if (policy===undefined || input.held!==false) return base;
   const parsed=missedCallPolicy.safeParse(policy);
   if (!parsed.success || parsed.data.workspace_id!==input.workspace) return stop('check_policy');
   if (checks?.state!=='checked' || checks.replies!=='clear' || checks.team!=='clear' ||
