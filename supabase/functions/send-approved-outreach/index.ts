@@ -1,12 +1,21 @@
-import { hasPriorContact, requireNoPriorContact } from '../_shared/initial-contact.js';
+import { stillConnected, verifiedGmailProfile } from '../_shared/legacy-gmail-identity.ts';
+import { readMailboxHistory, replyTrackingCurrent } from '../_shared/gmail-reliability.js';
+import { approvalDigest, consistentAttioLinks, matchesApproval, matchesListedContact, requireNoPriorContact, singleMailbox, stopFields } from '../_shared/initial-contact.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
-import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { currentApprover, scopedOperator } from '../_shared/legacy-scopes.ts';
+import { jobKey } from '../_shared/legacy-jobs.ts';
+import { canContactSite, latestImportCovers } from '../_shared/sync-safety.js';
+import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
   buildSendClaimRelease,
   buildSendReconciliationState,
   buildSendClaimState,
   isUnknownGmailFailureStatus,
+  legacyClearance,
+  legacyQuotaAvailable,
+  reserveLegacyDispatch,
+  finishLegacyDispatch,
 } from '../_shared/outreach-send-safety.js';
 
 const corsHeaders = {
@@ -64,50 +73,6 @@ ${signoff}
 GSD Decorating`;
 }
 
-function base64ToBytes(value: string) {
-  return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-}
-
-async function decryptRefreshToken(mailbox: any) {
-  const secret = Deno.env.get('MAILBOX_ENCRYPTION_KEY');
-  if (!secret || !mailbox?.refresh_token_ciphertext || !mailbox?.refresh_token_iv) {
-    throw new Error('The selected GSD mailbox is not connected');
-  }
-  const rawKey = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(mailbox.refresh_token_iv) },
-    key,
-    base64ToBytes(mailbox.refresh_token_ciphertext),
-  );
-  return new TextDecoder().decode(plaintext);
-}
-
-async function gmailAccessToken(mailbox: any) {
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID');
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET');
-  const refreshToken = await decryptRefreshToken(mailbox);
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('GSD Gmail connection is not configured');
-  }
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.access_token) {
-    throw new Error(String(body.error_description || body.error || 'Could not connect to GSD Gmail'));
-  }
-  return String(body.access_token);
-}
-
 class GmailRequestError extends Error {
   outcomeUnknown: boolean;
 
@@ -128,6 +93,7 @@ async function gmailRequest(
   try {
     response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me${path}`, {
       ...init,
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
@@ -135,23 +101,45 @@ async function gmailRequest(
       },
       signal: init.signal || AbortSignal.timeout(25_000),
     });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+  } catch {
     throw new GmailRequestError(
       outcomeUnknownOnNetworkFailure
-        ? `Gmail send outcome is unknown after a network failure: ${detail}`
-        : `Gmail request failed before completion: ${detail}`,
+        ? 'Gmail send outcome is unknown after a network failure'
+        : 'Gmail request failed before completion',
       outcomeUnknownOnNetworkFailure,
     );
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new GmailRequestError(
-      String(body?.error?.message || `Gmail returned ${response.status}`).slice(0, 1000),
+      `Gmail returned ${response.status}`,
       outcomeUnknownOnNetworkFailure && isUnknownGmailFailureStatus(response.status),
     );
   }
   return body;
+}
+
+// Inbox notifications need not fire for our own sent copies. When the
+// profile is newer, permit only a small, complete, read-only delta with
+// no incoming messages. Do not acknowledge or persist any checkpoint.
+async function noPendingReplies(token:string, saved:string, current:unknown) {
+  if (current === saved) return true;
+  if (typeof current !== 'string' || !/^[1-9]\d*$/.test(current) ||
+      current.length < saved.length || (current.length === saved.length && current < saved)) return false;
+  try {
+    const signal = AbortSignal.timeout(10_000);
+    const {messageIds,nextCursor} = await readMailboxHistory(saved,current,
+      (path:string)=>gmailRequest(token,path,{signal}));
+    if (nextCursor !== current || messageIds.length > 10) return false;
+    for (const id of messageIds) {
+      const message = await gmailRequest(token,'/messages/'+encodeURIComponent(id)+'?format=minimal',{signal});
+      if (message.id !== id || !Array.isArray(message.labelIds) ||
+          !message.labelIds.includes('SENT') || message.labelIds.includes('INBOX')) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function claimSend(
@@ -172,17 +160,24 @@ async function claimSend(
   let query = db
     .from('outreach_leads')
     .update(claimState.updates)
-    .eq('id', lead.id);
+    .eq('id', lead.id)
+    .eq('approved_by', lead.approved_by)
+    .eq('approved_at', lead.approved_at)
+    .eq('attio_record_id', lead.attio_record_id)
+    .eq('attio_project_record_id', lead.attio_record_id)
+    .is('attio_sync_error', null)
+    .eq('follow_up_enabled', lead.follow_up_enabled)
+    .eq('updated_at', lead.updated_at);
   if (isFollowUp) {
+    for (const field of stopFields) query = query.is(field, null);
     query = query
       .eq('status', lead.status)
+      .eq('gmail_thread_id', lead.gmail_thread_id)
+      .eq('gmail_message_id', lead.gmail_message_id)
       .eq('follow_up_step', Number(lead.follow_up_step || 0))
       .eq('next_follow_up_at', lead.next_follow_up_at);
   } else {
-    query = requireNoPriorContact(query.eq('status', 'approved'));
-  }
-  if (lead.updated_at) {
-    query = query.eq('updated_at', lead.updated_at);
+    query = requireNoPriorContact(query.eq('status', 'approved').eq('follow_up_step', 0));
   }
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw error;
@@ -251,6 +246,8 @@ Deno.serve(async req => {
   if (blocked) return blocked;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (Deno.env.get('SITEFINDER_LEGACY_DELIVERY') !== 'enabled')
+    return json({ error: 'Legacy email delivery is disabled' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -260,63 +257,99 @@ Deno.serve(async req => {
   }
 
   const cronSecret = req.headers.get('x-sitefinder-cron-secret');
-  const isCron = Boolean(
-    cronSecret
-    && Deno.env.get('OUTREACH_CRON_SECRET')
-    && cronSecret === Deno.env.get('OUTREACH_CRON_SECRET'),
-  );
-  let authenticatedUserId = '';
+  const isCron = Boolean(cronSecret && cronSecret === jobKey('delivery'));
+  if (req.headers.has('x-sitefinder-cron-secret') && !isCron)
+    return json({ error: 'Unauthorised' }, 401);
+  if (isCron && Deno.env.get('SITEFINDER_LEGACY_FOLLOWUPS') !== 'enabled')
+    return json({ error: 'Follow-ups disabled' }, 503);
+  let requestBody;
+  try {
+    requestBody = await req.json();
+  } catch {
+    return json({ error: 'Invalid request body' }, 400);
+  }
+  // The legacy scheduler cannot grant approval or initiate a conversation.
+  if (requestBody?.mode !== (isCron ? 'followup' : 'initial'))
+    return json({ error: 'Unsupported delivery request' }, 403);
+  // Older clients can request dry_run or a batch. Never reinterpret either
+  // as authorisation to send, even when a valid single lead is also present.
+  const fields = ['mode', 'lead_id', 'revision', ...(isCron ? ['step'] : ['approval','follow_up','attio_record_id'])];
+  if (Object.keys(requestBody).some(key => !fields.includes(key))) {
+    return json({error:'Only a single reviewed delivery is supported', email_sent:false},400);
+  }
+  const leadId = requestBody.lead_id;
+  if (typeof leadId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leadId))
+    return json({ error: 'Valid lead_id required' }, 400);
+  let operator: ReturnType<typeof scopedOperator> = null;
   if (!isCron) {
     const authorization = req.headers.get('Authorization') || '';
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser();
-    const userEmail = String(userData.user?.email || '').toLowerCase();
-    if (userError || !userEmail.endsWith('@gsdecorating.com')) {
-      return json({ error: 'Authorised GSD account required' }, 403);
+    operator = userError ? null : scopedOperator(userData.user, 'delivery');
+    if (!operator) {
+      return json({ error: 'Authorised GSD account required', email_sent:false }, 403);
     }
-    authenticatedUserId = String(userData.user?.id || '');
   }
 
-  let leadId = '';
-  let mode = 'initial';
-  try {
-    const requestBody = await req.json();
-    leadId = String(requestBody.lead_id || '');
-    mode = requestBody.mode === 'followup' ? 'followup' : 'initial';
-  } catch {
-    return json({ error: 'Invalid request body' }, 400);
-  }
-  if (!/^[0-9a-f-]{36}$/i.test(leadId)) return json({ error: 'Valid lead_id required' }, 400);
-
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: lead, error: leadError } = await db
     .from('outreach_leads')
-    .select('*')
+    .select('*,ccs_projects(is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error,marker_email,site_manager_name,main_contractor,client)')
     .eq('id', leadId)
     .single();
   if (leadError || !lead) return json({ error: 'Outreach lead not found' }, 404);
-  const actorId = authenticatedUserId || String(lead.approved_by || lead.created_by || '');
-  if (!actorId) return json({ error: 'Outreach lead has no accountable GSD owner' }, 409);
-  if (!lead.attio_record_id) {
-    return json({ error: 'Complete the approved Attio Project handoff before sending email' }, 409);
+  const project = Array.isArray(lead.ccs_projects) ? lead.ccs_projects[0] : lead.ccs_projects;
+  if (!canContactSite(project) || !await latestImportCovers(db,[project]))
+    return json({error:'Review the project status before sending'},409);
+  const isFollowUp = isCron;
+  if (!matchesListedContact(lead,project))
+    return json({error:'Review the current site contact and contractor before sending.',email_sent:false},409);
+  // A scheduler credential is not permission to keep sending on behalf
+  // of a removed or suspended approver.
+  if (isFollowUp) operator = await currentApprover(db, lead.approved_by);
+  if (!operator || operator.id !== lead.approved_by ||
+      typeof lead.sender_email !== 'string' || operator.email !== lead.sender_email.toLowerCase()) {
+    return json({error:'Current approval from the sending account required',email_sent:false},403);
+  }
+  const actorId = operator.id;
+  if (!actorId || !lead.updated_at || !(Date.parse(lead.approved_at) <= Date.now()) ||
+      (!isFollowUp && (requestBody.follow_up !== lead.follow_up_enabled ||
+        !await matchesApproval(lead, actorId, requestBody)))) {
+    return json({ error: 'Approval changed. Refresh and review the draft again.' }, 409);
+  }
+  if (!lead.attio_record_id || lead.attio_project_record_id !== lead.attio_record_id ||
+      lead.attio_sync_error !== null || !consistentAttioLinks(lead) ||
+      !(Date.parse(lead.attio_synced_at) <= Date.now()) ||
+      (!isFollowUp && (requestBody.attio_record_id !== lead.attio_record_id ||
+        lead.attio_synced_at !== lead.updated_at))) {
+    return json({lead_id:lead.id, attio_blocked:true, email_sent:false,
+      error: 'Complete the approved Attio Project handoff before sending email' }, 409);
   }
   const senderEmail = cleanHeader(lead.sender_email).toLowerCase();
-  if (!senderEmail.endsWith('@gsdecorating.com')) {
+  if (!singleMailbox(lead.sender_email) || !senderEmail.endsWith('@gsdecorating.com')) {
     return json({ error: 'Choose a connected GSD sending mailbox first' }, 409);
   }
   const { data: mailbox, error: mailboxError } = await db
     .from('outreach_mailbox_state')
     .select('*')
     .eq('mailbox_email', senderEmail)
+    .eq('connected_by', actorId)
     .eq('is_active', true)
     .maybeSingle();
-  if (mailboxError || !mailbox) return json({ error: 'The selected GSD mailbox is not connected' }, 409);
+  if (mailboxError || !mailbox || mailbox.connected_by !== actorId)
+    return json({ error: 'The selected GSD mailbox is not connected to this operator',email_sent:false }, 409);
+  const trackingHold = () => json({
+    lead_id:leadId, error:'Check reply tracking and reconcile mailbox history before sending.',
+    presend_blocked:true, reply_tracking_blocked:true, email_sent:false, retry_safe:false,
+    reconciliation_required:false,
+  },409);
+  if (!jobKey('webhook') || !replyTrackingCurrent(mailbox)) return trackingHold();
 
   const recipient = cleanHeader(lead.recipient_email).toLowerCase();
-  if (!recipient || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) {
+  if (!singleMailbox(lead.recipient_email)) {
     return json({ error: 'A valid recipient email is required' }, 409);
   }
   const { data: suppression, error: suppressionError } = await db
@@ -338,21 +371,17 @@ Deno.serve(async req => {
     return json({ error: suppression ? `Do not contact: ${suppression.reason}` : `Lead is ${lead.status}` }, 409);
   }
 
-  const isFollowUp = mode === 'followup';
-  if (!isFollowUp && lead.status !== 'approved') {
-    return json({ error: 'The first email must be approved before sending' }, 409);
-  }
-  if (!isFollowUp && hasPriorContact(lead)) {
-    return json({ error: 'Prior email activity exists. Review the thread before contacting again.' }, 409);
-  }
   if (isFollowUp) {
-    if (!lead.follow_up_enabled || !['sent', 'followup_due'].includes(lead.status)) {
+    if (lead.follow_up_enabled !== true || !['sent', 'followup_due'].includes(lead.status) ||
+        !lead.gmail_message_id || !lead.gmail_thread_id || stopFields.some(field => lead[field] != null) ||
+        requestBody.revision !== lead.updated_at || requestBody.step !== lead.follow_up_step) {
       return json({ error: 'Follow-up is not enabled for this lead' }, 409);
     }
-    if (!lead.next_follow_up_at || new Date(lead.next_follow_up_at) > new Date()) {
+    if (!(Date.parse(lead.sent_at) < Date.parse(lead.next_follow_up_at) &&
+          Date.parse(lead.next_follow_up_at) <= Date.now())) {
       return json({ error: 'Follow-up is not due yet' }, 409);
     }
-    if (Number(lead.follow_up_step || 0) >= 2) {
+    if (![0, 1].includes(lead.follow_up_step)) {
       return json({ error: 'The approved follow-up sequence is complete' }, 409);
     }
   }
@@ -380,9 +409,23 @@ Deno.serve(async req => {
   }
   const raw = `${headers.join('\r\n')}\r\n\r\n${body.replace(/\r?\n/g, '\r\n')}`;
 
+  const clearedDay = await legacyClearance(db, leadId, senderEmail);
+  if (!clearedDay) {
+    return json({
+      lead_id: leadId, error: 'Pre-send policy did not clear this message.',
+      presend_blocked: true, email_sent: false, retry_safe: false,
+      reconciliation_required: false,
+    }, 409);
+  }
+
   let accessToken;
   try {
-    accessToken = await gmailAccessToken(mailbox);
+    const profile = await verifiedGmailProfile(db, mailbox, senderEmail);
+    // A valid watch can still be behind. Never advance the cursor here:
+    // only the inbound handler can process the missing history.
+    if (!await noPendingReplies(profile.token,mailbox.gmail_history_id,profile.historyId) ||
+        !replyTrackingCurrent(mailbox)) return trackingHold();
+    accessToken = profile.token;
   } catch (error) {
     return json({
       error: String(error instanceof Error ? error.message : error).slice(0, 1000),
@@ -414,6 +457,41 @@ Deno.serve(async req => {
     }, 409);
   }
 
+  // The access-token request may have taken several seconds. Re-read
+  // suppression and compare the row actually claimed, even if an older
+  // writer changed a draft without advancing updated_at.
+  const check = await db.from('outreach_suppressions')
+    .select('id').eq('email', recipient).maybeSingle();
+  const site = await db.from('ccs_projects')
+    .select('is_active,site_closed,outreach_disposition,last_seen_at,detail_last_checked_at,detail_error,marker_email,site_manager_name,main_contractor,client')
+    .eq('project_id',lead.project_id).maybeSingle();
+  if (check.error || check.data || site.error || !canContactSite(site.data) ||
+      !matchesListedContact(claim.lead,site.data) ||
+      site.data?.last_seen_at !== project.last_seen_at || !await latestImportCovers(db,[site.data]) ||
+      !await stillConnected(db, mailbox, true) ||
+      (await currentApprover(db, actorId))?.email !== senderEmail ||
+      claim.lead.attio_record_id !== lead.attio_record_id ||
+      claim.lead.attio_project_record_id !== lead.attio_record_id ||
+      claim.lead.attio_synced_at !== lead.attio_synced_at ||
+      claim.lead.attio_sync_error !== null || await approvalDigest(claim.lead) !== await approvalDigest(lead)) {
+    const message = 'Mailbox, clearance or reviewed details changed. No email submitted. Review before retrying.';
+    const reconciliation = await markSendReconciliation(db, claim, actorId, message);
+    return json({
+      lead_id:lead.id, error:message, email_sent:false, retry_safe:false,
+      reconciliation_required:true, reconciliation_persisted:reconciliation.persisted,
+    },409);
+  }
+  const ticket = await legacyQuotaAvailable(db, senderEmail, clearedDay)
+    ? await reserveLegacyDispatch(db, claim, senderEmail, clearedDay, actorId, mailbox.connected_at, mailbox.gmail_history_id)
+    : null;
+  if (!ticket || !replyTrackingCurrent(mailbox)) {
+    const message = 'Mailbox tracking or send reservation could not be confirmed. No email submitted. Review the claim.';
+    const reconciliation = await markSendReconciliation(db, claim, actorId, message);
+    return json({
+      lead_id:lead.id, error:message, email_sent:false, retry_safe:false,
+      reconciliation_required:true, reconciliation_persisted:reconciliation.persisted,
+    },409);
+  }
   let sent;
   try {
     sent = await gmailRequest(accessToken, '/messages/send', {
@@ -425,7 +503,7 @@ Deno.serve(async req => {
     }, true);
   } catch (error) {
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    if (error instanceof GmailRequestError && error.outcomeUnknown) {
+    if (!(error instanceof GmailRequestError) || error.outcomeUnknown) {
       const reconciliation = await markSendReconciliation(
         db,
         claim,
@@ -466,16 +544,17 @@ Deno.serve(async req => {
         lead_status: reconciliation.persisted ? 'reconciliation_required' : 'unknown',
       }, 502);
     }
+    const released = await finishLegacyDispatch(db, ticket, null);
     return json({
-      error: message,
+      error: released ? message : 'Submission rejected. Review the mailbox reservation before retrying.',
       email_sent: false,
-      retry_safe: true,
-      reconciliation_required: false,
+      retry_safe: released,
+      reconciliation_required: !released,
       lead_id: lead.id,
     }, 502);
   }
 
-  if (!sent?.id) {
+  if (typeof sent?.id !== 'string' || !sent.id.trim() || sent.id === claim.lead.gmail_message_id) {
     const message = 'Gmail accepted the send request but returned no message identifier';
     const reconciliation = await markSendReconciliation(
       db,
@@ -531,7 +610,7 @@ Deno.serve(async req => {
     .eq('status', 'sending')
     .eq('send_claimed_at', claim.claimedAt)
     .eq('updated_at', claim.version)
-    .select('id,updated_at')
+    .select('id,updated_at,sent_at')
     .maybeSingle();
   if (updateError || !persistedLead) {
     const message = `Email was sent, but lead status could not be finalised: ${
@@ -595,7 +674,7 @@ Deno.serve(async req => {
         gmail_thread_id: sent.threadId || lead.gmail_thread_id,
         gmail_rfc_message_id: messageIdHeader || lead.gmail_rfc_message_id,
         follow_up_step: followUpStep,
-        next_follow_up_at: nextFollowUpAt,
+        next_follow_up_at: null,
       },
       'sent',
       String(persistedLead.updated_at || ''),
@@ -614,12 +693,21 @@ Deno.serve(async req => {
     }, 502);
   }
 
+  if (!await finishLegacyDispatch(db, ticket, sent.id)) {
+    return json({
+      error: 'Email sent and recorded. Verify the mailbox reservation before continuing.',
+      email_sent: true, retry_safe: false, reconciliation_required: true,
+      gmail_message_id: sent.id, lead_id: lead.id, lead_status: 'sent',
+    }, 502);
+  }
   return json({
     ok: true,
     email_sent: true,
     retry_safe: false,
     reconciliation_required: false,
     lead_id: lead.id,
+    sent_at: persistedLead.sent_at,
+    revision: persistedLead.updated_at,
     gmail_message_id: sent.id,
     gmail_thread_id: sent.threadId || lead.gmail_thread_id,
     follow_up_step: followUpStep,

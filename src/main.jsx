@@ -6,19 +6,25 @@ import './mobile.css';
 import AuthGate from './AuthGate';
 import { CommunicationTimeline, OutreachPage } from './Outreach';
 import { ResearchAgentPage } from './ResearchAgent';
-import { canSendInitial } from './outreachState';
+import { deliverApprovedDraft } from './initialDelivery.js';
+import { canSendInitial, projectAllowsInitial } from './outreachState';
 import { apiFetch } from './api';
 import { projectSession, loadProjectFeed, latestRequest } from './projectSession';
+import { scheduleWarning } from './legacyFeed';
 import { projectHistory, teamRecords, outreachRecords, communicationHistory } from './projectData';
-import { currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
+import { importWarning, currentEnrichment, newestFirst, recentActivity, hasCurrentAttioLink, needsProjectClassification } from './projectStatus';
 import { supabase } from './supabase';
 import { projectIdFromSearch, projectSearchUrl } from './projectLinks';
-import { requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
+import { matchesListedContact, requireNoPriorContact } from '../supabase/functions/_shared/initial-contact.js';
+import { ccsWindowStart, importCoversSite } from '../supabase/functions/_shared/sync-safety.js';
 import { ProjectTable, ProjectDrawer, fmtDate, value, timingLabel, programmeLabel } from './ProjectRecords';
+import { ProjectInbox } from './ProjectInbox.jsx';
+import { contactIndex, projectInbox, emptyInbox } from './projectInbox.js';
 
 const ProjectMap = lazy(() => import('./ProjectMap'));
 const API = '/api';
 const PAGE_SIZE = 30;
+const example=import.meta.env.DEV&&import.meta.env.VITE_REGISTER_EXAMPLE===true;
 const STAGES = ['new','reviewing','contacted','quoting','won','lost'];
 const fallback = [
   {Id:'site520666',Name:'Ladywell Park Gardens',MainContractor:'Higgins Partnerships',Client:'Louise Hunt',LaId:'London Borough of Lewisham',Latitude:51.4567,Longitude:-0.0132},
@@ -81,6 +87,7 @@ function App({session,cloudEnabled}){
   const [history,setHistory]=useState({}), [syncStatus,setSyncStatus]=useState(null), [tracking,setTracking]=useState({});
   const [attioLinks,setAttioLinks]=useState({}), [storedEnrichment,setEnrichment]=useState({});
   const [feedStale,setFeedStale]=useState(false);
+  const [scheduleIssue,setScheduleIssue]=useState('');
   const [teamState,setTeamState]=useState(cloudEnabled?'loading':'ready');
   const [contactState,setContactState]=useState(cloudEnabled?'loading':'ready');
   const outreachReady=contactState==='ready';
@@ -94,9 +101,46 @@ function App({session,cloudEnabled}){
   const [mailboxes,setMailboxes]=useState([]), [mailboxesLoading,setMailboxesLoading]=useState(cloudEnabled), [mailboxError,setMailboxError]=useState('');
   const [draftFilters,setDraftFilters]=useState({location:'',contractor:'',client:'',recency:'',completionWindow:'',opportunity:'',liveOnly:true}), [filters,setFilters]=useState({location:'',contractor:'',client:'',recency:'',completionWindow:'',opportunity:'',liveOnly:true});
   const draftFiltersRef=useRef(draftFilters);
+  const [inbox,setInbox]=useState(emptyInbox);
+  const reviewKey=cloudEnabled?'sitefinder:register:legacy:'+session.user.id:'sitefinder:register:preview';
+  const [reviewedAt,setReviewedAt]=useState(()=>{
+    try {
+      const saved=Number(localStorage.getItem(reviewKey));
+      return saved>0&&saved<=Date.now()?saved:0;
+    } catch { return 0; }
+  });
+  const [loadedAt,setLoadedAt]=useState(0);
+  // Expire an open list without reloading an editor or starting an import.
+  const [windowStart, setWindowStart] = useState(() => ccsWindowStart());
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    const update = () => setWindowStart(ccsWindowStart());
+    const timer = window.setTimeout(update, Math.max(0, windowStart + 86_400_000 - Date.now() + 50));
+    document.addEventListener('visibilitychange',update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',update);
+    };
+  }, [cloudEnabled,windowStart]);
+  const markReviewed=()=>{
+    if(!window.confirm('Mark the full project list as reviewed on this device? This only sets the starting point for “Since last review”.'))return;
+    if(cloudEnabled && (feedStale || scheduleIssue || importWarning(syncStatus,projects,history))) {
+      setError('Refresh the project list before marking it reviewed.');
+      return;
+    }
+    try {
+      localStorage.setItem(reviewKey,String(loadedAt));
+      setReviewedAt(loadedAt);
+      setInbox({...emptyInbox,period:'review'});
+    } catch { setError('Cannot save a review date on this device. Use Custom dates instead.'); }
+  };
+  const contacts=useMemo(()=>contactIndex({projects,history,tracking,leads:outreachLeads,
+    communications,suppressions,ready:outreachReady&&teamState==='ready'}),
+    [projects,history,tracking,outreachLeads,communications,suppressions,outreachReady,teamState]);
 
   const load=useCallback(async()=>{
     const signal=requests.feed.start();
+    const started=Date.now();
     setLoading(true);
     setError('');
     try {
@@ -105,18 +149,34 @@ function App({session,cloudEnabled}){
         cloudEnabled?projectHistory(supabase):null,
       ]);
       if (signal.aborted) return;
+      if(example&&!cloudEnabled){
+        const sampleHistory=Object.fromEntries(feed.projects.map(p=>[p.Id,{
+          first_seen_at:p.seen,discovered_after_baseline:true,
+          site_start_date:p.SiteStartDate,site_end_date:p.SiteEndDate,
+        }]));
+        setHistory(sampleHistory);
+        setProjects(newestFirst(feed.projects,sampleHistory));
+        setOutreachLeads(feed.projects.filter(p=>p.status).map(p=>({
+          id:p.Id,project_id:p.Id,project_name:p.Name,company_name:p.MainContractor,
+          status:p.status,created_at:p.seen,updated_at:p.seen,
+        })));
+      } else setProjects(records?newestFirst(feed.projects,records.history):feed.projects);
       if (records) {
-        setHistory(records.history);
+        const missing = feed.projects.filter(p => !records.history[p.Id]);
+        setHistory(missing.length ? {...records.history,
+          ...Object.fromEntries(missing.map(p => [p.Id,{checkSite:true}]))} : records.history);
         setSyncStatus(records.sync);
         setAttioLinks(records.links);
         setEnrichment(records.enrichment);
       }
       setFeedStale(feed.stale);
-      setProjects(records?newestFirst(feed.projects,records.history):feed.projects);
+      setScheduleIssue(cloudEnabled && !feed.stale ? scheduleWarning(feed.scheduleComparison) : '');
+      setLoadedAt(records ? Date.parse(records.sync?.completed_at) : started);
       setPage(1);
     } catch {
       if (signal.aborted) return;
       setFeedStale(false);
+      setScheduleIssue('');
       if (cloudEnabled) {
         setSyncStatus(null);
         requests.detail.cancel();
@@ -136,6 +196,7 @@ function App({session,cloudEnabled}){
     load();
     return ()=>{requests.feed.cancel();requests.detail.cancel()};
   },[load,requests]);
+  const [historyRevision,refreshHistory]=useState(0);
   useEffect(()=>{
     if(!cloudEnabled) return;
     let active=true;
@@ -155,8 +216,16 @@ function App({session,cloudEnabled}){
       setContactState('ready');
     }).catch(()=>{if(active)setContactState('failed')});
     return ()=>{active=false};
-  },[cloudEnabled]);
-  useEffect(()=>setPage(1),[query,filters,activeView]);
+  },[cloudEnabled,historyRevision]);
+  const refreshRegister=()=>{
+    if(cloudEnabled){
+      setTeamState('loading');
+      setContactState('loading');
+      refreshHistory(n=>n+1);
+    }
+    load();
+  };
+  useEffect(()=>setPage(1),[query,filters,activeView,inbox]);
   const loadMailboxes=useCallback(async()=>{
     if(!cloudEnabled){setMailboxesLoading(false);return}
     setMailboxesLoading(true);
@@ -170,6 +239,7 @@ function App({session,cloudEnabled}){
   },[cloudEnabled]);
   useEffect(()=>{if(activeView==='outreach'&&outreachReady)loadMailboxes()},[activeView,loadMailboxes,outreachReady]);
   const connectMailbox=async()=>{
+    if(example){setMailboxError('Mailboxes are disabled in the fictional preview.');return}
     if(!cloudEnabled){window.location.assign('https://gsd-sitefinder.onrender.com/?view=outreach');return}
     setMailboxError('');
     const {data,error:mailboxError}=await supabase.functions.invoke('gmail-mailboxes',{body:{action:'begin'}});
@@ -202,11 +272,15 @@ function App({session,cloudEnabled}){
         || (filters.opportunity==='needs-classification'&&needsProjectClassification(intelligence)))
       && (!filters.liveOnly||p.TypeOfSite==='CCS'||!p.TypeOfSite);
   }),[projects,query,filters,history,enrichment,attioLinks]);
-  const visibleProjects=activeView==='saved'?filtered.filter(p=>saved.has(p.Id)):filtered;
+  const {rows:visibleProjects,counts}=useMemo(()=>projectInbox(
+    activeView==='saved'?filtered.filter(p=>saved.has(p.Id)):filtered,history,contacts,{...inbox,reviewedAt}
+  ),[activeView,filtered,saved,history,contacts,inbox,reviewedAt]);
   const totalPages=Math.max(1,Math.ceil(visibleProjects.length/PAGE_SIZE));
+  useEffect(()=>setPage(p=>Math.min(p,totalPages)),[totalPages]);
   const shown=visibleProjects.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE);
   const contractorStats=useMemo(()=>Object.values(projects.reduce((acc,p)=>{const name=value(p.MainContractor,'Unknown contractor');if(!acc[name])acc[name]={name,count:0,locations:new Set(),saved:0};acc[name].count++;if(p.LaId)acc[name].locations.add(p.LaId);if(saved.has(p.Id))acc[name].saved++;return acc},{})).sort((a,b)=>b.count-a.count),[projects,saved]);
-  const syncIsStale=syncStatus&&Date.now()-new Date(syncStatus.completed_at).getTime()>36*60*60*1000;
+  const importIssue=cloudEnabled&&!loading&&projects.length>0?
+    [importWarning(syncStatus,projects,history),scheduleIssue].filter(Boolean).join(' '):'';
 
   const open=useCallback(async (p,{updateUrl=true}={})=>{
     const signal=requests.detail.start();
@@ -250,11 +324,21 @@ function App({session,cloudEnabled}){
   const createTask=async(p,input)=>{const optimistic={id:crypto.randomUUID(),project_id:p.Id,project_name:p.Name,title:input.title.trim(),assigned_email:input.assigned_email.trim()||null,due_date:input.due_date||null,completed:false,created_at:new Date().toISOString()};if(!optimistic.title)return false;setTasks(current=>[optimistic,...current]);if(cloudEnabled){const {data,error:taskError}=await supabase.from('project_tasks').insert({...optimistic,created_by:session.user.id,updated_by:session.user.id}).select().single();if(taskError){setTasks(current=>current.filter(task=>task.id!==optimistic.id));setError(`Could not create task: ${taskError.message}`);return false}setTasks(current=>current.map(task=>task.id===optimistic.id?data:task))}return true};
   const toggleTask=async task=>{const changes={completed:!task.completed,completed_at:task.completed?null:new Date().toISOString(),updated_at:new Date().toISOString()};setTasks(current=>current.map(item=>item.id===task.id?{...item,...changes}:item));if(cloudEnabled){const {error:taskError}=await supabase.from('project_tasks').update({...changes,updated_by:session.user.id}).eq('id',task.id);if(taskError){setTasks(current=>current.map(item=>item.id===task.id?task:item));setError(`Could not update task: ${taskError.message}`)}}};
   const deleteTask=async task=>{setTasks(current=>current.filter(item=>item.id!==task.id));if(cloudEnabled){const {error:taskError}=await supabase.from('project_tasks').delete().eq('id',task.id);if(taskError){setTasks(current=>[task,...current]);setError(`Could not delete task: ${taskError.message}`)}}};
+  const siteReady = id => !cloudEnabled || (!loading && !feedStale &&
+    history[id]?.checkSite === false && importCoversSite(syncStatus,history[id]));
   const queueOutreach=async(p,record={})=>{
     if(!outreachReady)return false;
     const existing=outreachLeads.find(lead=>lead.project_id===p.Id);
     setOutreachFocusProjectId(p.Id);
     if(existing){goToView('outreach');return true}
+    if(!projectAllowsInitial(contacts.get(p.Id))){
+      setError('Review the existing activity or hold before adding outreach.');
+      return false;
+    }
+    if(!siteReady(p.Id)){
+      setError('Check the imported site details before adding to outreach.');
+      return false;
+    }
     const contactName=[record.SiteManagerFirstName,record.SiteManagerLastName].filter(Boolean).join(' ')||null;
     const company=value(record.MainContractor||p.MainContractor,'your team');
     const row={id:crypto.randomUUID(),project_id:p.Id,project_name:p.Name,recipient_email:record.MarkerEmail||null,recipient_name:contactName,company_name:company,status:'queued',email_subject:`Painting and decorating support for ${p.Name}`,email_body:`Hi${contactName?` ${contactName.split(' ')[0]}`:''},\n\nI’m getting in touch from GSD Painting & Decorating regarding ${p.Name}.\n\nWe support main contractors with commercial painting and decorating packages across London and the Home Counties. If this package is still available, we would welcome the opportunity to introduce GSD and understand your requirements.\n\nWould you be the right person to speak with?\n\nKind regards,\nSam\nGSD Painting & Decorating`,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
@@ -265,52 +349,52 @@ function App({session,cloudEnabled}){
   const updateOutreach=async(lead,changes)=>{
     const now=new Date().toISOString(), updates={...changes,updated_at:now};
     if(changes.status==='approved'&&cloudEnabled)updates.approved_by=session.user.id;
-    const previous=lead;
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,...updates}:item));
     if(cloudEnabled){
       let write=supabase.from('outreach_leads').update({...updates,updated_by:session.user.id})
         .eq('id',lead.id).eq('status',lead.status);
       if(lead.updated_at)write=write.eq('updated_at',lead.updated_at);
-      if(changes.status==='approved')write=requireNoPriorContact(write);
+      if(['approved','queued'].includes(changes.status))write=requireNoPriorContact(write.eq('follow_up_step',0).is('attio_sync_error',null));
       const {data,error:outreachError}=await write.select().single();
       if(outreachError||!data){
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?previous:item));
         setError('Outreach could not be updated. Reload to check the latest record.');
         return false;
       }
       setOutreachLeads(current=>current.map(item=>item.id===lead.id?data:item));
+      return data;
     }
+    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,...updates}:item));
     return true
+  };
+  const currentContact=lead=>{
+    if(!cloudEnabled)return true;
+    const site=history[lead.project_id];
+    const summary=contacts.get(lead.project_id);
+    if(!summary || summary.group==='review')return false;
+    if(canSendInitial(lead) && !projectAllowsInitial(summary,true))return false;
+    return siteReady(lead.project_id) && site.site_closed===false &&
+      site.outreach_disposition==='open' && matchesListedContact(lead,site);
   };
   const approveAndSendOutreach=async(lead,changes)=>{
     if(!outreachReady||!canSendInitial(lead))return {ok:false,sent:false,approved:false,error:'This outreach status is not eligible for an initial email.'};
+    if(!currentContact(lead))
+      return {ok:false,sent:false,approved:false,error:'Check the project history, contact and contractor before approval.'};
     const approved=await updateOutreach(lead,changes);
     if(!approved)return {ok:false,sent:false,approved:false,error:'The draft could not be approved.'};
     if(!cloudEnabled)return {ok:true,sent:false,approved:true};
-    const attioResult=await syncOutreachToAttio(lead);
-    if(!attioResult.ok)return {ok:false,sent:false,approved:true,error:`Draft approved, but Attio could not be updated: ${attioResult.error}. No email was sent.`};
-    const {data,error:sendError}=await supabase.functions.invoke('send-approved-outreach',{body:{lead_id:lead.id,mode:'initial'}});
-    if(sendError||data?.error){
-      let responseData=data;
-      if(sendError?.context){const responseBody=await sendError.context.clone().json().catch(()=>null);responseData=responseBody||responseData}
-      const message=responseData?.error||sendError?.message||'GSD mailbox connection is not ready';
-      const reconciliationRequired=responseData?.reconciliation_required===true;
-      const emailSent=responseData?.email_sent===true||Boolean(responseData?.gmail_message_id);
-      if(reconciliationRequired){
-        const updatedAt=new Date().toISOString();
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'reconciliation_required',...(emailSent?{sent_at:item.sent_at||updatedAt}:{}),gmail_message_id:responseData?.gmail_message_id||item.gmail_message_id,gmail_thread_id:responseData?.gmail_thread_id||item.gmail_thread_id,updated_at:updatedAt}:item));
-        const outcome=emailSent?'Gmail reports that the email was sent':'SiteFinder could not confirm whether Gmail sent the email';
-        return {ok:false,sent:emailSent,emailSent:responseData?.email_sent,approved:true,reconciliationRequired:true,error:`${outcome}, and the record needs reconciliation: ${message}. Do not retry; check Gmail and reconcile the record first.`};
-      }
-      if(emailSent){
-        const sentAt=new Date().toISOString();
-        setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'reconciliation_required',sent_at:item.sent_at||sentAt,gmail_message_id:responseData?.gmail_message_id||item.gmail_message_id,gmail_thread_id:responseData?.gmail_thread_id||item.gmail_thread_id,updated_at:sentAt}:item));
-        return {ok:false,sent:true,emailSent:true,approved:true,reconciliationRequired:true,error:`The email may have been sent, but SiteFinder could not finish saving its status: ${message}. Do not retry this email; check Gmail and reconcile the record first.`};
-      }
-      return {ok:false,sent:false,approved:true,error:`Draft approved, but no email was sent: ${message}`};
+    const reviewed={...lead,...changes,approved_by:session.user.id};
+    const outcome=await deliverApprovedDraft(
+      (name,options)=>supabase.functions.invoke(name,options),reviewed,approved,
+    );
+    if(!outcome.sent || outcome.reconciliationRequired){
+      setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'
+        ? {...item,...outcome.link,...(outcome.reconciliationRequired?{status:'reconciliation_required'}:{}),
+          ...(outcome.sent?{gmail_message_id:outcome.receipt.gmail_message_id,gmail_thread_id:outcome.receipt.gmail_thread_id}:{})}
+        : item));
+      return {ok:false,sent:outcome.sent===true,approved:true,error:outcome.error,
+        crmReviewRequired:outcome.link?.attio_sync_error != null,reconciliationRequired:outcome.reconciliationRequired};
     }
-    const sentAt=new Date().toISOString();
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,status:'sent',sent_at:sentAt,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:sentAt}:item));
+    const data=outcome.receipt;
+    setOutreachLeads(current=>current.map(item=>item.id===lead.id&&item.status==='approved'?{...item,...outcome.link,status:'sent',sent_at:data.sent_at,gmail_message_id:data.gmail_message_id,gmail_thread_id:data.gmail_thread_id,next_follow_up_at:data.next_follow_up_at,follow_up_step:data.follow_up_step,updated_at:data.revision}:item));
     try {
       const historyRows=await communicationHistory(supabase,lead.project_id);
       setCommunications(current=>[...current.filter(item=>item.project_id!==lead.project_id),...historyRows]);
@@ -318,13 +402,6 @@ function App({session,cloudEnabled}){
       setContactState('failed');
     }
     return {ok:true,sent:true,approved:true};
-  };
-  const syncOutreachToAttio=async lead=>{
-    if(!cloudEnabled)return {ok:true};
-    const {data,error:syncError}=await supabase.functions.invoke('sync-approved-leads-to-attio',{body:{lead_id:lead.id}});
-    if(syncError||data?.error){const message=data?.error||syncError?.message||'Attio sync failed';setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,attio_sync_error:message}:item));return {ok:false,error:message}}
-    setOutreachLeads(current=>current.map(item=>item.id===lead.id?{...item,attio_record_id:data.attio_record_id,attio_company_record_id:data.attio_company_record_id||null,attio_person_record_id:data.attio_person_record_id||null,attio_synced_at:data.attio_synced_at,attio_sync_error:null}:item));
-    return {ok:true}
   };
   const logCommunication=async(p,channel)=>{
     const label=channel==='phone'?'Call notes':'Communication note', body=window.prompt(label,'');
@@ -336,17 +413,19 @@ function App({session,cloudEnabled}){
     return true
   };
   const updateDraftFilter=(key,nextValue)=>setDraftFilters(current=>{const next={...current,[key]:nextValue};draftFiltersRef.current=next;return next});
-  const applyFilters=()=>setFilters({...draftFiltersRef.current});
-  const clearFilters=()=>{const empty={location:'',contractor:'',client:'',recency:'',completionWindow:'',opportunity:'',liveOnly:true};draftFiltersRef.current=empty;setDraftFilters(empty);setFilters(empty);setQuery('')};
+  const applyFilters=()=>{
+    setFilters({...draftFiltersRef.current});
+    document.querySelector('aside')?.classList.remove('open');
+  };
+  const clearFilters=()=>{const empty={location:'',contractor:'',client:'',recency:'',completionWindow:'',opportunity:'',liveOnly:true};draftFiltersRef.current=empty;setDraftFilters(empty);setFilters(empty);setQuery('');setInbox(emptyInbox)};
   if(teamState!=='ready')return <div role="status" className="notice">{teamState==='loading'
     ? 'Loading saved projects, notes and tasks…'
     : <>Team records unavailable. <button onClick={()=>window.location.reload()}>Reload</button><button onClick={()=>supabase.auth.signOut()}>Sign out</button></>}</div>;
-  const feedNotice=(feedStale||syncIsStale||(cloudEnabled&&!loading&&projects.length>0&&!syncStatus))&&
+  const feedNotice=(feedStale||importIssue)&&
     <div className="notice sync-warning" role="alert">
       {feedStale&&'The project feed or schedule could not refresh. Some data may be out of date. '}
-      {syncIsStale&&`Last successful import: ${new Date(syncStatus.completed_at).toLocaleString('en-GB')}. `}
-      {!syncStatus&&cloudEnabled&&'Last import time unavailable. '}
-      <button onClick={load}>Retry</button>
+      {importIssue}
+      <button onClick={refreshRegister}>Retry</button>
     </div>;
   return <div className="app">
     <header><div className="brand"><Building2/><b>GSD</b> SiteFinder</div><nav aria-label="Primary navigation">{navItems.map(({id,label,icon:Icon})=><button key={id} aria-current={activeView===id?'page':undefined} className={`${activeView===id?'active':''} ${['outreach','insights','contractors'].includes(id)?'secondary-nav':''}`} onClick={()=>goToView(id)}><Icon size={16}/>{label}{id==='saved'&&saved.size>0&&<span>{saved.size}</span>}</button>)}<button className={`more-nav ${mobileMoreOpen||['outreach','insights','contractors'].includes(activeView)?'active':''}`} aria-expanded={mobileMoreOpen} aria-controls="mobile-more-menu" aria-current={['outreach','insights','contractors'].includes(activeView)?'page':undefined} onClick={()=>setMobileMoreOpen(value=>!value)}><MoreHorizontal size={18}/>More</button></nav><button className="user" onClick={()=>cloudEnabled&&supabase.auth.signOut()} title={cloudEnabled?'Sign out':'Local preview'}>{session?.user?.email?.slice(0,2).toUpperCase()||'GC'}</button>{mobileMoreOpen&&<div className="mobile-more-menu" id="mobile-more-menu">{navItems.filter(item=>['outreach','insights','contractors'].includes(item.id)).map(({id,label,icon:Icon})=><button key={id} aria-current={activeView===id?'page':undefined} onClick={()=>goToView(id)}><Icon size={17}/>{label}</button>)}</div>}</header>
@@ -363,13 +442,18 @@ function App({session,cloudEnabled}){
       <button className="apply" onClick={applyFilters}><SlidersHorizontal size={16}/> Apply filters</button>
     </aside>}
     <main className={`${(activeView==='insights'||activeView==='contractors'||activeView==='tasks'||activeView==='outreach'||activeView==='research')?'wide':''} ${activeView==='map'?'map-main':''}`}>
-      {(activeView==='projects'||activeView==='saved')&&<><section className="toolbar"><div><strong>{visibleProjects.length.toLocaleString()} {activeView==='saved'?'saved':'active'} projects</strong><button className="icon" onClick={load} aria-label="Refresh projects"><RefreshCw size={16}/></button></div><label className="search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, contractors, clients, locations…" aria-label="Search projects"/></label><button className="filter-mobile" onClick={()=>document.querySelector('aside')?.classList.toggle('open')}><SlidersHorizontal size={17}/> Filters</button></section>
+      {(activeView==='projects'||activeView==='saved')&&<><section className="toolbar"><div><strong>{visibleProjects.length.toLocaleString()} {activeView==='saved'?'saved':'active'} projects</strong><button className="icon" onClick={refreshRegister} aria-label="Refresh projects"><RefreshCw size={16}/></button></div><label className="search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, contractors, clients, locations…" aria-label="Search projects"/></label><button className="filter-mobile" onClick={()=>document.querySelector('aside')?.classList.toggle('open')}><SlidersHorizontal size={17}/> Filters</button></section>
         {error&&<div className="notice" role="alert">{error}<button onClick={()=>setError('')}><X size={15}/></button></div>}
         {feedNotice}
-        <ProjectTable loading={loading} projects={shown} selected={selected} saved={saved} notes={notes} history={history} tracking={tracking} enrichment={enrichment} attioLinks={attioLinks} open={open} toggleSave={toggleSave} addNote={addNote}/>
-        <footer><div><span>Showing {shown.length?((page-1)*PAGE_SIZE)+1:0}–{Math.min(page*PAGE_SIZE,visibleProjects.length)} of {visibleProjects.length.toLocaleString()}</span>{syncStatus&&<small className="sync-status">CCS synced {new Date(syncStatus.completed_at).toLocaleString('en-GB')} · {syncStatus.new_projects} new · {syncStatus.changed_projects} updated{syncStatus.detail_projects?` · ${syncStatus.detail_projects} details checked`:''}{syncStatus.detail_errors?` · ${syncStatus.detail_errors} detail errors`:''}</small>}</div><div className="pagination"><button disabled={page===1} onClick={()=>setPage(x=>x-1)} aria-label="Previous page"><ChevronLeft size={16}/></button><b>Page {page} of {totalPages}</b><button disabled={page===totalPages} onClick={()=>setPage(x=>x+1)} aria-label="Next page"><ChevronRight size={16}/></button></div></footer>
+        {example&&<div className="notice">Local preview · fictional projects and contact history</div>}
+        <ProjectInbox filters={inbox} counts={counts} onChange={setInbox} reviewedAt={reviewedAt}
+          onReview={markReviewed} canReview={activeView==='projects'&&!loading&&!feedStale&&!importIssue&&
+            (example||Boolean(syncStatus))&&outreachReady&&projects.length>0&&filtered.length===projects.length}/>
+        {contactNotice}
+        <ProjectTable loading={loading} projects={shown} selected={selected} saved={saved} notes={notes} history={history} tracking={tracking} enrichment={enrichment} attioLinks={attioLinks} contacts={contacts} open={open} toggleSave={toggleSave} addNote={addNote}/>
+        <footer><div><span>Showing {shown.length?((page-1)*PAGE_SIZE)+1:0}–{Math.min(page*PAGE_SIZE,visibleProjects.length)} of {visibleProjects.length.toLocaleString()}</span>{syncStatus?.status==='completed'&&<small className="sync-status">CCS import {new Date(syncStatus.completed_at).toLocaleString('en-GB')} · {syncStatus.new_projects} new · {syncStatus.changed_projects} updated{syncStatus.detail_projects?` · ${syncStatus.detail_projects} details checked`:''}{syncStatus.detail_errors?` · ${syncStatus.detail_errors} detail errors`:''}</small>}</div><div className="pagination"><button disabled={page===1} onClick={()=>setPage(x=>x-1)} aria-label="Previous page"><ChevronLeft size={16}/></button><b>Page {page} of {totalPages}</b><button disabled={page===totalPages} onClick={()=>setPage(x=>x+1)} aria-label="Next page"><ChevronRight size={16}/></button></div></footer>
       </>}
-      {activeView==='map'&&<><section className="map-toolbar"><div className="map-toolbar-count"><strong>{filtered.length.toLocaleString()} projects on map</strong><button className="icon" onClick={load} aria-label="Refresh projects"><RefreshCw size={16}/></button></div><label className="search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, contractors, clients, locations…" aria-label="Search map projects"/></label><button className="filter-mobile" onClick={()=>document.querySelector('aside')?.classList.toggle('open')}><SlidersHorizontal size={17}/> Filters</button><button className="fit-results" onClick={()=>setMapFitRequest(value=>value+1)}><LocateFixed size={17}/><span>Fit results</span></button></section>
+      {activeView==='map'&&<><section className="map-toolbar"><div className="map-toolbar-count"><strong>{filtered.length.toLocaleString()} projects on map</strong><button className="icon" onClick={refreshRegister} aria-label="Refresh projects"><RefreshCw size={16}/></button></div><label className="search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, contractors, clients, locations…" aria-label="Search map projects"/></label><button className="filter-mobile" onClick={()=>document.querySelector('aside')?.classList.toggle('open')}><SlidersHorizontal size={17}/> Filters</button><button className="fit-results" onClick={()=>setMapFitRequest(value=>value+1)}><LocateFixed size={17}/><span>Fit results</span></button></section>
         {error&&<div className="notice" role="alert">{error}<button onClick={()=>setError('')}><X size={15}/></button></div>}
         {feedNotice}
         <Suspense fallback={<div className="map-loading">Loading project map…</div>}><ProjectMap projects={filtered} selected={selected} saved={saved} history={history} onSelect={open} fitRequest={mapFitRequest}/></Suspense>
@@ -377,11 +461,12 @@ function App({session,cloudEnabled}){
       {activeView==='insights'&&<Insights projects={projects} saved={saved} contractorStats={contractorStats}/>}
       {activeView==='tasks'&&<TaskDashboard tasks={tasks} projects={projects} openProject={open} toggleTask={toggleTask} deleteTask={deleteTask}/>}
       {activeView==='outreach'&&contactNotice}
-      {activeView==='outreach'&&outreachReady&&<OutreachPage leads={outreachLeads} communications={communications} suppressions={suppressions} mailboxes={mailboxes} mailboxesLoading={mailboxesLoading} mailboxError={mailboxError} connectMailbox={connectMailbox} updateLead={updateOutreach} approveAndSend={approveAndSendOutreach} focusProjectId={outreachFocusProjectId}/>}
+      {activeView==='outreach'&&feedNotice}
+      {activeView==='outreach'&&outreachReady&&<OutreachPage currentContact={currentContact} leads={outreachLeads} communications={communications} suppressions={suppressions} mailboxes={mailboxes} mailboxesLoading={mailboxesLoading} mailboxError={mailboxError} connectMailbox={connectMailbox} updateLead={updateOutreach} approveAndSend={approveAndSendOutreach} focusProjectId={outreachFocusProjectId}/>}
       {activeView==='research'&&<ResearchAgentPage cloudEnabled={cloudEnabled} session={session} projects={projects}/>}
       {activeView==='contractors'&&<Contractors stats={contractorStats} onSelect={name=>{updateDraftFilter('contractor',name);setFilters(x=>({...x,contractor:name}));goToView('projects')}}/>}
     </main>
-    {selected&&<LeadDrawer contactNotice={contactNotice} detailError={detailError} className={activeView==='map'?'map-drawer':''} selected={selected} detail={detail} close={closeProject} saved={saved.has(selected.Id)} toggleSave={()=>toggleSave(selected)} note={notes[selected.Id]} addNote={()=>addNote(selected)} meta={history[selected.Id]} attioLink={attioLinks[selected.Id]} enrichment={enrichment[selected.Id]} tracking={tracking[selected.Id]} updateTracking={changes=>updateTracking(selected,changes)} tasks={tasks.filter(task=>task.project_id===selected.Id)} createTask={input=>createTask(selected,input)} toggleTask={toggleTask} deleteTask={deleteTask} outreachLead={outreachLeads.find(lead=>lead.project_id===selected.Id)} queueOutreach={()=>queueOutreach(selected,detail||{})} communications={communications.filter(item=>item.project_id===selected.Id)} logCommunication={channel=>logCommunication(selected,channel)}/>}
+    {selected&&<LeadDrawer siteReady={siteReady(selected.Id)} contactSummary={contacts.get(selected.Id)} contactNotice={contactNotice} detailError={detailError} className={activeView==='map'?'map-drawer':''} selected={selected} detail={detail} close={closeProject} saved={saved.has(selected.Id)} toggleSave={()=>toggleSave(selected)} note={notes[selected.Id]} addNote={()=>addNote(selected)} meta={history[selected.Id]} attioLink={attioLinks[selected.Id]} enrichment={enrichment[selected.Id]} tracking={tracking[selected.Id]} updateTracking={changes=>updateTracking(selected,changes)} tasks={tasks.filter(task=>task.project_id===selected.Id)} createTask={input=>createTask(selected,input)} toggleTask={toggleTask} deleteTask={deleteTask} outreachLead={outreachLeads.find(lead=>lead.project_id===selected.Id)} queueOutreach={()=>queueOutreach(selected,detail||{})} communications={communications.filter(item=>item.project_id===selected.Id)} logCommunication={channel=>logCommunication(selected,channel)}/>}
   </div>
 }
 
@@ -455,18 +540,19 @@ function OAuthConsent({session}){
   return <div className="auth-page"><section className="auth-card consent-card"><div className="auth-brand"><Building2/><b>GSD</b> SiteFinder</div><h1>Connect SiteFinder</h1>{error?<output>{error}</output>:!details?<p>Checking the connection request…</p>:<><p><b>{details.client?.name||'An external application'}</b> is requesting read-only access to SiteFinder for <b>{session.user.email}</b>.</p><dl><dt>Requested access</dt><dd>{details.scope?.split(' ').filter(Boolean).join(', ')||'Email identity'}</dd><dt>SiteFinder tools</dt><dd>Search projects, view CCS details, contractors, locations and service status</dd></dl><div className="consent-actions"><button type="button" className="secondary" disabled={working} onClick={()=>decide('deny')}>Deny</button><button type="button" disabled={working} onClick={()=>decide('approve')}>{working?'Connecting…':'Approve connection'}</button></div></>}</section></div>;
 }
 
-function LeadDrawer({contactNotice,detailError,className='',selected,detail,close,saved,toggleSave,note,addNote,meta,attioLink,enrichment={},tracking={},updateTracking,tasks,createTask,toggleTask,deleteTask,outreachLead,queueOutreach,communications,logCommunication}){
+function LeadDrawer({siteReady,contactSummary,contactNotice,detailError,className='',selected,detail,close,saved,toggleSave,note,addNote,meta,attioLink,enrichment={},tracking={},updateTracking,tasks,createTask,toggleTask,deleteTask,outreachLead,queueOutreach,communications,logCommunication}){
   const attioRefreshFailed=attioLink?.sync_status==='error';
   return <ProjectDrawer {...{detailError,className,selected,detail,close,meta,attioLink,enrichment}}>
     <div className="drawer-actions">
       <button onClick={toggleSave}><Star size={16} fill={saved?'currentColor':'none'}/>{saved?'Saved':'Save lead'}</button>
       <button onClick={addNote}><StickyNote size={16}/>{note?'Edit note':'Add note'}</button>
-      <button disabled={Boolean(contactNotice)||(!outreachLead&&!detail)} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
+      <button disabled={Boolean(contactNotice)||(!outreachLead&&(!detail||!siteReady||!projectAllowsInitial(contactSummary)))} onClick={queueOutreach}><Megaphone size={16}/>{outreachLead?'Open outreach':'Add to outreach'}</button>
       {attioLink?.attio_web_url&&<a className={`attio-action${attioRefreshFailed?' refresh-failed':''}`} href={attioLink.attio_web_url} target="_blank" rel="noreferrer"><ExternalLink size={16}/>{attioRefreshFailed?'Open last linked Attio record':'Open in Attio'}</a>}
     </div>
     <section className="lead-workflow"><h3>Lead workflow</h3><label>Stage<select value={tracking.stage||'new'} onChange={e=>updateTracking({stage:e.target.value})}>{STAGES.map(stage=><option key={stage} value={stage}>{stage[0].toUpperCase()+stage.slice(1)}</option>)}</select></label><label>Next action<input key={tracking.next_action||''} defaultValue={tracking.next_action||''} placeholder="e.g. Call the site manager" onBlur={e=>updateTracking({next_action:e.target.value})}/></label><label>Follow-up date<input type="date" value={tracking.next_action_at?.slice(0,10)||''} onChange={e=>updateTracking({next_action_at:e.target.value?new Date(`${e.target.value}T09:00:00`).toISOString():null})}/></label></section>
     <ProjectTaskList tasks={tasks} createTask={createTask} toggleTask={toggleTask} deleteTask={deleteTask}/>
-    <section><div className="section-title"><h3>Communication history</h3></div>{contactNotice||<><CommunicationTimeline communications={communications}/><div className="communication-actions"><button onClick={()=>logCommunication('phone')}><Phone size={15}/> Log call</button><button onClick={()=>logCommunication('note')}><StickyNote size={15}/> Add note</button></div></>}</section>
+    {contactSummary?.queued&&<p role="status">In queue · Check pending outreach alongside the project history before taking action.</p>}
+    <section><div className="section-title"><h3>Communication history</h3><strong>{contactSummary?.label}</strong></div>{contactNotice||<><CommunicationTimeline communications={communications}/><div className="communication-actions"><button onClick={()=>logCommunication('phone')}><Phone size={15}/> Log call</button><button onClick={()=>logCommunication('note')}><StickyNote size={15}/> Add note</button></div></>}</section>
   </ProjectDrawer>;
 }
 

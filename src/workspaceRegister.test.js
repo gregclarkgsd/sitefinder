@@ -21,6 +21,30 @@ function browser() {
 
 for(const id of ['Alder','Birch']) {
   const projects=[{Id:'42',Name:id}];
+  test(id+': a short register or an import error clears the view without an automatic retry',async()=>{
+    const env=browser();
+    const complete={workspace:id,role:'admin',total:1,coverage:{projects:1},projects};
+    let visible,warning,response=()=>Response.json(complete);
+    const stop=watchRegister({...env,id,requireRole:true,recover:true,read:async()=>response(),
+      reset:(failed,retrying,incomplete)=>{visible=null;warning={failed,retrying,incomplete}},
+      show:rows=>visible=rows});
+    await flush();
+    for(const failure of [()=>Response.json({...complete,projects:[]}),()=>new Response(null,{status:422})]){
+      assert.deepEqual(visible,projects);
+      response=failure;
+      env.doc.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+      assert.equal(visible,null);
+      assert.deepEqual(warning,{failed:true,retrying:false,incomplete:true});
+      assert.equal(env.timers.size,0);
+      response=()=>Response.json(complete);
+      env.doc.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+      assert.deepEqual(visible,projects);
+      assert.equal(warning.incomplete,false);
+    }
+    stop();
+  });
   test(id+': a stalled register cannot show rows after its access window ends',async()=>{
     const env=browser();
     let pending,failed=false,visible=null;
@@ -96,3 +120,85 @@ for(const id of ['Alder','Birch']) {
     }
   });
 }
+
+test('a mismatched shortlist profile cannot render even when the register identity matches',async()=>{
+  const env=browser();
+  let shown=false,denied=false;
+  const stop=watchRegister({...env,id:'Alder',requireRole:true,
+    reset:failed=>{denied=failed},show:()=>{shown=true},
+    read:async()=>Response.json({workspace:'Alder',role:'viewer',projects:[],total:0,coverage:{projects:0},
+      shortlistProfile:{workspace_id:'Birch',views:[]}})});
+  await flush();
+  assert.equal(shown,false);
+  assert.equal(denied,true);
+  stop();
+});
+
+test('the register passes only its own validated morning plan and clears it on an invalid refresh',async()=>{
+  for(const [id,morning] of [
+    ['Alder',{task_source:'external',order:['tasks','tenders','discovery']}],
+    ['Birch',{task_source:'not_configured',order:['discovery','tasks','tenders']}],
+  ]) {
+    const env=browser();
+    let visible=null,denied=false;
+    const profile={workspace_id:id,views:[],morning};
+    let shortlistProfile=profile;
+    const stop=watchRegister({...env,id,requireRole:true,
+      show:(projects,receipt,role,views,plan)=>{visible={projects,role,views,plan}},
+      reset:failed=>{visible=null;denied=failed},
+      read:async()=>Response.json({workspace:id,role:'member',projects:[{Id:'42'}],total:1,coverage:{projects:1},shortlistProfile})});
+    await flush();
+    assert.deepEqual(visible,{projects:[{Id:'42'}],role:'member',views:[],plan:morning});
+    for(const invalid of [
+      {...profile,workspace_id:id==='Alder'?'Birch':'Alder'},
+      {...profile,morning:{...morning,task_source:'private-provider'}},
+      {...profile,morning:{...morning,owner:'private-user'}},
+      {...profile,morning:{...morning,order:['tasks','tenders','tasks']}},
+    ]) {
+      env.page.dispatchEvent(new Event('pagehide'));
+      assert.equal(visible,null);
+      shortlistProfile=invalid;
+      env.page.dispatchEvent(new Event('pageshow'));
+      await flush();
+      assert.equal(visible,null);
+      assert.equal(denied,true);
+      assert.equal(env.timers.size,0);
+    }
+    stop();
+  }
+});
+
+test('a team settings change without an import invalidates the administrator preview',async()=>{
+  const env=browser(), id='Alder',updates=[];
+  let version='a'.repeat(64);
+  const stop=watchRegister({...env,id,requireRole:true,reset:()=>{},show:()=>{},onUpdate:value=>updates.push(value),
+    read:async()=>Response.json({workspace:id,role:'admin',projects:[],total:0,coverage:{projects:0},settingsVersion:version})});
+  await flush();
+  await env.tick(30_000);
+  assert.deepEqual(updates,[]);
+  version='b'.repeat(64);
+  await env.tick(30_000);
+  assert.deepEqual(updates,[true]);
+  stop();
+  assert.equal(env.timers.size,0);
+});
+
+test('the existing access check invalidates changed, removed and newly added team criteria for non-admins',async()=>{
+  for (const role of ['viewer','member']) {
+    for (const [before,after] of [[undefined,'a'],['a','b'],['b',undefined]]) {
+      const env=browser(), updates=[];
+      let profileDigest=before?.repeat(64);
+      const stop=watchRegister({...env,id:'Birch',requireRole:true,reset:()=>{},onUpdate:changed=>updates.push(changed),
+        show:(...args)=>assert.equal(args[6],undefined),
+        read:async()=>Response.json({workspace:'Birch',role,projects:[],total:0,coverage:{projects:0},profileDigest})});
+      await flush();
+      await env.tick(30_000);
+      assert.deepEqual(updates,[]);
+      profileDigest=after?.repeat(64);
+      await env.tick(30_000);
+      assert.deepEqual(updates,[true]);
+      stop();
+      assert.equal(env.timers.size,0);
+    }
+  }
+});

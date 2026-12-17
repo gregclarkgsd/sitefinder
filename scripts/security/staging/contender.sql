@@ -11,7 +11,7 @@ set local role authenticated;
 set local "request.jwt.claims"='{"sub":"40000000-0000-4000-8000-000000000001"}';
 select pg_advisory_xact_lock_shared(82307);
 select sitefinder_authz.claim_handoff('20000000-0000-4000-8000-000000000001',
-  ('50000000-0000-4000-8000-00000000000'||(1+(:contender % 2)))::uuid,'gmail');
+  ('50000000-0000-4000-8000-00000000000'||:project)::uuid,'gmail');
 \else
 set local "request.jwt.claims"='{"sub":"30000000-0000-4000-8000-000000000001"}';
 do $$

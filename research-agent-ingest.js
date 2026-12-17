@@ -232,7 +232,8 @@ export async function applyResearchIngestMessage(client, rawMessage) {
       message: event.message,
       ...optionalFields({source_url: event.sourceUrl}),
       created_by: null,
-      created_at: event.createdAt || now,
+      // A generated timestamp must not change the fingerprint of a retry.
+      ...optionalFields({created_at: event.createdAt ?? (client.workspaceWorker ? undefined : now)}),
     }, {onConflict: 'run_id,sequence', ignoreDuplicates: true});
   }
 
@@ -261,7 +262,7 @@ export async function applyResearchIngestMessage(client, rawMessage) {
 
   if (message.type === 'run.status') {
     const run = message.run;
-    operation = client.from('research_runs').update({
+    const values = {
       status: run.status,
       companies_checked: run.companiesChecked,
       pages_inspected: run.pagesInspected,
@@ -270,10 +271,15 @@ export async function applyResearchIngestMessage(client, rawMessage) {
       completed_at: run.completedAt || null,
       updated_by: null,
       updated_at: now,
-    })
-      .eq('id', run.id)
-      .in('status', allowedWorkerStatusSources[run.status]);
-    if (client.workspaceWorker) operation = operation.select('id').single();
+    };
+    if (client.workspaceWorker && ['completed','failed','cancelled'].includes(run.status)) {
+      operation = client.finishRun(run.id,values);
+    } else {
+      operation = client.from('research_runs').update(values)
+        .eq('id', run.id)
+        .in('status', client.workspaceWorker ? ['running'] : allowedWorkerStatusSources[run.status]);
+      if (client.workspaceWorker) operation = operation.select('id').single();
+    }
   }
 
   const {error} = await operation;

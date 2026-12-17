@@ -24,6 +24,7 @@ declare
 begin
   if has_table_privilege('sitefinder_authz.handoffs','SELECT,INSERT,UPDATE,DELETE')
     or has_table_privilege('sitefinder_authz.dispatchers','SELECT,INSERT,UPDATE,DELETE')
+    or has_table_privilege('sitefinder_authz.mail_allowances','SELECT,INSERT,UPDATE,DELETE')
     or has_function_privilege('sitefinder_authz.handoff_context(uuid,uuid,uuid)','EXECUTE')
     or has_function_privilege('anon','public.workspace_handoff_preview(uuid,uuid)','EXECUTE')
     then raise exception 'Unexpected handoff privilege'; end if;

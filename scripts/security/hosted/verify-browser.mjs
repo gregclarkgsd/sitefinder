@@ -13,9 +13,12 @@ const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000
 const users=['Alder admin','Birch admin','Shared viewer'];
 const header='x-fixture-session';
 
-function bridge(node,accounts){
+export function bridge(node,accounts,mode='--browser',oldReader=false){
+  assert.ok(['--browser','--workspace','--stage-browser','--first-morning'].includes(mode));
   assert.match(node,/^sfexpiry[a-f0-9]{16}-node$/);
-  const child=spawn('docker',['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs','--browser'],{
+  assert.ok(!oldReader || mode==='--workspace');
+  const child=spawn('docker',['exec','-i',node,'node','scripts/security/hosted/expiry-runner.mjs',mode,
+    ...(oldReader?['old-reader']:[])],{
     env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','ignore']
   });
   const exited=once(child,'close');

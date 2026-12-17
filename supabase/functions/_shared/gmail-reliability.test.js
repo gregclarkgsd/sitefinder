@@ -9,9 +9,23 @@ import {
   latestHistoryCursor,
   mergeHistoryMessageIds,
   nextHistoryPageToken,
+  replyTrackingCurrent,
   summariseFollowupResults,
   watchRenewalUpdate,
 } from './gmail-reliability.js';
+
+test('outgoing mail requires a usable checkpoint and time left for submission', () => {
+  const now = Date.parse('2026-12-13T22:00:00Z');
+  const state = {connected_at:'2026-12-13T22:00:00+00:00',last_error:null,
+    gmail_history_id:'9007199254740993',watch_expiration:'2026-12-13T23:00:30.001222+01:00'};
+  assert.equal(replyTrackingCurrent(state,now),true);
+  for (const patch of [
+    {connected_at:null},{connected_at:'2026-12-13T22:00:01Z'},{last_error:undefined},{last_error:'failed'},
+    {watch_expiration:'2026-12-13T22:00:30Z'},{watch_expiration:'infinity'},
+    {watch_expiration:'2027-02-29T00:00:00Z'},{watch_expiration:'2027-01-01'},
+    ...[0,12,9007199254740992,null,'0',' 123','1.2','123 '].map(gmail_history_id=>({gmail_history_id})),
+  ]) assert.equal(replyTrackingCurrent({...state,...patch},now),false,JSON.stringify(patch));
+});
 
 test('builds paginated Gmail history requests from one stable cursor', () => {
   const path = buildGmailHistoryPath('9876543210', 'next/page token');

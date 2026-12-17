@@ -27,6 +27,11 @@ verify_jwt = false
 [functions.process-outreach-followups]
 verify_jwt = false
 
+# Existing scheduled target only. Requires explicit legacy mode and the
+# dedicated cron secret inside the handler; no user fallback.
+[functions.renew-gmail-watches]
+verify_jwt = false
+
 # User-triggered functions keep the gateway JWT check and also validate the GSD
 # email domain inside the function.
 [functions.sync-approved-leads-to-attio]

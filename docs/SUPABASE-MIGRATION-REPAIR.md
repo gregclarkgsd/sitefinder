@@ -105,15 +105,42 @@ those 9.
    identity, or authorise a repair. Without `--frozen` this is diagnostic only;
    additional pairs and unpaired files are reported outside baseline counts.
    With `--frozen` either condition stops the check.
-5. Run the repository guard against the saved snapshot. It is read-only and
+5. For a separately approved rehearsal, use the current reviewed guard
+   with **only** the frozen 30 files in the migration directory. Capture
+   [the metadata query](../scripts/security/migration-receipt.sql) as raw
+   unaligned, tuples-only output with a single pipe separator, no headings,
+   errors or row counts, using a trusted read-only PostgreSQL 17 session.
+   Keep the independently reviewed 29-row receipt with the before backup;
+   lock that file against replacement. Re-read into a separate file for
+   each decision, including after any recovery. Never overwrite a prior
+   receipt. Use the same verified target and deployment freeze as the
+   listing. Stop on any concurrent activity or uncertainty. Separate
+   files cannot prove their own origin, freshness or a shared snapshot.
+   A valid private receipt contains only versions and SHA-256 hashes.
+   It cannot replace the secure original ledger export or authorise any action.
+
+   The metadata query checks the catalogue and reads the ledger in a single
+   statement. It expects an ordinary permanent table with no inheritance,
+   a primary key on `version`, text columns `version` and `name`, and a
+   text array `statements`. It checks for extra columns even when they are
+   invisible to the reader. Active row filtering, unexpected structure,
+   an empty ledger or a malformed version can produce `|UNVERIFIED` or a
+   database error. Stop on either result. Keep the evidence and review the
+   reader and schema separately. Never remove the marker or change access
+   to force a result.
+6. Run the repository guard against the saved snapshot. It is read-only and
    must pass before any human enters a repair command:
 
    ```sh
    node scripts/verify-supabase-migration-drift.mjs \
-     --frozen --state before /secure/path/migration-list-before.json
+     --frozen --state before \
+     --receipts /secure/path/approved-before.txt /secure/path/recheck-before.txt \
+     /secure/path/migration-list-before.json
    ```
 
-   A JSON snapshot may use the explicit, audit-friendly shape:
+   Recapture the CLI listing from the verified target for every decision.
+   The offline guard cannot verify its origin or freshness. A separate
+   semantic mapping for diagnostic review **without** `--frozen` may use:
 
    ```json
    {
@@ -125,10 +152,79 @@ those 9.
 
    The tool accepts the CLI's JSON output and ANSI/backtick-decorated
    `LOCAL │ REMOTE │ TIME` tables. It requires the real before-state shape:
-   20 remote-only rows and 21 local-only rows. A JSON mapping is the stronger
-   semantic audit record. The guard rejects missing, added, malformed,
+   20 remote-only rows, 21 local-only rows and nine pairs. A JSON mapping
+   alone cannot establish the ledger state, even with the exact 29 expected
+   entries. The frozen guard rejects it. The guard rejects missing, added, malformed,
    truncated, or duplicate versions; missing local columns; changed filenames;
    and changed mappings. It never connects to Supabase or performs a repair.
+   Treat duplicate JSON keys, overlapping version fields, unrecognised
+   columns and mixed or incomplete tables as failed captures. Preserve the
+   unedited output. Require both the metadata match and the expected state
+   and counts in the verification output, along with a successful exit.
+
+## Disposable ledger rehearsal · 13 December 2026
+
+Run `node scripts/security/rehearse-ledger.mjs` with Node 22, local PostgreSQL
+17 tools (including pg_dump with --restrict-key) and the locked Supabase
+CLI 2.110.0. The fixture takes no arguments,
+uses a new private socket and random database role, disables TCP and
+passes no Supabase credentials or linked project. The CLI uses only a
+database URL for this ephemeral database, never a hosted project.
+It uses only copies of the 30 named, hash-checked files. Neither pending
+migration is included. The 03f0057 checkout itself contains 32 files; do
+not use that checkout for a hosted repair.
+
+**15 December · receipt visibility.** A restricted reader could see the
+29 expected rows while a 30th row was hidden. The fixture now requires
+the capture to withhold every digest in that case and when a hidden column,
+changed type, malformed version, missing primary key, inherited table or
+substitute view is present. Both real CLI listing formats pass through
+the frozen command with separate files for each checkpoint. The command
+also runs when invoked through a symbolic link. These checks use fictional
+history and the pinned set of 30 local SQL files.
+
+The separate `node --test verify-supabase-migration-drift.test.js` check
+rejects each incomplete prefix of the two batches (20 additions scenarios,
+19 removal scenarios) at all three checkpoints, including a partial addition
+that happens to leave 30 rows. No repair or normal recovery is safe from
+an unrecognised state; stop for incident review.
+
+**15 December · entry contents.** The [21 additional fingerprints](../scripts/security/migration-additions.json)
+come from CLI 2.110.0 recording the pinned files on disposable PostgreSQL
+17.10, not from hosted statements. Each binds the version, name, ordered
+statement array and dimensions. The 29 original entries use the supplied
+before receipt; the nine retained entries must still match after removal.
+The old check passed an edited addition with an unchanged version. The
+rehearsal now rejects renamed, replaced, reordered and missing contents
+before removal. Unexpected output requires review, not regeneration of
+the manifest. The offline check does not hold a lock across CLI calls.
+
+The real CLI produced these results on a fictional ledger:
+
+| Path | Checked ledger rows | Recovery evidence |
+| --- | --- | --- |
+| Stop after adding the 21 versions | 29 → 50 → 29 | Reverting only the additions restored every original row. |
+| Finish both batches, then simulate an incident | 29 → 50 → 30 → 29 | A later edit to an existing statement array and a newly committed version each stopped recovery without losing that change. A 28-row restore also failed before commit. Only the reviewed state plus a complete archive restored the original ledger. |
+
+The local bootstrap executes 29 frozen files, skipping the nightly pg_cron /
+pg_net installer. No jobs are installed. A trigger queues a fictional new
+site alongside an older suppressed lead with a prior send, a note and two
+site schedules. A custom-format backup restores into a fresh database on
+the same cluster (shared roles). The fixture detects a changed note with
+unchanged counts and a missing importer UPDATE grant on that copy.
+
+Each checkpoint checks CLI JSON against the expected version topology,
+hashes the copied SQL and compares a SHA-256 of the application dump
+(excluding the ledger and fixture schemas) to the pre-repair baseline.
+[Access probes](../scripts/security/staging/ledger-access.sql) recheck
+RLS, public schedule visibility, legacy non-staff and staff reads, importer
+grants and the four published research tables. These are mocked claims,
+not hosted authentication or a two-tenant test. A separate psql
+read verifies the exact versions and retained metadata at each step. Both restores
+compare versions, names and statement arrays, including duplicates, not
+only row counts. The original statements and names are synthetic. This
+does not establish live schema equivalence, provide a real backup, approve
+an incident procedure or grant permission to repair any hosted project.
 
 ## Human-only repair procedure
 
@@ -166,13 +262,17 @@ versions:
 npx --no-install supabase migration list --linked --output-format json \
   > /secure/path/migration-list-intermediate.json
 node scripts/verify-supabase-migration-drift.mjs \
-  --frozen --state intermediate /secure/path/migration-list-intermediate.json
+  --frozen --state intermediate \
+  --receipts /secure/path/approved-before.txt /secure/path/intermediate.txt \
+  /secure/path/migration-list-intermediate.json
 ```
 
 If phase 1 or this guard fails, do not assume the CLI exit status proves whether
 the server committed. Capture a fresh migration-list snapshot immediately:
 
-- If the `before` guard passes, the original ledger is intact.
+- If the `before` guard passes, the original **version list** matches.
+  Confirm names and statement arrays against the protected original export
+  before calling it intact. Stop on any discrepancy.
 - If the `intermediate` guard passes, either continue after review or restore
   the original state with the exact recovery command below.
 - If neither guard passes, stop all ledger commands and begin incident review.
@@ -201,7 +301,8 @@ schema SQL, stop. That is outside this repair.
 
 If the phase-2 command returns an error or loses its connection, recapture the
 ledger before doing anything else. If the `after` guard passes, the server
-committed and the repair is complete despite the client-side failure. If the
+has the expected final version list; verify the entire ledger and complete
+postflight before accepting the repair. If the
 `intermediate` guard passes, use the exact 21-version recovery command above
 and prove the `before` state. If neither passes, stop and begin incident
 review. Never infer server state from the CLI exit alone.
@@ -219,7 +320,9 @@ not exist.
    npx --no-install supabase migration list --linked --output-format json \
      > /secure/path/migration-list-after.json
    node scripts/verify-supabase-migration-drift.mjs \
-     --frozen --state after /secure/path/migration-list-after.json
+     --frozen --state after \
+     --receipts /secure/path/approved-before.txt /secure/path/after.txt \
+     /secure/path/migration-list-after.json
    ```
 2. Compare the schema/app health checks captured before repair with the same
    checks afterwards. The repair must not change table counts, policies,
@@ -249,7 +352,12 @@ Before phase 2 completes, use the phase-specific recovery above.
 After a successful phase 2, there is no safe generic CLI rollback because the
 20 old timestamps have no corresponding local files. Any restoration must be a
 separately reviewed incident procedure that uses the secure pre-repair export
-of `version`, `name`, and `statements` in a single database transaction, then
+of `version`, `name`, and `statements` in a single database transaction. Before
+changing any row, hold an exclusive ledger lock and compare the current rows in
+both directions with the separately approved incident snapshot, including names,
+complete statement arrays and multiplicity. A new migration or changed metadata
+requires fresh review; do not recapture automatically to pass the comparison.
+Compare the restored ledger with the original export before commit. The procedure then
 re-runs the before-state guard and schema health checks. Do not improvise that
 transaction during the repair, and never restore a full database backup merely
 to change migration history unless incident response establishes a genuine

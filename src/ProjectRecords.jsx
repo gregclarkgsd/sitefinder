@@ -31,7 +31,7 @@ const projectCompleteness = (project,meta={},intelligence={}) => {
   return Math.round(fields.filter(Boolean).length/fields.length*100);
 };
 
-export function ProjectTable({readOnly=false,loading,projects,selected,saved,notes,history,tracking,enrichment,attioLinks,open,toggleSave,addNote}){
+export function ProjectTable({readOnly=false,loading,projects,selected,saved,notes,history,tracking,enrichment,attioLinks,contacts,open,toggleSave,addNote}){
   return <div className="table-wrap"><table className="projects-table"><thead><tr><th>Project</th><th>Contractor</th><th>Opportunity</th><th>Location</th><th>Finish</th><th>Contact</th>{!readOnly&&<><th>Attio</th><th>Saved</th><th>Notes</th></>}</tr></thead><tbody>{loading?<tr><td colSpan={readOnly?6:9} className="empty">{readOnly?'Loading workspace projects…':'Loading the live CCS feed…'}</td></tr>:projects.length===0?<tr><td colSpan={readOnly?6:9} className="empty"><Search size={24}/><b>No projects found</b><span>Try changing your search or filters.</span></td></tr>:projects.map(p=>{
     const meta=history[p.Id]||{}, intelligence=enrichment[p.Id]||{}, attioLink=attioLinks[p.Id];
     const endDate=meta.site_end_date||p.SiteEndDate;
@@ -45,7 +45,10 @@ export function ProjectTable({readOnly=false,loading,projects,selected,saved,not
       <td className="opportunity-cell"><span className={`timing-pill timing-${intelligence.gsd_timing||'unknown'}`}>{timingLabel(intelligence.gsd_timing)}</span><small>{classification||programmeLabel(intelligence.programme_stage)}</small></td>
       <td><MapPin size={14}/><span>{postcodeFromAddress(meta.address)||value(p.LaId)}</span></td>
       <td className={`date-cell ${endDate?'':'missing'}`}>{fmtDate(endDate)}<small>{programmeLabel(intelligence.programme_stage)}</small></td>
-      <td><button className="contact-summary" onClick={()=>open(p)}><b>{meta.site_manager_name||'Not published'}</b><small>{contactChannels||'Open project details'}</small></button></td>
+      <td><button className="contact-summary" onClick={()=>open(p)}><b>{meta.checkSite?'Not verified':meta.site_manager_name||'Not published'}</b><small>{!meta.checkSite&&contactChannels||'Open project details'}</small>
+        {contacts?.has(p.Id)&&<span className={`inbox-tag ${contacts.get(p.Id).group}`}>{contacts.get(p.Id).label}</span>}
+        {contacts?.get(p.Id)?.queued&&<span className="inbox-tag queued">In queue · Review</span>}
+      </button></td>
       {!readOnly&&<><td>{attioLink?.attio_web_url?<span className="attio-link-status"><a className="attio-row-link" href={attioLink.attio_web_url} target="_blank" rel="noreferrer">Open <ExternalLink size={13}/></a>{attioLink.sync_status==='error'&&<small className="attio-refresh-error">Refresh failed</small>}</span>:<span className="pending-link">Pending</span>}</td>
       <td><button className={'row-icon '+(saved.has(p.Id)?'saved':'')} onClick={()=>toggleSave(p)} aria-label={`${saved.has(p.Id)?'Remove':'Save'} ${p.Name}`}><Star size={18} fill={saved.has(p.Id)?'currentColor':'none'}/></button></td>
       <td><button className="row-icon" onClick={()=>addNote(p)} aria-label={`Note for ${p.Name}`}><StickyNote size={18}/>{notes[p.Id]&&<em/>}</button></td>
@@ -77,10 +80,11 @@ export function ProjectDrawer({detailError,className='',selected,detail,close,me
   const attioRefreshFailed=attioLink?.sync_status==='error';
   return <div className={`drawer ${className}`} role="dialog" aria-label={`${selected.Name} project details`}>
     <div className="drawer-head"><div><h2>{selected.Name}</h2><p>CCS {selected.Id.replace('site','')}{meta&&` · First seen ${fmtDate(meta.first_seen_at)}`}</p></div><button className="icon" onClick={close} aria-label="Close project details"><X/></button></div>
+    {!readOnly&&meta?.checkSite&&<div role="alert" className="notice sync-warning">Latest site check unavailable. Stored details may be out of date. Outreach is on hold.</div>}
     {!readOnly&&children}
     {detailError?<div className="drawer-loading" role="alert">{detailError}</div>:!detail?<div className="drawer-loading">Loading verified project record…</div>:<>
       {(!readOnly||detail.Summary||detail.ContractorText)&&<section><h3>Project description</h3><p>{projectDescription(detail,selected)}</p></section>}
-      <section><h3>CCS site contact</h3><h4>{contactName}</h4><p>{contactRole}</p>{!readOnly&&contactPhone&&<a href={`tel:${contactPhone}`}><Phone size={15}/>{contactPhone}</a>}{!readOnly&&contactEmail&&<a href={`mailto:${contactEmail}`}><Mail size={15}/>{contactEmail}</a>}{!readOnly&&<small className="native-source">Published by CCS and held in SiteFinder</small>}</section>
+      <section><h3>CCS site contact</h3><h4>{contactName}</h4><p>{contactRole}</p>{!readOnly&&!meta?.checkSite&&contactPhone&&<a href={`tel:${contactPhone}`}><Phone size={15}/>{contactPhone}</a>}{!readOnly&&!meta?.checkSite&&contactEmail&&<a href={`mailto:${contactEmail}`}><Mail size={15}/>{contactEmail}</a>}{!readOnly&&!meta?.checkSite&&<small className="native-source">Published by CCS and held in SiteFinder</small>}</section>
       {!readOnly&&<section className="facts"><h3>Project intelligence</h3><dl>
         <dt>GSD Timing</dt><dd>{label(enrichment.gsd_timing)}</dd>
         <dt>Estimated programme</dt><dd>{label(enrichment.programme_stage)}</dd>

@@ -4,6 +4,30 @@
 stubbed Auth identities and synthetic fixtures. No hosted branch, production backup,
 secrets, real customer records or provider calls were used in those fixtures.
 
+## Combined revocation — 13 December 2026 09:52 UTC · isolated only
+
+`node scripts/security/hosted/local-expiry.mjs --concurrent` on Node 22,
+network-disabled Docker (see [runbook](../scripts/security/hosted/README.md#offline-first)).
+For each removal direction the same five sessions exercised both worker
+claims, synthetic candidate review and the shared viewer's project,
+research and file reads. During each outage the viewer lost one membership
+after the file handler authorised the request but before its simulated
+Storage response returned. Both responses were empty 403s. All six human
+socket reconnects completed automatically. The original viewer token saw
+only the remaining company's markers, database row, file, research, API
+and MCP results. Both restores passed; no sessions, enabled worker
+bindings or test containers remained. No live Storage, hosted account,
+browser or provider in this run. Not a production release decision.
+
+09:54 UTC · prepared a [hosted operator barrier](../scripts/security/hosted/file-barrier.mjs)
+for the next approved five-account run. Rehearsed locally using Node 22
+fork IPC with a two-response parent and the real synthetic file route
+bound to loopback. Return the expected fixture on the first request,
+then wrap the second with revokeDuringFile. With a mock membership
+removed on acknowledgement, observed 200 then 403 without content.
+With an incorrect second fixture the check failed and the membership
+was not changed. No hosted worker window opened.
+
 ## Concurrent Realtime startup — local only, 22:43 UTC
 
 The new [concurrent test](../scripts/security/hosted/README.md#offline-first)
@@ -285,7 +309,8 @@ approval for upgrades, paid extras, a production restore or a customer rollout.
   ccs_project_schedule. No browser-executable security definers found in public.
   Two active cron jobs (nightly import and Gmail watch renewal); last successful
   sync at 02:00 UTC preceded the fix. Signed-in production list and drawer
-  passed later on 12 December. Post-change scheduled import still pending.
+  passed later on 12 December. [Post-change scheduled import confirmed
+  on 13 December](PHASE-0-RELEASE.md); separate cache check pending.
   See [walkthrough and local retest](PHASE-0-SECURITY.md#signed-in-walkthrough-and-local-retest--2200-utc).
 - 34 domain-based policies on 17 tables; no public tenant_id columns.
   Ten tables previously granted authenticated TRUNCATE, REFERENCES, TRIGGER and MAINTAIN.
@@ -313,8 +338,10 @@ approval for upgrades, paid extras, a production restore or a customer rollout.
 
 ## Reproduce on an isolated host
 
-Use the PostgreSQL 17 **network-disabled** step in [CI](../.github/workflows/ci.yml).
-It exercises legacy and membership fixtures, then runs
+Use the [offline PostgreSQL 17 runner](../scripts/security/hosted/offline.sh)
+with local Node 22 dependencies. The current [CI](../.github/workflows/ci.yml)
+runs the Supabase baseline, not this additional rehearsal. The offline
+runner exercises legacy and membership fixtures, then runs
 [rehearse.sh](../scripts/security/staging/rehearse.sh) once on an empty disposable
 cluster. Both fresh and dump/restored copies run the staging overlay followed by
 rollback-only data fixtures. Review new migrations before extending the allowlist.
@@ -384,10 +411,16 @@ are disjoint from humans. One binding per workspace, with expiry; use a separate
 short-lived user session, never the server role. No principal provisioned online.
 Worker claims cannot alter approved targets, create queues or approve results.
 Tasks are updated by workspace, run, ID, company and domain. Evidence is
-insert-only: duplicates fail closed; implement exact retry receipts before rollout.
+insert-only: raw duplicate inserts fail closed. The separate
+[receipt overlay](../scripts/security/hosted/evidence-receipts.sql) adds
+exact retry handling to the workspace API for synthetic sites. It is not
+installed by the baseline overlay. Do not roll out the API without it.
 The database stores the binding ID and claim time, not the legacy workerClaim
-JSON. Rotation cannot transfer in-flight work. Add crash recovery, an audit
-trail and explicit reauthorisation before recovering abandoned jobs.
+JSON. Rotation cannot transfer in-flight work. The synthetic
+[retirement procedure](../scripts/security/hosted/README.md#unfinished-research)
+preserves partial evidence and requires a separately approved new queue.
+Do not enable production recovery without an identified operator audit
+trail, explicit authorisation and a reviewed account lifecycle.
 
 [Human commands](../scripts/security/staging/research-actions.sql) run in one
 transaction through an invoker RPC and a private, membership-checked command.
@@ -474,15 +507,56 @@ calls already in flight. Verify those separately with real staging Auth.
 
 ### Synthetic legacy transfer rehearsal
 
+13 Dec, 18:37 UTC: [70 inputs](PHASE-0-RECOVERY.md), 14 restored,
+56 held. Revocation in both orders, empty control, per-relation totals,
+unassigned CRM links, opt-out whitespace and receipt rejection passed.
+
+13 Dec, 18:06 UTC: [masked recovery](PHASE-0-RECOVERY.md), 68 rows.
+14 restored, 54 held. One recorded unsubscribe without a suppression entry
+protected the original lead, a second recipient match and a marker-only job.
+Rollback, restricted receipts, isolation and the concurrent claim runs passed.
+
+13 Dec, 17:02 UTC: [masked recovery](PHASE-0-RECOVERY.md), 63 rows.
+14 restored, 49 held. Replaced identifiers and shifted dates retained
+both teams' joins, private opt-out holds and original timing exceptions.
+
+13 Dec, 16:54 UTC: earlier exercise, 61 rows.
+14 restored, 47 held. Alternate-recipient opt-outs now survive as private
+hold reasons, without copying the address into the lead snapshot.
+
+13 Dec, 16:24 UTC: earlier exercise, 59 rows.
+14 restored, 45 held, including duplicate and invalid opt-outs. After
+rollback a fresh connection verified restricted receipts without payloads.
+
+13 Dec, 16:14 UTC: earlier rehearsal, 56 rows.
+Four disputed project keys, three raw payloads and the affected histories
+stayed private. Both contractors retained their own seven approved records.
+Corrected a Bash 3 arithmetic error that skipped the migration count guard
+despite exit status zero; reran the full offline rehearsal with the guard.
+The 42-row result below is historical.
+
 [Transfer test](../scripts/security/staging/transfer-test.sql) seeds the legacy
-schema on the disposable restore. The client retains only its own synthetic
+schema on the disposable restore. The client retains only its masked synthetic
 snapshot in memory while the seed is rolled back. It runs the workspace
-overlay on the empty baseline, transfers two explicitly matched projects
-and two matching notes, compares their full contents, and verifies visibility
-from both accounts. Ten records stay in a private temporary hold: missing,
-conflicting or unreviewed decisions, an unrelated author and their parent
-project, an orphan note and a queued lead. No lead, claim or email is created
-in the target. Rollback restores all 14 synthetic inputs to undecided status.
+overlay on the empty baseline. The [batch rules](../scripts/security/staging/transfer.sql)
+require a single reviewed owner and explicit source permission. Missing or
+inactive authors, conflicting assignments and unsupported dependent history
+hold the whole project rather than making past activity look like a new lead.
+
+13 Dec, 12:21 UTC: `bash scripts/security/hosted/offline.sh` expanded the
+earlier 26-row rehearsal to 42 inputs. Each contractor saw exactly their own
+project, note, save, task, pipeline record, logged phone call and opt-out.
+Full-row comparison in both directions passed: 14 restored, 28 held for
+review, no lead or handoff created. Rollback reset all 42 decisions.
+
+Only logged, project-linked phone history with a verified team author
+and no provider, lead or sender/recipient link was eligible. A suppression
+needs its own reviewed ownership and source permission, even if its creator
+is no longer recorded. Four disputed or unapproved suppressions stayed
+private. A matching project was held despite having an approved owner.
+That earlier comparison covered only the project marker email. Neither
+comparison covers every possible contact, alias or domain or clears outreach.
+
 This is **not** a migration tool: no production snapshot, persistent quarantine,
 all-table mapping or business sign-off. Those remain release gates.
 

@@ -16,8 +16,10 @@ import {
   ShieldX,
 } from 'lucide-react';
 import './outreach.css';
+import { blockedRecipients, recordedAt } from './projectInbox.js';
 import {
   canSendInitial,
+  needsSenderReview,
   outreachFolderFor,
   outreachStatusGuidance,
   outreachStatusLabel,
@@ -30,7 +32,7 @@ const formatDate = value => value
 
 const projectType = lead => lead.project_type || lead.project_name || 'New construction opportunity';
 
-export function OutreachPage({ leads, communications, suppressions, mailboxes = [], mailboxesLoading = false, mailboxError = '', connectMailbox, updateLead, approveAndSend, focusProjectId = '' }) {
+export function OutreachPage({ currentContact, leads, communications, suppressions, mailboxes = [], mailboxesLoading = false, mailboxError = '', connectMailbox, updateLead, approveAndSend, focusProjectId = '' }) {
   const [folder, setFolder] = useState('review');
   const [selectedId, setSelectedId] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -41,35 +43,37 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
   const [draftNotice, setDraftNotice] = useState('');
   const [draftError, setDraftError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [followUp, setFollowUp] = useState(true);
+  const [followUp, setFollowUp] = useState(false);
   const [senderEmail, setSenderEmail] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeKind, setNoticeKind] = useState('success');
   const handledFocusProjectId = useRef('');
 
   const suppressionEmails = useMemo(
-    () => new Set(suppressions.map(item => item.email.toLowerCase())),
-    [suppressions],
+    () => blockedRecipients(leads,suppressions),
+    [leads,suppressions],
   );
-  const folders = useMemo(() => ([
-    { id: 'review', label: 'Needs review', icon: Inbox, count: leads.filter(lead => outreachFolderFor(lead) === 'review').length },
-    { id: 'ready', label: 'Ready to send', icon: Send, count: leads.filter(lead => outreachFolderFor(lead) === 'ready').length },
-    { id: 'waiting', label: 'Waiting for reply', icon: MessageCircle, count: leads.filter(lead => outreachFolderFor(lead) === 'waiting').length },
-    { id: 'followup', label: 'Follow-up due', icon: Clock3, count: leads.filter(lead => outreachFolderFor(lead) === 'followup').length },
-  ]), [leads]);
-  const visible = useMemo(
-    () => leads.filter(lead => outreachFolderFor(lead) === folder),
-    [folder, leads],
-  );
+  const isSuppressed = lead => suppressionEmails.has(lead?.recipient_email?.trim().toLowerCase());
+  const folderFor = lead => outreachFolderFor(lead,!isSuppressed(lead) && currentContact(lead));
+  const groups = {review:[], ready:[], waiting:[], followup:[]};
+  for (const lead of leads) groups[folderFor(lead)].push(lead);
+  const folders = [
+    { id: 'review', label: 'Needs review', icon: Inbox },
+    { id: 'ready', label: 'Ready to send', icon: Send },
+    { id: 'waiting', label: 'Waiting for reply', icon: MessageCircle },
+    { id: 'followup', label: 'Review follow-up', icon: Clock3 },
+  ].map(item => ({...item,count:groups[item.id].length}));
+  const visible = groups[folder];
   const selected = leads.find(lead => lead.id === selectedId) || visible[0] || null;
   const projectCommunications = selected
     ? communications.filter(item => item.project_id === selected.project_id)
     : [];
-  const suppressed = Boolean(selected?.recipient_email
-    && suppressionEmails.has(selected.recipient_email.toLowerCase()));
+  const suppressed = isSuppressed(selected);
   const selectedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === senderEmail) || null;
   const initialSendEligible = canSendInitial(selected);
+  const contactHeld = (initialSendEligible || ['sent','followup_due'].includes(selected?.status)) && !currentContact(selected);
   const timeline = selected ? outreachTimelineFor(selected) : [];
+  const crmStep = timeline.find(item => item.id === 'attio');
 
   useEffect(() => {
     if (!selected) return;
@@ -79,7 +83,8 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     setSubject(nextSubject);
     setBody(nextBody);
     setEditSnapshot({ subject: nextSubject, body: nextBody });
-    setFollowUp(selected.follow_up_enabled ?? true);
+    // Legacy queued rows default to true; that is not a person's decision.
+    setFollowUp(false);
     setEditing(false);
     setNotice('');
     setNoticeKind('success');
@@ -90,7 +95,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
   useEffect(() => {
     if (!selected) return;
     const assignedMailbox = mailboxes.find(mailbox => mailbox.mailbox_email === selected.sender_email);
-    setSenderEmail(assignedMailbox?.mailbox_email || mailboxes[0]?.mailbox_email || '');
+    setSenderEmail(assignedMailbox?.mailbox_email || '');
   }, [selected?.id, selected?.sender_email, mailboxes]);
 
   useEffect(() => {
@@ -102,7 +107,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     const focusedLead = leads.find(lead => lead.project_id === focusProjectId);
     if (!focusedLead) return;
     handledFocusProjectId.current = focusProjectId;
-    setFolder(outreachFolderFor(focusedLead));
+    setFolder(folderFor(focusedLead));
     setSelectedId(focusedLead.id);
   }, [focusProjectId, leads]);
 
@@ -132,22 +137,34 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
     setDraftSaving(true);
     setDraftNotice('');
     setDraftError('');
-    const ok = await saveLead({
-      email_subject: subject,
-      email_body: body,
-    });
-    setDraftSaving(false);
+    let ok;
+    try {
+      ok = await saveLead({
+        status: 'queued',
+        approved_at: null,
+        approved_by: null,
+        follow_up_enabled: false,
+        email_subject: subject,
+        email_body: body,
+      });
+    } catch {
+      setDraftError('Save not confirmed. Copy your edits and refresh before trying again.');
+      return;
+    } finally {
+      setDraftSaving(false);
+    }
     if (!ok) {
       setDraftError('The draft could not be saved. Your edits are still on screen; check the connection and try again.');
       return;
     }
     setEditSnapshot({ subject, body });
+    setFollowUp(false);
     setEditing(false);
     setDraftNotice('Draft saved.');
   };
 
   const approve = async () => {
-    if (!selected || !initialSendEligible) {
+    if (!selected || !initialSendEligible || contactHeld || suppressed) {
       setNoticeKind('error');
       setNotice('This outreach status is not eligible for an initial email.');
       return;
@@ -161,18 +178,26 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
       follow_up_enabled: followUp,
       sender_email: senderEmail,
     };
-    const result = approveAndSend
-      ? await approveAndSend(selected, changes)
-      : { ok: await updateLead(selected, changes), sent: false };
-    setSaving(false);
+    let result;
+    try {
+      result = approveAndSend
+        ? await approveAndSend(selected, changes)
+        : { ok: await updateLead(selected, changes), sent: false };
+    } catch {
+      setNoticeKind('error');
+      setNotice('The approval result is unknown. Do not retry. Refresh and check the project and Gmail first.');
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (result?.approved || result?.ok) {
-      setFolder(result.reconciliationRequired ? 'review' : result.sent ? 'waiting' : 'ready');
+      setFolder(result.reconciliationRequired || result.crmReviewRequired ? 'review' : result.sent ? 'waiting' : 'ready');
       setSelectedId(selected.id);
     }
     if (result?.ok) {
       setNoticeKind('success');
       setNotice(result.sent
-        ? 'Email sent from the GSD mailbox. Replies and follow-ups will be logged automatically.'
+        ? followUp ? 'Email sent. Follow-ups requested.' : 'Email sent. No automatic follow-ups requested.'
         : 'Approved safely. This email is ready, but it will not send until the GSD mailbox connection is enabled.');
       setEditing(false);
     } else {
@@ -204,7 +229,7 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
         <nav aria-label="Outreach status folders">
           {folders.map(item => {
             const Icon = item.icon;
-            return <button key={item.id} aria-current={folder === item.id ? 'page' : undefined} className={folder === item.id ? 'active' : ''} onClick={() => { setFolder(item.id); setSelectedId(null); }}>
+            return <button key={item.id} disabled={saving || draftSaving} aria-current={folder === item.id ? 'page' : undefined} className={folder === item.id ? 'active' : ''} onClick={() => { setFolder(item.id); setSelectedId(null); }}>
               <Icon size={19}/><span>{item.label}</span><b>{item.count}</b>
             </button>;
           })}
@@ -213,9 +238,9 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
         <div className="conversation-list" aria-label={`Projects in ${folders.find(item => item.id === folder)?.label || folder}`}>
           {visible.length === 0
             ? <p>No projects in this folder.</p>
-            : visible.map(lead => <button key={lead.id} aria-current={selected?.id === lead.id ? 'true' : undefined} className={selected?.id === lead.id ? 'active' : ''} onClick={() => setSelectedId(lead.id)}>
+            : visible.map(lead => <button key={lead.id} disabled={saving || draftSaving} aria-current={selected?.id === lead.id ? 'true' : undefined} className={selected?.id === lead.id ? 'active' : ''} onClick={() => setSelectedId(lead.id)}>
               <i/>
-              <span><strong>{lead.company_name || lead.project_name}</strong><small>{lead.project_name}</small></span>
+              <span><strong>{lead.company_name || lead.project_name}</strong><small>{needsSenderReview(lead) ? 'Check sender · ' : ''}{lead.project_name}</small></span>
               <time>{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(lead.updated_at || lead.created_at))}</time>
             </button>)}
         </div>
@@ -242,24 +267,25 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
               <div><span>Project</span><strong>{projectType(selected)}</strong></div>
               <div><span>Company</span><strong>{selected.company_name || 'Not published'}</strong></div>
               <div><span>Best contact</span><strong>{selected.recipient_name || 'Site contact'}</strong></div>
-              <div><span>CRM status</span><strong className={selected.attio_record_id ? 'positive' : ''}>{selected.attio_record_id ? 'Project linked in Attio' : 'Project sync pending'}</strong></div>
+              <div><span>CRM status</span><strong className={crmStep.state === 'complete' ? 'positive' : ''}>{crmStep.state === 'pending' ? 'Project sync pending' : crmStep.label}</strong></div>
             </div>
 
             <section className="email-draft">
               <div className="email-draft-title">
                 <h3>Email draft</h3>
-                {!editing && initialSendEligible && <button aria-expanded="false" onClick={beginEditing}><Pencil size={14}/> Edit</button>}
+                {!editing && initialSendEligible && <button disabled={saving} aria-expanded="false" onClick={beginEditing}><Pencil size={14}/> Edit</button>}
               </div>
               <div className="email-address-line">
                 <label className="sender-picker">From:
-                  <select value={senderEmail} onChange={event => setSenderEmail(event.target.value)} disabled={mailboxesLoading || mailboxes.length === 0 || Boolean(selected.gmail_message_id)}>
+                  <select value={senderEmail} onChange={event => setSenderEmail(event.target.value)} disabled={saving || mailboxesLoading || mailboxes.length === 0 || Boolean(selected.gmail_message_id)}>
+                    {mailboxes.length > 0 && <option value="">Choose a mailbox</option>}
                     {mailboxes.length === 0
                       ? <option value="">No mailbox connected</option>
                       : mailboxes.map(mailbox => <option key={mailbox.mailbox_email} value={mailbox.mailbox_email}>{mailbox.display_name ? `${mailbox.display_name} — ` : ''}{mailbox.mailbox_email}</option>)}
                   </select>
                 </label>
                 <span>To: <strong>{selected.recipient_email || 'No email available'}</strong></span>
-                {selected.recipient_email && !suppressed && <em><ShieldCheck size={14}/> Available</em>}
+                {initialSendEligible && selected.recipient_email && !suppressed && !contactHeld && <em><ShieldCheck size={14}/> Available</em>}
               </div>
               <label>Subject<input value={subject} onChange={event => setSubject(event.target.value)} readOnly={!editing}/></label>
               <label>Message<textarea rows="10" value={body} onChange={event => setBody(event.target.value)} readOnly={!editing}/></label>
@@ -269,28 +295,36 @@ export function OutreachPage({ leads, communications, suppressions, mailboxes = 
               </div>}
               {draftNotice && <div className="draft-feedback success" role="status"><Check size={15}/><span>{draftNotice}</span></div>}
               {draftError && <div className="draft-feedback error" role="alert"><ShieldX size={15}/><span>{draftError}</span></div>}
+              {contactHeld && !suppressed && <div className="suppressed-warning" role="alert"><ShieldX size={17}/><strong>Approval paused. Open the project and check past activity, holds, the listed contact and the contractor.</strong></div>}
               {suppressed && <div className="suppressed-warning"><ShieldX size={17}/><strong>This address is on the do-not-contact list.</strong></div>}
             </section>
 
             {initialSendEligible
               ? <section className="outreach-send-row">
                   <label className="followup-setting">
-                    <input type="checkbox" checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
-                    <span><strong>If there is no reply, follow up in 5 days</strong><small>A final follow-up is due after 10 days. Any reply stops the chase.</small></span>
+                    <input type="checkbox" disabled={saving || draftSaving} checked={followUp} onChange={event => setFollowUp(event.target.checked)}/>
+                    <span><strong>Request follow-ups if there is no reply</strong><small>Target days 5 and 10. Requires an active scheduler and fresh send checks.</small></span>
                   </label>
-                  <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
+                  <button className="approve-send" disabled={saving || draftSaving || editing || suppressed || contactHeld || !selected.recipient_email || !selectedMailbox || !subject.trim() || !body.trim()} onClick={approve}><Send size={17}/> {saving ? 'Working…' : selected.status === 'approved' ? 'Send approved email' : selected.status === 'failed' ? 'Retry approval and send' : 'Approve and send'}</button>
                 </section>
               : <section className={`outreach-status-guidance status-${selected.status}`} role="status">
                   <ShieldCheck size={17}/>
-                  <div><strong>{outreachStatusLabel(selected.status)}</strong><span>{outreachStatusGuidance(selected.status)}</span></div>
+                  {suppressed ? <div><strong>Do not contact</strong><span>Outreach is on hold for this address.</span></div>
+                    : needsSenderReview(selected)
+                    ? <div><strong>Check the sender in Gmail</strong><span>Follow-up paused. Check who wrote the message and any opt-out before contacting anyone. This message has not been counted as a buyer reply.</span></div>
+                    : <div><strong>{outreachStatusLabel(selected)}</strong><span>{outreachStatusGuidance(selected)}</span></div>}
                 </section>}
 
             {notice && <div role={noticeKind === 'error' ? 'alert' : 'status'} className={`outreach-success ${noticeKind === 'error' ? 'error' : ''}`}>{noticeKind === 'error' ? <ShieldX size={17}/> : <Check size={17}/>}<span>{notice}</span></div>}
 
             <div className="next-step">
               <strong>What you need to do next:</strong>
-              <span>{initialSendEligible
-                ? 'Review the email above. If you are happy, approve it. Replies and follow-ups will be recorded in SiteFinder.'
+              <span>{suppressed ? 'Do not contact this address.' : contactHeld
+                ? 'Keep this draft on hold. Review the project history and confirm the buyer.'
+                : needsSenderReview(selected)
+                ? 'Open the original thread in the sending mailbox. Ask the mailbox administrator to reconcile the message before resuming.'
+                : initialSendEligible
+                ? 'Check the recipient, prior contact and message before approval.'
                 : 'Use the status above to decide the next sales action. SiteFinder keeps the Gmail communication history with this project.'}</span>
             </div>
 
@@ -307,6 +341,6 @@ export function CommunicationTimeline({ communications }) {
     .toSorted((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at))
     .map(item => <article key={item.id}>
       <div className="communication-icon">{item.channel === 'phone' ? <Phone size={15}/> : item.channel === 'email' ? <Mail size={15}/> : <MessageSquareText size={15}/>}</div>
-      <div><strong>{item.subject || `${item.direction === 'inbound' ? 'Incoming' : 'Logged'} ${item.channel}`}</strong><p>{item.body || 'No notes added.'}</p><small>{formatDate(item.occurred_at)} · {outreachStatusLabel(item.status)}</small></div>
+      <div><strong>{item.subject || `${item.direction === 'inbound' ? 'Incoming' : 'Logged'} ${item.channel}`}</strong><p>{item.body || 'No notes added.'}</p><small>{recordedAt(item.occurred_at, Date.now()) ? formatDate(item.occurred_at) : 'Check activity time'} · {item.status || 'Unknown'}</small></div>
     </article>)}</div>;
 }

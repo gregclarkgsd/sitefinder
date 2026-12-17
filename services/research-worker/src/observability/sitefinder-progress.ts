@@ -255,6 +255,7 @@ export class SiteFinderProgressPublisher {
   private pagesInspected = 0;
   private peopleFound = 0;
   private failures = 0;
+  private terminalAttempted = false;
   private lastControlStatus: RunControlStatus = "running";
 
   constructor(options: PublisherOptions) {
@@ -278,10 +279,13 @@ export class SiteFinderProgressPublisher {
     return this.failures;
   }
 
-  private async send(message: unknown): Promise<void> {
-    await this.assertEndpointHostIsPublic();
+  private async send(message: { type: string; [key: string]: unknown }): Promise<void> {
+    const body = JSON.stringify(message);
+    const requiresReceipt = message.type === "candidate.upsert" || message.type === "event.append" ||
+      message.type === "run.status";
     let lastStatus = 0;
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      await this.assertEndpointHostIsPublic();
       try {
         const response = await this.fetchImpl(this.endpoint, {
           method: "POST",
@@ -290,12 +294,19 @@ export class SiteFinderProgressPublisher {
             ...this.headers,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(message),
+          body,
           redirect: "error",
           signal: AbortSignal.timeout(this.timeoutMs),
         });
         lastStatus = response.status;
-        if (response.ok) return;
+        if (response.ok) {
+          if (!requiresReceipt || !this.headers["X-SiteFinder-Workspace"]) return;
+          const ack = await response.json() as {accepted?: unknown; type?: unknown};
+          if (response.status === 202 && ack?.accepted === true && ack.type === message.type) return;
+          lastStatus = 0;
+        } else if ([400, 401, 403, 409, 422].includes(response.status)) {
+          break;
+        }
       } catch {
         lastStatus = 0;
       }
@@ -321,11 +332,13 @@ export class SiteFinderProgressPublisher {
     await assertPublicHttpUrl(url);
   }
 
-  private async bestEffort(message: unknown): Promise<void> {
+  private async bestEffort(message: { type: string; [key: string]: unknown }): Promise<boolean> {
     try {
       await this.send(message);
+      return true;
     } catch {
       this.failures += 1;
+      return false;
     }
   }
 
@@ -601,7 +614,7 @@ export class SiteFinderProgressPublisher {
         });
         continue;
       }
-      await this.bestEffort({
+      const confirmed = await this.bestEffort({
         type: "candidate.upsert",
         candidate: {
           id: stableUuid(this.runId, contact.id, "candidate"),
@@ -637,8 +650,10 @@ export class SiteFinderProgressPublisher {
       });
       await this.appendEvent({
         taskId,
-        eventType: "candidate",
-        message: `Saved ${contact.jobTitle} candidate evidence for review.`,
+        eventType: confirmed ? "candidate" : "warning",
+        message: confirmed
+          ? `Saved ${contact.jobTitle} candidate evidence for review.`
+          : "Candidate save not confirmed. Reconcile the private worker output before review.",
         sourceUrl,
       });
     }
@@ -672,12 +687,13 @@ export class SiteFinderProgressPublisher {
     });
   }
 
-  async complete(run: EnrichmentRun): Promise<void> {
+  async complete(run: Pick<EnrichmentRun, "status" | "completedAt">): Promise<void> {
     const controlStatus = await this.controlStatus();
     const stopped =
       controlStatus === "stopping" ||
       controlStatus === "cancelled" ||
       run.status === "cancelled";
+    this.terminalAttempted = true;
     await this.send({
       type: "run.status",
       run: {
@@ -698,6 +714,10 @@ export class SiteFinderProgressPublisher {
 
   async fail(error: unknown): Promise<void> {
     void error;
+    // The CLI catches both missing confirmations and local manifest failures.
+    // Neither authorises a new, contradictory outcome for the same claim.
+    if (this.headers["X-SiteFinder-Workspace"] && this.terminalAttempted) return;
+    this.terminalAttempted = true;
     await this.bestEffort({
       type: "run.status",
       run: {

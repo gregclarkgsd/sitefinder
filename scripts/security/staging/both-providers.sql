@@ -8,6 +8,7 @@ end $$;
 -- isolation checks (including the blocked beta lead) run before this scenario.
 delete from public.outreach_suppressions where tenant_id='20000000-0000-4000-8000-000000000002'
   and email='same@example.test' and reason='fixture';
+\ir contact-guards.sql
 -- Allocate a separate synthetic dispatcher per provider and workspace.
 with created as (
   insert into auth.users(id,email_confirmed_at)
@@ -20,6 +21,13 @@ with created as (
 insert into sitefinder_authz.dispatchers(user_id,tenant_id,provider,account,expires_at)
 select a.id,p.tenant_id,p.provider,p.account,now()+interval '5 minutes'
 from providers p join actors a using(n);
+do $$ begin
+  begin
+    update sitefinder_authz.dispatchers set expires_at='infinity';
+    raise exception 'Unbounded dispatcher access';
+  exception when check_violation then null;
+  end;
+end $$;
 
 do $$
 declare
@@ -27,6 +35,7 @@ declare
   p jsonb;
   nonce text;
   claim uuid;
+  late_event text;
   processed int:=0;
 begin
   for x in
@@ -58,6 +67,54 @@ begin
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.foreign_actor)::text,true);
     if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
       then raise exception 'Foreign claim'; end if;
+    -- A different project can report activity after approval. Undo
+    -- each scenario before continuing with the positive control.
+    foreach late_event in array array['unsubscribe','reply','incomplete_history','queued','draft','missing_limit','zero_limit'] loop
+    continue when x.provider<>'gmail' and late_event in ('missing_limit','zero_limit');
+    begin
+      reset role;
+      if late_event='missing_limit' then
+        delete from sitefinder_authz.mail_allowances where tenant_id=x.tenant_id and account=x.mailbox;
+      elsif late_event='zero_limit' then
+        update sitefinder_authz.mail_allowances set rolling_limit=0 where tenant_id=x.tenant_id and account=x.mailbox;
+      elsif late_event='queued' then
+        insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
+            U&'\202f'||recipient_email||U&'\feff','queued'
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      elsif late_event='draft' then
+        insert into public.outreach_communications(tenant_id,project_id,channel,direction,status,recipient_email)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'email',
+            'outbound','draft',U&'\202f'||recipient_email||U&'\feff'
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      elsif late_event='incomplete_history' then
+        insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,sent_at)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
+            U&'\202f'||recipient_email||U&'\feff','sent',now()-interval '2 days'
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      elsif late_event='unsubscribe' then
+        insert into public.outreach_leads(tenant_id,project_id,project_name,recipient_email,status,last_unsubscribe_at)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'Other',
+            U&'\202f'||recipient_email||U&'\feff','skipped',now()
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      else
+        insert into public.outreach_communications(tenant_id,project_id,channel,direction,status,sender_email,occurred_at)
+          select tenant_id,case project_id when 'same' then 'next' else 'same' end,'email',
+            'inbound','replied',U&'\202f'||recipient_email||U&'\feff',now()
+          from public.outreach_leads where tenant_id=x.tenant_id and id=x.id;
+      end if;
+      set local role authenticated;
+      perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
+      if sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider) is not null
+        then raise exception 'Claim after %',late_event; end if;
+      reset role;
+      if not exists(select from sitefinder_authz.handoffs where tenant_id=x.tenant_id and lead_id=x.id
+        and provider=x.provider and state='blocked' and claim_id is null)
+        then raise exception 'Missing blocked state'; end if;
+      raise exception using errcode='ZX001',message='Undo late event';
+    exception when sqlstate 'ZX001' then null;
+    end;
+    end loop;
     perform set_config('request.jwt.claims',jsonb_build_object('sub',x.user_id)::text,true);
     claim:=sitefinder_authz.claim_handoff(x.tenant_id,x.id,x.provider);
     if claim is null or not sitefinder_authz.finish_handoff(x.tenant_id,claim,'simulated')

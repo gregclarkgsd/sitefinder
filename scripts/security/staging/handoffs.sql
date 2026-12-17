@@ -12,7 +12,7 @@ create table sitefinder_authz.dispatchers (
   tenant_id uuid not null,
   provider text not null,
   account text not null,
-  expires_at timestamptz not null,
+  expires_at timestamptz not null check(isfinite(expires_at)),
   binding_id uuid unique not null default gen_random_uuid(),
   foreign key(user_id,kind) references sitefinder_authz.principals(user_id,kind),
   foreign key(tenant_id,provider,account) references sitefinder_authz.provider_accounts(tenant_id,provider,account),
@@ -47,17 +47,37 @@ create table sitefinder_authz.handoffs (
 create index handoff_contact_idx on sitefinder_authz.handoffs(tenant_id,recipient_hash,claimed_at)
   where provider='gmail' and state in ('claimed','uncertain','confirmed');
 
+-- Optional per-workspace mailbox policy. Missing or zero means no dispatch.
+-- Count outstanding claims even after 24h: silence isn't a delivery result.
+create table sitefinder_authz.mail_allowances (
+  tenant_id uuid not null,
+  account text not null,
+  provider text generated always as ('gmail'::text) stored,
+  rolling_limit integer not null check(rolling_limit>=0),
+  revision bigint not null default 0,
+  primary key(tenant_id,account),
+  foreign key(tenant_id,provider,account) references sitefinder_authz.provider_accounts(tenant_id,provider,account)
+);
+alter table sitefinder_authz.mail_allowances enable row level security;
+revoke all on sitefinder_authz.mail_allowances from public,anon,authenticated,service_role;
+create index handoff_allowance_idx on sitefinder_authz.handoffs(tenant_id,account,state,confirmed_at)
+  where provider='gmail' and state in ('claimed','uncertain','confirmed');
+
 -- Serialize opt-out inserts and claims on a tenant + normalized recipient.
 -- Use the same order for inbound history. Advisory locks end on commit.
 create function sitefinder_authz.contact_lock(t uuid, email text)
 returns void language sql security invoker set search_path='' as $$
-  select pg_advisory_xact_lock(hashtextextended(t::text||':'||lower(btrim(email)),83127))
+  select pg_advisory_xact_lock(hashtextextended(t::text||':'||sitefinder_authz.contact_key(email),83127))
 $$;
 create function sitefinder_authz.lock_contact_write()
 returns trigger language plpgsql security invoker set search_path='' as $$
 begin
   if tg_table_name='outreach_suppressions' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.email);
+  elsif tg_table_name='outreach_leads' then
+    perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
+  elsif new.direction='inbound' then
+    perform sitefinder_authz.contact_lock(new.tenant_id,new.sender_email);
   elsif new.direction='outbound' then
     perform sitefinder_authz.contact_lock(new.tenant_id,new.recipient_email);
   end if;
@@ -68,6 +88,8 @@ revoke all on function sitefinder_authz.contact_lock(uuid,text),sitefinder_authz
 create trigger serialize_optout before insert or update on public.outreach_suppressions
   for each row execute function sitefinder_authz.lock_contact_write();
 create trigger serialize_history before insert or update on public.outreach_communications
+  for each row execute function sitefinder_authz.lock_contact_write();
+create trigger serialize_lead_optout before insert or update on public.outreach_leads
   for each row execute function sitefinder_authz.lock_contact_write();
 
 create index handoffs_approver_idx on sitefinder_authz.handoffs(approved_by);
@@ -84,7 +106,7 @@ begin
   if actor is null or not sitefinder_authz.is_tenant_member(t,'member') then return false; end if;
   insert into sitefinder_authz.handoffs(tenant_id,lead_id,project_id,provider,account,approved_by,digest,binding_id,recipient_hash)
     select t,lead,l.project_id,h.provider,h.account,actor,h.digest,d.binding_id,
-      sha256(convert_to(t::text||':'||lower(btrim(l.recipient_email)),'UTF8'))
+      sha256(convert_to(t::text||':'||sitefinder_authz.contact_key(l.recipient_email),'UTF8'))
     from sitefinder_authz.handoff_context(t,lead,actor) h
     join public.outreach_leads l on l.id=lead and l.tenant_id=t
     join sitefinder_authz.dispatchers d on d.tenant_id=t and d.provider=h.provider and d.account=h.account
@@ -103,6 +125,7 @@ declare
   j sitefinder_authz.handoffs%rowtype;
   claim uuid;
   recipient text;
+  capacity integer;
 begin
   select * into d from sitefinder_authz.dispatchers
     where user_id=auth.uid() and sitefinder_authz.active_account(user_id) and tenant_id=t and provider=destination and expires_at>clock_timestamp()
@@ -115,6 +138,22 @@ begin
       and binding_id=d.binding_id and state='queued' for update;
   if not found then return null; end if;
   perform sitefinder_authz.contact_lock(t,recipient);
+  if destination='gmail' then
+    -- Serialize distinct buyers as well as identical recipients. The row
+    -- version forces stale repeatable-read transactions to abort rather
+    -- than count from an old snapshot. No lock spans an external call.
+    update sitefinder_authz.mail_allowances set revision=revision+1
+      where tenant_id=t and account=d.account and rolling_limit>0
+      returning rolling_limit into capacity;
+    if capacity is null or (select count(*) from sitefinder_authz.handoffs prior
+        where prior.tenant_id=t and prior.account=d.account and prior.provider='gmail'
+          and (prior.state in ('claimed','uncertain') or (prior.state='confirmed'
+            and prior.confirmed_at>=clock_timestamp()-interval '24 hours')))>=capacity then
+      update sitefinder_authz.handoffs set state='blocked'
+        where tenant_id=t and lead_id=lead and provider=destination;
+      return null;
+    end if;
+  end if;
   if d.expires_at<=clock_timestamp() or (destination='gmail' and exists(
       select from sitefinder_authz.handoffs prior where prior.tenant_id=t
         and prior.provider='gmail' and prior.recipient_hash=j.recipient_hash

@@ -1,0 +1,19 @@
+# Separate Blueprint, not an addition to the production render.yaml.
+services:
+  - type: web
+    name: sitefinder-workspace-staging
+    runtime: node
+    region: frankfurt
+    plan: free
+    branch: codex/project-register
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev --ignore-scripts && npm --prefix mini-crm ci --include=dev --ignore-scripts && npm run build:workspace
+    startCommand: node deploy/staging.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SF_STANDARD_UI
+        value: "1"
+      - key: SITEFINDER_STAGING_PUBLISHABLE_KEY
+        sync: false

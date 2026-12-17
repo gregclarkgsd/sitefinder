@@ -8,6 +8,8 @@ end $$;
 insert into sitefinder_authz.provider_accounts(tenant_id,provider,account,enabled)
   select id,'attio',slug,true from public.tenants union all
   select id,'gmail',slug||'@example.test',true from public.tenants;
+insert into sitefinder_authz.mail_allowances(tenant_id,account,rolling_limit)
+  select tenant_id,account,1 from sitefinder_authz.provider_accounts where provider='gmail';
 insert into public.outreach_mailbox_state(tenant_id,mailbox_email,connected_at)
   select id,slug||'@example.test',now() from public.tenants;
 update public.ccs_projects set site_closed=false;

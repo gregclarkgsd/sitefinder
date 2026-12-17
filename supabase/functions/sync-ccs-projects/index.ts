@@ -1,10 +1,14 @@
 import { readPages } from '../_shared/read-pages.js';
 import { legacyBoundary } from '../_shared/legacy-boundary.js';
-import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { jobKey } from '../_shared/legacy-jobs.ts';
+import 'jsr:@supabase/functions-js@2.120.0/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import {
+  alignCcsMarkers,
+  ccsIdentityIndex,
   assertSafeCcsFeedSnapshot,
   isExplicitlyEnabled,
+  validSiteDetail,
 } from '../_shared/sync-safety.js';
 
 const MARKERS = 'https://ccsfilestore.blob.core.windows.net/constructionmap/live/json/sitemarkers.json';
@@ -56,7 +60,9 @@ async function fetchDetail(projectId: string) {
   const id = projectId.replace(/^site/, '');
   const response = await fetch(`${DETAILS}/${id}/null`, { signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(`Detail ${id} returned ${response.status}`);
-  return await response.json() as JsonRecord;
+  const detail = await response.json().catch(() => null);
+  if (!validSiteDetail(detail, projectId)) throw new Error('Unverified CCS site detail');
+  return detail as JsonRecord;
 }
 
 async function concurrentMap<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>) {
@@ -73,14 +79,15 @@ async function concurrentMap<T, R>(items: T[], limit: number, worker: (item: T) 
 
 async function fetchExistingProjects(db: any) {
   return readPages((options: object) => db.from('ccs_projects')
-    .select('project_id,payload_hash,detail_hash,first_seen_at,discovered_after_baseline,last_changed_at,detail_last_checked_at,detail_data,is_active', options),
+    .select('project_id,payload_hash,detail_hash,detail_data,is_active', options),
     'project_id');
 }
 
 Deno.serve(async request => {
   const blocked = legacyBoundary(request, Deno.env.get('SITEFINDER_ACCESS_MODE'));
   if (blocked) return blocked;
-  const syncToken = Deno.env.get('CCS_SYNC_TOKEN');
+  if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  const syncToken = jobKey('import');
   if (!syncToken || request.headers.get('x-sync-token') !== syncToken) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -88,29 +95,32 @@ Deno.serve(async request => {
   const db = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-    { auth: { persistSession: false } },
+    { auth: { persistSession: false, autoRefreshToken: false } },
   );
   const { data: run, error: runError } = await db
     .from('ccs_sync_runs')
     .insert({ status: 'running' })
     .select('id')
     .single();
-  if (runError) return Response.json({ error: runError.message }, { status: 500 });
+  if (runError?.code==='23505') return Response.json({error:'Import already running'}, {status:409});
+  if (runError || !Number.isSafeInteger(run?.id) || run.id<1)
+    return Response.json({error:'Could not confirm import start'}, {status:500});
 
   try {
     const markerResponse = await fetch(MARKERS, { signal: AbortSignal.timeout(20_000) });
     if (!markerResponse.ok) throw new Error(`CCS marker feed returned ${markerResponse.status}`);
     const allMarkers = await markerResponse.json() as JsonRecord[];
     if (!Array.isArray(allMarkers)) throw new Error('CCS marker feed did not return an array');
-    const projects = allMarkers.filter(project => TARGET_AUTHORITY.test(String(project.LaId || '')));
+    const targets = allMarkers.filter(project => TARGET_AUTHORITY.test(String(project.LaId || '')));
 
     const existing = await fetchExistingProjects(db);
     const activeProjectCount = existing.filter(project => project.is_active).length;
-    assertSafeCcsFeedSnapshot(allMarkers, projects.length, activeProjectCount);
+    assertSafeCcsFeedSnapshot(allMarkers, targets.length, activeProjectCount);
+    const projects: JsonRecord[] = alignCcsMarkers(targets,
+      ccsIdentityIndex(existing.map(row => row.project_id)));
 
     const baseline = existing.length === 0;
     const previous = new Map(existing.map(row => [row.project_id, row]));
-    const observedAt = new Date().toISOString();
     let detailProjects = 0;
     let detailErrors = 0;
 
@@ -130,6 +140,7 @@ Deno.serve(async request => {
       }
     });
 
+    if (!detailProjects) throw new Error('No verified CCS site details; previous catalogue retained');
     let newProjects = 0;
     let changedProjects = 0;
     const projectsEligibleForAttio: string[] = [];
@@ -139,108 +150,73 @@ Deno.serve(async request => {
       const projectId = String(project.Id);
       const before = previous.get(projectId);
       const payloadHash = await digest(markerFields(project));
-      const detailHash = detail ? await digest(detailFields(detail)) : before?.detail_hash || null;
+      const detailHash = detail && !detailError ? await digest(detailFields(detail)) : null;
       const isNew = !before;
       const markerChanged = Boolean(before && before.payload_hash !== payloadHash);
       const detailChanged = Boolean(before?.detail_hash && detailHash && before.detail_hash !== detailHash);
-      const changed = markerChanged || detailChanged;
+      const contentChanged = markerChanged || detailChanged;
       if (isNew && !baseline) newProjects++;
-      if (changed) changedProjects++;
-      if (!baseline && (isNew || changed)) projectsEligibleForAttio.push(projectId);
+      // A return belongs in catch-up, but isn't a new CRM instruction.
+      if (contentChanged || before?.is_active === false) changedProjects++;
+      if (!baseline && !detailError && (isNew || contentChanged))
+        projectsEligibleForAttio.push(projectId);
 
-      const managerName = detail
-        ? [detail.SiteManagerFirstName, detail.SiteManagerLastName].filter(Boolean).join(' ') || null
+      // Retain the last raw snapshot for reconciliation. Never attach a
+      // previous contact to a changed marker as if it were newly published.
+      const contact = detailError ? null : detail;
+      const managerName = contact
+        ? [contact.SiteManagerFirstName, contact.SiteManagerLastName].filter(Boolean).join(' ') || null
         : null;
       rows.push({
         project_id: projectId,
         project_name: project.Name || projectId,
-        main_contractor: detail?.MainContractor || project.MainContractor || null,
-        client: detail?.Client || project.Client || null,
-        local_authority: detail?.LocalAuthority || project.LaId || null,
+        main_contractor: (!detailError && detail?.MainContractor) || project.MainContractor || null,
+        client: (!detailError && detail?.Client) || project.Client || null,
+        local_authority: (!detailError && detail?.LocalAuthority) || project.LaId || null,
         latitude: project.Latitude || null,
         longitude: project.Longitude || null,
-        first_seen_at: before?.first_seen_at || observedAt,
-        last_seen_at: observedAt,
-        last_changed_at: isNew || changed ? observedAt : before.last_changed_at,
-        discovered_after_baseline: before?.discovered_after_baseline ?? !baseline,
-        is_active: true,
         payload_hash: payloadHash,
         source_data: project,
         address: detail?.Address || null,
         site_manager_name: managerName,
-        site_manager_job_title: detail?.SiteManagerJobTitle || null,
-        site_manager_phone: detail?.SiteManagerPhone || null,
-        marker_email: detail?.MarkerEmail || null,
+        site_manager_job_title: contact?.SiteManagerJobTitle || null,
+        site_manager_phone: contact?.SiteManagerPhone || null,
+        marker_email: contact?.MarkerEmail || null,
         site_start_date: detail?.SiteStartDate || null,
         site_end_date: detail?.SiteEndDate || null,
         site_closed: detail?.SiteClosed ?? null,
         summary: detail?.Summary || detail?.ContractorText || null,
         last_visit_date: detail?.LastVisitDate || null,
         detail_hash: detailHash,
-        detail_last_checked_at: detailError ? before?.detail_last_checked_at || null : observedAt,
         detail_error: detailError,
-        detail_data: detail || before?.detail_data || null,
+        detail_data: contact,
       });
     }
 
-    for (let index = 0; index < rows.length; index += 100) {
-      const { error: upsertError } = await db
-        .from('ccs_projects')
-        .upsert(rows.slice(index, index + 100), { onConflict: 'project_id' });
-      if (upsertError) throw upsertError;
+    // No per-page write fallback. The database publishes the schedule,
+    // contacts, queue trigger and receipt in the same transaction.
+    const {data:receipt,error:publishError} = await db.rpc('publish_legacy_catalogue',{
+      p_run:run.id,p_rows:rows,
+      p_expected:{total:rows.length,errors:detailErrors,baseline,added:newProjects,changed:changedProjects},
+    });
+    if (publishError || receipt?.run!==run.id || receipt.total!==rows.length ||
+        receipt.baseline!==baseline || receipt.added!==newProjects ||
+        receipt.changed!==changedProjects || receipt.errors!==detailErrors) {
+      throw new Error('Could not confirm catalogue and schedule publication');
     }
-
-    // Retire unseen rows only after every fresh row is durable. A failed batch
-    // therefore leaves conservative false positives instead of deactivating
-    // the live catalogue before replacement data is safely stored.
-    const { error: inactiveError } = await db
-      .from('ccs_projects')
-      .update({ is_active: false })
-      .eq('is_active', true)
-      .lt('last_seen_at', observedAt);
-    if (inactiveError) throw inactiveError;
-
-    const scheduleRows = rows.map(row => ({
-      project_id: row.project_id,
-      site_start_date: row.site_start_date,
-      site_end_date: row.site_end_date,
-      site_closed: row.site_closed,
-      is_active: true,
-      updated_at: observedAt,
-    }));
-    for (let index = 0; index < scheduleRows.length; index += 500) {
-      const { error: scheduleError } = await db
-        .from('ccs_project_schedule')
-        .upsert(scheduleRows.slice(index, index + 500), { onConflict: 'project_id' });
-      if (scheduleError) throw scheduleError;
-    }
-
-    const { error: inactiveScheduleError } = await db
-      .from('ccs_project_schedule')
-      .update({ is_active: false, updated_at: observedAt })
-      .eq('is_active', true)
-      .lt('updated_at', observedAt);
-    if (inactiveScheduleError) throw inactiveScheduleError;
-
-    const completedAt = new Date().toISOString();
-    const { error: completionError } = await db.from('ccs_sync_runs').update({
-      completed_at: completedAt,
-      status: 'completed',
-      total_projects: projects.length,
-      new_projects: newProjects,
-      changed_projects: changedProjects,
-      detail_projects: detailProjects,
-      detail_errors: detailErrors,
-    }).eq('id', run.id);
-    if (completionError) throw completionError;
 
     let attioSyncedProjects = 0;
     const attioSyncErrors: string[] = [];
     const attioAutoSyncEnabled = isExplicitlyEnabled(
       Deno.env.get('CCS_ATTIO_AUTO_SYNC_ENABLED'),
     );
-    const projectsForAttio = attioAutoSyncEnabled ? projectsEligibleForAttio : [];
-    for (let index = 0; index < projectsForAttio.length; index += 10) {
+    const mirrorToken = attioAutoSyncEnabled ? jobKey('mirror') : undefined;
+    if (attioAutoSyncEnabled && !mirrorToken) attioSyncErrors.push('Separate Attio mirror credential unavailable');
+    const projectsForAttio = mirrorToken ? projectsEligibleForAttio : [];
+    let attioRequestedProjects = 0;
+    for (let index = 0; mirrorToken && index < projectsForAttio.length; index += 10) {
+      const batch = projectsForAttio.slice(index, index + 10);
+      attioRequestedProjects += batch.length;
       try {
         const response = await fetch(
           `${Deno.env.get('SUPABASE_URL')}/functions/v1/sync-ccs-projects-to-attio`,
@@ -248,24 +224,35 @@ Deno.serve(async request => {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-sync-token': syncToken,
+              'x-sync-token': mirrorToken,
             },
             body: JSON.stringify({
               action: 'sync',
-              project_ids: projectsForAttio.slice(index, index + 10),
+              project_ids: batch,
             }),
+            redirect: 'error',
             signal: AbortSignal.timeout(120_000),
           },
         );
-        const result = await response.json().catch(() => ({}));
-        attioSyncedProjects += Number(result.synced || 0);
-        if (!response.ok || result.failed) {
-          attioSyncErrors.push(
-            String(result.error || `${result.failed || 0} Attio project sync failures`).slice(0, 500),
-          );
+        const result = await response.json();
+        const confirmed = result?.project_ids, failed = result?.failed_ids;
+        if (!Array.isArray(confirmed) || !Array.isArray(failed) ||
+            result.requested !== batch.length || result.complete !== true ||
+            result.synced !== confirmed.length || result.failed !== failed.length ||
+            confirmed.length + failed.length !== batch.length ||
+            result.ok !== (failed.length === 0) || response.status !== (failed.length ? 207 : 200) ||
+            !batch.every(id => confirmed.includes(id) || failed.includes(id))) {
+          throw new Error('Unconfirmed batch');
         }
-      } catch (error) {
-        attioSyncErrors.push(error instanceof Error ? error.message : String(error));
+        attioSyncedProjects += confirmed.length;
+        if (failed.length) {
+          attioSyncErrors.push(`${failed.length} Attio project sync failures; reconcile before continuing`);
+          break;
+        }
+      } catch {
+        // A missing receipt is not proof that the CRM did nothing. Never retry blindly.
+        attioSyncErrors.push('Attio batch unconfirmed; reconcile before continuing');
+        break;
       }
     }
 
@@ -279,24 +266,26 @@ Deno.serve(async request => {
       detailErrors,
       attioAutoSyncEnabled,
       attioEligibleProjects: projectsEligibleForAttio.length,
-      attioRequestedProjects: projectsForAttio.length,
+      attioRequestedProjects,
       attioSyncedProjects,
       attioSyncErrors,
       attioSyncSkippedReason: !attioAutoSyncEnabled && projectsEligibleForAttio.length
-        ? 'automatic Attio sync is disabled; approved-lead handoff remains available'
+        ? 'automatic Attio sync is disabled'
         : null,
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const { error: failurePersistenceError } = await db.from('ccs_sync_runs').update({
+  } catch {
+    // If the commit response was lost, never overwrite a completed run.
+    // Do not echo upstream payloads or database details to callers.
+    const message = 'Import incomplete or unconfirmed. Check the run before retrying.';
+    const {data:failed,error:failurePersistenceError} = await db.from('ccs_sync_runs').update({
       completed_at: new Date().toISOString(),
       status: 'failed',
       error_message: message,
-    }).eq('id', run.id);
+    }).eq('id', run.id).eq('status','running').select('id').maybeSingle();
     return Response.json({
       error: message,
-      ...(failurePersistenceError
-        ? { run_persistence_error: failurePersistenceError.message }
+      ...(failurePersistenceError || failed?.id!==run.id
+        ? { run_persistence_error: 'Check the stored import status' }
         : {}),
     }, { status: 500 });
   }

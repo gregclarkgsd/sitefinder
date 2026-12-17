@@ -25,6 +25,29 @@ function researchStore(db, tenant) {
   // Insert-only evidence: a retry may never overwrite a reviewed candidate.
   return {
     workspaceWorker: true,
+    async finishRun(id, values) {
+      const {status,completed_at,companies_checked,pages_inspected,people_found,failure_message} = values;
+      if (!completed_at || /\.\d{7,}/.test(completed_at) || !['completed','cancelled','failed'].includes(status))
+        throw new ResearchActionError('Invalid worker outcome',409);
+      const sources = status === 'completed' ? ['running'] : ['running','paused','stopping'];
+      const {data,error} = await scope(db.from('research_runs').update(values))
+        .eq('id',id).in('status',sources).select('id').maybeSingle();
+      if (error) throw error;
+      if (data?.id === id) return {error:null};
+
+      // A competing request may already have committed. Terminal rows are
+      // immutable to workers. RLS rechecks the current binding and requester;
+      // compare timestamps in Postgres, not after JS millisecond rounding.
+      const result = await scope(db.from('research_runs').select('id,failure_message'))
+        .eq('id',id).eq('status',status).eq('completed_at',completed_at)
+        .eq('companies_checked',companies_checked).eq('pages_inspected',pages_inspected)
+        .eq('people_found',people_found).is('updated_by',null).not('worker_binding','is',null)
+        .maybeSingle();
+      if (result.error) throw result.error;
+      if (result.data?.id !== id || result.data.failure_message !== failure_message)
+        throw new ResearchActionError('Research outcome unavailable',409);
+      return {error:null};
+    },
     from(table) {
       if (table === 'research_runs') return {
         select: fields => scope(db.from(table).select(fields)),
@@ -41,8 +64,13 @@ function researchStore(db, tenant) {
         },
       };
       if (table === 'research_candidates' || table === 'research_events') return {
-        upsert({created_by,updated_by,...row}) {
-          return db.from(table).insert({...row,tenant_id:tenant});
+        async upsert({created_by,updated_by,updated_at,...payload}) {
+          const kind = table === 'research_candidates' ? 'candidate' : 'event';
+          const {data,error} = await db.rpc('workspace_research_evidence',{t:tenant,kind,payload});
+          if (error) throw error;
+          if (data === false) throw new ResearchActionError('Research evidence unavailable',409);
+          if (data !== true) throw new Error('Invalid research evidence receipt');
+          return {error:null};
         },
       };
       throw new Error('Unsupported worker table');

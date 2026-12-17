@@ -6,6 +6,7 @@ import {startApi} from './local-api.mjs';
 import {createInterface} from 'node:readline';
 import {createClient} from '@supabase/supabase-js';
 import {stageURL} from './prepare.mjs';
+import {revokeDuringFile} from './file-barrier.mjs';
 
 const teams=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
 const names=['Alder Mill','Birch Hall'];
@@ -16,7 +17,8 @@ const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionIn
 const clients=[];
 let server;
 let step='configuration';
-async function verify({ref,key,accounts}) {
+async function verify({ref,key,accounts,reconnect=false,removedIndex=0,profiles=false,checkRevision}) {
+  assert.ok(removedIndex===0 || (removedIndex===1 && reconnect));
   const url=stageURL(ref);
   assert.match(key,/^sb_publishable_[A-Za-z0-9_-]+$/);
   assert.equal(accounts.length,5);
@@ -30,7 +32,7 @@ async function verify({ref,key,accounts}) {
   const graph=await gql.json();
   assert.equal(graph.data == null,true);
   assert.match(graph.errors[0].message,/pg_graphql extension is not enabled/i);
-  const api=await startApi(ref,key);
+  const api=await startApi(ref,key,undefined,reconnect&&!checkRevision,reconnect);
   server=api.server;
   const base=api.base;
   const tokens=[];
@@ -61,6 +63,10 @@ async function verify({ref,key,accounts}) {
     if(res.status!==status) console.error('CHECK HTTP '+res.status+' expected '+status+' '+path.split('/')[2]);
     assert.equal(res.status,status);
     if(status===200 && !body) assert.match(res.headers.get('cache-control'),/no-store/);
+    if(status===403 && path==='/api/workspace/file'){
+      assert.match(res.headers.get('cache-control'),/no-store/);
+      assert.doesNotMatch(await res.text(),/Synthetic alpha|Synthetic beta/);
+    }
     return status<400 ? res.json() : null;
   }
 
@@ -88,7 +94,7 @@ async function verify({ref,key,accounts}) {
       assert.deepEqual(result.data,[{tenant_id:own,note}]);
     }
     step='project API and MCP isolation '+i;
-    assert.deepEqual(await request(i,own,'/api/workspace/access',200),{workspace:own});
+    assert.deepEqual(await request(i,own,'/api/workspace/access',200),{workspace:own,role:'admin'});
     await request(i,other,'/api/workspace/access',403);
     await request(i,other,'/api/projects',403);
     await request(i,other,'/api/projects/42',403);
@@ -124,11 +130,11 @@ async function verify({ref,key,accounts}) {
   for(const i of [0,1]){
     await denyDirectFiles(clients[i],teams);
     for(const actor of [i,2]){
-      const file=await request(actor,teams[i],'/fixture/file',200);
+      const file=await request(actor,teams[i],'/api/workspace/file',200);
       assert.equal(file.text,'Synthetic '+['alpha','beta'][i]);
     }
-    await request(1-i,teams[i],'/fixture/file',403);
-    await request(3+i,teams[i],'/fixture/file',403);
+    await request(1-i,teams[i],'/api/workspace/file',403);
+    await request(3+i,teams[i],'/api/workspace/file',403);
   }
   await denyDirectFiles(clients[3],teams);
   await denyDirectFiles(clients[4],teams);
@@ -144,21 +150,32 @@ async function verify({ref,key,accounts}) {
   await research(clients,teams,request,label=>{step=label;});
   console.log('PASS worker and human workflow');
   step='same-session revocation';
-  await viewerRevocation(clients,teams,async()=>{
-    const removed=await clients[0].from('tenant_members').delete()
-      .eq('tenant_id',teams[0]).eq('user_id',ids[2]).select('tenant_id');
-    assert.deepEqual(removed.data,[{tenant_id:teams[0]}]);
-  });
+  const kept=1-removedIndex, removedTeam=teams[removedIndex], retainedTeam=teams[kept];
+  const revoke=()=>revokeDuringFile(process,removedTeam,
+    ()=>request(2,removedTeam,'/api/workspace/file',403),
+    async()=>{
+      const removed=await clients[removedIndex].from('tenant_members').delete()
+        .eq('tenant_id',removedTeam).eq('user_id',ids[2]).select('tenant_id');
+      assert.deepEqual(removed.data,[{tenant_id:removedTeam}]);
+    });
+  const exercise=()=>viewerRevocation([clients[removedIndex],clients[kept],observer],
+    [removedTeam,retainedTeam],revoke);
+  if(reconnect){
+    const {duringOutage}=await import('./viewer-outage.mjs');
+    await duringOutage({url,base,viewer:accounts[2],removedIndex,exercise,mark:label=>{step=label},
+      checkRevision,profiles,key,viewerToken:tokens[2]});
+  }else await exercise();
+  console.log('PASS membership removed while a verified fixture was in flight');
   console.log('PASS active viewer subscription revocation and reconnection');
-  await request(2,teams[0],'/api/workspace/access',403);
-  assert.deepEqual(await request(2,teams[1],'/api/workspace/access',200),{workspace:teams[1]});
+  await request(2,removedTeam,'/api/workspace/access',403);
+  assert.deepEqual(await request(2,retainedTeam,'/api/workspace/access',200),{workspace:retainedTeam,role:'viewer'});
   assert.deepEqual((await observer.from('project_notes').select('tenant_id,note')).data,
-    [{tenant_id:teams[1],note:notes[1]}]);
-  await request(2,teams[0],'/api/projects',403);
-  await request(2,teams[0],'/mcp',403,search);
-  assert.equal((await request(2,teams[1],'/api/projects/42',200)).Name,names[1]);
-  await request(2,teams[0],'/fixture/file',403);
-  assert.equal((await request(2,teams[1],'/fixture/file',200)).text,'Synthetic beta');
+    [{tenant_id:retainedTeam,note:notes[kept]}]);
+  await request(2,removedTeam,'/api/projects',403);
+  await request(2,removedTeam,'/mcp',403,search);
+  assert.equal((await request(2,retainedTeam,'/api/projects/42',200)).Name,names[kept]);
+  await request(2,removedTeam,'/api/workspace/file',403);
+  assert.equal((await request(2,retainedTeam,'/api/workspace/file',200)).text,'Synthetic '+['alpha','beta'][kept]);
   await denyDirectFiles(observer,teams);
   console.log('PASS viewer restrictions and immediate revocation, second membership intact');
   step='logout';
@@ -177,7 +194,7 @@ async function verify({ref,key,accounts}) {
     assert.ok([401,403].includes(access.status));
     const response=await redirectSafe(base+'/api/projects',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
     assert.ok([401,403].includes(response.status));
-    const gate=await redirectSafe(base+'/fixture/file',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
+    const gate=await redirectSafe(base+'/api/workspace/file',{headers:{Authorization:'Bearer '+tokens[i],'X-SiteFinder-Workspace':teams[i]}});
     assert.ok([401,403].includes(gate.status));
     const bucket=stale.storage.from('sitefinder-phase-zero');
     const entries=await bucket.list(teams[i]);
@@ -200,7 +217,7 @@ try {
   }
   assert.equal(step,'logout');
 } catch (error) {
-  const location=error.stack?.split('\n').find(line=>line.includes('/hosted/'))?.match(/\.mjs:\d+:\d+/)?.[0];
+  const location=error.stack?.split('\n').filter(line=>line.includes('/hosted/')).map(line=>line.match(/[a-z-]+\.mjs:\d+:\d+/)?.[0]).slice(0,4);
   if(location) console.error('CHECK '+location);
   console.error('FAILED at '+step);
   process.exitCode=1;

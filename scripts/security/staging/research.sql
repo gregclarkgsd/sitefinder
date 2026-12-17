@@ -11,7 +11,7 @@ create table public.research_workers (
   user_id uuid primary key references auth.users(id) on delete cascade,
   tenant_id uuid not null unique references public.tenants(id) on delete cascade,
   binding_id uuid not null default gen_random_uuid() unique,
-  expires_at timestamptz not null
+  expires_at timestamptz not null constraint worker_expiry_finite check(isfinite(expires_at))
 );
 alter table public.research_workers enable row level security;
 revoke all on public.research_workers from public,anon,authenticated,service_role;

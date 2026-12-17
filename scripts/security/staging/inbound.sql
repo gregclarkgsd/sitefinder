@@ -12,7 +12,7 @@ create table sitefinder_authz.mail_readers (
   provider text generated always as ('gmail'::text) stored,
   account text not null,
   generation uuid not null,
-  expires_at timestamptz not null,
+  expires_at timestamptz not null check(isfinite(expires_at)),
   unique(tenant_id,account),
   foreign key(tenant_id,provider,account) references sitefinder_authz.provider_accounts(tenant_id,provider,account),
   foreign key(user_id,kind) references sitefinder_authz.principals(user_id,kind)
@@ -45,18 +45,33 @@ begin
     join sitefinder_authz.provider_accounts p on p.tenant_id=r.tenant_id and p.provider=r.provider
       and p.account=r.account and p.generation=r.generation and p.enabled
     join public.outreach_mailbox_state m on m.tenant_id=r.tenant_id and m.mailbox_email=r.account
-      and m.is_active and m.connected_at is not null
+      and m.is_active and isfinite(m.connected_at) and m.connected_at<=clock_timestamp()
     where r.user_id=auth.uid() and r.expires_at>clock_timestamp() and r.account=lower(mailbox) for share;
   if not found then return 'hold'; end if;
   begin
     select * into strict item from public.outreach_leads l where l.tenant_id=reader.tenant_id
       and lower(l.sender_email)=reader.account and l.gmail_thread_id=thread_key for update;
   exception when no_data_found or too_many_rows then return 'hold'; end;
-  if lower(item.recipient_email) is distinct from lower(author) or item.sent_at is null
-    or item.status not in ('sent','replied','suppressed','bounced') then return 'hold'; end if;
+  -- A known original thread can receive an opt-out during an unresolved
+  -- follow-up. Preserve the reservation and uncertainty, never turn a
+  -- stop into a delivery receipt, positive reply or permission to retry.
+  if lower(item.recipient_email) is distinct from lower(author) then return 'hold'; end if;
   perform sitefinder_authz.contact_lock(reader.tenant_id,author);
   recorded:=clock_timestamp();
   if reader.expires_at<=recorded then return 'hold'; end if;
+  if item.sent_at is null or not isfinite(item.sent_at) or item.sent_at>recorded
+    or nullif(sitefinder_authz.contact_key(item.gmail_message_id),'') is null
+    or item.status not in ('sent','followup_due','replied','suppressed','bounced','sending','reconciliation_required')
+    then
+    -- Exact buyer and unique thread but incomplete send history. Honour
+    -- the stop independently; do not attribute a reply or close review.
+    if outcome='opt_out' then
+      insert into public.outreach_suppressions(tenant_id,email,reason,source)
+        values(reader.tenant_id,lower(author),'Recipient requested no further contact','gmail-reply')
+        on conflict(tenant_id,email) do nothing;
+    end if;
+    return 'hold';
+  end if;
   insert into public.outreach_communications(tenant_id,project_id,outreach_lead_id,direction,channel,status,
     sender_email,recipient_email,provider,provider_message_id,occurred_at,inbound_kind)
     values(reader.tenant_id,item.project_id,item.id,'inbound','email','received',
@@ -76,8 +91,10 @@ begin
       on conflict(tenant_id,email) do nothing;
   end if;
   update public.outreach_leads set
-    status=case when outcome='opt_out' then 'suppressed' when status='sent' then 'replied' else status end,
-    last_reply_at=recorded,reply_message_id=message_key,
+    status=case when status in ('sending','reconciliation_required') then status
+      when outcome='opt_out' then 'suppressed' when status in ('sent','followup_due') then 'replied' else status end,
+    follow_up_enabled=false,next_follow_up_at=null,updated_at=recorded,
+    last_reply_at=case when outcome='reply' then recorded else last_reply_at end,reply_message_id=message_key,
     last_unsubscribe_at=case when outcome='opt_out' then recorded else last_unsubscribe_at end
     where tenant_id=reader.tenant_id and id=item.id;
   return 'recorded';

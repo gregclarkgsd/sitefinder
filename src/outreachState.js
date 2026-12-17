@@ -1,28 +1,61 @@
-import {hasPriorContact} from '../supabase/functions/_shared/initial-contact.js';
+import {consistentAttioLinks, hasPriorContact, stopFields} from '../supabase/functions/_shared/initial-contact.js';
+import {needsHistoryReview} from './projectInbox.js';
+import {authorHold} from '../supabase/functions/_shared/gmail-author.js';
+
+export function needsSenderReview(lead) {
+  return lead?.status === 'reconciliation_required' && lead.send_error === authorHold;
+}
 
 const INITIAL_SEND_STATUSES = new Set(['queued', 'approved', 'failed']);
+
+// The draft's own history is not the entire project history. This only
+// narrows the UI; it cannot authorise delivery or replace send-time checks.
+export function projectAllowsInitial(summary, existingDraft = false) {
+  return summary?.group === (existingDraft ? 'queued' : 'none') &&
+    !summary.contacted && !summary.last && !summary.next && !summary.quoteReview &&
+    !summary.queued && summary.label !== 'History unavailable';
+}
 
 export function canSendInitial(status) {
   const lead = status && typeof status === 'object' ? status : { status };
   return INITIAL_SEND_STATUSES.has(String(lead.status || ''))
+    && (lead.follow_up_step ?? 0) === 0
+    && consistentAttioLinks(lead)
     && !hasPriorContact(lead);
 }
 
-export function outreachFolderFor(lead) {
+function displayStatus(lead, now = Date.now()) {
+  if (!lead) return '';
+  if (lead.status === 'suppressed' || lead.last_unsubscribe_at != null) return 'suppressed';
+  if (INITIAL_SEND_STATUSES.has(lead.status) && !hasPriorContact(lead) &&
+      !consistentAttioLinks(lead)) return 'check_attio';
+  if (['reconciliation_required','failed','bounced','sending'].includes(lead.status)) return lead.status;
+  if (lead.last_bounce_at != null || needsHistoryReview(lead, now)
+      || (lead.status !== 'replied' && stopFields.some(key => lead[key] != null))
+      || (INITIAL_SEND_STATUSES.has(lead.status) && !canSendInitial(lead))) return 'check_history';
+  return lead.status;
+}
+
+export function outreachFolderFor(lead, cleared = true) {
+  if (!cleared) return 'review';
+  const status = displayStatus(lead);
   if (lead?.status === 'approved' && canSendInitial(lead)) return 'ready';
-  if (lead?.status === 'followup_due') return 'followup';
-  if (lead?.status === 'sent') return 'waiting';
+  if (status === 'followup_due') return 'followup';
+  if (status === 'sent') return 'waiting';
   return 'review';
 }
 
-export function outreachStatusLabel(status) {
+export function outreachStatusLabel(lead) {
+  const status = displayStatus(lead);
   return {
     queued: 'Needs review',
     reviewing: 'Needs review',
     approved: 'Ready to send',
-    sending: 'Sending in progress',
+    check_attio: 'Review Attio link',
+    check_history: 'Check history',
+    sending: 'Send not confirmed',
     sent: 'Waiting for reply',
-    followup_due: 'Follow-up due',
+    followup_due: 'Review follow-up',
     skipped: 'Saved for later',
     replied: 'Replied',
     bounced: 'Bounced',
@@ -50,14 +83,9 @@ export function outreachTimelineFor(lead = {}) {
     : step('draft', 'Email draft ready', 'pending', 'Draft incomplete');
 
   let attio = step('attio', 'Project linked to Attio', 'pending', 'CRM sync pending');
-  if (lead.attio_sync_error) {
-    attio = step(
-      'attio',
-      'Project linked to Attio',
-      'error',
-      String(lead.attio_sync_error).slice(0, 180),
-    );
-  } else if (lead.attio_synced_at || lead.attio_record_id) {
+  if (!consistentAttioLinks(lead)) {
+    attio = step('attio', 'Review Attio link', 'error', 'Confirm the project and contact in Attio');
+  } else if (lead.attio_record_id) {
     attio = step(
       'attio',
       'Project linked to Attio',
@@ -66,34 +94,40 @@ export function outreachTimelineFor(lead = {}) {
     );
   }
 
-  let email = step('email', 'Email sent', 'pending', outreachStatusLabel(lead.status));
-  if (lead.status === 'failed') {
-    email = step('email', 'Email sent', 'error', 'Send failed');
+  const status = displayStatus(lead);
+  let email = step('email', 'Email status', 'pending', outreachStatusLabel(lead));
+  if (status === 'suppressed') {
+    email = step('email', 'Email status', 'error', 'Do not contact');
+  } else if (status === 'check_attio') {
+    email = step('email', 'Email on hold', 'error', 'Check the Attio link first');
+  } else if (status === 'check_history') {
+    email = step('email', 'Check history', 'error', 'Check Gmail before taking any further action');
+  } else if (status === 'failed') {
+    email = step('email', 'Email status', 'error', 'Send failed');
+  } else if (needsSenderReview(lead)) {
+    email = step('email', 'Check sender', 'error', 'Follow-up paused');
   } else if (lead.status === 'reconciliation_required') {
     email = step('email', 'Email status', 'error', 'Check Gmail before taking any further action');
   } else if (lead.status === 'bounced') {
     email = step('email', 'Email delivery', 'error', 'Email bounced');
-  } else if (lead.status === 'suppressed') {
-    email = step('email', 'Email sent', 'error', 'Do not contact');
-  } else if (lead.status === 'replied') {
-    email = step('email', 'Reply received', 'complete', lead.last_reply_at || lead.replied_at || lead.updated_at || 'Reply recorded');
-  } else if (
-    lead.gmail_message_id
-    || lead.sent_at
-    || ['sent', 'followup_due'].includes(lead.status)
-  ) {
-    email = step('email', 'Email sent', 'complete', lead.sent_at || lead.updated_at || 'Sent');
+  } else if (status === 'replied') {
+    email = step('email', 'Reply received', 'complete', lead.last_reply_at);
+  } else if (status === 'sent' || status === 'followup_due') {
+    email = step('email', 'Initial email sent', 'complete', lead.sent_at);
   }
 
   return [created, draft, attio, email];
 }
 
-export function outreachStatusGuidance(status) {
+export function outreachStatusGuidance(lead) {
+  const status = displayStatus(lead);
   return {
     reviewing: 'This draft is still being prepared and cannot be sent yet.',
-    sending: 'Gmail is processing this send. Wait for SiteFinder to record the result before taking another action.',
-    sent: 'The initial email has been sent. SiteFinder is waiting for a reply and will manage any enabled follow-ups.',
-    followup_due: 'A follow-up is due. SiteFinder’s scheduled follow-up process will handle it on the existing Gmail thread.',
+    check_attio: 'Check the project and contact in Attio. Have the saved link reconciled before sending.',
+    check_history: 'The email history is incomplete or conflicting. Do not retry. Check Gmail and reconcile this record first.',
+    sending: 'The send result is not yet recorded. Do not retry. Refresh and check Gmail.',
+    sent: 'An initial send is recorded. Check the original thread for replies before any further contact.',
+    followup_due: 'Check the thread and the current buyer. A review date does not confirm a scheduled send.',
     replied: 'A reply has been recorded. No further automated follow-up will be sent.',
     bounced: 'This email bounced. Check the contact before creating any new outreach.',
     suppressed: 'This address is on the do-not-contact list and cannot be emailed.',

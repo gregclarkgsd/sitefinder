@@ -1,3 +1,6 @@
+import { checkedSchedule } from './legacyFeed.js';
+import { verifyWorkspaceRegister } from './projectInbox.js';
+
 // Preview data is never a fallback for cloud records. Do not import old,
 // unscoped browser keys: they can contain private notes from a prior login.
 const previewKeys = {saved:'sitefinder-preview-saved',notes:'sitefinder-preview-notes'};
@@ -30,7 +33,16 @@ export async function loadProjectFeed(response) {
   if (!response.ok) throw new Error('Unable to load projects. Check your access and retry.');
   const data=await response.json();
   if (!Array.isArray(data?.projects)) throw new Error('Invalid project list. Please retry.');
-  return {projects:data.projects,stale:data.stale===true};
+  if (data.workspace!==undefined) verifyWorkspaceRegister(data);
+  return {projects:data.projects,stale:data.stale===true,
+    ...(data.workspace===undefined && 'scheduleComparison' in data ? {scheduleComparison:checkedSchedule(data)} : {}),
+    ...(data.workspace !== undefined ? {workspace:data.workspace,role:data.role} : {}),
+    ...(data.workspace && data.privateViews===true && ['admin','member'].includes(data.role) ? {privateViews:true} : {}),
+    ...(data.shortlistProfile !== undefined ? {shortlistProfile:data.shortlistProfile} : {}),
+    ...(data.profileDigest!==undefined ? {profileDigest:data.profileDigest} : {}),
+    ...(data.role==='admin' && typeof data.settingsVersion==='string' &&
+      /^[a-f0-9]{64}$/.test(data.settingsVersion) ? {settingsVersion:data.settingsVersion} : {}),
+    ...(data.lastImport ? {lastImport:data.lastImport} : {})};
 }
 
 export async function loadProjectList(response) {
